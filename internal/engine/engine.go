@@ -46,7 +46,8 @@ type Engine interface {
 
 	// ContainerInspect returns one container (GET /containers/{id}/json).
 	// The state, the exit status and the start time stay readable on a
-	// container that has exited until it is removed (F-121).
+	// container that has exited until it is removed (F-121). A container
+	// that does not exist is a NotFoundError (404, F-740).
 	ContainerInspect(ctx context.Context, id string) (Container, error)
 
 	// ContainerCreate creates a container and returns its identifier (POST
@@ -82,7 +83,8 @@ type Engine interface {
 	// /containers/{id}/update; design, rule R4, step 2). The policy applies
 	// to a stopped container too (F-086) and to the live restart manager
 	// (F-536). An empty policy changes nothing: restarts are switched off
-	// with RestartNo (F-087). The request runs to completion when its
+	// with RestartNo (F-087). A container that does not exist is a
+	// NotFoundError (404, F-741). The request runs to completion when its
 	// client is gone (F-519).
 	ContainerUpdate(ctx context.Context, id string, policy RestartPolicy) error
 
@@ -92,7 +94,8 @@ type Engine interface {
 	// that was never started (F-530). The caller bounds the wait with the
 	// deadline of ctx; when it passes, the error is a NoAnswerError that
 	// wraps the cause, only the observation has ended and the container is
-	// not affected (F-512).
+	// not affected (F-512). A container that does not exist is a
+	// NotFoundError at once (404, F-742).
 	ContainerWait(ctx context.Context, id string) (int, error)
 
 	// ContainerRemove removes a container (DELETE /containers/{id};
@@ -116,20 +119,23 @@ type Engine interface {
 	// container that has stopped with the logging drivers json-file and
 	// local (F-673). A driver that cannot be read is a ResponseError with
 	// the status 501 (F-674), a container that is being removed a
-	// ConflictError (409, F-675).
+	// ConflictError (409, F-675), and a container that does not exist a
+	// NotFoundError (404, F-743).
 	ContainerLogs(ctx context.Context, id string, tail int) ([]byte, error)
 
 	// ContainerStatPath describes a path in the file system of a container
 	// (HEAD /containers/{id}/archive; design, rule R3, step 3). A symbolic
 	// link is reported as the link itself, with its resolved target
-	// (F-076, F-077).
+	// (F-076, F-077). A container that does not exist is a NotFoundError
+	// (404, F-744).
 	ContainerStatPath(ctx context.Context, id, path string) (PathStat, error)
 
 	// ContainerUpload extracts a tar archive into the directory path of a
 	// container (PUT /containers/{id}/archive; design, rule R3, step 3;
 	// docs/design/ingress.md, section 6). It works before the first start
 	// (F-069) and on a container that runs or has stopped (F-070). The
-	// archive may be compressed (F-080).
+	// archive may be compressed (F-080). A container that does not exist
+	// is a NotFoundError (404, F-745).
 	ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error
 
 	// ExecCreate prepares a process in a container that runs and returns
@@ -170,9 +176,12 @@ type Engine interface {
 	// /networks/{id}/connect; docs/design/ingress.md, section 7.5). It
 	// gives no gateway priority, so the other endpoints of the container
 	// stay as they are (F-681). A container that runs and is attached
-	// already is a ResponseError with the status 403 (F-679). The outcome
-	// after a NoAnswerError is not known (F-518): the caller inspects the
-	// container in every case.
+	// already is a ResponseError with the status 403 (F-679). A container
+	// that does not exist is a NotFoundError (404, F-746), and so is a
+	// network that does not exist when the container runs (F-747); for a
+	// container that does not run, the engine accepts such a network
+	// (F-748). The outcome after a NoAnswerError is not known (F-518): the
+	// caller inspects the container in every case.
 	NetworkConnect(ctx context.Context, network, container string) error
 
 	// NetworkDisconnect detaches a container from a network (POST
