@@ -1,0 +1,50 @@
+# Proposals
+
+One short document per change in behaviour. A proposal is written before the code, so that the change is agreed while it is still cheap to alter.
+
+## When a proposal is needed
+
+A proposal is needed when a change alters what a user can observe: a command, an option, a configuration key, output, an exit class, a guarantee or one of its limits. That is every change to a requirement in [docs/spec/](../spec/00-overview.md).
+
+No proposal is needed for a correction of wording that changes no behaviour, for a change inside the engine that keeps the specified behaviour, or for a technical decision, which is a record in [docs/decisions/](../decisions/README.md).
+
+## File name
+
+`NNNN-short-title.md`, with a four-digit number in the order of creation and a title in lower case with hyphens. A number is never reused.
+
+## Format
+
+```
+# NNNN. Title
+
+**Status:** proposed
+**Issue:** #123
+
+## Problem
+
+What cannot be done today, or what goes wrong, and for whom.
+
+## Proposed behaviour
+
+What a user observes after the change: commands, options, configuration
+keys, output, exit classes, guarantees and their limits.
+
+## Specification changes
+
+Each requirement that is added, changed or removed, with its identifier and
+its new text, and the test cases that change with it. A new requirement
+takes the next free number of its document.
+
+## Alternatives considered
+
+The other ways to solve the problem, including what is possible today, and
+why each was not chosen.
+```
+
+The status is `proposed`, then `accepted` or `rejected`. A rejected proposal is kept, with the reason.
+
+## How a proposal proceeds
+
+1. The proposal is opened as a pull request, for an issue that describes the problem.
+2. It is merged before the code, or together with it. The pull request that implements it changes the specification and the test cases in the same change ([docs/README.md](../README.md), "Changing a document").
+3. A requirement of the specification changes only with the agreement of the maintainer.

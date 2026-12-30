@@ -1,0 +1,467 @@
+# Engine design
+
+How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ingress.md](ingress.md). External facts are cited as `F-nnn` from [assumptions.md](assumptions.md).
+
+**Principle.** Every changing command converges a server towards a wanted state from what it observes. Nothing records how far a run came. A command run after an interruption starts with the observation and continues from whatever is there.
+
+## 1. Components and trust boundaries
+
+| Component | Trusted for | Not trusted for |
+|---|---|---|
+| `starshift` process, hooks, secret commands (operator machine) | Plan, order of requests, secrets in memory | Surviving, or reporting an outcome after an interruption |
+| SSH connection | Authenticity, integrity | Staying up |
+| Server account | Everything: the Docker socket gives root-level privileges (F-137) | Nothing is withheld |
+| Docker daemon | The cited behaviour | Durability of an acknowledgement across a power failure; a time bound for an unanswered request |
+| Ingress container | Loading a configuration as a whole or not at all (F-687, F-619) | Refusing a late reload |
+| Service, task and hook containers | Nothing | Access to the state directory or the Docker socket |
+| State directory | The only memory outside Docker | Content written without the check of [locking.md](locking.md), section 5 |
+
+**Implementation.** `starshift` is written in Go and built with CGO disabled. It connects with the system OpenSSH client (section 2). It speaks the Docker Engine API through the official Go client of the Moby project, over the engine stream of the SSH connection (section 2, item 4). Its command line is built with cobra. It has at most eight direct runtime dependencies.
+
+## 2. Transport
+
+1. `starshift` runs the system `ssh` with a generated configuration file given with `-F`, so that OpenSSH reads no other file by itself (F-008), and with enforced `-o` options, which win for every single-valued option (F-481): `StrictHostKeyChecking=yes` (F-013), `UpdateHostKeys=no` (F-014), `ClearAllForwardings=yes` (F-001), `PermitLocalCommand=no` (F-036), and `BatchMode=yes` (F-484) only when no terminal is present, so that passphrase and hardware-key prompts work at a terminal. With the operator profile the generated file includes the SSH configuration of the operator and the system-wide one; with the isolated profile it includes neither.
+2. `SendEnv` cannot be cleared from the command line (F-488), so the client is started with a minimal environment, from which nothing else can be sent (F-489): `PATH`, `HOME`, `USER`, `LOGNAME`, `SSH_AUTH_SOCK` and `TERM`, and no locale variable.
+3. Host-key records: a direct connection keeps the ordinary lookup by host name and port. A connection through jump servers sets `HostKeyAlias` to a route identifier formed from the jump chain and the host and port, written with lower-case letters, digits, `.`, `-` and `_` only; the key is then looked up and stored under the alias in place of host name and port (F-707, F-708, F-710), so that one address behind two routes has two records. A jump server is checked by its own `ssh` process, which takes its options from the generated file and not from the command line (F-715, F-716). The enforced options in full, `ForwardAgent=no` among them, the generated file and the host-key records are owned by `docs/spec/02-servers-and-ssh.md`.
+4. One multiplexed connection per server. Every remote command is a session under the login shell (F-040); at most 8 of the 10 sessions allowed by default (F-041) are used.
+
+| Session | Remote command | Use |
+|---|---|---|
+| Lock session | `bash` with one constant script; parameters on standard input | Holds one kernel lock ([locking.md](locking.md), section 3) |
+| Engine stream | The constant command `env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH -u DOCKER_CONFIG -u DOCKER_API_VERSION docker --host unix:///var/run/docker.sock system dial-stdio` (F-105, F-102, F-106, F-107) | Engine API requests; a streamed request takes over its connection (F-111) |
+| Fixed script | `bash` with a constant text; every value on standard input | Every change of a file in the state directory |
+
+5. Before the first changing request, `starshift` compares the `ID` of `GET /info` (F-112) with `engine_id` in `VERSION` and requires Docker Engine 29.8.2 or later.
+6. A deployment without a registry uses one reverse forwarding, from the loopback address of the server to the registry on the operator machine. It is the only forwarding `starshift` ever creates. The connection is opened with `ClearAllForwardings=yes`. The forwarding is added by a control command that reads no configuration file (F-007) and so requests this forwarding and no other (F-003), which the master accepts whatever its own options say (F-004): `ssh -F none -S <control path> -O forward -R 127.0.0.1:<port>:127.0.0.1:<port> <host>` (F-507). The explicit address binds the loopback address only, unless the SSH server sets `GatewayPorts yes`, which binds the wildcard address whatever the client asked for (F-503). The local registry therefore serves no image data through a forwarding before the listener address on the server has been verified to be loopback. If the listener has any other address, the forwarding is cancelled at once and the deployment is refused (exit class 4); the sequence is owned by `docs/spec/03-build-and-images.md`. A forwarding is removed with `-O cancel` (F-507).
+7. Every request has a deadline. What the daemon does when the client is gone:
+
+| Request | Daemon | Consequence |
+|---|---|---|
+| Create, start | Indeterminate (F-514, F-513) | The container may exist or run: a leftover (section 4.2) |
+| Kill, policy update, remove | Run to completion (F-511, F-519, F-515) | Sent only where a late completion is wanted |
+| Network disconnect | Runs to completion (F-519) | Only for the ingress container, under the server-wide lock and the activation marker ([ingress.md](ingress.md), section 7.5) |
+| Exec start | The process keeps running (F-516) | Only for processes without lasting effect, and for `caddy reload` ([ingress.md](ingress.md), section 3) |
+| Network connect | Indeterminate (F-518) | Only for the ingress container, then inspected |
+| Wait, pull | Cancelled (F-512, F-517) | Repeated |
+| Stop, restart | Run to completion (F-095, F-510) | Never sent |
+
+## 3. The state directory
+
+### 3.1 Layout
+
+```
+/var/lib/starshift/
+  VERSION                               format and engine identity              3.3
+  freeze, server.holder, server.evict   server-wide lock                        locking.md 4, 7, 8
+  audit.jsonl, audit.jsonl.1            audit log                               3.3
+  locks/                                never removed, never replaced           locking.md 2
+    server.lock, server.step.lock, audit.lock
+    <project>/<environment>/lock, step.lock
+  ingress/                                                                      ingress.md 2
+    live.caddy, activation.json
+    gen/<n>/Caddyfile, settings.json
+    gen/<n>/sites/<project>-<environment>.caddy, .json
+  projects/<project>/<environment>/
+    holder, evict, freeze               lock of the project and environment     locking.md 4, 7, 8
+    releases/<seq>-<release>.json       release records                         3.3
+    services/<service>.json             service record, application service     3.3
+    stateful/<service>.json             record of a stateful service            3.3
+    stateful/<service>.hooks.json       gate of the pre_update entries          3.3
+    hooks/<release>.json                gate of the pre-switch entries          3.3
+    logs/<time>-<service>-<id>.log      kept log tails                          3.3
+```
+
+A server stores nothing else outside Docker. There is no record of steps.
+
+### 3.2 Durable change
+
+Every file except lock files, the audit log and the kept log tail of a run's own task container is changed by a fixed script, after the check of [locking.md](locking.md), section 5:
+
+1. Write a temporary file in the same directory and `sync` it (F-398, F-399).
+2. Rename it over the final name, always a regular file; the rename replaces atomically (F-408).
+3. `sync` the directory, which makes the entry durable (F-396, F-400).
+
+A new directory is followed by a flush of its parent (F-396) before anything refers to it. A deletion is `rm` and a flush of the directory (F-698). The state directory is on a local file system (F-404). A change that was renamed into place but not flushed is flushed by the next holder of the lock before it observes ([locking.md](locking.md), section 3).
+
+### 3.3 Formats
+
+Every JSON file carries `format`; unknown fields are ignored; a higher `format` than the binary supports refuses every changing command. No file holds a secret value.
+
+**`VERSION`**, written last by `server setup`: `{"format": 1, "min_tool": "1.0", "engine_id": "..."}`
+
+**Release record:** the complete rendered definition of a release on one server. Source of every creation; never the statement of what runs.
+
+```json
+{"format": 1, "release": "20261229-143015-3f9a1c2b", "seq": 7, "kind": "deploy", "status": "pending",
+ "reason": null, "manifest_hash": "...", "version": "...", "previous": "20261220-101500-9b8c7d6e", "scope": "all",
+ "services": {"web": {"image": "...@sha256:...", "platform": "linux/amd64", "definition_hash": "1:...",
+   "definition": {}, "files": [], "assets": null, "routes": [], "mode": "start-first", "recreate": false, "result": null}},
+ "stateful": {"db": {"action": "none", "result": null}},
+ "operation": "...", "operator": "ana@laptop", "tool_version": "1.0.0", "created": "...", "finished": null, "error": null}
+```
+
+1. `status` is `pending` from before the first change on the server, then `succeeded`, or `failed` with `reason` `error`, `aborted`, `superseded` or `not_started`. A final record never changes. The newest `succeeded` record is the current release of the server.
+2. `definition` suffices to create the container without the configuration; it names each secret. `result`, the outcome of a service, is `done`, `failed`, `not_started` or `stopped`, and no other value.
+3. A run whose manifest equals that of the newest record, when that is `pending` or `failed`, continues the release under the same identifier. The manifest inputs are owned by `docs/spec/04-deployment-and-releases.md`; the ordered `pre-switch` declarations are part of them, so the list of `pre-switch` entries of a release is fixed. `recreate` records the `--recreate` intent for a service; a run that continues the release keeps it, and it applies until the `result` of the service is `done`.
+4. Retention never deletes a record that is `pending`, or that a service record or the label `dev.starshift.release` of a container names.
+5. A record is a complete snapshot of the server whatever its `scope`: for a service outside a limited scope it holds the definition of the container that keeps running.
+
+**Service record**, one per application service, written before its first container is created:
+
+```json
+{"format": 1, "service": "worker", "wanted": "running", "release": "20261229-143015-3f9a1c2b",
+ "container": {"id": "...", "name": "shop-production-worker-20261229-143015-3f9a1c2b-k7q2"},
+ "replacing": false, "operation": "...", "time": "..."}
+```
+
+1. `wanted` is `running`, `stopped` or `removed`. Only `service start` writes `running` over `stopped`.
+2. `release` applies while the service has no current container; otherwise the label `dev.starshift.release` of that container does.
+3. `container` and `replacing`: section 4.2; ignored while the live generation has an entry for the service.
+
+**Record of a stateful service.** `current` is the authorised definition; `previous` has the same form and is the last definition that an update replaced after a container of it had become ready; `earlier` is `null`, or while an update is open the `previous` that it displaced; `returning` is `null`, or the definition hash that an open `service update --previous` returns to; `updating` is `true` from the point of no return of an update (section 5.5, step 6) until a container of its target is made current, and `false` otherwise; the other fields follow the service record. An update is open while `updating` is `true` and the service has no current container, whether or not `previous` holds a definition. A first creation never sets `updating`, so a failed first creation is not an open update.
+
+```json
+{"format": 1, "service": "db", "wanted": "running",
+ "current": {"image": "postgres@sha256:...", "platform": "linux/amd64", "definition_hash": "1:...",
+             "definition": {}, "files": [], "routes": [], "operation": "...", "operator": "...", "time": "..."},
+ "previous": null, "earlier": null, "returning": null, "updating": false,
+ "container": {"id": "...", "name": "shop-production-db"}, "replacing": false}
+```
+
+**Gate**, per release for the `pre-switch` entries and per stateful service for the `pre_update` entries of its open update (section 7.3). `subject` is the release or the definition hash and image digest of the update target. `state` is `started`, `completed`, `failed` or `skipped`; an entry that never started and was not skipped is not listed. An entry is identified by `name`: the name of its declaration or, for a declaration without one, its position in the declared list, written as `docs/spec/13-hooks.md` states. In a `pre-switch` gate the position is counted in the fixed list of the release (release record, item 3), so it names the same declaration in every run of that release.
+
+```json
+{"format": 1, "subject": "20261229-143015-3f9a1c2b", "servers": ["web1", "web2"], "entries": [
+  {"name": "migrate", "where": "web1", "run": "7c1d...", "state": "completed", "operation": "...", "time": "..."}]}
+```
+
+**Kept log tail:** plain text, the last 200 lines of a container log as written, with the timestamps of the Engine; durable before the container is removed. The file is stored as read. The failure output of a run shows the tail with the secrets known to that run redacted; `logs <service> --kept` prints the newest of a service as stored, and `status` lists the files. At most 20 are kept per project and environment, the newest. A run writes the kept tail of its own task container without the lock.
+
+**Audit log:** one JSON object per line, appended under `locks/audit.lock`; no secret value, command text or output. Fields: `time`, `event` (`start` or `end`), `operation`, `kind`, `project`, `environment`, `release`, `servers`, `services`, `account`, `operator`, `tool_version`, `outcome`, `exit_class`, `duration_ms`, and where they apply `error`, `task`, `run`, `exit_status`, `skipped_hooks` and `volumes`. `run` and `exec` write entries as every other command does. The outcome of a server is `succeeded`, `unchanged`, `failed`, `partial`, `not_started` or `unknown`.
+
+### 3.4 Unreadable files
+
+A file that cannot be parsed is never repaired silently.
+
+| File | Effect | Repair |
+|---|---|---|
+| `VERSION`, also missing or with another `engine_id` | Every changing command is refused | `server setup`, after a confirmation |
+| Release record | Not counted. If newer than the newest `succeeded` record: current release `unknown`; `rollback` without a named release is refused | A new `deploy`; `prune` deletes the file after a confirmation |
+| Service record, also missing while containers of the service exist | `record missing`: the containers are not cleared; a run that handles the service is refused | `deploy`, `rollback` or `recover`, after a confirmation that names the interruption: the record is written new with the mark; a service without a route then continues as section 5.7, row 3 |
+| Record of a stateful service, also missing while its container exists | No command creates, replaces or removes the container | `service update <service>`, after a confirmation, writes `current` from the configuration and proceeds as above; `previous` is lost |
+| Gate | Every entry counts as `started` with unknown outcome | `recover --hooks completed` or `--hooks rerun` |
+| Lock files, files below `ingress/` | [locking.md](locking.md), section 9; [ingress.md](ingress.md), section 10 | The same sections |
+| Log tail, audit line | Skipped when shown | None needed |
+
+## 4. The model
+
+### 4.1 Wanted and observed state
+
+**Wanted state** of a project and environment on a server: the release to run (a release record); per service, `wanted` (running, stopped on purpose, removed); per stateful service, its authorised definition.
+
+**Observed state:** the containers with the labels of the project and environment, in any state; per service the current container; the live ingress generation; the state files. Labels are fixed for the life of a container (F-113), so they state what it is; their names are owned by `docs/spec/00-overview.md`. The stable private name under which other services reach a service is owned by `docs/spec/11-networking.md`.
+
+### 4.2 The current container
+
+Defined once:
+
+1. If the site record of the live ingress generation has an entry for the service: the container that the entry names as `upstream`, or none ([ingress.md](ingress.md), section 2).
+2. Otherwise: the container named in `container` of its record, or none.
+
+A named container that no longer exists counts as none. The current container need not run: the kept container of a service that is stopped on purpose stays current (section 5.6). A **leftover** is a container of a service that is neither its current container nor the successor that the present step created: nothing is known about requests still pending for it, and it is never used. The **mark** `replacing` ("being replaced, no current container") is a field beside `upstream` or `container`, `true` only when that is `null`; setting it is one durable write.
+
+### 4.3 Rules for every request
+
+**R1. By identifier.** A request that starts, signals, updates or removes a container names it by an identifier that a create answer or a listing of the same run returned.
+
+**R2. Clear** a service: for every leftover with the labels of the project, environment and service and without the label `dev.starshift.run`:
+
+1. If it runs: send it the stop signal of its configuration and wait for its exit, at most for its stop timeout (R4, steps 3 and 4). Nothing is relied on from this step; a leftover that does not run goes to step 2 at once.
+2. Store the last 200 lines of its log, readable for a stopped container with the drivers `json-file` and `local` (F-673). A refusal (F-674, F-675) does not delay the removal.
+3. Remove it with `force=true` and `v=true`. This is the barrier. One request kills and removes; 204 means the container is gone (F-658). Every process in it ends, also one started by exec (F-665, F-701), and a start that arrives later fails (F-534). `v=true` removes only the anonymous volumes of the container (F-654). 404 counts as removed (F-656); "already in progress" is repeated (F-657).
+
+A removal that is not confirmed after three attempts fails the service; nothing is created for it.
+
+**R3. Create** a container:
+
+1. Name: `<project>-<environment>-<service>-<release>-<suffix>` for an application service, where `<suffix>` is four characters, lower-case letters and digits, new for every creation; `<project>-<environment>-<service>` for a stateful service. Containers are found by their labels, never by parsing a name. A container name has no maximum length (F-718), but a DNS label is limited to 63 characters, so a longer name cannot be resolved (F-728), so the ingress never addresses a container by its name. Every container that has a route gets an **upstream alias** on the ingress network of its project and environment, set at creation (F-186) and registered as a DNS name (F-727), unique per container and at most 63 characters: `<service>-<release>-<suffix>` for an application container, `<service>-<suffix>` for a stateful one. Routes use the upstream alias, so every upstream name belongs to one container only. Other containers reach a service by its service name, which is also set as its host name, because the default host name is the short identifier (F-721); names and aliases are owned by `docs/spec/11-networking.md`.
+2. Create it with its restart policy, stop signal, stop timeout, labels and all its networks (F-175). A name in use answers 409 (F-116): a leftover of the service is cleared and the creation repeated; any other holder fails the service (`name.collision`). "No such image" (F-547) pulls the digest and repeats once; another project may have deleted the image (F-545).
+3. Check each file destination (F-076, F-077) and upload secret and provisioned files, which works before the first start (F-069). A destination through a symbolic link or into a mount fails (F-074).
+4. Start it, once, by the identifier of the create answer. Host ports are bound during the start (F-552); a port in use leaves the container `created` (F-558).
+5. Wait for readiness as the specification of services defines.
+
+`starshift` starts no other container; the daemon starts none that never ran (F-085). If a step fails or stays unanswered, the container is cleared and the service has failed.
+
+**R4. Retire** a container that is no longer current:
+
+1. With a route: drain ([ingress.md](ingress.md), section 8).
+2. Set the restart policy to `no` (F-086, F-087); it applies to the live restart manager (F-536), and the daemon then never starts the container (F-535).
+3. Kill with `Config.StopSignal`, or `SIGTERM` when empty (F-521). This cancels the restart manager (F-522, F-523), also in the state `restarting` (F-671); 409 means not running (F-672).
+4. Wait for the exit, at most for the stop timeout (F-512, F-530).
+5. Remove as in R2, step 3, whatever steps 2 to 4 answered.
+
+No container is renamed.
+
+## 5. Procedures
+
+Each runs under the lock, for one service on one server. The current container changes in "make current", which promotes a successor, and, in a stop-first replacement, also at the point of no return, which sets the mark; a removal, and the taking out of a kept container (5.6), set it to none. Each of these changes is one durable write, complete before the next step.
+
+### 5.1 Start-first, service with a route
+
+Start-first is what the configuration calls `overlap`, the default value of the key `replacement`; the other value is `stop-first` (section 5.3).
+
+1. **Observe:** list the containers; read the records; under the server-wide lock, settle the ingress and read the site record of the live generation ([ingress.md](ingress.md), section 4.1).
+2. **Clear** the service (R2).
+3. **Compare.** If `wanted` is `running` and the current container runs with the wanted definition hash and image digest, nothing more is done. With `--recreate`, or with `recreate` in the record of a continued release, a selected application service counts as different even then, so that a new container is created; this is how changed secret values are applied. If `wanted` is `stopped` or `removed`, section 5.6 applies and nothing is created.
+4. **Create** the new container (R3), after the ingress container was attached to the ingress network of the project ([ingress.md](ingress.md), section 7.5). On failure the current container is untouched (exit class 1).
+5. **Make current:** an activation whose entry names the new container as `upstream`. The current container changes when `live.caddy` is replaced. A rejected activation is a failure of step 4.
+6. **Retire** the former current container (R4); write the release into the service record. A removal that is not confirmed here does not fail the service (section 7.2, rule 3): it is reported separately (exit class 6).
+
+### 5.2 Start-first, service without a route
+
+As section 5.1 without the ingress and the drain. Step 5: the service record is written with `container` naming the new container. Both containers run from step 4 to step 6.
+
+A replacement that adds a route makes the new container current by the activation that adds the entry; the service record is written afterwards and no longer counts. A replacement that removes a route writes the service record with the new container first, which does not count while the entry exists; the activation that drops the entry is then the point at which the current container changes.
+
+### 5.3 Stop-first
+
+For an application service that publishes a fixed port, has a writable volume that only one container may use, or declares stop-first.
+
+1. Observe, clear and compare as in section 5.1.
+2. **Check:** list the containers of any project that mount the same volume, or an overlapping bind source, for writing; the daemon excludes none (F-539). One that is not the current container refuses the service.
+3. **Point of no return:** the mark is written. Without a route: the service record with `container` `null`, `replacing` `true` and the wanted release. With a route: an activation whose entry has `upstream` `null` and `replacing` `true`; its routes answer 503. A rejected activation ends the procedure with nothing changed.
+4. **Retire** the old container (R4).
+5. **Create** the new container (R3). If it fails and the release of the old container differs from the wanted one, create a container of that release in the same way; the service has failed (exit class 1 once that container serves).
+6. **Make current** the container that became ready: the service record with `container`, or an activation with `upstream`; `replacing` is `false` in the same write.
+
+If a removal is not confirmed or no container becomes ready, the mark stays and the service has no container (exit class 5).
+
+### 5.4 Stateful service: creation
+
+Runs when the service is wanted running and has no current container: always in `service start`; in `deploy`, `rollback` and `recover` only when the service has no record, or its record has `updating` `false`: a first creation, also one that failed before, or a container that was lost. With `updating` `true`, an update was interrupted or has failed, whether or not the record has a `previous` (section 3.3): these three commands leave the service as it is, report it with its state, and name `starshift service update <service>`, which continues, and `starshift service update <service> --previous`, which returns. They never replace a container that exists, whatever its state.
+
+1. Observe and clear.
+2. **Check**, in every case, also for `service restart` and for a service that is stopped on purpose: the service is refused if the image that is about to become its image declares a volume path that no declared volume or bind mount covers, because that path would get an anonymous volume (F-128); and the check of section 5.3, step 2, for another writer runs. Without a record in addition: the second-instance check ([locking.md](locking.md), section 6); managed volumes are created where missing, and their labels checked, because creation under an existing name returns the existing volume (F-667). With a record: every volume and bind source that it names must exist; otherwise the service is refused and the missing one is named. A managed volume that the target of an update attaches for the first time is created. A volume that has a needed name but not the labels is `name.collision`.
+3. Without a record: write it from the configuration, with `container` `null` and `replacing` `true`. If the live generation still names an upstream for the service, an activation sets the mark first, so that its routes answer 503.
+4. Create from `current` (R3). On failure the mark stays.
+5. Make current as in section 5.3, step 6. In `service start`, an open update is closed as in section 5.5, step 9.
+
+`service restart`, and `service start` when the container exists and does not run, apply section 5.3, steps 3 to 6, with `current` as the only definition; the record and the volumes stay as they are.
+
+### 5.5 Stateful service: update
+
+Runs only in `service update` and `deploy --update-stateful`. The target is the definition of the configuration, or `previous` with `--previous`. `--previous` first writes `returning` with the definition hash of `previous`, but only when `returning` is `null`; a value that is already recorded is used and not rewritten. While `returning` is set, `--previous` targets the definition with that hash, whether it is still in `previous` or already in `current`, so a repeated command continues towards the same target.
+
+1. Observe and clear. A trial container of an earlier run is a leftover.
+2. **Compare** `current` and the current container with the target. Nothing differs and no mark is set: `up to date`, and a set `returning` or `updating` is cleared. Only the routes differ: one activation, then the record. `wanted` is `stopped`: after the check of step 3, the record is written with the target as `current`, and `previous` by the rule of step 6, and the kept container is removed as section 5.6 states; nothing is created.
+3. **Check** as in section 5.4, step 2, against the target. Pull the image; resolve the secrets.
+4. **Trial:** steps 1 to 3 of R3 under the name `<container name>.next`, from the target without its volume and bind mounts, so that the trial cannot write to storage (F-126 does not say when an empty volume is filled). It is never started and is removed with force. No service name contains a dot, so no other service has this name.
+5. **`pre_update` entries** by the gate (section 7.3), only while the current container runs. A failure in steps 3 to 5 ends the update with no container and no definition changed.
+6. **Point of no return:** the record is written with `updating` `true`. If `current` is not yet the target, the same write sets the target as `current`; if it already is, `current` and `previous` are kept. The former `current` becomes `previous` only if the current container, or the kept container of a stopped service, was created from it, that is, only if a container of it became ready. A target that never became ready is dropped, and `previous` is kept. When `previous` is replaced, its former value is kept in `earlier` until step 9. A return to `previous` from a `current` that never became ready sets `previous` to `earlier` again: afterwards `current` is the definition that runs again and `previous` is what it was before the failed attempt. Without a route the mark is set in the same write, with a route by the activation that follows.
+7. Retire the old container (R4).
+8. Create from the target (R3). No other definition is tried, because the new version may have changed the data. On failure the mark stays, routes answer 503, and the message names `service start`, `service update` and `service update --previous`.
+9. Make current; `updating` becomes `false`, and `returning` and `earlier` become `null`, in that write, or with a route in a write after the activation. The gate file is deleted.
+
+No previous container is kept.
+
+### 5.6 Stopping and removing a service
+
+**Stop** (`service stop`), for an application service and a stateful service alike. The container is stopped and kept, so that its log stays readable; it stays the current container and is therefore no leftover.
+
+1. Observe and clear.
+2. Write the record with `wanted` `stopped`; `container` is unchanged.
+3. With a route: an activation that sets `stopped` in the entry, so that its routes answer 503; `upstream` still names the container ([ingress.md](ingress.md), section 9). Then drain.
+4. Stop the container: steps 2 to 4 of R4; if it still runs, kill it with `SIGKILL`, for which the daemon waits up to 10 s (F-511). It is not removed. With the restart policy `no` the daemon never starts it (F-535).
+
+A run that finds the current container of a stopped service running, after an interrupted stop, repeats steps 3 and 4. No procedure starts the kept container or creates a container while `wanted` is `stopped`.
+
+The kept container is removed when it ceases to be current:
+
+| By | How |
+|---|---|
+| `service start` | The procedure of the service, with the kept container as the former or old container: it is removed with force and a new container is created. With a route, the activation that makes the new container current sets `stopped` to `false`. |
+| A deployment or rollback whose definition for the service differs from that of the kept container, and `service update` | The container is taken out by one durable write (the record with `container` `null`, or an activation with `upstream` `null`) and then removed (R4, step 5). The record gets the new release, the entry the new routes; nothing is created. With an unchanged definition the container is kept. |
+| Removal of the service | The steps below |
+
+**Removal:**
+
+1. Observe and clear.
+2. Write the record with `wanted` `removed`; without a route with `container` `null` in the same write.
+3. With a route: an activation that drops the entry.
+4. Retire the former current container (R4).
+5. Delete the record.
+
+### 5.7 What the next run finds after an interruption
+
+A run that dies leaves no note. The next run that handles the service starts at step 1.
+
+| The run died | Left on the server | The next run |
+|---|---|---|
+| Before the current container changed (start-first: steps 1 to 5; otherwise before the point of no return) | The current container, untouched and serving. Perhaps a new or trial container, created or running. Perhaps an activation with unknown outcome. | Settles the activation ([ingress.md](ingress.md), section 5); clears the leftover; proceeds as a first run |
+| After the current container changed | The new container, current and serving. The former one, running, stopping or gone. | Clears the former container: stop signal and stop timeout, but no drain; finds nothing else to do |
+| After the point of no return, before a container was made current | No current container; the mark. The old container, running, stopping or gone. Perhaps a new container that may have run. | Clears every container of the service; skips the comparison because of the mark; creates the wanted container and makes it current. An open update of a stateful service is continued only by `service update` and `service start` (section 5.4). |
+
+No other case exists, because the current container changes by one durable write.
+
+## 6. Commands
+
+"The lock" is taken on every targeted server before the first change. A project operation takes the server-wide lock only for an activation and, in `remove`, for the detachment and network removal of [ingress.md](ingress.md), section 7.5.
+
+| Command | Wanted state it sets | Lock | Besides the procedures |
+|---|---|---|---|
+| `deploy` | Every service of the new release at that release; services that the release no longer has: `removed` | The lock | Section 7. Stateful services: creation; update only with `--update-stateful`. |
+| `rollback` | As `deploy`, with the definition that the release's `succeeded` record of scope `all` holds. A release that only ever ran for selected services is refused without `--services` (exit class 4); `recover --abort` is the one exception (section 8). | The lock | Section 7, without build and `pre-switch` entries |
+| `recover` | `--resume`: the `pending` release, by the run that the `kind` of its record names. `--abort`: the current release, as the complete snapshot of its newest `succeeded` record holds it. No option: none. | The lock on servers with something interrupted; none without an option | Section 8 |
+| `service start` | `wanted` `running` | The lock | Resolves the secrets; creates a new container from the release of the record by the procedure of the service, which removes the kept container (5.6) |
+| `service stop` | `wanted` `stopped` | The lock | Section 5.6: the container is stopped and kept |
+| `service restart` | Unchanged; refused for a stopped service | The lock | The procedure of the service without the comparison; resolves the secrets |
+| `service update` | `current` of the record | The lock; for a first creation on every server of the inventory | Section 5.5 |
+| `run` | None | The lock while the container is created and started | Section 9.1 |
+| `exec` | None | None; a freeze does not apply | One exec in the current container; the process can outlive the command (F-516). Nothing in the state directory changes but the audit log; what a person changes through it is drift (limit 7). |
+| `server exec`, `server shell` | None | None; a freeze does not apply | A command or a shell of the account on the server, with two audit entries. Nothing else in the state directory changes; what a person changes through them is a change made outside `starshift`: drift (limit 7). |
+| `maintenance on`, `off` | `maintenance` of the entries | The lock; server-wide lock | One activation ([ingress.md](ingress.md), section 9) |
+| `ingress setup`, `upgrade`, `remove` | The ingress container and its settings | Server-wide lock for the whole work on a server | [ingress.md](ingress.md), section 7 |
+| `ingress setup --certificates` | Delivered files of the project | The lock; server-wide lock | One activation |
+| `remove` | Every service in scope: `removed` | The lock; server-wide lock for the activation and the detachment | Section 9.2 |
+| `prune` | None | The lock | Section 9.3 |
+| `volume remove` | None | The lock | Section 9.4 |
+| `volume remove --ingress` | None | Server-wide lock | Deletes the volumes of a removed ingress by name. Refused (exit class 4) while the ingress container exists, while another container uses the volume, and for a volume without the label of the ingress. |
+| `server setup` | None | None: the state directory may not exist | Section 9.5 |
+| `lock freeze`, `unfreeze` | None | The lock, or the server-wide lock | One durable file ([locking.md](locking.md), section 7) |
+| `lock evict` | None | None | [locking.md](locking.md), section 8 |
+
+## 7. A run of `deploy` or `rollback`
+
+### 7.1 Phases
+
+The phases are those of the overview. What the engine does in them:
+
+1. **validate to publish:** no server is contacted; services are ordered by their dependencies, and a cycle is a configuration error.
+2. **lock, preflight:** observation; gates (7.3); plan; images pulled by digest; secrets resolved; `pre-deploy` entries. No server has changed.
+3. **prepare:** networks created where missing (an existing name answers 409, F-677); the ingress created where the release has routes and the server has none; stateful services (5.4, 5.5); assets.
+4. **rollout:** `pre-switch` entries by the gate, before the first container of an application service of the new release is started on any server; missing stateful services were created before that, in the prepare phase. Per batch: `pre-batch` entries; on the servers of the batch at the same time, the services of each in dependency order, each by its procedure; the release record closed; `post-batch` entries; batch pause (7.2, rule 1).
+5. **finalise:** retention of release records, images, assets, log tails and task containers; locks released; `post-deploy` or `on-failure`, then `finally` entries.
+
+### 7.2 Rules
+
+1. Servers are taken in inventory order. `deploy.batch_size` (an integer or a percentage, default `100%`) is the number of servers rolled out at the same time: consecutive servers form a batch, and the servers of one batch are processed at the same time, each by its own independent procedure. `deploy.batch_pause` is the pause between batches. The `pre-batch` and `post-batch` entries frame each batch. On one server the services are processed one after another, or at the same time with `deploy.parallel_services: true`; dependencies between services are respected in both cases.
+2. The `pending` release record is written on a server before the first change there. A `pending` record of another release is first closed as `failed`, reason `superseded`.
+3. When a service fails on a server, no further service is handled there and its record is closed as `failed`. Servers of the same batch run to their end. No later batch starts. Services already made current are not reverted. A server whose selected services all reached the wanted serving state is closed as `succeeded`. A retirement that fails or is not confirmed after a service reached that state does not fail the service: its `result` is `done`, the container is a leftover that the next run clears first, and the failed retirement is reported separately (exit class 6 by the precedence table of `docs/spec/15-cli-and-output.md`).
+4. On the first interrupt or termination signal no further service or batch begins. In the service in hand, a container that is not yet current is cleared; a service past step 5, or past its point of no return, is completed. On a second signal the process exits.
+5. When retention or `remove` deletes a release record, each digest that no kept record on the server names is deleted by its digest reference, without force. The daemon refuses while a container uses the last reference (F-542) and removes only the reference while others exist (F-541). These entries cover the containerd image store; where the daemon does not report it (F-580), no image is deleted.
+6. A stateful service that the run leaves as it is (section 5.4) does not fail the run. Services that need it are held back by their dependency check and reported; the other services proceed.
+
+### 7.3 The gate of hook entries
+
+The `pre-switch` gate is stored on every targeted server; the `pre_update` gate on the server of the service.
+
+1. Before an entry starts it is written as `started`, for an entry with `in: release` with the run identifier of its container, durably on every server of the gate.
+2. When it ended it is written as `completed` (status 0) or `failed`. An entry runs only after the one before it is `completed`.
+3. A run reads the gates of its targeted servers before it changes anything and matches each declared entry with the gate entry of the same identification (section 3.3). An entry `completed` on any of them is never run a second time; the state is copied to the others. An entry that is `failed`, `skipped` or not listed runs.
+4. An entry `started` on a server and `completed` on none is settled by observation:
+
+| Container of the entry | Outcome |
+|---|---|
+| Has exited | Its exit status, readable until removal (F-121) |
+| Runs | Waited for: its exit status, or at the timeout of the entry cleared and `failed` |
+| In the state `created` | Cleared. Unknown: a pending start may have run it before the removal (F-533). |
+| Does not exist, or the entry ran on the operator machine | Unknown |
+
+5. An entry with unknown outcome is never run automatically. `deploy`, `rollback`, `service update` and `remove` are refused (exit class 4) and name `recover --hooks`. `recover --hooks completed` writes such entries as `completed`, `--hooks rerun` as `failed`.
+6. An entry skipped with `--skip-hook` is written to the gate with the state `skipped`. It does not count as completed; the entries after it run in that run, and a later run without the option runs it. A `pre-switch` gate is deleted with the last release record of its release, unless an entry is `started`.
+
+## 8. Interrupted runs and `recover`
+
+A `pending` release record on a server without a lock holder shows an interrupted run. `status` reports it, with every leftover, mark and entry with unknown outcome. Running the same command again completes the run; `rollback` converges to the previous release in the same way. No command waits for a time to pass.
+
+`recover` has no logic of its own. Without an option it only reports.
+
+| Found on a server | `--resume` | `--abort` |
+|---|---|---|
+| `pending` release record | The run that the `kind` of the record names, for that release and from that record. `deploy`: the run of a deployment with its hook points; the gate decides which `pre-switch` entries still run. `rollback`: the run of a rollback with its hook points and without `pre-switch` entries; an interrupted rollback stays a rollback. | The run of `rollback` to the current release. It restores the complete snapshot of the newest `succeeded` record of that release, also when that record has a limited scope: the one exception to the source rule of `rollback` (section 6). The `pending` record is closed as `failed`, reason `aborted`. Without a current release, every application service of the record is removed (5.6). |
+| No `pending` record; an application service with a leftover, the mark, or wanted running without a current container | The procedure of the service towards its service record | As `--resume` |
+| A stateful service without a container | Section 5.4: created, unless an update is open; that is reported with `service update <service>` and `service update <service> --previous` and not continued | As `--resume` |
+| Hook entry with unknown outcome | Refused without `--hooks` | Refused without `--hooks` |
+
+Both options resolve secrets from the current configuration when they create a container. `--resume` runs the hook points of the run it continues, a deployment or a rollback as the `kind` of the `pending` record states, `--abort` those of a rollback; without either, `recover` runs none. Which command runs which hook point is owned by `docs/spec/13-hooks.md`: `on-failure` and `finally` run for every command that starts an operation, and `run` and `exec` run no hook point.
+
+## 9. Other commands
+
+### 9.1 `run`
+
+1. Under the lock: exited task containers beyond the 20 newest are removed without force, which the daemon refuses for one that runs (F-656). A container named `<project>-<environment>-<service>-task-<run>` is created with the labels `dev.starshift.task` and `dev.starshift.run` and the restart policy `no`, and started once. The lock is released.
+2. `starshift` waits for the exit. At the time limit, on a signal and for `run --cancel`: steps 3 and 4 of R4, then the log tail is stored and the container removed with force, without the lock, after the label `dev.starshift.run` was checked.
+3. After exit status 0 the container is removed; otherwise it is kept.
+
+An interrupted run may have run its task once; `run --status`, `--wait` and `--cancel` find the container by its label. The outcome of a task is `exited`, `timed_out`, `cancelled`, `failed_to_start` or `unknown`.
+
+### 9.2 `remove`
+
+1. The removal of section 5.6 for every service in scope, a kept container included, with one activation for all routes. Task containers of the scope are cleared.
+2. Project scope, when no record of a stateful service remains: the ingress container is detached under the server-wide lock and the networks are removed ([ingress.md](ingress.md), section 7.5); images that only records of this project and environment name are deleted (7.2, rule 5); the directory of the project and environment is deleted and its parent flushed.
+
+A stateful service is removed only when the command names it. A removal of the project and environment without that leaves the stateful services, their records and the directory in place, and says so. No volume is deleted. `remove` is refused while a gate of the project and environment holds an entry with unknown outcome (7.3, rule 5). An interrupted `remove` is run again and observes what is left.
+
+### 9.3 `prune`
+
+Under the lock, after its confirmation: observe and clear every service, except one that carries the mark, because a service that is being replaced is left untouched; delete exited task containers, release records beyond retention, images (7.2, rule 5) and log tails. It creates nothing and changes no route. The kept container of a stopped service is current and stays; the container of a service that was removed is a leftover and is cleared.
+
+### 9.4 `volume remove`
+
+Under the lock: the volume carries the labels of the project and environment, and no container references it. An external volume is never deleted, by this or any other command; `volume remove` refuses it. It is deleted by name, its only identifier (F-669); the daemon refuses a volume that a container references (F-539). Section 11, limit 9.
+
+### 9.5 `server setup`
+
+One fixed script; every step tests before it changes: (1) packages of Docker Engine, where the engine is missing; (2) the daemon answers `GET /info` with version 29.8.2 or later; (3) group and membership of the account; (4) the state directory with its group and mode, and `locks/`, parents flushed; (5) `VERSION`, written last and durably.
+
+Without `VERSION` every other changing command is refused and names `server setup`, which can be run again at any point. An interrupted package installation is reported with the message of the package manager and is not repaired.
+
+## 10. Invariants
+
+| No. | Invariant | Guaranteed by |
+|---|---|---|
+| 1 | Only the holder of the lock changes objects of a project and environment; only the holder of the server-wide lock changes the shared ingress. | Section 6; [locking.md](locking.md), sections 4 and 5. What a run that lost its lock had started is a leftover. |
+| 2 | A leftover (a container of a service that is neither its current container nor the successor that the present step created) is never routed to, never started, and is removed before anything else is done for that service. | R2 as step 2 of every procedure; R3 starts only its own container; routes change only in "make current". Inside one activation Caddy forwards to the successor from the reload until `live.caddy` is replaced ([ingress.md](ingress.md), section 4.2). |
+| 3 | The current container of a service that is replaced start-first receives no changing request before a ready successor is current. | R1; steps 2 to 4 of section 5.1 name only other containers; step 6 follows step 5. |
+| 4 | A route points only to a container that has passed its readiness check. | An entry gets its `upstream` only in "make current", after R3, step 5; a new generation copies every other entry; an entry with `stopped` forwards to nothing. Every upstream name belongs to one container only (R3, step 1), so a handler of an earlier generation cannot reach a successor. |
+| 5 | Every change of the current container is one durable write, and a successor is promoted at exactly one durable point per replacement. A stop-first replacement has two such writes: the mark and the promotion. | Section 4.2: the replacement of `live.caddy`, or the write of the record (3.2). |
+| 6 | A hook entry runs only if it is not recorded as completed, and an unknown outcome is settled only by the operator. | Section 7.3, rules 1, 3 and 5. |
+| 7 | The authorised definition of a stateful service changes only through an explicit update. Without one, its container is created or replaced only from the unchanged record: by a creation when none is current, and by `service start` and `service restart`. A service wanted stopped is started by nothing but `service start`. | Sections 5.4 and 5.5; `wanted` (3.3) and section 5.6. |
+| 8 | Volumes that `starshift` manages are deleted only by `volume remove`; external volumes are never deleted. An anonymous volume belongs to its container. A stateful service is refused when its image declares a volume path that no declared volume or bind mount covers; for an application service this is a warning in the plan. | The volume removal request appears only in 9.4. R2 removes anonymous volumes only (F-654). Section 5.4, step 2, for every image that becomes the image of a stateful service. |
+| 9 | Every state file is replaced durably, and an unreadable state file has a named repair. | Sections 3.2 and 3.4; [locking.md](locking.md), section 9; [ingress.md](ingress.md), section 10. |
+| 10 | An ingress activation with unknown outcome is followed by replacement of the ingress container before the ingress is used again. | [ingress.md](ingress.md), section 4.1, run by step 1 of every procedure. |
+
+## 11. Accepted limits
+
+No mechanism exists for these.
+
+| No. | Limit | What a user sees |
+|---|---|---|
+| 1 | After a run that died following a traffic switch, the former container is retired by the next run without the drain. | Requests still open on it get the stop timeout to finish. `status` shows the leftover until then. |
+| 2 | A request that the proxy accepted before a switch and has not yet passed to an upstream can fail: the drain counts only requests on their way to an upstream (F-631, F-628), and such a request keeps its old upstream (F-627). A reload closes the proxied WebSocket connections on the server (F-310). | A rare 502 during a replacement. WebSocket connections through the ingress of the server, of any project, are closed after a reload; clients reconnect. |
+| 3 | After an activation with unknown outcome the ingress container is replaced. | Requests to all projects on that server are refused for the seconds this takes; open requests are cut. |
+| 4 | The hook gate is recorded on the servers a run targets; a later run that targets only other servers does not see a completion recorded elsewhere. | The plan of a run on a subset of the inventory warns that `pre-switch` entries may run a second time. |
+| 5 | A stateful service is checked for a second instance only on the servers of the current inventory. | A server that left the inventory can still run the service; nothing reports it. |
+| 6 | The design assumes that a daemon which has received a request carries it out or rejects it without unbounded delay, and that forced removal ends what was pending for a container. It claims no more. | Nothing, while the assumption holds |
+| 7 | Containers started or changed outside `starshift` are reported as drift and are not protected against. | A finding in `status` |
+| 8 | A new container that a run started before it died keeps running until the next run clears it. | A service without a route has two instances for that time. `status` shows the leftover. |
+| 9 | The deletion request of an interrupted `volume remove` can be carried out late. A volume created under the same name meanwhile, and referenced by no container at that moment, is deleted with its data. | Such a `volume remove` ends with exit class 5 and warns against using the name before the command was run again and answered. Nothing enforces it. |
+| 10 | An acknowledgement of Docker is not durable across a power failure. A container removed just before one can exist afterwards and run until the next run clears it; for a stop-first or stateful service that means two instances. A container that was created or started just before one, and is current, can be missing or down afterwards. | After the restart of the server `status` shows a leftover, or a service as `down` or `no container`; the routes of such a service fail until a run creates its container. |
+| 11 | The check of section 5.3, step 2, is made under the lock of one project. | Two projects that declare the same external volume and are deployed at the same moment are not excluded from each other. |
+
+## 12. What the specification must state
+
+1. The state directory holds no journal (section 3.1). No per-server steps `prepare`, `task`, `switch` and `retire` exist.
+2. Names: the form of R3, step 1, for the container of an application service, without a length limit; the upstream alias per container, at most 63 characters, by which alone the ingress addresses a container; containers are found by label, never by parsing names; the trial container of a stateful update is `<container name>.next`. `<service>-next`, `<service>-previous` and `starshift-ingress-previous` are not used.
+3. `starshift` starts no container twice. `service start` and `service restart` create a new container and resolve secrets then. `service restart` interrupts only a stop-first or stateful service, loses the log of the former container and is refused for a stopped service. `service stop` stops the container and keeps it: the log of a stopped service stays readable until the next `service start`, a deployment or `service update` that changes the service, or its removal. The kept container is never started.
+4. A deployment creates no container for a service stopped on purpose: action `record`, result `stopped`; it removes the kept container only when the definition of the service changes. Plan actions: `create`, `replace`, `routes`, `record`, `unchanged`, `remove`, `not_selected`.
+5. `recover`: without an option it reports, with exit class 7 when something is interrupted and 0 otherwise. Options `--resume`, `--abort`, `--hooks completed`, `--hooks rerun`, `--servers`, `--yes`, `--lock-wait` (section 8). `--resume` continues the run that the `kind` of the `pending` record names, a deployment or a rollback, with its hook points; `--abort` runs the hook points of a rollback and restores the complete snapshot of the newest `succeeded` record of the current release, also when that record has a limited scope; `--hooks` alone only settles the outcome.
+6. After an interruption, running the same command again completes it. An interrupted run refuses no command; a hook entry with unknown outcome and a missing or unreadable record do (sections 7.3, 3.4).
+7. States of `status`, owned by `docs/spec/14-operations.md`. Per service: `running`, `stopped`, `running while stopped` (the kept container of a stopped service runs), `down` (wanted running, but the current container does not run), `no container`, `being replaced`, `record missing`, `not deployed` and `unavailable`; for a stateful service also `pending change` and `update interrupted`, which follows from `updating` in the record (3.3) and not from the presence of a previous definition. Roles of a container: `current`, `successor`, `leftover`, `task`, `unaccounted`. Per server: the finding `server.interrupted_run` with the release, hook entries with unknown outcome, drift, and the ingress states of [ingress.md](ingress.md).
+8. The kept log tail (3.3) is named in the message of a failed service and can be read later with `logs <service> --kept`; at most 20 are kept per project and environment. The limits of section 11, each with what a user sees.
+9. Stateful services (5.4, 5.5): an image with an uncovered volume path is refused whenever it is about to become the image of a stateful service, by creation, update, `--previous` or restart, also for a stopped service (exit class 4, with the path); for an application service the plan warns that data in such a path is deleted with every replacement. The trial does not test the mounts. No previous container is kept; `service update <service> --previous` changes no data. A deployment does not continue an interrupted or failed update, which the record marks whether or not it holds a previous definition; a failed first creation is no such update and is created again from the record. The deployment leaves a service with an open update as it is, reports its state, and names `service update <service>` and `service update <service> --previous`; services that need it are held back, the others proceed. `service restart` replaces the container from the same record; the volumes stay. `previous` is only ever a definition whose container became ready; after a return from a failed target it is what it was before the failed attempt. A user sees this only through `service update --previous`; the field `earlier` that keeps it is not shown. An update creates a managed volume that the new definition attaches for the first time. An external volume is never deleted; `volume remove` refuses it.
+10. Hook entries (7.3): completion is recorded per entry, which is identified by its name, otherwise by its position in the list of `pre-switch` declarations of the release; that ordered list is part of the manifest inputs, so a changed list is another release; an unknown outcome refuses `deploy`, `rollback`, `service update` and `remove` with exit class 4 until `recover --hooks completed` or `--hooks rerun`.
+11. Exit classes are decided by the precedence table of `docs/spec/15-cli-and-output.md`. What the design supplies: a refusal before anything changed: 4. No service was made current and none passed its point of no return, or a failed stop-first replacement after which a container of the previous release serves again: 1. A stateful service was changed, or a service was made current, and a later step failed before every targeted server served the new release; a service left without a container; a server lost after its first change: 5. Every targeted server serves the new release and a later step failed, a retirement that is not confirmed included: 6, and the release record of such a server is `succeeded`. `status`, `recover` without an option and `ingress status` that find something interrupted: 7.
+12. Messages that must name something: a held lock, the holder; `name.collision` (the one identifier for a needed name that an object without the labels holds), the object; a refused creation, the missing volume or bind source; a failed update, the three commands of 5.5; a stop-first service without a container, `service start`, `rollback` and `recover`; a missing or unreadable file, the file and its repair; an unknown hook outcome, the entry, where it ran and both `--hooks` values.
+13. `exec` processes, and tasks whose `run` lost its connection, keep running on the server; such a task may have run once. `exec`, `server exec` and `server shell` take no lock; what a person changes through them counts as drift. `prune` deletes no image on a server without the containerd image store.
+14. Server requirements: Docker Engine 29.8.2 or later, Bash 4.0 or later, `flock`, GNU coreutils 8.24 or later (F-398), a local file system for the state directory. `server setup` is complete when `VERSION` exists.
