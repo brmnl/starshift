@@ -26,7 +26,9 @@ const (
 	LogDirectoryNotPrivate          Code = "log.directory_not_private"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
+	RetentionFailed                 Code = "retention.failed"
 	RolloutCreateFailed             Code = "rollout.create_failed"
+	RolloutHeldBack                 Code = "rollout.held_back"
 	RolloutNotReady                 Code = "rollout.not_ready"
 	RuntimeDirectory                Code = "runtime.directory"
 	SecretCommandFailed             Code = "secret.command_failed"
@@ -61,6 +63,7 @@ const (
 	SSHTimeout                      Code = "ssh.timeout"
 	SSHUnclassified                 Code = "ssh.unclassified"
 	SSHUnreachable                  Code = "ssh.unreachable"
+	StateRecordTooLarge             Code = "state.record_too_large"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
 	TimeoutInvocation               Code = "timeout.invocation"
 	TrustFile                       Code = "trust.file"
@@ -193,10 +196,22 @@ func Codes() []CodeDeclaration {
 			Next:    "Remove or rename the named object, then run the command again",
 		},
 		{
+			Code:    RetentionFailed,
+			Classes: []Class{LiveWithFailures},
+			Meaning: "Release records or kept log tails beyond the retention limits could not be read or deleted on a server. The release is live there, and its record is `succeeded`",
+			Next:    "Run `starshift prune`, or deploy again: the next deployment that succeeds deletes them",
+		},
+		{
 			Code:    RolloutCreateFailed,
 			Classes: []Class{Failed, Partial},
 			Meaning: "The new container of a service could not be created or started. The class is 5 when a stop-first replacement leaves a service without a container that was serving before",
 			Next:    "Correct the cause that the error names and deploy again",
+		},
+		{
+			Code:    RolloutHeldBack,
+			Classes: []Class{Failed, Partial},
+			Meaning: "Services were not replaced on a server, because a stateful service that they need has an update that was interrupted or has failed, which a deployment leaves as it is. The other services were handled. The class is 5 when a service of the server was made current with the release",
+			Next:    "Settle the update with `starshift service update <service>` or `starshift service update <service> --previous`, then deploy again",
 		},
 		{
 			Code:    RolloutNotReady,
@@ -401,6 +416,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "No route leads to a server, or its address family is not available on the operator machine",
 			Next:    "Check the network of the operator machine and the address of the server",
+		},
+		{
+			Code:    StateRecordTooLarge,
+			Classes: []Class{Refused},
+			Meaning: "The release record of a server would be larger than the 61440 bytes that are read of a file of the state directory. Nothing was changed",
+			Next:    "Reduce the definitions of the services that are placed on the server, or place fewer services on it",
 		},
 		{
 			Code:    StateUnsupportedFormat,

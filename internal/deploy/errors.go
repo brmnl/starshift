@@ -27,7 +27,9 @@ const (
 // what it left (docs/spec/05-state-locking-and-recovery.md, STA-012 and
 // STA-020).
 type UnknownError struct {
-	// Server and Service name the server and the service.
+	// Server and Service name the server and the service. Service is
+	// empty for a step of the run of a server that belongs to no service,
+	// such as the writing of its release record.
 	Server  string
 	Service string
 	// Step names the step that was not completed.
@@ -48,7 +50,12 @@ func (e *UnknownError) Error() string {
 	if e.Changed {
 		changed = "the server was changed before"
 	}
-	return fmt.Sprintf("the work on %s of %s stopped at the step %s, and no further change is made; %s: %v", e.Service, e.Server, e.Step, changed, e.Cause)
+	subject := e.Service + " of " + e.Server
+	if e.Service == "" {
+		// The step belongs to the run of the server, not to one service.
+		subject = e.Server
+	}
+	return fmt.Sprintf("the work on %s stopped at the step %s, and no further change is made; %s: %v", subject, e.Step, changed, e.Cause)
 }
 
 // Unwrap returns the cause.

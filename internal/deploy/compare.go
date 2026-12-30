@@ -1,0 +1,112 @@
+package deploy
+
+import (
+	"context"
+
+	"github.com/brmnl/starshift/internal/state"
+)
+
+// Comparison is what a service on a server is, compared with its wanted
+// state: what the procedure Deploy would do for it.
+type Comparison struct {
+	// Action is the action that Deploy would take, apart from the removal
+	// of leftovers: ActionUnchanged, ActionCreate, ActionReplace,
+	// ActionRecord for a service that is stopped on purpose and whose
+	// record or kept container does not fit the release, and ActionStop
+	// for a stop that was interrupted and is completed.
+	Action Action
+	// Leftovers is the number of leftovers of the service, which Deploy
+	// removes first.
+	Leftovers int
+	// Current is the current container of the service, or nil.
+	Current *state.Container
+}
+
+// Settled reports whether a deployment would change nothing for the
+// service: it is as wanted and has no leftover.
+func (c Comparison) Settled() bool {
+	return c.Action == ActionUnchanged && c.Leftovers == 0
+}
+
+// Compare observes a service and returns what Deploy would do for it. It
+// changes nothing. A command computes its plan from it, under the lock
+// (docs/spec/04-deployment-and-releases.md, REL-013), and learns from it
+// whether a server is unchanged (REL-019).
+//
+// The errors are those of the observation of Deploy: a
+// *MissingRecordError for a service that has containers and no record, an
+// *UnknownError when the server could not be observed, and the error of a
+// record that cannot be parsed.
+func (s *Server) Compare(ctx context.Context, service Service) (Comparison, error) {
+	if err := service.validate(); err != nil {
+		return Comparison{}, err
+	}
+	r, err := s.begin(service.Target, service.Definition.Release)
+	if err != nil {
+		return Comparison{}, err
+	}
+	obs, err := r.observe(ctx)
+	if err != nil {
+		return Comparison{}, err
+	}
+	c := Comparison{Leftovers: len(obs.leftovers), Current: r.out.Current}
+	definition := service.Definition
+	switch {
+	case obs.record != nil && obs.record.Wanted == state.WantedStopped:
+		// The cases of the procedure for a service that is stopped on
+		// purpose (design, section 5.6).
+		kept := obs.current
+		switch {
+		case kept == nil && obs.record.Release == definition.Release && obs.record.Container == nil:
+			c.Action = ActionUnchanged
+		case kept == nil:
+			c.Action = ActionRecord
+		case runs(kept.State):
+			c.Action = ActionStop
+		case definition.matches(*kept):
+			c.Action = ActionUnchanged
+		default:
+			c.Action = ActionRecord
+		}
+	case service.unchanged(obs):
+		c.Action = ActionUnchanged
+	case obs.current == nil:
+		c.Action = ActionCreate
+	default:
+		c.Action = ActionReplace
+	}
+	return c, nil
+}
+
+// Unchanged reports whether a run of the plan would change nothing on a
+// server (docs/spec/04-deployment-and-releases.md, REL-019): the release
+// of the plan is the current release of the server, and every selected
+// service is settled, and no record is pending. comparisons holds the
+// comparison of every selected service of the plan, by its name. Such a
+// server takes no part in the run and gets no record (REL-012).
+//
+// The conditions on routes, on stateful services and on services to
+// remove are those of the caller: this package has no procedure for them
+// yet.
+func (p Plan) Unchanged(records Records, comparisons map[string]Comparison) bool {
+	current, known := records.CurrentRelease()
+	if !known || current != p.Release.ID {
+		return false
+	}
+	// A pending record shows an interrupted run, which a run closes.
+	for _, newer := range records.Newer {
+		if newer.Status == state.StatusPending {
+			return false
+		}
+	}
+	for _, member := range p.Members {
+		if member.NotSelected {
+			continue
+		}
+		comparison, compared := comparisons[member.Service.Name]
+		if !compared || !comparison.Settled() {
+			return false
+		}
+	}
+	return true
+}

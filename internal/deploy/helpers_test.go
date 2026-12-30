@@ -95,6 +95,15 @@ type world struct {
 // anonymous volume. The plain image has no health check.
 func newWorld(tb testing.TB) *world {
 	tb.Helper()
+	w := newBareWorld(tb)
+	w.server.Files().MakeDirs(tb, w.namespace)
+	return w
+}
+
+// newBareWorld returns a server as newWorld does, without the directories
+// of the project and environment: nothing was deployed there yet.
+func newBareWorld(tb testing.TB) *world {
+	tb.Helper()
 	namespace, err := state.NewNamespace(project, environment)
 	if err != nil {
 		tb.Fatalf("NewNamespace: got %v, want no error", err)
@@ -110,7 +119,6 @@ func newWorld(tb testing.TB) *world {
 	w.server.AddImage(model.Image{Volumes: []string{"/cache"}, Process: process}, oldImage)
 	w.server.AddImage(model.Image{Volumes: []string{"/cache"}, Process: process}, newImage)
 	w.server.AddImage(model.Image{Process: model.Process{Output: []string{"plain starts"}}}, plainImage)
-	w.server.Files().MakeDirs(tb, namespace)
 	return w
 }
 
@@ -287,7 +295,9 @@ func (w *world) direct(run int) *Server {
 }
 
 // reach returns the server as a procedure reaches it: through the given
-// engine and runner, under the given hold.
+// engine and runner, under the given hold. The procedure reads the state
+// directory through the runner as well, so that each of its reads is a
+// step boundary of a scenario.
 func (w *world) reach(eng engine.Engine, runner script.Runner, hold *model.Hold, run int) *Server {
 	lock := w.namespace.Lock()
 	return &Server{
@@ -300,7 +310,7 @@ func (w *world) reach(eng engine.Engine, runner script.Runner, hold *model.Hold,
 			Operation: operationOf(run),
 			Locks:     []script.Lock{{File: lock.File, StepFile: lock.StepFile, HolderFile: lock.HolderFile}},
 		},
-		Reader:    w.server.Files(),
+		Reader:    script.Reader{Runner: runner, Root: w.server.Files().Root()},
 		Clock:     w.clock,
 		Operation: operationOf(run),
 	}
@@ -314,10 +324,16 @@ var errLockGone = errors.New("the run ended without its lock")
 // setup builds the state in a new world, and procedure runs the command
 // once.
 func scenario(setup func(w *world), procedure func(ctx context.Context, w *world, s *Server) (Outcome, error)) fault.Scenario {
+	return scenarioIn(newWorld, setup, procedure)
+}
+
+// scenarioIn returns a scenario as scenario does, in a world that the
+// given function returns.
+func scenarioIn(build func(tb testing.TB) *world, setup func(w *world), procedure func(ctx context.Context, w *world, s *Server) (Outcome, error)) fault.Scenario {
 	return fault.Scenario{
 		Setup: func(tb testing.TB) fault.Stage {
 			tb.Helper()
-			w := newWorld(tb)
+			w := build(tb)
 			setup(w)
 			var mu sync.Mutex
 			var hold *model.Hold
@@ -379,14 +395,18 @@ func survived(interruption fault.Interruption, err error) error {
 // helper as it is: every finding of the helper is an error of the test.
 //
 // Without the flag -full, only the given kinds of interruption are
-// applied; nil means every kind. With it, every kind is applied, and a
-// late request takes effect after each boundary of the second run in
-// turn. It returns the boundaries of the run without an interruption.
+// applied, at the boundaries that the scenario accepts; nil means every
+// kind. With it, every kind is applied at every boundary, and a late
+// request takes effect after each boundary of the second run in turn. It
+// returns the boundaries of the run without an interruption.
 func explore(t *testing.T, s fault.Scenario, kinds []fault.Kind) string {
 	t.Helper()
 	requireTools(t)
 	if kinds == nil || full() {
 		kinds = fault.Kinds()
+	}
+	if full() {
+		s.Only = nil
 	}
 	s.Kinds = kinds
 	s.LateEverywhere = full()
