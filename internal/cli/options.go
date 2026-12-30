@@ -316,7 +316,7 @@ func check(ln line) *exit.StructuredError {
 		if len(ln.given[opt.name]) > 0 && !cmd.accepts(opt) {
 			return &exit.StructuredError{
 				Class:    exit.Usage,
-				Code:     "usage.option_not_applicable",
+				Code:     exit.UsageOptionNotApplicable,
 				Message:  fmt.Sprintf("--%s does not apply to %s", opt.name, cmd.name),
 				Cause:    fmt.Sprintf("the command %s does not accept the global option --%s", cmd.name, opt.name),
 				Observed: nothingDone,
@@ -396,7 +396,7 @@ const nothingDone = "the command line was rejected before a configuration was lo
 func noCommand() *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Usage,
-		Code:     "usage.unknown_command",
+		Code:     exit.UsageUnknownCommand,
 		Message:  "no command was given",
 		Cause:    "the command line names no command",
 		Observed: nothingDone,
@@ -415,7 +415,7 @@ func unknownCommand(word string, commands []command) *exit.StructuredError {
 	}
 	return &exit.StructuredError{
 		Class:    exit.Usage,
-		Code:     "usage.unknown_command",
+		Code:     exit.UsageUnknownCommand,
 		Message:  message,
 		Cause:    "this version of starshift has no command of that name; commands are not abbreviated",
 		Observed: nothingDone,
@@ -440,7 +440,7 @@ func unknownOption(typed string, cmd *command) *exit.StructuredError {
 	}
 	return &exit.StructuredError{
 		Class:    exit.Usage,
-		Code:     "usage.unknown_option",
+		Code:     exit.UsageUnknownOption,
 		Message:  message,
 		Cause:    "no option of that name is accepted at this place; options are not abbreviated",
 		Observed: nothingDone,
@@ -451,7 +451,7 @@ func unknownOption(typed string, cmd *command) *exit.StructuredError {
 func invalidValue(cmd *command, message, cause string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Usage,
-		Code:     "usage.invalid_value",
+		Code:     exit.UsageInvalidValue,
 		Message:  message,
 		Cause:    cause,
 		Observed: nothingDone,
@@ -462,7 +462,7 @@ func invalidValue(cmd *command, message, cause string) *exit.StructuredError {
 func conflictingOptions(cmd *command, message, cause string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Usage,
-		Code:     "usage.conflicting_options",
+		Code:     exit.UsageConflictingOptions,
 		Message:  message,
 		Cause:    cause,
 		Observed: nothingDone,

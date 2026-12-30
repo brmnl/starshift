@@ -24,7 +24,7 @@ func codeOfScan(err *exit.StructuredError) string {
 	if err == nil {
 		return ""
 	}
-	return err.Code
+	return string(err.Code)
 }
 
 // Spec: CLI-001
@@ -267,7 +267,7 @@ func FuzzScan(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
-	codes := []string{
+	codes := []exit.Code{
 		"usage.unknown_command", "usage.unknown_option", "usage.invalid_value",
 		"usage.option_not_applicable", "usage.conflicting_options",
 	}

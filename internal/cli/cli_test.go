@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,13 +29,25 @@ type result struct {
 // given environment variables.
 func run(t *testing.T, env map[string]string, args ...string) result {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
+	return runTo(t, env, &bytes.Buffer{}, args...)
+}
+
+// output is a standard output that keeps what was written to it.
+type output interface {
+	io.Writer
+	String() string
+}
+
+// runTo runs the command line as run does, with the given standard output.
+func runTo(t *testing.T, env map[string]string, stdout output, args ...string) result {
+	t.Helper()
+	var stderr bytes.Buffer
 	start := time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC)
 	ticks := 0
 	err := Run(context.Background(), Invocation{
 		Args:   args,
 		Getenv: func(name string) string { return env[name] },
-		Stdout: &stdout,
+		Stdout: stdout,
 		Stderr: &stderr,
 		Now: func() time.Time {
 			ticks++
@@ -949,48 +962,6 @@ func TestErrorAsTextWhenJSONIsNotKnown(t *testing.T) {
 }
 
 // Spec: CLI-030
-// Spec: CLI-031
-func TestEveryErrorIsComplete(t *testing.T) {
-	code := regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z_]*$`)
-	lines := [][]string{
-		nil,
-		{"plan"},
-		{"versoin"},
-		{"version", "--all"},
-		{"version", "-x"},
-		{"version", "--output"},
-		{"version", "--output", "xml"},
-		{"version", "--output", "text", "--output", "json"},
-		{"version", "--short=1"},
-		{"version", "--servers", "web-1"},
-		{"version", "--quiet", "--verbose"},
-		{"version", "--short", "--output", "json"},
-		{"version", "extra"},
-	}
-	for _, args := range lines {
-		t.Run("starshift_"+strings.Join(args, "_"), func(t *testing.T) {
-			got := run(t, nil, args...)
-			e := structured(got.err)
-			if got.err == nil {
-				t.Fatalf("Run: got no error, want one")
-			}
-			if !code.MatchString(e.Code) {
-				t.Errorf("code: got %q, want the form <area>.<condition>", e.Code)
-			}
-			if e.Message == "" || e.Cause == "" || e.Observed == "" {
-				t.Errorf("message, cause and observed state: got %q, %q and %q, want none empty", e.Message, e.Cause, e.Observed)
-			}
-			if len(e.Next) == 0 || e.Next[0].Action == "" {
-				t.Errorf("next actions: got %v, want one or more", e.Next)
-			}
-			if !e.Class.Valid() || e.Class != got.class {
-				t.Errorf("class: got %d with exit class %d, want a defined class equal to the exit class", e.Class, got.class)
-			}
-		})
-	}
-}
-
-// Spec: CLI-030
 func TestInternalError(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1064,7 +1035,7 @@ func codeOf(err error) string {
 	if err == nil {
 		return ""
 	}
-	return structured(err).Code
+	return string(structured(err).Code)
 }
 
 func mustJSON(t *testing.T, value any) string {

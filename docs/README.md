@@ -9,6 +9,7 @@ This folder holds what is to be built and how.
 | [spec/](spec/) | The specification: what a user can observe. 684 requirements in 17 documents, an overview, and the list of what is deferred or excluded | Know what a command, a configuration key or a guarantee is |
 | [cases/](cases/) | Test cases, one line each, keyed to the requirements. One file per specification document | Write or check the tests of a requirement |
 | [design/](design/) | How the engine achieves the specified behaviour, the threat model and the security design, and the facts about external components that the documents rely on | Implement or change the engine |
+| [reference/](reference/) | Lists that are written from the code and published with every release: the error codes, each with its exit class, its meaning and its typical next action | Look up an error code |
 | [known-issues.md](known-issues.md) | Behaviour of external components that affects a guarantee and is checked again before each release | Know what to recheck before a release |
 | [open-decisions.md](open-decisions.md) | Questions that wait for an answer of the maintainer, each with its options and a recommendation | Answer them, or see which reading the code holds meanwhile |
 | [decisions/](decisions/README.md) | Decision records: one page per significant technical decision, with its context and consequences | Know why something is the way it is |

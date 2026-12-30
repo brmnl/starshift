@@ -101,7 +101,7 @@ func (a *app) selectOutput() *exit.StructuredError {
 	if reason := checkOutput(fromEnvironment); reason != "" {
 		return &exit.StructuredError{
 			Class:    exit.Usage,
-			Code:     "usage.invalid_environment_variable",
+			Code:     exit.UsageInvalidEnvironmentVariable,
 			Message:  fmt.Sprintf("the environment variable %s has the invalid value %s", environmentOutput, quote(fromEnvironment)),
 			Cause:    reason,
 			Observed: nothingDone,

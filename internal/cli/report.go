@@ -168,7 +168,7 @@ func structured(err error) *exit.StructuredError {
 	}
 	return &exit.StructuredError{
 		Class:    exit.Failed,
-		Code:     "internal.unexpected",
+		Code:     exit.InternalUnexpected,
 		Message:  "an internal error occurred",
 		Cause:    err.Error(),
 		Observed: "the command ended before it contacted a server; nothing was changed",
