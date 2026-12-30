@@ -1,0 +1,8 @@
+class: 4
+code: ssh.identity_unusable
+server: web1
+message: the identity file of the server web1 cannot be used
+cause: servers.web1.identity.file names "<keys>/pipe", which is neither a file nor a directory and holds no private key
+observed: no connection was opened and no server was changed
+next: name the private key file under servers.web1.identity.file in the configuration
+command: starshift config validate

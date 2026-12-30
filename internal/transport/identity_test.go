@@ -12,7 +12,7 @@ import (
 // Spec: HST-019
 func TestConfiguration_PublicKeyOnly(t *testing.T) {
 	servers := []Server{
-		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: "/keys/deploy"},
+		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: keyFile(t)},
 		{Name: "db1", Host: "db1.example.com", User: "admin"},
 	}
 	for _, profile := range []Profile{ProfileOperator, ProfileIsolated} {
@@ -97,8 +97,14 @@ func TestConfiguration_PublicKeyOnly(t *testing.T) {
 						}
 					}
 				}
-				if checked != 5 {
-					t.Errorf("starts that open a connection: got %d, want the master, the session and three fetches", checked)
+				// With the operator profile the client prints its effective
+				// configuration before the connection is opened.
+				wantStarts := 5
+				if profile == ProfileOperator {
+					wantStarts = 6
+				}
+				if checked != wantStarts {
+					t.Errorf("starts with the generated file: got %d, want %d: the master, the session, three fetches and, with the operator profile, the effective configuration", checked, wantStarts)
 				}
 			})
 		}
@@ -252,7 +258,7 @@ func TestConfiguration_Identity(t *testing.T) {
 	// the caller for each connection, with and without an identity file.
 	t.Run("agent_is_the_decision_of_the_caller", func(t *testing.T) {
 		servers := []Server{
-			{Name: "web1", Host: "203.0.113.10", User: "deploy", IdentityFile: "/keys/deploy"},
+			{Name: "web1", Host: "203.0.113.10", User: "deploy", IdentityFile: keyFile(t)},
 			{Name: "web2", Host: "203.0.113.11", User: "deploy"},
 		}
 		for _, server := range servers {

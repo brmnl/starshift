@@ -540,6 +540,11 @@ func notYetReachable() map[exit.Code]string {
 		exit.SSHHostKeyRevoked: "#27",
 		exit.SSHHostKeyUnknown: "#27",
 		exit.SSHSessionLimit:   "#27",
+		// internal/transport reports these codes for the identity file of
+		// a server, before and while a shared connection is opened. The
+		// first command that opens a shared connection reaches them.
+		exit.SSHIdentityConflict: "#27",
+		exit.SSHIdentityUnusable: "#27",
 		// internal/state reports the code for a state directory of a
 		// later format. The first command that reads the state directory
 		// reaches it.

@@ -91,6 +91,13 @@ type DialerOptions struct {
 	// The dialer keeps its control sockets in it and removes it with
 	// Close.
 	RuntimeDir *RuntimeDir
+	// Home is the home directory of the account that runs starshift, for
+	// which "~" stands in the path of an identity file. OpenSSH takes it
+	// from the account and not from the variable HOME, so the caller
+	// passes that directory, as to UserConfigurationExists. A value that
+	// is no absolute path means that the directory is not known: an
+	// identity file in it is then not looked at before a connection.
+	Home string
 	// Trust holds the trust sources of the invocation, against which the
 	// client verifies host keys: the project file and the value of the
 	// variable STARSHIFT_KNOWN_HOSTS. With the isolated profile the client
@@ -116,6 +123,7 @@ type Dialer struct {
 	configuration *Configuration
 	file          string
 	runtime       *RuntimeDir
+	home          string
 	trust         *Trust
 	onRetry       func(Retry)
 
@@ -126,6 +134,7 @@ type Dialer struct {
 	// The waits and the limits that tests shorten.
 	authentication time.Duration
 	controlLimit   time.Duration
+	resolveLimit   time.Duration
 	check          time.Duration
 	grace          time.Duration
 	watch          time.Duration
@@ -175,17 +184,23 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	if wait == nil {
 		wait = sleep
 	}
+	home := options.Home
+	if !filepath.IsAbs(home) {
+		home = ""
+	}
 	return &Dialer{
 		client:         options.Client,
 		environment:    options.Environment,
 		configuration:  options.Configuration,
 		file:           options.File,
 		runtime:        options.RuntimeDir,
+		home:           home,
 		trust:          options.Trust,
 		onRetry:        options.OnRetry,
 		establishing:   make(chan struct{}, settings.connectParallel()),
 		authentication: authentication,
 		controlLimit:   controlTimeout,
+		resolveLimit:   resolveTimeout,
 		check:          checkInterval,
 		grace:          closeGrace,
 		watch:          watchInterval,
@@ -240,6 +255,9 @@ func (d *Dialer) ConnectAll(ctx context.Context, targets []Target) []ConnectResu
 // wait that doubles with every retry. Every other failure ends the call
 // at once.
 //
+// Before the first attempt it makes the checks of CheckIdentity. A server
+// that fails them is not contacted.
+//
 // The context limits the establishment only. The connection lives until
 // Close. When the invocation is killed, the connection ends by itself
 // within 60 seconds of the end of its last session.
@@ -266,11 +284,14 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 	defer release()
 
 	var connection *Connection
-	attempts, err := d.retry(ctx, server, func(ctx context.Context) *failure {
-		var failed *failure
-		connection, failed = d.establish(ctx, target, server)
-		return failed
-	})
+	attempts, err := 0, d.checkIdentity(ctx, server)
+	if err == nil {
+		attempts, err = d.retry(ctx, server, func(ctx context.Context) *failure {
+			var failed *failure
+			connection, failed = d.establish(ctx, target, server)
+			return failed
+		})
+	}
 	if !d.settle(server.Name, connection) && connection != nil {
 		// The dialer was closed at the moment the connection was opened.
 		return nil, attempts, errors.Join(ErrDialerClosed, connection.Close(ctx))

@@ -240,6 +240,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		Configuration: configuration,
 		File:          file,
 		RuntimeDir:    runtime,
+		Home:          a.inv.AccountHome,
 		Trust:         r.trust,
 		OnRetry:       notes.retry,
 		Sleep:         a.inv.Sleep,

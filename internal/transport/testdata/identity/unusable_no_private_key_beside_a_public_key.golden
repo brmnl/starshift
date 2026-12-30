@@ -1,0 +1,8 @@
+class: 4
+code: ssh.identity_unusable
+server: web1
+message: the identity file of the server web1 cannot be used
+cause: with the isolated profile, the OpenSSH client could not authenticate on the server web1, reached directly at 203.0.113.10 port 22, with the file "<keys>/deploy" of servers.web1.identity.file: the client could not load a private key from the file: "invalid format"
+observed: the authentication was not completed and was not tried again; no server was changed
+next: name a file that holds a private key in OpenSSH or PEM format under servers.web1.identity.file in the configuration
+command: starshift config validate

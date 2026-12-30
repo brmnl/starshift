@@ -1,0 +1,4 @@
+go test fuzz v1
+string("identityfile ~/keys/deploy\n0")
+string("~/keys/deploy")
+string("0")

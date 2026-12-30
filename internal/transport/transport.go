@@ -24,6 +24,14 @@
 // without trusting one, and ProjectTrust records a key that was confirmed
 // in the project file, the only file that starshift writes for trust.
 //
+// A server with an identity file is offered that identity only. Before a
+// connection to it is opened, the dialer looks whether the file exists,
+// and with the operator profile it reads the effective configuration of
+// the client for the server and refuses a connection to which another
+// configuration file adds an identity. The file is never opened by
+// starshift: the client reads it, and what the client states about a file
+// that it cannot use is the error ssh.identity_unusable.
+//
 // The client is started in the runtime directory and names its control
 // socket and its log relative to it. The path that the client uses for
 // the socket is therefore short, whatever the path of the runtime

@@ -1,0 +1,8 @@
+class: 3
+code: config.invalid
+server: web1
+message: the identity file of the server web1 does not exist: "<keys>/deploy key 100%"
+cause: servers.web1.identity.file names "<keys>/deploy key 100%", and no file has this path on the operator machine
+observed: no connection was opened and no server was changed
+next: create the key file, or correct servers.web1.identity.file in the configuration
+command: starshift config validate

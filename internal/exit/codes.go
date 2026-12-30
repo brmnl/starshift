@@ -39,6 +39,8 @@ const (
 	SSHHostKeyChanged               Code = "ssh.host_key_changed"
 	SSHHostKeyRevoked               Code = "ssh.host_key_revoked"
 	SSHHostKeyUnknown               Code = "ssh.host_key_unknown"
+	SSHIdentityConflict             Code = "ssh.identity_conflict"
+	SSHIdentityUnusable             Code = "ssh.identity_unusable"
 	SSHJumpUnsupported              Code = "ssh.jump_unsupported"
 	SSHNameTemporary                Code = "ssh.name_temporary"
 	SSHNameUnresolved               Code = "ssh.name_unresolved"
@@ -256,6 +258,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A server presented a host key that no trust source holds",
 			Next:    "Compare the fingerprint with a value obtained through a trusted channel, then record the key with `starshift server trust`",
+		},
+		{
+			Code:    SSHIdentityConflict,
+			Classes: []Class{Refused},
+			Meaning: "With the operator profile, the SSH configuration of the operator or of the system adds an identity file or a certificate file for a server whose entry in the configuration has `identity`. With `identity`, no other identity is offered, so no connection was opened",
+			Next:    "Remove the entry from the SSH configuration of the operator, or run the command with `--ssh-profile isolated`",
+		},
+		{
+			Code:    SSHIdentityUnusable,
+			Classes: []Class{Refused},
+			Meaning: "The file of `identity.file` of a server exists, and the OpenSSH client could not use it: the file cannot be read, other accounts can access it, it holds no private key, or the key needs a passphrase that cannot be asked for",
+			Next:    "Correct the file or its modes as the error states, or name another file under `identity.file`",
 		},
 		{
 			Code:    SSHJumpUnsupported,

@@ -163,6 +163,9 @@ type failure struct {
 	// report holds the details of a failure of the host key check. It is
 	// nil for every other failure.
 	report *hostKeyReport
+	// identity holds the details of an identity file that the client could
+	// not use. It is nil for every other failure.
+	identity *identityReport
 }
 
 // diagnose classifies what the client wrote when it failed to open a
@@ -372,6 +375,8 @@ func (f failure) form(server string) *exit.StructuredError {
 		}
 	case exit.SSHHostKeyRevoked, exit.SSHHostKeyChanged, exit.SSHHostKeyUnknown:
 		return hostKeyForm(f.code, server, f.report)
+	case exit.SSHIdentityUnusable:
+		return f.identity.form(server)
 	case exit.SSHAuthentication:
 		return &exit.StructuredError{
 			Code:    exit.SSHAuthentication,

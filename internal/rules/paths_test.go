@@ -82,6 +82,12 @@ func pathSites() []pathSite {
 			reason: "the lookup of a program: a constant name in an absolute directory of PATH; only kind and mode are read",
 		},
 		{
+			pkg: "internal/transport", function: "identityFileInfo", call: "os.Stat",
+			reason: "the identity file of a server, which HST-020 allows as an absolute path or as a path in the home directory of the account on the operator machine; " +
+				"the OpenSSH client opens the file by this path and follows a link in it, which an os.Root would refuse, so the check looks at the same path; " +
+				"only existence and kind are read, and the file is never opened",
+		},
+		{
 			pkg: "internal/transport", function: "usableRuntimeDir", call: "os.Stat",
 			reason: "the runtime directory that XDG_RUNTIME_DIR names, an absolute path of the environment of the operator; only kind, owner and mode are read, " +
 				"and everything below it is reached through an os.Root",

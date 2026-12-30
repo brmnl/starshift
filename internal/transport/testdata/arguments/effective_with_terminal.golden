@@ -1,0 +1,19 @@
+-G
+-F
+<runtime directory>/ssh_config
+-o
+StrictHostKeyChecking=yes
+-o
+UpdateHostKeys=no
+-o
+CheckHostIP=no
+-o
+PreferredAuthentications=publickey
+-o
+PubkeyAuthentication=yes
+-o
+ClearAllForwardings=yes
+-o
+PermitLocalCommand=no
+--
+203.0.113.10

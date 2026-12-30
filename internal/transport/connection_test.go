@@ -54,7 +54,7 @@ func forwardings(arguments []string) []string {
 // Spec: HST-011, HST-012, HST-016, HST-017, HST-018, HST-023, SEC-016
 func TestConnect_Arguments(t *testing.T) {
 	servers := []Server{
-		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: "/home/operator/.ssh/deploy"},
+		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: keyFile(t)},
 		{Name: "db1", Host: "2001:db8::20", User: "admin"},
 	}
 	tests := []struct {
