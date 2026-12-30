@@ -1,0 +1,60 @@
+# Checks every pull request against the contribution rules in CONTRIBUTING.md.
+# Runs with a read-only token and never checks out or executes code from the pull request.
+name: pr-policy
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      ASSOCIATION: ${{ github.event.pull_request.author_association }}
+    steps:
+      - name: Every commit is signed off
+        # A merge commit, as the "Update branch" button creates it, needs no sign-off.
+        run: |
+          missing=$(gh api "repos/$GH_REPO/pulls/$PR/commits" --paginate \
+            --jq '.[] | select((.parents | length) < 2)
+                      | select((.commit.message | test("(?m)^Signed-off-by: .+ <.+>$")) | not) | .sha')
+          if [ -n "$missing" ]; then
+            echo "These commits have no Signed-off-by line (use: git commit -s):"
+            echo "$missing"
+            exit 1
+          fi
+
+      - name: Linked issue is labelled help wanted and assigned to the author
+        run: |
+          case "$ASSOCIATION" in
+            OWNER|MEMBER|COLLABORATOR) echo "Project member: no linked issue required."; exit 0 ;;
+          esac
+          case "$AUTHOR" in
+            *"[bot]") echo "Automated account: no linked issue required."; exit 0 ;;
+          esac
+          issues=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[]
+            | select("\(.repository.owner.login)/\(.repository.name)" == env.GH_REPO) | .number')
+          for n in $issues; do
+            if gh issue view "$n" --json labels,assignees \
+              | jq -e --arg a "$AUTHOR" '([.labels[].name] | index("help wanted")) and ([.assignees[].login] | index($a))' >/dev/null; then
+              echo "Issue #$n is labelled help wanted and assigned to $AUTHOR."
+              exit 0
+            fi
+          done
+          echo "This pull request does not reference an issue that is labelled help wanted and assigned to its author."
+          echo "See CONTRIBUTING.md. Add a line such as 'Fixes #123' to the description once the issue is assigned."
+          exit 1
