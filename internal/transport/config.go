@@ -23,6 +23,14 @@ const (
 	connectTimeoutMin = "1s"
 	connectTimeoutMax = "5m"
 
+	// DefaultConnectParallel is the number of connections that are
+	// established at the same time when the option --connect-parallel is
+	// not given.
+	DefaultConnectParallel = 8
+	// The range of the option --connect-parallel.
+	minConnectParallel = 1
+	maxConnectParallel = 64
+
 	// The keep-alive settings: a connection counts as lost after three
 	// unanswered keep-alives, which is 45 seconds.
 	keepAliveInterval = 15
@@ -55,6 +63,15 @@ type Settings struct {
 	// UserConfiguration states that the file ~/.ssh/config of the operator
 	// exists. It has an effect with the operator profile only.
 	UserConfiguration bool
+	// ConnectParallel is the number of connections that are established
+	// at the same time, over all servers. Zero stands for
+	// DefaultConnectParallel; another value lies between 1 and 64.
+	ConnectParallel int
+	// Timeout is the value of the option --timeout, the limit for the work
+	// of the invocation. Zero means that no limit was given. The caller
+	// ends the context of its calls when the limit is reached; the
+	// transport names the limit in the error that it then reports.
+	Timeout time.Duration
 }
 
 // UserConfigurationExists reports whether the SSH configuration of the
@@ -92,18 +109,51 @@ func (s Settings) validate() error {
 			Next:     []exit.Action{{Action: fmt.Sprintf("give --connect-timeout a duration from %s to %s, or leave the option out for %s", connectTimeoutMin, connectTimeoutMax, DefaultConnectTimeout)}},
 		}
 	}
+	if s.ConnectParallel != 0 && (s.ConnectParallel < minConnectParallel || s.ConnectParallel > maxConnectParallel) {
+		return &exit.StructuredError{
+			Class:    exit.Usage,
+			Code:     exit.UsageInvalidValue,
+			Message:  fmt.Sprintf("--connect-parallel accepts a whole number from %d to %d", minConnectParallel, maxConnectParallel),
+			Cause:    "the number of connections that are established at the same time is outside the accepted range",
+			Observed: notStarted,
+			Next:     []exit.Action{{Action: fmt.Sprintf("give --connect-parallel a whole number from %d to %d, or leave the option out for %d", minConnectParallel, maxConnectParallel, DefaultConnectParallel)}},
+		}
+	}
+	if s.Timeout < 0 {
+		return &exit.StructuredError{
+			Class:    exit.Usage,
+			Code:     exit.UsageInvalidValue,
+			Message:  "--timeout accepts a duration above zero",
+			Cause:    "the time limit for the work of the invocation is below zero",
+			Observed: notStarted,
+			Next:     []exit.Action{{Action: "give --timeout a duration above zero, or leave the option out for no limit"}},
+		}
+	}
 	return nil
+}
+
+// connectTimeout returns the time limit for the connection to one hop.
+func (s Settings) connectTimeout() time.Duration {
+	if s.ConnectTimeout == 0 {
+		return DefaultConnectTimeout
+	}
+	return s.ConnectTimeout
+}
+
+// connectParallel returns the number of connections that are established
+// at the same time.
+func (s Settings) connectParallel() int {
+	if s.ConnectParallel == 0 {
+		return DefaultConnectParallel
+	}
+	return s.ConnectParallel
 }
 
 // connectTimeoutSeconds returns the time limit in whole seconds, the unit
 // of OpenSSH. A part of a second counts as a whole one, so the limit is
 // never shorter than the one asked for.
 func (s Settings) connectTimeoutSeconds() int {
-	timeout := s.ConnectTimeout
-	if timeout == 0 {
-		timeout = DefaultConnectTimeout
-	}
-	return int((timeout + time.Second - 1) / time.Second)
+	return int((s.connectTimeout() + time.Second - 1) / time.Second)
 }
 
 // option is one option of OpenSSH with the value that starshift enforces.
@@ -317,11 +367,19 @@ func (c *Configuration) Arguments(file, server string, purpose Purpose) ([]strin
 	default:
 		return nil, errors.New("transport: the ssh process has no purpose")
 	}
-	arguments = append(arguments, "-F", file)
+	arguments = append(arguments, c.enforced(file)...)
+	return append(arguments, "--", target.destination()), nil
+}
+
+// enforced returns the arguments that every ssh process with the
+// generated file carries: the file with -F and the marked enforced
+// options with -o.
+func (c *Configuration) enforced(file string) []string {
+	arguments := []string{"-F", file}
 	for _, o := range enforcedOptions(c.settings) {
 		if o.commandLine {
 			arguments = append(arguments, "-o", o.name+"="+o.value)
 		}
 	}
-	return append(arguments, "--", target.destination()), nil
+	return arguments
 }

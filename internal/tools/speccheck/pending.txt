@@ -151,9 +151,9 @@ HST-011 partial
 HST-012 partial
 HST-013 partial
 HST-014 partial
-HST-016
-HST-017
-HST-018
+HST-016 partial
+HST-017 partial
+HST-018 partial
 HST-019
 HST-020
 HST-022
@@ -171,10 +171,10 @@ HST-035
 HST-036 partial
 HST-037 partial
 HST-038 partial
-HST-039
-HST-040
-HST-041
-HST-042
+HST-039 partial
+HST-040 partial
+HST-041 partial
+HST-042 partial
 HST-043
 HST-044
 HST-045
