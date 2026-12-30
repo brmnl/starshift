@@ -367,7 +367,11 @@ func TestConfiguration_EnforcedOptions(t *testing.T) {
 	}
 }
 
-// arguments returns the argument list of every server and purpose.
+// arguments returns, for every server, the argument list of the process
+// that resolves its effective configuration. The lists of the processes
+// that open a connection begin with the same file and options: the tests
+// of the shared connection, of a session and of the fetch of a host key
+// compare them.
 func arguments(t *testing.T, settings Settings, servers []Server) [][]string {
 	t.Helper()
 	configuration, err := NewConfiguration(settings, servers)
@@ -376,13 +380,11 @@ func arguments(t *testing.T, settings Settings, servers []Server) [][]string {
 	}
 	var lists [][]string
 	for _, server := range servers {
-		for _, purpose := range []Purpose{PurposeResolve, PurposeConnect} {
-			list, err := configuration.Arguments(exampleFile, server.Name, purpose)
-			if err != nil {
-				t.Fatalf("Arguments: got the error %v, want none", err)
-			}
-			lists = append(lists, list)
+		list, err := configuration.ResolveArguments(exampleFile, server.Name)
+		if err != nil {
+			t.Fatalf("ResolveArguments: got the error %v, want none", err)
 		}
+		lists = append(lists, list)
 	}
 	return lists
 }
@@ -606,39 +608,28 @@ func TestNewConfiguration_SharedAddress(t *testing.T) {
 }
 
 // Spec: HST-011, HST-012
-func TestArguments_Golden(t *testing.T) {
+func TestResolveArguments_Golden(t *testing.T) {
 	servers := []Server{
 		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: "/home/operator/.ssh/deploy"},
 		{Name: "db1", Host: "2001:db8::20", User: "admin"},
 	}
-	tests := []struct {
-		name     string
-		settings Settings
-		server   string
-		purpose  Purpose
-	}{
-		{name: "connect_without_terminal", settings: Settings{Profile: ProfileOperator}, server: "web1", purpose: PurposeConnect},
-		{name: "connect_with_terminal", settings: Settings{Profile: ProfileOperator, Interactive: true}, server: "web1", purpose: PurposeConnect},
-		{name: "connect_ipv6", settings: Settings{Profile: ProfileIsolated}, server: "db1", purpose: PurposeConnect},
-		{name: "resolve", settings: Settings{Profile: ProfileIsolated}, server: "web1", purpose: PurposeResolve},
+	configuration, err := NewConfiguration(Settings{Profile: ProfileIsolated}, servers)
+	if err != nil {
+		t.Fatalf("NewConfiguration: got the error %v, want none", err)
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			configuration, err := NewConfiguration(test.settings, servers)
-			if err != nil {
-				t.Fatalf("NewConfiguration: got the error %v, want none", err)
-			}
-			got, err := configuration.Arguments(exampleFile, test.server, test.purpose)
-			if err != nil {
-				t.Fatalf("Arguments: got the error %v, want none", err)
-			}
-			golden(t, "arguments/"+test.name+".golden", []byte(strings.Join(got, "\n")+"\n"))
-		})
+	got, err := configuration.ResolveArguments(exampleFile, "web1")
+	if err != nil {
+		t.Fatalf("ResolveArguments: got the error %v, want none", err)
 	}
+	golden(t, "arguments/resolve.golden", []byte(strings.Join(got, "\n")+"\n"))
 }
 
+// The argument lists of the processes that open a connection have the
+// same form. TestConnect_Arguments, TestStart_Arguments and the test of
+// the fetch of a host key check it on the lists that the dialer builds.
+//
 // Spec: HST-011, SEC-016
-func TestArguments_Form(t *testing.T) {
+func TestResolveArguments_Form(t *testing.T) {
 	servers := []Server{
 		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: "/keys/deploy"},
 		{Name: "alias", Host: "prod-web1"},
@@ -649,57 +640,53 @@ func TestArguments_Form(t *testing.T) {
 		t.Fatalf("NewConfiguration: got the error %v, want none", err)
 	}
 	for _, server := range servers {
-		for name, purpose := range map[string]Purpose{"resolve": PurposeResolve, "connect": PurposeConnect} {
-			t.Run(server.Name+"/"+name, func(t *testing.T) {
-				got, err := configuration.Arguments(exampleFile, server.Name, purpose)
-				if err != nil {
-					t.Fatalf("Arguments: got the error %v, want none", err)
-				}
-				file := slices.Index(got, "-F")
-				if file < 0 || got[file+1] != exampleFile || slices.Index(got[file+1:], "-F") >= 0 {
-					t.Errorf("arguments: got %q, want -F once, with the generated file", got)
-				}
-				if n := len(got); n < 2 || got[n-2] != "--" || got[n-1] != server.Host {
-					t.Errorf("arguments: got %q, want them to end with -- and the destination %s", got, server.Host)
-				}
-				if separator := slices.Index(got, "--"); separator != len(got)-2 {
-					t.Errorf("arguments: got -- at %d of %q, want it once, before the destination", separator, got)
-				}
-				// No value of the server stands before the separator,
-				// where it could be read as an option.
-				for _, argument := range got[:len(got)-2] {
-					for _, value := range []string{server.Host, server.Name, "deploy", "2222", "/keys/deploy"} {
-						if strings.Contains(argument, value) {
-							t.Errorf("argument %q before --: want no value of the server", argument)
-						}
+		t.Run(server.Name, func(t *testing.T) {
+			got, err := configuration.ResolveArguments(exampleFile, server.Name)
+			if err != nil {
+				t.Fatalf("ResolveArguments: got the error %v, want none", err)
+			}
+			file := slices.Index(got, "-F")
+			if file < 0 || got[file+1] != exampleFile || slices.Index(got[file+1:], "-F") >= 0 {
+				t.Errorf("arguments: got %q, want -F once, with the generated file", got)
+			}
+			if n := len(got); n < 2 || got[n-2] != "--" || got[n-1] != server.Host {
+				t.Errorf("arguments: got %q, want them to end with -- and the destination %s", got, server.Host)
+			}
+			if separator := slices.Index(got, "--"); separator != len(got)-2 {
+				t.Errorf("arguments: got -- at %d of %q, want it once, before the destination", separator, got)
+			}
+			// No value of the server stands before the separator,
+			// where it could be read as an option.
+			for _, argument := range got[:len(got)-2] {
+				for _, value := range []string{server.Host, server.Name, "deploy", "2222", "/keys/deploy"} {
+					if strings.Contains(argument, value) {
+						t.Errorf("argument %q before --: want no value of the server", argument)
 					}
 				}
-				if resolves := slices.Contains(got, "-G"); resolves != (purpose == PurposeResolve) {
-					t.Errorf("arguments: got -G %t for the purpose %s", resolves, name)
-				}
-			})
-		}
+			}
+			if got[0] != "-G" {
+				t.Errorf("arguments: got %q, want -G first, which prints the configuration and opens no connection", got)
+			}
+		})
 	}
 
 	refusals := []struct {
-		name    string
-		file    string
-		server  string
-		purpose Purpose
+		name   string
+		file   string
+		server string
 	}{
-		{name: "relative_file", file: "ssh_config", server: "web1", purpose: PurposeConnect},
-		{name: "file_read_as_an_option", file: "-oProxyCommand=id", server: "web1", purpose: PurposeConnect},
-		{name: "empty_file", file: "", server: "web1", purpose: PurposeConnect},
-		{name: "file_with_a_nul", file: "/run/ssh_config\x00", server: "web1", purpose: PurposeConnect},
-		{name: "server_without_section", file: exampleFile, server: "web9", purpose: PurposeConnect},
-		{name: "address_in_place_of_the_name", file: exampleFile, server: "203.0.113.10", purpose: PurposeConnect},
-		{name: "no_purpose", file: exampleFile, server: "web1", purpose: 0},
+		{name: "relative_file", file: "ssh_config", server: "web1"},
+		{name: "file_read_as_an_option", file: "-oProxyCommand=id", server: "web1"},
+		{name: "empty_file", file: "", server: "web1"},
+		{name: "file_with_a_nul", file: "/run/ssh_config\x00", server: "web1"},
+		{name: "server_without_section", file: exampleFile, server: "web9"},
+		{name: "address_in_place_of_the_name", file: exampleFile, server: "203.0.113.10"},
 	}
 	for _, test := range refusals {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := configuration.Arguments(test.file, test.server, test.purpose)
+			got, err := configuration.ResolveArguments(test.file, test.server)
 			if err == nil || got != nil {
-				t.Errorf("Arguments: got %q and the error %v, want no arguments and an error", got, err)
+				t.Errorf("ResolveArguments: got %q and the error %v, want no arguments and an error", got, err)
 			}
 		})
 	}
@@ -757,27 +744,29 @@ func TestClient_Start(t *testing.T) {
 		t.Errorf("generated file: got\n%s\nwant\n%s", written, configuration.Content())
 	}
 
+	// The argument list is the same in each case: the environment of a
+	// process follows from the agent and the terminal alone.
+	arguments, err := configuration.ResolveArguments(file, "web1")
+	if err != nil {
+		t.Fatalf("ResolveArguments: got the error %v, want none", err)
+	}
 	tests := []struct {
 		name     string
-		purpose  Purpose
 		agent    bool
 		terminal bool
 		want     []string
 	}{
 		{
-			name:    "resolve",
-			purpose: PurposeResolve,
-			want:    []string{"PATH=" + directory, "HOME=/home/operator", "USER=operator", "LOGNAME=operator"},
+			name: "without_agent",
+			want: []string{"PATH=" + directory, "HOME=/home/operator", "USER=operator", "LOGNAME=operator"},
 		},
 		{
-			name:    "connect_with_agent",
-			purpose: PurposeConnect,
-			agent:   true,
-			want:    []string{"PATH=" + directory, "HOME=/home/operator", "USER=operator", "LOGNAME=operator", "SSH_AUTH_SOCK=/run/user/1000/agent.sock"},
+			name:  "with_agent",
+			agent: true,
+			want:  []string{"PATH=" + directory, "HOME=/home/operator", "USER=operator", "LOGNAME=operator", "SSH_AUTH_SOCK=/run/user/1000/agent.sock"},
 		},
 		{
-			name:     "connect_with_agent_and_terminal",
-			purpose:  PurposeConnect,
+			name:     "with_agent_and_terminal",
 			agent:    true,
 			terminal: true,
 			want:     []string{"PATH=" + directory, "HOME=/home/operator", "USER=operator", "LOGNAME=operator", "SSH_AUTH_SOCK=/run/user/1000/agent.sock", "TERM=xterm-256color"},
@@ -785,10 +774,6 @@ func TestClient_Start(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			arguments, err := configuration.Arguments(file, "web1", test.purpose)
-			if err != nil {
-				t.Fatalf("Arguments: got the error %v, want none", err)
-			}
 			// The stand-in records how it was started and contacts nothing.
 			if err := command(ctx, client.Path, arguments, env.Client(test.agent, test.terminal)).Run(); err != nil {
 				t.Fatalf("starting the stand-in: %v", err)
