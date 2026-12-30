@@ -366,3 +366,84 @@ func TestTrust_Recorded(t *testing.T) {
 		t.Errorf("lineKey of a file that does not exist: got a key, want none")
 	}
 }
+
+// Spec: HST-023, HST-029, HST-031
+func TestTrust_RecordedOfTheSources(t *testing.T) {
+	project, root := newProject(t)
+	first, second, third := exampleKey(t, 1), exampleRSAKey(t, 2), exampleKey(t, 3)
+	writeProjectFile(t, root, recordLine("web1.example.com", first, "web1")+"\n")
+	// The home directory of the account is a folder of the test. Its
+	// second known hosts file does not exist.
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatalf("creating the folder of the operator: %v", err)
+	}
+	file := filepath.Join(home, ".ssh", "known_hosts")
+	if err := os.WriteFile(file, []byte(recordLine("web1.example.com,203.0.113.10", third, "")+"\n"), 0o600); err != nil {
+		t.Fatalf("writing the file of the operator: %v", err)
+	}
+	trust, err := NewTrust(project, recordLine("web1.example.com", second, "")+"\n", newRuntime(t))
+	if err != nil {
+		t.Fatalf("NewTrust: got the error %v, want none", err)
+	}
+
+	files := OperatorKnownHosts(home)
+	if want := []string{file, filepath.Join(home, ".ssh", "known_hosts2"), "/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}; !slices.Equal(files, want) {
+		t.Errorf("OperatorKnownHosts: got %q, want %q", files, want)
+	}
+	for _, unknown := range []string{"", "home/operator"} {
+		if got, want := OperatorKnownHosts(unknown), []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}; !slices.Equal(got, want) {
+			t.Errorf("OperatorKnownHosts(%q): got %q, want the files of the system alone, %q", unknown, got, want)
+		}
+	}
+
+	// The files of the system are left out here, so that the test reads
+	// no file of the machine.
+	ofOperator := files[:2]
+	tests := []struct {
+		name  string
+		files []string
+		want  []RecordedKey
+	}{
+		{
+			name:  "operator_profile",
+			files: ofOperator,
+			want: []RecordedKey{
+				{Type: "ssh-ed25519", Fingerprint: first.Fingerprint(), Source: sourceProject, Line: 1},
+				{Type: "ssh-rsa", Fingerprint: second.Fingerprint(), Source: sourceVariable, Line: 1},
+				{Type: "ssh-ed25519", Fingerprint: third.Fingerprint(), Source: "the file " + strconv.Quote(file), Line: 1},
+			},
+		},
+		{
+			name: "isolated_profile",
+			want: []RecordedKey{
+				{Type: "ssh-ed25519", Fingerprint: first.Fingerprint(), Source: sourceProject, Line: 1},
+				{Type: "ssh-rsa", Fingerprint: second.Fingerprint(), Source: sourceVariable, Line: 1},
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := trust.Recorded("WEB1.example.com", test.files)
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("Recorded: got\n%+v\nwant\n%+v", got, test.want)
+			}
+			for i, key := range got {
+				if inProject := key.InProjectFile(); inProject != (i == 0) {
+					t.Errorf("InProjectFile of %+v: got %t, want it true for the key of the project file only", key, inProject)
+				}
+			}
+			if !got[0].Holds(first) || got[0].Holds(third) || got[0].Holds(second) || got[0].Holds(HostKey{}) {
+				t.Errorf("Holds of %+v: want it true for the recorded key and for no other", got[0])
+			}
+		})
+	}
+	for _, name := range []string{"", "*", "web1.example.com,203.0.113.10", "[web1.example.com]", "web 1"} {
+		if got := trust.Recorded(name, ofOperator); len(got) != 0 {
+			t.Errorf("Recorded(%q): got %+v, want no key for a text that is no lookup name", name, got)
+		}
+	}
+	if got := trust.Recorded("203.0.113.10", ofOperator); len(got) != 1 || got[0].Fingerprint != third.Fingerprint() {
+		t.Errorf("Recorded for the address: got %+v, want the one key of the file of the operator", got)
+	}
+}

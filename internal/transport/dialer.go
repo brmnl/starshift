@@ -101,6 +101,10 @@ type DialerOptions struct {
 	// OnRetry is called before each retry of the establishment of a
 	// connection, from the goroutine that connects. It may be nil.
 	OnRetry func(Retry)
+	// Sleep waits before a retry: for the duration, or until ctx ends,
+	// which is an error. It may be nil: the dialer then waits on the
+	// clock.
+	Sleep func(ctx context.Context, wait time.Duration) error
 }
 
 // Dialer opens the shared connections of one invocation: one connection
@@ -167,6 +171,10 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	if settings.Interactive {
 		authentication = authenticationTimeoutTerminal
 	}
+	wait := options.Sleep
+	if wait == nil {
+		wait = sleep
+	}
 	return &Dialer{
 		client:         options.Client,
 		environment:    options.Environment,
@@ -182,7 +190,7 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		grace:          closeGrace,
 		watch:          watchInterval,
 		sessions:       MaxSessions,
-		sleep:          sleep,
+		sleep:          wait,
 		factor:         randomFactor,
 		closing:        make(chan struct{}),
 		servers:        map[string]*Connection{},

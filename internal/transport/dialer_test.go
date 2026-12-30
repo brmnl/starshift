@@ -323,6 +323,50 @@ func TestRetryWait(t *testing.T) {
 }
 
 // Spec: HST-040
+func TestNewDialer_Sleep(t *testing.T) {
+	f := newFake(t, behaviour{Attempts: []attempt{{Log: refusedLog, Status: 255}}}, Settings{}, exampleServers(1))
+	// A dialer with the parts of the fake and with a wait that the caller
+	// gives: the waits before the retries pass through it, and none passes
+	// on the clock.
+	var waits []time.Duration
+	dialer, err := NewDialer(DialerOptions{
+		Client:        f.dialer.client,
+		Environment:   f.dialer.environment,
+		Configuration: f.dialer.configuration,
+		File:          f.dialer.file,
+		RuntimeDir:    f.runtime,
+		Trust:         f.dialer.trust,
+		Sleep: func(_ context.Context, wait time.Duration) error {
+			waits = append(waits, wait)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewDialer: got the error %v, want none", err)
+	}
+	started := time.Now()
+	_, err = dialer.Connect(context.Background(), Target{Server: "web1"})
+	if code(err) != exit.SSHRefused {
+		t.Errorf("Connect: got the error %v, want %s", err, exit.SSHRefused)
+	}
+	if len(waits) != maxRetries {
+		t.Fatalf("waits: got %v, want one before each of the %d retries", waits, maxRetries)
+	}
+	for i, wait := range waits {
+		base := retryBase << i
+		if wait < base/2 || wait > base+base/2 {
+			t.Errorf("wait before retry %d: got %s, want %s multiplied by a factor from 0.5 to 1.5", i+1, wait, base)
+		}
+	}
+	if elapsed := time.Since(started); elapsed > 10*time.Second {
+		t.Errorf("Connect: got the result after %s, want it without a wait on the clock", elapsed.Round(time.Millisecond))
+	}
+	if err := dialer.Close(context.Background()); err != nil {
+		t.Errorf("Close: got the error %v, want none", err)
+	}
+}
+
+// Spec: HST-040
 func TestConnect_Retry(t *testing.T) {
 	refused := attempt{Log: refusedLog, Status: 255}
 	tests := []struct {

@@ -193,6 +193,47 @@ type RecordedKey struct {
 	Line int
 }
 
+// InProjectFile reports whether the project file holds the key.
+func (k RecordedKey) InProjectFile() bool {
+	return k.Source == sourceProject
+}
+
+// Holds reports whether the recorded key is the given host key.
+func (k RecordedKey) Holds(key HostKey) bool {
+	return !key.IsZero() && k.Type == key.keyType && k.Fingerprint == key.fingerprint
+}
+
+// OperatorKnownHosts returns the known hosts files that the OpenSSH
+// client reads with the operator profile when the SSH configuration of
+// the operator names no other: known_hosts and known_hosts2 in the folder
+// .ssh of the home directory of the account, and the system-wide files.
+// The home directory is the one of the account and not the value of the
+// variable HOME; without it the files of the system are returned alone.
+func OperatorKnownHosts(home string) []string {
+	var files []string
+	if filepath.IsAbs(home) {
+		files = append(files, filepath.Join(home, ".ssh", "known_hosts"), filepath.Join(home, ".ssh", "known_hosts2"))
+	}
+	return append(files, systemKnownHosts()...)
+}
+
+// Recorded returns the keys that the trust sources hold for a lookup
+// name, in the order of the sources and of their lines: every key line
+// without a marker whose names hold the name, in the project file, in
+// the value of the variable STARSHIFT_KNOWN_HOSTS and in the further
+// files given, which are the known hosts files of the operator with the
+// operator profile and none with the isolated profile. A name is matched
+// as OpenSSH matches it, also against a pattern and a hashed name.
+//
+// A further file that does not exist or cannot be read holds no key, as
+// for the client. A name that is no lookup name has no keys.
+func (t *Trust) Recorded(name string, operatorFiles []string) []RecordedKey {
+	if !validLookupName(name) {
+		return nil
+	}
+	return t.recorded(name, operatorFiles)
+}
+
 // recorded returns the keys that the trust sources hold for the lookup
 // name: every key line without a marker whose names hold the name, in the
 // files that starshift supplies and in the further files given, which are
