@@ -246,6 +246,8 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 
 - A job only builds and tests this repository.
 - A load test addresses only containers inside its own runner, never another machine.
+- A job connects to nothing outside its runner, except to download what the build and the tests need (Go modules, the pinned tools, container images, the vulnerability database) and to send its results to GitHub and to the Scorecard service. No job opens an SSH connection to, or probes, a machine outside its runner.
+- Workflows of pull requests from outside the project run only after approval, so that no one else decides what the runners do.
 - No job offers a service, opens remote access to a runner or runs longer than its work needs; every job has a time limit.
 - Long jobs, such as the full acceptance test of ING-036, run only on request.
 
