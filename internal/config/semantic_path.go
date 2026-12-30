@@ -64,10 +64,9 @@ func (s *semantics) buildPaths(build value) {
 	if !build.isMap() {
 		return
 	}
-	context := "."
+	context := s.word(build, "context")
 	if c, found := build.child("context"); found {
 		if text, ok := c.word(); ok {
-			context = text
 			s.staysInside(c, text)
 		}
 	}

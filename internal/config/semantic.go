@@ -66,10 +66,36 @@ const (
 	wordFalse        = "false"
 )
 
-// child returns the value under a key of a map. It reports false when v is
-// no map, when the map has no such key and when the value is a null value,
-// which an effective configuration holds only where an error was reported.
+// The accessors child, has, unusable, children, wordAt and period read
+// what the file holds. An entry that a built-in default, a recognised
+// environment variable or a command-line option supplied is no entry of
+// the file: these accessors do not return it, so a rule that asks whether
+// a key is written gets the answer of the file, and no diagnostic points
+// at a value that the file does not hold. A rule that needs what a key has
+// in effect, written or not, reads it with the methods word, flag and at
+// of the rules.
+
+// child returns the value that the file gives a key of a map. It reports
+// false when v is no map, when the file gives the map no such key and
+// when the value is a null value, which an effective configuration holds
+// only where an error was reported.
 func (v value) child(key string) (value, bool) {
+	if v.node == nil || v.node.Kind != KindMap {
+		return value{}, false
+	}
+	e, found := v.node.Entry(key)
+	if !found || e.supplied() || isNull(e.Value) || e.Value.invalid {
+		return value{}, false
+	}
+	return v.member(e), true
+}
+
+// effective returns the value under a key of a map as the effective
+// configuration holds it: the one that the file gives, or the one that a
+// built-in default, a recognised environment variable or a command-line
+// option supplied. It reports false where the map holds no value of the
+// form of the key.
+func (v value) effective(key string) (value, bool) {
 	if v.node == nil || v.node.Kind != KindMap {
 		return value{}, false
 	}
@@ -80,15 +106,15 @@ func (v value) child(key string) (value, bool) {
 	return v.member(e), true
 }
 
-// has reports whether a map holds a key with a value, also a value that is
-// not of the form of the key: the key is present, and its error was
-// reported.
+// has reports whether the file gives a key of a map a value, also a value
+// that is not of the form of the key: the key is present, and its error
+// was reported.
 func (v value) has(key string) bool {
 	if v.node == nil || v.node.Kind != KindMap {
 		return false
 	}
 	e, found := v.node.Entry(key)
-	return found && !isNull(e.Value)
+	return found && !e.supplied() && !isNull(e.Value)
 }
 
 // unusable reports whether a map holds a key whose value is not of the
@@ -99,15 +125,15 @@ func (v value) unusable(key string) bool {
 	return v.has(key) && !usable
 }
 
-// children returns the values of a map in their order, without null
-// values. It returns nothing for a value that is no map.
+// children returns the values that the file gives a map, in their order
+// and without null values. It returns nothing for a value that is no map.
 func (v value) children() []value {
 	if v.node == nil || v.node.Kind != KindMap {
 		return nil
 	}
 	children := make([]value, 0, len(v.node.Entries))
 	for _, e := range v.node.Entries {
-		if !isNull(e.Value) && !e.Value.invalid {
+		if !e.supplied() && !isNull(e.Value) && !e.Value.invalid {
 			children = append(children, v.member(e))
 		}
 	}
@@ -143,8 +169,8 @@ func (v value) word() (string, bool) {
 	return v.node.Text, true
 }
 
-// wordAt returns the text of the scalar under a key of a map, or an empty
-// string when there is none.
+// wordAt returns the text of the scalar that the file gives a key of a
+// map, or an empty string when there is none.
 func (v value) wordAt(key string) string {
 	if c, found := v.child(key); found {
 		if text, ok := c.word(); ok {
@@ -154,16 +180,15 @@ func (v value) wordAt(key string) string {
 	return ""
 }
 
-// truth returns the boolean under a key of a map, or otherwise when the
-// key is absent or holds no boolean.
-func (v value) truth(key string, otherwise bool) bool {
-	switch v.wordAt(key) {
-	case wordTrue:
-		return true
-	case wordFalse:
-		return false
+// written returns the number of entries that the file gives a map.
+func (v value) written() int {
+	number := 0
+	for _, e := range v.node.Entries {
+		if !e.supplied() {
+			number++
+		}
 	}
-	return otherwise
+	return number
 }
 
 // words returns the texts of the scalars of a list, or the text of a
@@ -241,6 +266,9 @@ type semantics struct {
 	// files is the project root, or nil for a configuration that was not
 	// read from a file.
 	files *os.Root
+	// defaults gives what a key has in effect where the file gives it no
+	// valid value: its built-in default.
+	defaults *defaulter
 
 	// servers holds the names of the servers in the order of the
 	// inventory, order the place of each server in it, and groups the
@@ -283,6 +311,28 @@ func (s *semantics) check() {
 	s.ingress()
 	s.collisions()
 	s.paths()
+}
+
+// word returns the scalar that a key of a map has in the effective
+// configuration: the value of the file where it is valid, and otherwise
+// the built-in default of the key. It returns an empty string for a key
+// that has neither. No diagnostic is located at what it returns.
+func (s *semantics) word(holder value, key string) string {
+	return s.defaults.word(holder, key)
+}
+
+// flag returns the boolean that a key of a map has in the effective
+// configuration.
+func (s *semantics) flag(holder value, key string) bool {
+	return s.defaults.word(holder, key) == wordTrue
+}
+
+// at returns the value that a key of a map has in the effective
+// configuration, for a key that takes a scalar or a list. The value has no
+// node where the key has neither a valid value nor a default.
+func (s *semantics) at(holder value, key string) value {
+	effective, _ := s.defaults.value(holder, key)
+	return effective
 }
 
 // fault reports an error about a value.

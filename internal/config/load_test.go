@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -810,6 +811,20 @@ func FuzzDecode(f *testing.F) {
 		}
 		f.Add(text)
 	}
+	// The configurations of the golden tests of the built-in defaults use
+	// each kind of service.
+	withDefaults := os.DirFS(defaultsDir)
+	names, err := fs.Glob(withDefaults, "*.yaml")
+	if err != nil || len(names) == 0 {
+		f.Fatalf("list %s: got %d configurations and error %v, want the configurations", defaultsDir, len(names), err)
+	}
+	for _, name := range names {
+		text, err := fs.ReadFile(withDefaults, name)
+		if err != nil {
+			f.Fatalf("read %s: got error %v, want none", name, err)
+		}
+		f.Add(text)
+	}
 	// The value that every variable has. No diagnostic may hold it.
 	const variableValue = "a: [b]\n- value of "
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -902,15 +917,23 @@ func FuzzDecode(f *testing.F) {
 			if _, found := effective.Document.Entry(keyEnvironments); found {
 				t.Fatalf("Resolve(%q): got the key environments in the effective configuration", name)
 			}
-			if merged, levels := measure(effective.Document); merged > values || levels > depth {
+			// What the file holds of the effective configuration is within
+			// the limits of the document. The built-in defaults stand
+			// beside it: each is marked, has no place in the file, and is
+			// of the form of its key.
+			held := written(effective.Document)
+			if merged, levels := measure(held); merged > values || levels > depth {
 				t.Fatalf("Resolve(%q): got %d values and %d levels, want at most the %d and %d of the document", name, merged, levels, values, depth)
+			}
+			if problem := faultOfDefaults(top(effective.Document), newSchema()); problem != "" {
+				t.Fatalf("Resolve(%q): got a default that is not sound: %s", name, problem)
 			}
 			if len(cfg.Environments) > 0 {
 				continue
 			}
 			base := without(cfg.Document, func(key string) bool { return key == keyEnvironments })
-			if got, want := shape(effective.Document), shape(base); got != want {
-				t.Fatalf("structure of the effective configuration:\n got %s\nwant %s", got, want)
+			if got, want := shape(held), shape(base); got != want {
+				t.Fatalf("structure of the effective configuration without its defaults:\n got %s\nwant %s", got, want)
 			}
 		}
 		if _, err := cfg.Resolve("not-declared", nil); !errors.As(err, new(*SelectionError)) {

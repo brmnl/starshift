@@ -28,12 +28,13 @@ type mount struct {
 }
 
 // mountsOf reads the volume entries of a service or task: those in the
-// string form SOURCE:TARGET[:ACCESS], and those written as a map.
-func mountsOf(holder value) []mount {
+// string form SOURCE:TARGET[:ACCESS], and those written as a map, each key
+// of which has its value of the effective configuration.
+func mountsOf(d *defaulter, holder value) []mount {
 	volumes, _ := holder.child("volumes")
 	var mounts []mount
 	for _, entry := range volumes.elements() {
-		m := mount{v: entry, writable: true}
+		m := mount{v: entry}
 		if text, isString := entry.word(); isString {
 			fields := strings.Split(text, ":")
 			if len(fields) < 2 {
@@ -41,17 +42,17 @@ func mountsOf(holder value) []mount {
 			}
 			m.source, m.target = fields[0], fields[1]
 			m.writable = len(fields) < 3 || fields[2] != "ro"
+			// In the string form a source that starts with "/" is a bind
+			// mount of that path.
+			m.bind = strings.HasPrefix(m.source, "/")
 		} else if entry.isMap() {
 			m.source, m.target = entry.wordAt(keySource), entry.wordAt(keyTarget)
-			m.writable = !entry.truth("read_only", false)
-			m.external = entry.truth("external", false)
-			m.shared = entry.truth("shared", false)
+			m.writable = d.word(entry, "read_only") != wordTrue
+			m.external = d.word(entry, "external") == wordTrue
+			m.shared = d.word(entry, "shared") == wordTrue
+			m.bind = d.word(entry, "type") == "bind"
 		} else {
 			continue
-		}
-		m.bind = strings.HasPrefix(m.source, "/")
-		if kind := entry.wordAt("type"); kind != "" {
-			m.bind = kind == "bind"
 		}
 		mounts = append(mounts, m)
 	}
@@ -124,7 +125,7 @@ func parentOf(path string) string {
 // file systems and the asset folder of a service or task (DAT-021,
 // DAT-031, SCT-017, SVC-040, SVC-045, SEC-018). svc is nil for a task.
 func (s *semantics) storage(holder value, svc *serviceView) {
-	mounts := mountsOf(holder)
+	mounts := mountsOf(s.defaults, holder)
 	hasAssets := holder.has("assets")
 	occupied := places{}
 	occupy := func(at place) {
@@ -290,11 +291,9 @@ func (s *semantics) keptAssets(holder value) {
 	if !found || err != nil {
 		return
 	}
-	limit := 5
-	deploy, _ := s.top.child("deploy")
-	if configured, err := strconv.Atoi(deploy.wordAt("keep_releases")); err == nil {
-		limit = configured
-	}
+	// The limit is a value that the file holds and that is valid, or the
+	// default of the table, so it is a number.
+	limit, _ := strconv.Atoi(s.defaults.scalar("deploy", "keep_releases"))
 	if number > limit {
 		s.fault(codeValueInvalid, kept, subject(kept, "value")+" is above deploy.keep_releases, which is "+strconv.Itoa(limit))
 	}
@@ -320,11 +319,13 @@ func (s *semantics) secretFiles(holder value, occupied places) {
 			}
 			if explicit, has := entry.child(keyTarget); has {
 				at = explicit
-				target, _ = explicit.word()
 			}
+			target = s.word(entry, keyTarget)
 		}
 		s.secretName(name)
 		if target == "" {
+			// An entry that is a secret name equals a map with only the
+			// source, whose target is that name.
 			target, _ = name.word()
 		}
 		if target == "" {

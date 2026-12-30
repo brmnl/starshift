@@ -16,18 +16,29 @@ func rootError(source Source, cause error) *SourceError {
 }
 
 // Effective is the effective configuration of one environment: the base
-// configuration with the entry of the environment merged over it and the
-// variable references replaced.
+// configuration with the entry of the environment merged over it, the
+// variable references replaced, the built-in default of every key that
+// has no value, and the settings that the invocation gives.
 type Effective struct {
 	// Environment is the name of the environment.
 	Environment string
+	// Server names the server that the configuration applies to. It is
+	// set by OnServer and empty otherwise: the environment of a service
+	// is then the one that all its containers share.
+	Server string
 	// Document is the top-level map of the effective configuration. It has
-	// no key environments and no extension key. Every value has the place
-	// where it is written, in the base configuration or in the entry of
-	// the environment, and an entry that the entry of the environment
-	// supplied names the environment. A scalar that held a variable
-	// reference holds the result of the substitution and names the
-	// variables it referred to.
+	// no key environments and no extension key. Every value that the file
+	// holds has the place where it is written, in the base configuration
+	// or in the entry of the environment, and an entry that the entry of
+	// the environment supplied names the environment. A scalar that held
+	// a variable reference holds the result of the substitution and names
+	// the variables it referred to. An entry that a built-in default
+	// supplied is marked as a default, and one that a recognised
+	// environment variable or a command-line option supplied names it;
+	// such an entry has no place in the file. A value that is written in a
+	// short form, such as a server that is a string, stays as it is
+	// written: the keys that it does not hold are not added, and Default
+	// gives their defaults.
 	Document *Node
 	// Removed lists the keys that the entry of the environment removed
 	// from the base configuration, in the order of the base.
@@ -39,6 +50,26 @@ type Effective struct {
 	// Warnings holds the warnings in the order of the file. A command
 	// prints them once, on standard error.
 	Warnings Diagnostics
+
+	// defaults gives the built-in defaults of the configuration.
+	defaults *defaulter
+}
+
+// Default returns the built-in default of the key at a key path of the
+// effective configuration, given as its keys, such as "servers", "web1",
+// "platform": what the key has where the configuration gives it no value.
+// It is the default at that place, by the rule of the owning requirement,
+// also for a key that has a value and for a key of an entry that is
+// written in its short form. It reports false for a key that has no
+// default there, and for a configuration that Resolve did not return.
+func (e *Effective) Default(keys ...string) (*Node, bool) {
+	if e.defaults == nil || len(keys) == 0 {
+		return nil, false
+	}
+	last := len(keys) - 1
+	holder := e.defaults.hold(keys[:last]...)
+	supplied := e.defaults.defaultOf(holder, e.defaults.formAt(holder.effectivePath()), keys[last])
+	return supplied, supplied != nil
 }
 
 // Resolve returns the effective configuration of one environment. It runs
@@ -57,6 +88,16 @@ type Effective struct {
 //     type of its key, and the allowed values, the range or the pattern.
 //     The structure of everything else was checked when the file was
 //     loaded.
+//   - Step 8: every key that has no value gets its built-in default, where
+//     the owning requirement says that a default applies. The table of
+//     builtins states the default of each key; a default that follows
+//     another key, the kind of a service or the place of the key is
+//     computed from the values of the file. The entries that this step
+//     adds are marked as defaults and have no place in the file.
+//   - Step 9: the settings that the invocation gives are applied: first
+//     those of recognised environment variables, then those of
+//     command-line options, each to the one key that it names. A default
+//     that follows such a key was filled in before and keeps its value.
 //   - Step 10: the relationships of the effective configuration are
 //     validated: every required key has a value, every reference to a
 //     server, group, service or secret resolves, names are unique and not
@@ -66,18 +107,21 @@ type Effective struct {
 //     existence, the kind and the links are looked at, through the project
 //     root, and a file that does not exist is a warning.
 //
-// The value of an entry of the environment therefore takes precedence over
-// that of the base configuration, and a substituted value has the rank of
-// the place where its reference is written. What stands between in the
-// order of evaluation is added later: the server_environment entries
-// (step 7), the built-in defaults (step 8), and the recognised environment
-// variables and the command-line options (step 9). Until then the rules of
-// step 10 read the default of a key that has no value.
+// The order gives the precedence, lowest first: a built-in default, the
+// base configuration, the entry of the environment, a recognised
+// environment variable, a command-line option. A substituted value has the
+// rank of the place where its reference is written. Step 7, the
+// server_environment entries of a service, concerns one server: OnServer
+// applies it to the effective configuration where the environment of a
+// container on one server is needed.
 //
-// The rules of step 10 belong to the static stage: they need nothing but
-// the file, the variables and the project files. Nothing of a server or a
-// registry is looked at, no secret is resolved and no command of the
-// configuration runs.
+// The rules of step 10 read what the file holds where they ask whether a
+// key is written, and the effective value where they need what a key has:
+// no rule holds a default of its own, and no diagnostic is located at a
+// value that the file does not hold. They belong to the static stage: they
+// need nothing but the file, the variables and the project files. Nothing
+// of a server or a registry is looked at, no secret is resolved and no
+// command of the configuration runs.
 //
 // environment is a declared environment, or DefaultEnvironment for a
 // configuration that declares none; Select gives the one that a command
@@ -90,8 +134,14 @@ type Effective struct {
 // adds no key and no entry, whatever the variable holds. Keys are never
 // substituted, nor are the values that the specification excludes.
 //
+// given holds the settings of step 9: the values that the invocation gives
+// single keys through a recognised environment variable or a command-line
+// option. Only a setting that its owning document states has one, and no
+// environment variable sets a configuration key today.
+//
 // An error is a *SelectionError when the environment is not declared, a
-// *SourceError when the project root cannot be opened, and otherwise an
+// *SourceError when the project root cannot be opened, a *SettingError
+// when a setting of the invocation cannot be applied, and otherwise an
 // *InvalidError with every diagnostic, for which a command ends with the
 // exit class 3. A warning alone gives no error. No diagnostic holds the
 // value of a variable or of a secret. Resolve changes neither c nor its
@@ -101,18 +151,36 @@ type Effective struct {
 // always returns an *InvalidError: its diagnostics are those of this
 // environment, for the parts of the file whose structure is valid, and
 // they may hold no error.
-func (c *Config) Resolve(environment string, lookup func(name string) (value string, set bool)) (*Effective, error) {
+func (c *Config) Resolve(environment string, lookup func(name string) (value string, set bool), given ...Setting) (*Effective, error) {
 	if !c.declares(environment) {
 		return nil, c.undeclared(environment)
 	}
 	r := &report{file: c.Source.Name}
 	document, removed := c.substituted(environment, lookup, r)
+	index := c.index
+	if index == nil {
+		index = newSchema()
+	}
+
+	// Step 8. Every key that has no value gets its built-in default.
+	defaults := newDefaulter(index, c.Project, top(document))
+	document = defaults.filled()
+
+	// Step 9. The settings of the invocation are applied: those of
+	// recognised environment variables, then those of command-line
+	// options.
+	document, err := defaults.apply(document, given)
+	if err != nil {
+		return nil, err
+	}
+	defaults.survey(top(document))
 
 	// Step 10. The relationships of the effective configuration are
 	// validated: the required keys, the references between keys and the
-	// combinations of settings. The steps 7 to 9 are not built yet, so
-	// the rules read a default where a key has no value.
-	rules := &semantics{report: r, project: c.Project, environment: environment, top: top(document), removed: map[string]Position{}}
+	// combinations of settings.
+	rules := &semantics{
+		report: r, project: c.Project, environment: environment, top: top(document), removed: map[string]Position{}, defaults: defaults,
+	}
 	for _, removal := range removed {
 		rules.removed[removal.Path] = removal.Pos
 	}
@@ -136,7 +204,9 @@ func (c *Config) Resolve(environment string, lookup func(name string) (value str
 	if r.diags.HasErrors() || c.partial {
 		return nil, &InvalidError{Source: c.Source, Diagnostics: r.diags}
 	}
-	return &Effective{Environment: environment, Document: document, Removed: removed, Placement: rules.resolved(), Warnings: r.diags}, nil
+	return &Effective{
+		Environment: environment, Document: document, Removed: removed, Placement: rules.resolved(), Warnings: r.diags, defaults: defaults,
+	}, nil
 }
 
 // substituted runs the steps 5 and 6 for one environment: it merges the

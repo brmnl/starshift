@@ -46,8 +46,8 @@ func (s *semantics) loadServices() {
 		svc := &serviceView{
 			name:     definition.name(),
 			v:        definition,
-			enabled:  definition.truth("enabled", true),
-			stateful: definition.truth("stateful", false),
+			enabled:  s.flag(definition, "enabled"),
+			stateful: s.flag(definition, "stateful"),
 		}
 		routes, _ := definition.child("routes")
 		for _, r := range routes.elements() {
@@ -55,7 +55,7 @@ func (s *semantics) loadServices() {
 				svc.routes = append(svc.routes, routeOfService(r))
 			}
 		}
-		svc.mounts = mountsOf(definition)
+		svc.mounts = mountsOf(s.defaults, definition)
 		s.services = append(s.services, svc)
 		s.byName[svc.name] = svc
 	}
@@ -64,7 +64,10 @@ func (s *semantics) loadServices() {
 	}
 }
 
-// routeOfService reads one route.
+// routeOfService reads one route. A route that does not set its TLS mode
+// is read with the mode auto, also where another route of one of its host
+// names sets the mode for the host name: the rules of one route go by what
+// the route itself states.
 func routeOfService(r value) ingressRoute {
 	read := ingressRoute{v: r, mode: tlsAuto}
 	hosts, _ := r.child("hosts")
@@ -75,19 +78,24 @@ func routeOfService(r value) ingressRoute {
 		read.paths = append(read.paths, strings.ToLower(text))
 	}
 	if tls, found := r.child("tls"); found {
-		switch text, isScalar := tls.word(); {
-		case isScalar && text == wordFalse:
-			read.mode = tlsOff
-		case isScalar:
-			read.mode = text
-		default:
-			read.mode = tls.wordAt("mode")
-		}
+		read.mode = modeOf(tls)
 	} else if r.has("tls") {
 		// The mode is not valid, so no rule goes by it.
 		read.mode = ""
 	}
 	return read
+}
+
+// modeOf returns the TLS mode that the key tls of a route states: its
+// mode as a string, off for false, or the key mode of its map.
+func modeOf(tls value) string {
+	switch text, isScalar := tls.word(); {
+	case isScalar && text == wordFalse:
+		return tlsOff
+	case isScalar:
+		return text
+	}
+	return tls.wordAt("mode")
 }
 
 // placement resolves the servers of a service (SVC-009, SVC-010, DAT-002).
@@ -316,13 +324,16 @@ func identityOf(v value) string {
 	return dumpNode(v.node)
 }
 
-// dumpNode writes a node for a comparison.
+// dumpNode writes what the file holds of a node, for a comparison: an
+// entry that the file does not hold is left out.
 func dumpNode(n *Node) string {
 	switch n.Kind {
 	case KindMap:
 		parts := make([]string, 0, len(n.Entries))
 		for _, e := range n.Entries {
-			parts = append(parts, e.Key+"\x01"+dumpNode(e.Value))
+			if !e.supplied() {
+				parts = append(parts, e.Key+"\x01"+dumpNode(e.Value))
+			}
 		}
 		slices.Sort(parts)
 		return "{" + strings.Join(parts, "\x02") + "}"
@@ -348,7 +359,7 @@ func (s *semantics) routes(svc *serviceView) {
 		if !r.has(keyPort) && !svc.v.has(keyPort) {
 			needsPort = true
 		}
-		if strip, found := r.child("strip_prefix"); found && r.truth("strip_prefix", false) && !r.has("paths") {
+		if strip, found := r.child("strip_prefix"); found && r.wordAt("strip_prefix") == wordTrue && !r.has("paths") {
 			s.fault(codeKeyConflict, strip, "strip_prefix is true only together with paths")
 		}
 		if tls, found := r.child("tls"); found && tls.isMap() {
@@ -449,7 +460,7 @@ func (s *semantics) health(svc *serviceView) {
 				duration.Format(low)+" to "+duration.Format(high))
 		}
 	}
-	if disable, has := health.child("disable"); has && health.truth("disable", false) && hasCommand {
+	if disable, has := health.child("disable"); has && health.wordAt("disable") == wordTrue && hasCommand {
 		s.fault(codeKeyConflict, disable, "disable turns the health check of the image off and is not valid together with health.command")
 	}
 	if period, ok := health.period("stable_period"); ok && period >= s.readinessTimeout(svc) {
@@ -457,18 +468,13 @@ func (s *semantics) health(svc *serviceView) {
 	}
 }
 
-// readinessTimeout returns the readiness timeout of a service: its own,
-// that of the project, or 30s.
+// readinessTimeout returns the readiness timeout of a service in the
+// effective configuration: its own, or that of the project.
 func (s *semantics) readinessTimeout(svc *serviceView) time.Duration {
-	health, _ := svc.v.child("health")
-	if d, ok := health.period("readiness_timeout"); ok {
-		return d
-	}
-	deploy, _ := s.top.child("deploy")
-	if d, ok := deploy.period("readiness_timeout"); ok {
-		return d
-	}
-	return 30 * time.Second
+	// The value is one that the file holds and that is valid, or a
+	// default of the table, so it is a duration.
+	timeout, _ := duration.Parse(s.word(s.defaults.below(svc.v, "health"), "readiness_timeout"))
+	return timeout
 }
 
 // replacement checks how a service is replaced and stopped (SVC-023,
@@ -516,10 +522,7 @@ func (s *semantics) logging(v value) {
 	if !found || !logging.isMap() || logging.unusable("driver") {
 		return
 	}
-	driver := logging.wordAt("driver")
-	if driver == "" {
-		driver = "local"
-	}
+	driver := s.word(logging, "driver")
 	allowed := map[string][]string{
 		"local":          {"max-size", "max-file", "compress"},
 		"json-file":      {"max-size", "max-file", "compress"},
@@ -566,7 +569,7 @@ func (s *semantics) exceptions(svc *serviceView) {
 				"; declare the exception in the list exceptions of the service")
 		}
 	}
-	if privileged, found := v.child("privileged"); found && v.truth("privileged", false) {
+	if privileged, found := v.child("privileged"); found && v.wordAt("privileged") == wordTrue {
 		blocked(privileged, "privileged", "privileged mode gives the container every capability and the devices of the server")
 	}
 	if pid, found := v.child("pid"); found && v.wordAt("pid") == "host" {

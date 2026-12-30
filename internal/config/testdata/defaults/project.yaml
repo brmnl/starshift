@@ -1,0 +1,67 @@
+# The keys of the project: the registry with a signature policy, the
+# shared ingress, the rollout, tasks, hook entries and aliases. The entry of
+# the environment staging sets the readiness timeout of the project, which
+# the services follow.
+version: 1
+project: shop
+image: shop/web
+registry:
+  server: registry.example.com
+  verify:
+    key: keys/cosign.pub
+ingress:
+  publish: false
+  metrics:
+    enabled: true
+  acme:
+    dns:
+      provider: example
+deploy:
+  readiness_timeout: 2m
+  keep_releases: 3
+servers:
+  web1:
+    host: 203.0.113.10
+secrets:
+  api_key:
+    environment: SHOP_API_KEY
+  db_url:
+    command: secret-store get shop/db
+services:
+  web:
+    port: 8080
+    entrypoint: [bin/entry]
+    routes:
+      - hosts: [shop.example.com]
+    secrets: [api_key]
+    volumes:
+      - uploads:/app/uploads
+  worker:
+    health:
+      readiness_timeout: 45s
+tasks:
+  migrate:
+    service: web
+    command: [bin/migrate]
+  console:
+    service: worker
+    command: bin/console
+    timeout: 0s
+    secrets: [db_url]
+hooks:
+  pre-switch:
+    - run: bin/migrate
+      in: release
+      service: web
+    - ./scripts/notify.sh
+  on-failure:
+    - run: ./scripts/alert.sh
+      name: alert
+aliases:
+  console: run console
+environments:
+  staging:
+    deploy:
+      readiness_timeout: 1m
+  production:
+    confirm: true

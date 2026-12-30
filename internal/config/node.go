@@ -97,6 +97,27 @@ type Entry struct {
 	// written under environments.<name>. It is empty for an entry of the
 	// base configuration and in the document of a file.
 	Environment string
+	// Selector names the server or the group whose server_environment
+	// entry supplied the entry, in the configuration as it applies to one
+	// server. It is empty everywhere else.
+	Selector string
+	// Default is true for an entry of an effective configuration that the
+	// built-in default of its key supplied. No file holds such an entry:
+	// its key and its value have no position, and so has everything below
+	// it, except a value that the default takes over from another key.
+	Default bool
+	// Variable names the recognised environment variable, and Option the
+	// command-line option, that supplied the entry of an effective
+	// configuration. Both are empty for every other entry.
+	Variable string
+	Option   string
+}
+
+// supplied reports whether the entry is no entry of the file: a built-in
+// default, a recognised environment variable or a command-line option
+// supplied it. No diagnostic points at such an entry.
+func (e Entry) supplied() bool {
+	return e.Default || e.Variable != "" || e.Option != ""
 }
 
 // Entry returns the entry of a map with the given key.
