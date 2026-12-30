@@ -1,0 +1,645 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/tools/jsonschema"
+	"github.com/brmnl/starshift/internal/version"
+)
+
+const (
+	// moduleRoot is the root of the repository, seen from this package.
+	moduleRoot = "../.."
+	// updateFlag is the flag that writes the generated files again.
+	updateFlag = "update"
+	// readerRule is what every schema file states for a program that reads
+	// the documents.
+	readerRule = "A reader ignores a member that it does not know, treats a value of an open enumeration that it does not know as unknown, and rejects a major version that it does not know."
+)
+
+// TestMain adds the flag -update to the tests of this package.
+func TestMain(m *testing.M) {
+	flag.Bool(updateFlag, false, "write the schema files in "+jsonschema.Directory+" again from the declaration of the documents")
+	m.Run()
+}
+
+// schemaDirectory returns the folder of the published schema files.
+func schemaDirectory() string {
+	return filepath.Join(moduleRoot, filepath.FromSlash(jsonschema.Directory))
+}
+
+// memberTypes returns the rule of each type of a member whose values the
+// Go type alone does not state.
+func memberTypes() map[reflect.Type]*jsonschema.Schema {
+	var outcomes []string
+	for _, outcome := range output.Outcomes() {
+		outcomes = append(outcomes, string(outcome))
+	}
+	return map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[output.Timestamp]():   jsonschema.DateTime(),
+		reflect.TypeFor[output.Outcome]():     jsonschema.Closed(outcomes...),
+		reflect.TypeFor[exit.Code]():          jsonschema.Open("error codes"),
+		reflect.TypeFor[output.WarningCode](): jsonschema.Open("warning codes"),
+	}
+}
+
+// schemaFileOf returns the name and the content of the schema file of a
+// declared document.
+func schemaFileOf(t *testing.T, declaration output.Declaration) (string, []byte) {
+	t.Helper()
+	name, err := jsonschema.FileName(string(declaration.Schema))
+	if err != nil {
+		t.Fatalf("file name of the schema: got error %v, want none", err)
+	}
+	schema, err := jsonschema.Generate(declaration.Type, memberTypes())
+	if err != nil {
+		t.Fatalf("schema of %s: got error %v, want none", declaration.Schema, err)
+	}
+	schema.Dialect = jsonschema.Dialect
+	schema.Title = string(declaration.Schema)
+	schema.Description = declaration.Description + " " + readerRule
+	identifier, ok := schema.Property("schema")
+	if !ok {
+		t.Fatalf("member schema of %s: got none, want the common members", declaration.Schema)
+	}
+	identifier.Description = "Schema identifier: the kind of the document and the major version of its form."
+	identifier.Enum = []string{string(declaration.Schema)}
+	content, err := schema.Encode()
+	if err != nil {
+		t.Fatalf("schema of %s: got error %v, want none", declaration.Schema, err)
+	}
+	return name, content
+}
+
+// publishedSchema reads the schema file of a schema identifier.
+func publishedSchema(tb testing.TB, identifier string) []byte {
+	tb.Helper()
+	name, err := jsonschema.FileName(identifier)
+	if err != nil {
+		tb.Fatalf("file name of the schema: got error %v, want none", err)
+	}
+	content, err := fs.ReadFile(os.DirFS(schemaDirectory()), name)
+	if err != nil {
+		tb.Fatalf("read the schema file of %s: got error %v, want the file; run the test with -update to write it", identifier, err)
+	}
+	return content
+}
+
+// schemaValidators returns a validator for each declared document, read
+// from its published schema file, by the schema identifier.
+func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
+	tb.Helper()
+	validators := map[string]*jsonschema.Validator{}
+	for _, identifier := range schemas() {
+		validator, err := jsonschema.NewValidator(publishedSchema(tb, string(identifier)))
+		if err != nil {
+			tb.Fatalf("schema file of %s: got error %v, want a schema", identifier, err)
+		}
+		validators[string(identifier)] = validator
+	}
+	return validators
+}
+
+// checkDocument checks what a run wrote to standard output as a JSON
+// document: exactly one document and a line feed, valid against the schema
+// file of its schema identifier and without a member that the file does
+// not declare, with the exit class of the process, and with the kind error
+// exactly after a failure. It returns the schema identifier.
+func checkDocument(t *testing.T, validators map[string]*jsonschema.Validator, got result) string {
+	t.Helper()
+	stdout := got.stdout
+	if !strings.HasPrefix(stdout, "{") || !strings.HasSuffix(stdout, "}\n") {
+		t.Fatalf("standard output: got %q, want one JSON document followed by a line feed", stdout)
+	}
+	decoded, err := jsonschema.Decode([]byte(stdout))
+	if err != nil {
+		t.Fatalf("standard output: got error %v, want exactly one JSON document with unique member names", err)
+	}
+	document, ok := decoded.(map[string]any)
+	if !ok {
+		t.Fatalf("standard output: got %v, want one JSON object", decoded)
+	}
+	if hasSequence(stdout) {
+		t.Errorf("standard output: got %q, want no control sequence", stdout)
+	}
+
+	identifier, _ := document["schema"].(string)
+	validator, declared := validators[identifier]
+	if !declared {
+		t.Fatalf("schema of the document: got %q, want one of the declared identifiers %q", document["schema"], schemas())
+	}
+	for _, problem := range validator.ValidateClosed([]byte(stdout)) {
+		t.Errorf("document against the schema file of %s: %s", identifier, problem)
+	}
+
+	if document["exit_class"] != json.Number(strconv.Itoa(int(got.class))) {
+		t.Errorf("exit_class: got %v, want the exit class of the process, %d", document["exit_class"], got.class)
+	}
+	errs, _ := document["errors"].([]any)
+	if failed := got.class != exit.Success; failed != (len(errs) > 0) || failed != (identifier == "error/v1") {
+		t.Errorf("document of a run with the exit class %d: got the kind %s with %d errors, want the kind error with its errors exactly after a failure", got.class, identifier, len(errs))
+	}
+	for _, member := range []string{"started_at", "finished_at", "built_at"} {
+		if timestamp, isSet := document[member].(string); isSet && !strings.HasSuffix(timestamp, "Z") {
+			t.Errorf("%s: got %q, want a timestamp in UTC", member, timestamp)
+		}
+	}
+	return identifier
+}
+
+// schemaFileNames returns the names of the files in the folder of the
+// published schema files, in ascending order.
+func schemaFileNames(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(schemaDirectory())
+	if err != nil {
+		t.Fatalf("read the folder of the schema files: got error %v, want none", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// Spec: CLI-024
+func TestDocuments_Declaration(t *testing.T) {
+	declared := documents()
+	// The kinds that the commands write, as the documents of the commands
+	// name them.
+	wantByCommand := map[string][]output.Schema{
+		commandVersion: {"version/v1"},
+	}
+	common := reflect.TypeFor[output.Document]()
+
+	previous := output.Schema("")
+	for _, declaration := range declared {
+		t.Run(label(string(declaration.Schema)), func(t *testing.T) {
+			if _, err := jsonschema.FileName(string(declaration.Schema)); err != nil {
+				t.Errorf("schema identifier: got %q, want the form <kind>/v<major>", declaration.Schema)
+			}
+			if declaration.Schema <= previous {
+				t.Errorf("order: got %q after %q, want ascending order and every identifier once", declaration.Schema, previous)
+			}
+			if !strings.HasSuffix(declaration.Description, ".") || strings.Contains(declaration.Description, "\n") {
+				t.Errorf("description: got %q, want one sentence", declaration.Description)
+			}
+			typ := declaration.Type
+			if typ == nil || typ.Kind() != reflect.Struct {
+				t.Fatalf("type: got %v, want a struct", typ)
+			}
+			if typ != common && (typ.NumField() == 0 || !typ.Field(0).Anonymous || typ.Field(0).Type != common) {
+				t.Errorf("type %s: got a struct that does not start with the embedded common members, want them first", typ)
+			}
+		})
+		previous = declaration.Schema
+	}
+
+	t.Run("kind_error", func(t *testing.T) {
+		index := slices.IndexFunc(declared, func(d output.Declaration) bool { return d.Schema == "error/v1" })
+		if index < 0 || declared[index].Type != common || output.SchemaError != "error/v1" {
+			t.Errorf("declaration of error/v1: got %+v, want the common members only", declared)
+		}
+	})
+
+	byIdentifier := map[output.Schema]reflect.Type{}
+	for _, declaration := range declared {
+		byIdentifier[declaration.Schema] = declaration.Type
+	}
+	for _, cmd := range commands() {
+		t.Run("command_"+cmd.name, func(t *testing.T) {
+			var got []output.Schema
+			for _, declaration := range cmd.documents {
+				got = append(got, declaration.Schema)
+				if typ, ok := byIdentifier[declaration.Schema]; !ok || typ != declaration.Type {
+					t.Errorf("document %s of the command: got the type %v in the declaration of all documents, want %v", declaration.Schema, typ, declaration.Type)
+				}
+			}
+			if want := wantByCommand[cmd.name]; !slices.Equal(got, want) {
+				t.Errorf("documents of the command: got %q, want %q", got, want)
+			}
+			if !cmd.accepts(globalOption(optionOutput)) && len(got) > 0 {
+				t.Errorf("documents of a command that does not accept --output: got %q, want none", got)
+			}
+		})
+	}
+}
+
+// Spec: CLI-024
+func TestSchemaFiles(t *testing.T) {
+	directory := schemaDirectory()
+	update := flag.Lookup(updateFlag).Value.String() == "true"
+	var wantNames []string
+	for _, declaration := range documents() {
+		name, want := schemaFileOf(t, declaration)
+		wantNames = append(wantNames, name)
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(directory, name)
+			if update {
+				if err := os.MkdirAll(directory, 0o750); err != nil {
+					t.Fatalf("create the folder of the schema files: got error %v, want none", err)
+				}
+				if err := os.WriteFile(file, want, 0o600); err != nil {
+					t.Fatalf("write the schema file: got error %v, want none", err)
+				}
+			}
+			got, err := fs.ReadFile(os.DirFS(directory), name)
+			if err != nil {
+				t.Fatalf("read the schema file: got error %v, want the file; run the test with -update to write it", err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("%s:\n got %s\nwant %s\nrun the test with -update to write it again", file, got, want)
+			}
+			if _, err := jsonschema.NewValidator(got); err != nil {
+				t.Errorf("%s: got error %v, want a schema that the validator of the tests reads", file, err)
+			}
+		})
+	}
+
+	// One file for each kind and major version, and no other file.
+	slices.Sort(wantNames)
+	if gotNames := schemaFileNames(t); !slices.Equal(gotNames, wantNames) {
+		t.Errorf("files in %s: got %q, want one for each declared document, %q", directory, gotNames, wantNames)
+	}
+}
+
+// schemaOf reads a schema file as JSON.
+func schemaOf(t *testing.T, identifier output.Schema) map[string]any {
+	t.Helper()
+	var schema map[string]any
+	if err := json.Unmarshal(publishedSchema(t, string(identifier)), &schema); err != nil {
+		t.Fatalf("decode the schema file of %s: got error %v, want none", identifier, err)
+	}
+	return schema
+}
+
+// propertiesOf returns the schemas of the members of an object.
+func propertiesOf(t *testing.T, schema map[string]any) map[string]map[string]any {
+	t.Helper()
+	properties, ok := schema["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("properties of the schema: got %v, want an object", schema["properties"])
+	}
+	members := map[string]map[string]any{}
+	for name, value := range properties {
+		member, ok := value.(map[string]any)
+		if !ok {
+			t.Fatalf("schema of the member %s: got %v, want an object", name, value)
+		}
+		members[name] = member
+	}
+	return members
+}
+
+// checkConventions checks the schema of one value, and of every value in
+// it, against the conventions for all documents.
+func checkConventions(t *testing.T, path string, schema map[string]any) {
+	t.Helper()
+	memberName := regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+	if _, isObject := schema["properties"]; isObject {
+		members := propertiesOf(t, schema)
+		var required []string
+		list, _ := schema["required"].([]any)
+		for _, entry := range list {
+			name, _ := entry.(string)
+			required = append(required, name)
+		}
+		for name, member := range members {
+			place := path + "." + name
+			if !memberName.MatchString(name) {
+				t.Errorf("%s: got the member name %q, want lower case with underscores", place, name)
+			}
+			if !slices.Contains(required, name) {
+				t.Errorf("%s: got a member that a document may leave out, want every member required", place)
+			}
+			integer := member["type"] == "integer"
+			if (strings.HasSuffix(name, "_ms") || strings.HasSuffix(name, "_bytes")) && !integer {
+				t.Errorf("%s: got the type %v, want an integer for a duration or a size", place, member["type"])
+			}
+			checkConventions(t, place, member)
+		}
+		if len(required) != len(members) {
+			t.Errorf("%s: got the required members %q for %d declared members, want each once", path, required, len(members))
+		}
+		if schema["additionalProperties"] != true {
+			t.Errorf("%s: got additionalProperties %v, want true, so that a member can be added within a major version", path, schema["additionalProperties"])
+		}
+	}
+	if items, isList := schema["items"].(map[string]any); isList {
+		checkConventions(t, path+"[]", items)
+	}
+}
+
+// Spec: CLI-023
+func TestSchemaFiles_FollowTheConventions(t *testing.T) {
+	for _, identifier := range schemas() {
+		t.Run(label(string(identifier)), func(t *testing.T) {
+			schema := schemaOf(t, identifier)
+			checkConventions(t, "$", schema)
+			for keyword, want := range map[string]any{
+				"$schema": jsonschema.Dialect,
+				"title":   string(identifier),
+				"type":    "object",
+			} {
+				if schema[keyword] != want {
+					t.Errorf("%s of the schema: got %v, want %v", keyword, schema[keyword], want)
+				}
+			}
+			if description, _ := schema["description"].(string); !strings.HasSuffix(description, readerRule) {
+				t.Errorf("description of the schema: got %q, want it to end with the rule for a reader", description)
+			}
+			identifierOf := propertiesOf(t, schema)["schema"]
+			if !reflect.DeepEqual(identifierOf["enum"], []any{string(identifier)}) {
+				t.Errorf("values of the member schema: got %v, want %q alone", identifierOf["enum"], identifier)
+			}
+		})
+	}
+}
+
+// specificationTable returns the rows of one table of a requirement of the
+// specification, each as its cells: the table whose first heading is the
+// given one.
+func specificationTable(t *testing.T, requirement, heading string) [][]string {
+	t.Helper()
+	content, err := os.ReadFile(specification)
+	if err != nil {
+		t.Fatalf("read the specification: got error %v, want none", err)
+	}
+	_, rest, found := strings.Cut(string(content), "\n### "+requirement+" ")
+	if !found {
+		t.Fatalf("requirement %s in %s: got none, want it", requirement, specification)
+	}
+	text, _, _ := strings.Cut(rest, "\n### ")
+	var rows [][]string
+	inTable := false
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "|") {
+			inTable = false
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for j := range cells {
+			cells[j] = strings.TrimSpace(cells[j])
+		}
+		switch {
+		case i+1 < len(lines) && strings.HasPrefix(lines[i+1], "|---"):
+			// The row of the headings, which the ruled line follows.
+			inTable = cells[0] == heading
+		case inTable && !strings.HasPrefix(cells[0], "---"):
+			rows = append(rows, cells)
+		}
+	}
+	if len(rows) == 0 {
+		t.Fatalf("table %q of %s: got no row, want the table", heading, requirement)
+	}
+	return rows
+}
+
+// codeNames returns the names that a cell of a table writes as code.
+func codeNames(cell string) []string {
+	var names []string
+	for _, m := range regexp.MustCompile("`([^`]+)`").FindAllStringSubmatch(cell, -1) {
+		names = append(names, m[1])
+	}
+	return names
+}
+
+// checkStatedType compares the schema of a member with the type that a
+// table of the specification states for it.
+func checkStatedType(t *testing.T, name, stated string, member map[string]any) {
+	t.Helper()
+	want := map[string]any{}
+	switch {
+	case stated == "String":
+		want["type"] = "string"
+	case stated == "String or `null`":
+		want["type"] = []any{"string", "null"}
+	case stated == "Integer":
+		want["type"] = "integer"
+	case stated == "Timestamp":
+		want["type"], want["format"] = "string", "date-time"
+	case stated == "Enumeration":
+		want["type"] = "string"
+		if values, _ := member["enum"].([]any); len(values) == 0 {
+			t.Errorf("member %s: got no values, want the values of a closed enumeration", name)
+		}
+	case stated == "Object":
+		want["type"] = "object"
+	case stated == "List" || strings.HasPrefix(stated, "List of "):
+		want["type"] = "array"
+	default:
+		t.Fatalf("member %s: got the type %q in the specification, want a type that the test knows", name, stated)
+	}
+	for keyword, value := range want {
+		if !reflect.DeepEqual(member[keyword], value) {
+			t.Errorf("member %s, stated as %q: got %s %v, want %v", name, stated, keyword, member[keyword], value)
+		}
+	}
+}
+
+// Spec: CLI-023
+// Spec: CLI-030
+// Spec: CLI-041
+func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
+	commonRows := specificationTable(t, "CLI-023", "Common member")
+	var commonNames []string
+	for _, row := range commonRows {
+		commonNames = append(commonNames, codeNames(row[0])...)
+	}
+	// The members of each kind besides the common ones.
+	further := map[output.Schema][]string{"error/v1": nil}
+	for _, row := range specificationTable(t, "CLI-041", "Line of the text form") {
+		further[schemaVersion] = append(further[schemaVersion], codeNames(row[1])...)
+	}
+
+	for _, identifier := range schemas() {
+		t.Run(label(string(identifier)), func(t *testing.T) {
+			members := propertiesOf(t, schemaOf(t, identifier))
+			for _, row := range commonRows {
+				for _, name := range codeNames(row[0]) {
+					member, ok := members[name]
+					if !ok {
+						t.Errorf("common member %s: got none, want it", name)
+						continue
+					}
+					checkStatedType(t, name, row[1], member)
+				}
+			}
+
+			var outcomes []any
+			for _, row := range specificationTable(t, "CLI-023", "`outcome`") {
+				for _, name := range codeNames(row[0]) {
+					outcomes = append(outcomes, name)
+				}
+			}
+			if got := members["outcome"]["enum"]; !reflect.DeepEqual(got, outcomes) {
+				t.Errorf("values of outcome:\n got %v\nwant those of CLI-023, %v", got, outcomes)
+			}
+
+			structured, _ := members["errors"]["items"].(map[string]any)
+			fields := propertiesOf(t, structured)
+			rows := specificationTable(t, "CLI-030", "Field")
+			for _, row := range rows {
+				name := codeNames(row[0])[0]
+				field, ok := fields[name]
+				if !ok {
+					t.Errorf("field %s of a structured error: got none, want it", name)
+					continue
+				}
+				checkStatedType(t, "errors[]."+name, row[1], field)
+			}
+			if len(fields) != len(rows) {
+				t.Errorf("fields of a structured error: got %d, want the %d of CLI-030", len(fields), len(rows))
+			}
+			if _, closed := fields["code"]["enum"]; closed {
+				t.Errorf("error code: got a closed enumeration, want an open one")
+			}
+
+			var got []string
+			for name := range members {
+				if !slices.Contains(commonNames, name) {
+					got = append(got, name)
+				}
+			}
+			want, known := further[identifier]
+			if !known {
+				t.Fatalf("members of %s in the test: got none, want those that its owning document states", identifier)
+			}
+			want = slices.Clone(want)
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("members besides the common ones:\n got %q\nwant %q", got, want)
+			}
+		})
+	}
+}
+
+// written is one run of the program that is to write a JSON document.
+type written struct {
+	name string
+	got  result
+}
+
+// writtenDocuments runs the program in every way that is known to write a
+// JSON document: every command line of the tests with JSON output, on
+// streams that are terminals and on streams that are none, and a build
+// without a recorded revision.
+func writtenDocuments(t *testing.T) []written {
+	t.Helper()
+	var all []written
+	asJSON := map[string]string{"STARSHIFT_OUTPUT": "json"}
+	for _, args := range commandLines() {
+		if helpRequested(args) {
+			continue
+		}
+		name := "starshift_" + strings.Join(args, "_")
+		all = append(all,
+			written{name: name, got: run(t, asJSON, args...)},
+			written{name: name + "/on_terminals", got: runOn(t, everyTerminal(), asJSON, args...)},
+			written{name: name + "/debug", got: run(t, asJSON, slices.Concat([]string{"-vv"}, args)...)},
+		)
+	}
+	for _, f := range failures() {
+		all = append(all, written{name: "failure_" + f.name, got: f.run(t, true)})
+	}
+	for _, args := range [][]string{
+		{"version", "--output", "json"},
+		{"--output=json", "version"},
+		{"--output", "json"},
+		{"--output", "json", "version", "--servers", "web-1,web-2"},
+	} {
+		all = append(all, written{name: "starshift_" + strings.Join(args, "_"), got: run(t, map[string]string{"STARSHIFT_LOG_DIR": "logs"}, args...)})
+	}
+
+	var stdout, stderr bytes.Buffer
+	err := Run(context.Background(), Invocation{
+		Args:   []string{"version", "--output", "json"},
+		Getenv: func(string) string { return "" },
+		Stdout: &stdout,
+		Stderr: &stderr,
+		Now:    time.Now,
+		Build:  version.FromBuildInfo(nil, "linux/amd64"),
+	})
+	all = append(all, written{
+		name: "build_without_a_revision",
+		got:  result{stdout: stdout.String(), stderr: stderr.String(), class: exit.ClassOf(err), err: err},
+	})
+	return all
+}
+
+// Spec: CLI-016
+// Spec: CLI-023
+// Spec: CLI-024
+func TestEveryDocumentIsValidAgainstItsSchema(t *testing.T) {
+	validators := schemaValidators(t)
+	seen := map[string]bool{}
+	for _, w := range writtenDocuments(t) {
+		t.Run(w.name, func(t *testing.T) {
+			seen[checkDocument(t, validators, w.got)] = true
+		})
+	}
+	for _, identifier := range schemas() {
+		t.Run("written_"+label(string(identifier)), func(t *testing.T) {
+			if !seen[string(identifier)] {
+				t.Errorf("runs of the test that write a document of %s: got none, want one or more", identifier)
+			}
+		})
+	}
+}
+
+// Spec: CLI-024
+// Spec: CLI-041
+func TestVersion_ListsTheDeclaredSchemas(t *testing.T) {
+	var want []string
+	var wantFiles []string
+	for _, declaration := range documents() {
+		want = append(want, string(declaration.Schema))
+		name, _ := schemaFileOf(t, declaration)
+		wantFiles = append(wantFiles, name)
+	}
+	if !slices.IsSorted(want) || len(want) < 2 {
+		t.Fatalf("declared schema identifiers: got %q, want the kind error and the kinds of the commands in ascending order", want)
+	}
+
+	t.Run("json", func(t *testing.T) {
+		doc := decode(t, run(t, nil, "version", "--output", "json").stdout)
+		var got []string
+		list, _ := doc["schemas"].([]any)
+		for _, entry := range list {
+			identifier, _ := entry.(string)
+			got = append(got, identifier)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("member schemas: got %q, want the declared identifiers %q", got, want)
+		}
+	})
+	t.Run("text", func(t *testing.T) {
+		line := "Schemas:               " + strings.Join(want, ", ") + "\n"
+		if got := run(t, nil, "version").stdout; !strings.Contains(got, line) {
+			t.Errorf("standard output:\n got %q\nwant it to contain %q", got, line)
+		}
+	})
+	t.Run("schema_files", func(t *testing.T) {
+		slices.Sort(wantFiles)
+		if got := schemaFileNames(t); !slices.Equal(got, wantFiles) {
+			t.Errorf("schema files: got %q, want one for each identifier that version lists, %q", got, wantFiles)
+		}
+	})
+}

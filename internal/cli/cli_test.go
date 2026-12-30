@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/version"
 )
 
@@ -32,30 +33,46 @@ func run(t *testing.T, env map[string]string, args ...string) result {
 	return runTo(t, env, &bytes.Buffer{}, args...)
 }
 
-// output is a standard output that keeps what was written to it.
-type output interface {
+// standardOutput is a standard output that keeps what was written to it.
+type standardOutput interface {
 	io.Writer
 	String() string
 }
 
 // runTo runs the command line as run does, with the given standard output.
-func runTo(t *testing.T, env map[string]string, stdout output, args ...string) result {
+func runTo(t *testing.T, env map[string]string, stdout standardOutput, args ...string) result {
 	t.Helper()
 	return invoke(t, func(name string) string { return env[name] }, stdout, args...)
 }
 
 // invoke runs the command line with a fixed clock and build, with the given
-// source of environment variables and the given standard output.
-func invoke(t *testing.T, getenv func(name string) string, stdout output, args ...string) result {
+// source of environment variables and the given standard output. No
+// standard stream is a terminal.
+func invoke(t *testing.T, getenv func(name string) string, stdout standardOutput, args ...string) result {
+	t.Helper()
+	return invokeOn(t, output.Terminals{}, getenv, stdout, args...)
+}
+
+// runOn runs the command line as run does, with the given standard streams
+// as terminals.
+func runOn(t *testing.T, terminals output.Terminals, env map[string]string, args ...string) result {
+	t.Helper()
+	return invokeOn(t, terminals, func(name string) string { return env[name] }, &bytes.Buffer{}, args...)
+}
+
+// invokeOn runs the command line as invoke does, with the given standard
+// streams as terminals.
+func invokeOn(t *testing.T, terminals output.Terminals, getenv func(name string) string, stdout standardOutput, args ...string) result {
 	t.Helper()
 	var stderr bytes.Buffer
 	start := time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC)
 	ticks := 0
 	err := Run(context.Background(), Invocation{
-		Args:   args,
-		Getenv: getenv,
-		Stdout: stdout,
-		Stderr: &stderr,
+		Args:      args,
+		Getenv:    getenv,
+		Stdout:    stdout,
+		Stderr:    &stderr,
+		Terminals: terminals,
 		Now: func() time.Time {
 			ticks++
 			return start.Add(time.Duration(ticks-1) * 1500 * time.Millisecond)
@@ -1026,6 +1043,8 @@ func TestInternalError(t *testing.T) {
 	}
 }
 
+// Spec: CLI-016
+// Spec: CLI-024
 // Spec: CLI-028
 func FuzzRun(f *testing.F) {
 	for _, seed := range []string{
@@ -1035,9 +1054,10 @@ func FuzzRun(f *testing.F) {
 	} {
 		f.Add(seed, "")
 	}
-	f.Fuzz(func(t *testing.T, commandLine, output string) {
+	validators := schemaValidators(f)
+	f.Fuzz(func(t *testing.T, commandLine, form string) {
 		args := strings.Fields(commandLine)
-		got := run(t, map[string]string{"STARSHIFT_OUTPUT": output}, args...)
+		got := run(t, map[string]string{"STARSHIFT_OUTPUT": form}, args...)
 		if got.class != exit.Success && got.class != exit.Usage {
 			t.Errorf("exit class of %q: got %d, want 0 or 2", args, got.class)
 		}
@@ -1047,11 +1067,10 @@ func FuzzRun(f *testing.F) {
 		if got.class == exit.Usage && !strings.HasPrefix(got.stderr, "Error: ") {
 			t.Errorf("standard error of %q: got %q, want the error", args, got.stderr)
 		}
+		// Whatever starts as a JSON document is one, valid against its
+		// schema file.
 		if strings.HasPrefix(got.stdout, "{") {
-			doc := decode(t, got.stdout)
-			if doc["exit_class"] != float64(got.class) {
-				t.Errorf("exit_class of %q: got %v, want the exit class %d", args, doc["exit_class"], got.class)
-			}
+			checkDocument(t, validators, got)
 		}
 	})
 }

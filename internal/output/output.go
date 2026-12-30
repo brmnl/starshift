@@ -1,12 +1,13 @@
 // Package output decides how one invocation of starshift presents what it
 // writes: which standard streams are terminals, whether the invocation is
 // interactive, the verbosity level, colour, and the form of progress. It
-// also writes notices and warnings.
+// also writes notices and warnings, and it holds what every JSON document
+// shares: the common members, the conventions for all members, the schema
+// identifier and the one way to write a document.
 //
 // The result of a command goes to standard output and everything else to
-// standard error. Nothing in this package changes a result or an exit
-// class: every decision here concerns standard error or the styling of
-// text.
+// standard error. No decision on the presentation changes a result or an
+// exit class: each concerns standard error or the styling of text.
 package output
 
 // Names of the environment variables that change the presentation.

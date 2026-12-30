@@ -106,11 +106,12 @@ type supplied struct {
 }
 
 // noteEnvironment states, for each setting that an environment variable
-// supplied, which variable it was.
+// supplied, which variable it was. The note is a detail: the verbosity
+// level decides whether standard error shows it.
 func (a *app) noteEnvironment() {
 	for _, s := range a.supplied {
 		// A note on standard error; a failure to write it changes nothing.
-		_, _ = fmt.Fprintf(a.inv.Stderr, "%s, %s, is set by the environment variable %s.\n", s.setting, s.value, s.variable)
+		_ = a.messages.Detail(fmt.Sprintf("%s, %s, is set by the environment variable %s.", s.setting, s.value, s.variable))
 	}
 }
 
