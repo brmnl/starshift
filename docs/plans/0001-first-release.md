@@ -31,23 +31,9 @@ Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-d
 
 Each point stays here until it is settled.
 
-### Questions on the specification
+### Questions for the maintainer
 
-The setup met these questions while it built `version`. The code holds the reading stated here, and each affected requirement stays `partial` in the list. Each question is answered by the maintainer; an answer that differs changes the code, and one that changes a requirement changes the specification.
-
-| Requirement | Question | Reading in the code |
-|---|---|---|
-| CLI-041, CFG-012 | Which version number a build reports that was not made from a release tag | `0.0.0-dev` |
-| CLI-041, DST-007 | CLI-041 names `built_at` the build time. DST-007 states that no build time is embedded and that the commit time is reported | The commit time; `null` when the build recorded none |
-| CLI-041, ING-002 | What `ingress` holds while no Caddy version has passed the acceptance test of ING-036 and no image digest is recorded in [docs/design/assumptions.md](../design/assumptions.md) | `null` |
-| CLI-041 | Whether `schemas` lists every schema identifier of the specification or those that the build writes | Those that the build writes |
-| CLI-041, CLI-016 | Whether `--short` together with JSON output is an error | A usage error, `usage.conflicting_options`, also when `STARSHIFT_OUTPUT` selects JSON |
-| CLI-002, CLI-031 | Which error code a command line without a command has | `usage.unknown_command` |
-| CLI-003, CLI-031 | Which error code an argument has that a command does not take | `usage.invalid_value` |
-| CLI-002 | Whether `--help` after a word that is no command prints the overview or is a usage error | The overview |
-| CLI-010 | Whether an invalid value of `STARSHIFT_OUTPUT` is an error when `--output` is given | An error |
-| CLI-016, CLI-030 | Whether an error is also written as text to standard error when the result is a JSON document | Written to both |
-| CLI-004, CLI-039 | The completion scripts of cobra request candidates through a hidden command, which CLI-004 does not allow as it stands | The hidden command cannot be reached. To be settled before CLI-039 is built |
+Questions that the work meets are collected in [docs/open-decisions.md](../open-decisions.md), each with its options, a recommendation and the reading that the code holds meanwhile. The readings that the setup took for the version of a development build (`0.0.0-dev`), the empty `ingress` member, the list of schemas and the formats are agreed.
 
 ### External components
 
