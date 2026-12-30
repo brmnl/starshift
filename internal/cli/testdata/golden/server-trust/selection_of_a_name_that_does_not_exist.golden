@@ -1,0 +1,10 @@
+$ starshift server trust --servers=wbe1 --accept-new
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: --servers names wbe1, which is neither a server nor a group of the inventory; the inventory holds the servers web1, web2, db1 and tools and the groups web and data (usage.unknown_target)
+  Cause:     a name in a selection of servers is the name of a server or of a group of the environment default
+  Observed:  no server was contacted and nothing was changed
+  Next:      name a server or a group of the inventory
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

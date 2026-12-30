@@ -1,0 +1,11 @@
+$ starshift server trust --accept-new
+exit class: 3
+--- standard output ---
+--- standard error ---
+Error: the value of servers.web1.user is not valid (config.invalid)
+  Scope:     server web1
+  Cause:     the isolated profile needs user for every server, because no other configuration can supply the account
+  Observed:  no connection was opened and no server was changed
+  Next:      correct servers.web1.user in the configuration
+               starshift config validate
+--- no .starshift/known_hosts ---

@@ -1,0 +1,15 @@
+$ starshift server trust --servers web --fingerprint SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA,SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+exit class: 0
+--- standard output ---
+web1: recorded, confirmed by a given fingerprint
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  engine identity: not recorded; the first command that reaches the engine records it
+web2: recorded, confirmed by a given fingerprint
+  recorded  ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 2 of 2 selected servers.
+--- standard error ---
+Reading the host keys of 2 servers of the environment default: web1, web2.
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1
+[192.0.2.12]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC web2

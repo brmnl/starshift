@@ -33,8 +33,15 @@ const (
 	readerRule = "A reader ignores a member that it does not know, treats a value of an open enumeration that it does not know as unknown, and rejects a major version that it does not know."
 )
 
-// TestMain adds the flag -update to the tests of this package.
+// TestMain adds the flag -update to the tests of this package. When the
+// test binary was started under the name of the OpenSSH client, it acts
+// as a stand-in for the client instead: no test starts the client of the
+// machine.
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == clientProgram {
+		standIn()
+		return
+	}
 	flag.Bool(updateFlag, false, "write the schema files in "+jsonschema.Directory+" again from the declaration of the documents")
 	m.Run()
 }
@@ -55,6 +62,19 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, severity := range static.DiagnosticSeverities() {
 		severities = append(severities, string(severity))
 	}
+	var profiles, results, changes, confirmations []string
+	for _, profile := range sshProfiles() {
+		profiles = append(profiles, string(profile))
+	}
+	for _, result := range serverResults() {
+		results = append(results, string(result))
+	}
+	for _, change := range trustChanges() {
+		changes = append(changes, string(change))
+	}
+	for _, confirmation := range trustConfirmations() {
+		confirmations = append(confirmations, string(confirmation))
+	}
 	return map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[output.Timestamp]():          jsonschema.DateTime(),
 		reflect.TypeFor[output.Outcome]():            jsonschema.Closed(outcomes...),
@@ -62,6 +82,10 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		reflect.TypeFor[output.WarningCode]():        jsonschema.Open("warning codes"),
 		reflect.TypeFor[static.DiagnosticSeverity](): jsonschema.Closed(severities...),
 		reflect.TypeFor[static.DiagnosticCode]():     jsonschema.Open("codes of the diagnostics of the configuration"),
+		reflect.TypeFor[sshProfile]():                jsonschema.Closed(profiles...),
+		reflect.TypeFor[serverResult]():              jsonschema.Closed(results...),
+		reflect.TypeFor[trustChange]():               jsonschema.Closed(changes...),
+		reflect.TypeFor[trustConfirmation]():         jsonschema.Closed(confirmations...),
 		reflect.TypeFor[static.ShownJSON]():          jsonschema.Any("The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."),
 	}
 }
@@ -127,7 +151,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate)}
+	return []string{string(static.SchemaConfigValidate), string(schemaServerTrust)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -203,6 +227,7 @@ func TestDocuments_Declaration(t *testing.T) {
 	wantByCommand := map[string][]output.Schema{
 		commandConfigShow:     {"config-show/v1"},
 		commandConfigValidate: {"config-validate/v1"},
+		commandServerTrust:    {"server-trust/v1"},
 		commandVersion:        {"version/v1"},
 	}
 	common := reflect.TypeFor[output.Document]()
@@ -549,6 +574,9 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	if len(further[static.SchemaConfigShow]) == 0 {
 		t.Fatalf("sentence of CFG-043: got %q, want the members of the document", shown)
 	}
+	// HST-029 names no member of the document of server trust: the kind
+	// follows from CLI-024, and the members are those of the declaration.
+	further[schemaServerTrust] = []string{"ssh_profile", "known_hosts_file", "changed", "servers"}
 	t.Run("diagnostic_of_config-validate", func(t *testing.T) {
 		members := propertiesOf(t, schemaOf(t, static.SchemaConfigValidate))
 		entry, _ := members["diagnostics"]["items"].(map[string]any)
@@ -653,10 +681,10 @@ func writtenDocuments(t *testing.T) []written {
 			written{name: name + "/debug", got: run(t, asJSON, slices.Concat([]string{"-vv"}, args)...)},
 		)
 	}
-	for _, f := range failures() {
-		f.enter(t)
-		all = append(all, written{name: "failure_" + f.name, got: f.run(t, true)})
+	for _, f := range slices.Concat(failures(), remoteFailures(t)) {
+		all = append(all, written{name: "failure_" + f.name, got: f.run(t, f.enter(t), true)})
 	}
+	all = append(all, trustDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},

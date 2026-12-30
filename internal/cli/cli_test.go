@@ -165,7 +165,7 @@ func TestVersion_Text(t *testing.T) {
 				"Platform:              linux/arm64\n" +
 				"Configuration format:  1\n" +
 				"State format:          1\n" +
-				"Schemas:               config-show/v1, config-validate/v1, error/v1, version/v1\n" +
+				"Schemas:               config-show/v1, config-validate/v1, error/v1, server-trust/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
 				"Ingress:               not set\n",
 		},
@@ -278,7 +278,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "platform", want: "linux/arm64"},
 		{member: "configuration_formats", want: []any{float64(1)}},
 		{member: "state_formats", want: []any{float64(1)}},
-		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "error/v1", "version/v1"}},
+		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "error/v1", "server-trust/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
 		{member: "ingress", want: nil},
 	}
@@ -629,6 +629,12 @@ func use(opt option) []string {
 	return []string{"--" + opt.name, value}
 }
 
+// contactsServers reports whether a command contacts servers: these are
+// the commands that accept the option of the SSH profile.
+func contactsServers(cmd command) bool {
+	return cmd.accepts(globalOption(optionSSHProfile))
+}
+
 // accepted reports whether the command line was read without the error of
 // an option that is unknown or does not apply.
 func accepted(t *testing.T, args ...string) bool {
@@ -868,6 +874,16 @@ func TestGlobalOptionTable(t *testing.T) {
 					applies := codeOf(got.err) != "usage.option_not_applicable"
 					if applies != wantApplies {
 						t.Fatalf("--%s applies to %s: got %t, want %t as the table states", opt.name, cmd.name, applies, wantApplies)
+					}
+					if applies && contactsServers(cmd) && opt.name != optionHelp {
+						// The command line is accepted, and the command ends
+						// before it contacts a server: the environment of
+						// the test holds no client, and the server of the
+						// project has no account for the isolated profile.
+						if got.class != exit.Refused && got.class != exit.InvalidConfiguration {
+							t.Errorf("exit class: got %d, want 3 or 4, the end of a command that finds no client", got.class)
+						}
+						continue
 					}
 					if applies {
 						if got.class != exit.Success {
@@ -1157,6 +1173,9 @@ func FuzzRun(f *testing.F) {
 		"config show services.web.environment.LOG_LEVEL --environment=staging --config=testdata/fuzz-project/valid.yaml",
 		"config show servers[0] --config testdata/fuzz-project/valid.yaml --environment staging", "config show --config testdata/fuzz-project/broken.yaml",
 		"config show -- --environment", "config show --environment qa --config testdata/fuzz-project/valid.yaml", "config shwo",
+		"server", "server trust", "server trust --config testdata/fuzz-project/valid.yaml --environment staging --accept-new",
+		"server trust --accept-new --replace", "server trust --fingerprint MD5:16:27", "server trust --servers web-1,,web-2 --config testdata/fuzz-project/valid.yaml --environment staging",
+		"server trust --ssh-profile isolated --output json --config testdata/fuzz-project/valid.yaml --environment staging", "server trsut", "server -h",
 	} {
 		f.Add(seed, "")
 	}
@@ -1166,11 +1185,15 @@ func FuzzRun(f *testing.F) {
 		got := run(t, map[string]string{"STARSHIFT_OUTPUT": form}, args...)
 		// A command that reads the configuration also ends with the
 		// class of a configuration that cannot be found or is not valid.
-		if got.class != exit.Success && got.class != exit.Usage && got.class != exit.InvalidConfiguration {
-			t.Errorf("exit class of %q: got %d, want 0, 2 or 3", args, got.class)
+		// A command that contacts servers finds no client here, because
+		// the environment of the run holds no search path: it ends with
+		// class 4 before it starts a program or creates a file.
+		refused := got.class == exit.Refused && slices.Contains(args, "server")
+		if got.class != exit.Success && got.class != exit.Usage && got.class != exit.InvalidConfiguration && !refused {
+			t.Errorf("exit class of %q: got %d, want 0, 2 or 3, or 4 for a command that contacts servers", args, got.class)
 		}
-		if got.class == exit.InvalidConfiguration && (len(args) == 0 || !slices.Contains(args, "config")) {
-			t.Errorf("exit class of %q: got 3, want it for a command of the configuration only", args)
+		if got.class == exit.InvalidConfiguration && !slices.Contains(args, "config") && !slices.Contains(args, "server") {
+			t.Errorf("exit class of %q: got 3, want it for a command that reads the configuration only", args)
 		}
 		if (got.class == exit.Success) != (got.err == nil) {
 			t.Errorf("error of %q: got %v with exit class %d, want an error exactly when the class is not 0", args, got.err, got.class)

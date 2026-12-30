@@ -117,6 +117,10 @@ func staticCommandLines() [][]string {
 		{"config", "show", "--environment", "production", "--output", "json"},
 		{"config", "show", "secrets", "--environment", "staging", "-vv"},
 		{"config", "show", "--help"},
+		// The help of a command that contacts servers is static as well.
+		{"server", "--help"},
+		{"server", "trust", "--help"},
+		{"server", "trust", "--servers", "web-1", "--accept-new", "-h"},
 	}
 }
 
@@ -437,6 +441,13 @@ func staticCommandFiles() map[string]string {
 // Spec: SEC-010
 func TestStaticCommands_AreRunByThePackageOfTheStaticCommands(t *testing.T) {
 	allowed := []string{modulePath + "/" + staticPackage, modulePath + "/internal/exit", modulePath + "/internal/output"}
+	// Every command is a static command of the table or a command that
+	// contacts servers, which accepts the options of the connections.
+	for _, cmd := range commands() {
+		if _, static := staticCommandFiles()[cmd.name]; static == contactsServers(cmd) {
+			t.Errorf("command %s: got it in the table of the static commands: %t, and as a command that contacts servers: %t, want exactly one of the two", cmd.name, static, contactsServers(cmd))
+		}
+	}
 	for name, file := range staticCommandFiles() {
 		t.Run(label(name), func(t *testing.T) {
 			if _, found := commandNamed(commands(), name); !found {

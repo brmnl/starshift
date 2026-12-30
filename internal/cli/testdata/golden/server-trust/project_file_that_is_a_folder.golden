@@ -1,0 +1,8 @@
+$ starshift server trust --accept-new --quiet
+exit class: 4
+--- standard output ---
+--- standard error ---
+Error: the trust records of the project cannot be used: the file .starshift/known_hosts cannot be read (trust.file)
+  Cause:     "it is no regular file"
+  Observed:  nothing was recorded, and no server was changed
+  Next:      make sure that the folder .starshift of the project can be written to and that known_hosts and trust.lock in it are regular files below the project root

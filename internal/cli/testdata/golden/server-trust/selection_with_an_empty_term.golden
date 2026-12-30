@@ -1,0 +1,10 @@
+$ starshift server trust --servers=web,,db1 --accept-new
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: the selection of --servers is malformed: term 2 is empty (usage.invalid_value)
+  Cause:     a selection is a list of terms separated by commas; a term is a name, the word all, a pattern with * or ?, or several of these joined with +, and a - before a term makes it an exclusion
+  Observed:  no server was contacted and nothing was changed
+  Next:      correct the term; the terms are counted from 1 over every use of --servers
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

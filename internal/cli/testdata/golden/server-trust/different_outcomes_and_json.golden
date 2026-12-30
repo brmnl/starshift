@@ -1,0 +1,184 @@
+$ starshift server trust --fingerprint SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA --output json
+exit class: 4
+--- standard output ---
+{
+  "schema": "server-trust/v1",
+  "tool_version": "1.4.2",
+  "command": "server trust",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "refused",
+  "exit_class": 4,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "trust.fingerprint_mismatch",
+      "message": "no given fingerprint matches a host key that the server web2 offers",
+      "scope": {
+        "server": "web2",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the server web2 at 192.0.2.12 port 2222 offers ssh-ed25519 SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA, and --fingerprint names none of these fingerprints",
+      "observed": {
+        "summary": "nothing was recorded for the server, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "obtain the fingerprint of a host key of the server through a trusted channel and compare it with the offered ones, which are only what the network presented; a fingerprint that differs from every offered one can mean that the connection is intercepted",
+          "command": null
+        }
+      ]
+    },
+    {
+      "class": 4,
+      "code": "ssh.name_unresolved",
+      "message": "the name of the server db1 does not exist",
+      "scope": {
+        "server": "db1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the name of the server does not exist",
+      "observed": {
+        "summary": "no connection was opened and no server was changed"
+      },
+      "next": [
+        {
+          "action": "correct servers.db1.host in the configuration",
+          "command": "starshift config validate"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "ssh_profile": "isolated",
+  "known_hosts_file": ".starshift/known_hosts",
+  "changed": true,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "trusted": true,
+      "engine_identity_deferred": true,
+      "hops": [
+        {
+          "host": "192.0.2.11",
+          "lookup_name": "192.0.2.11",
+          "trusted": true,
+          "change": "recorded",
+          "confirmed_by": "fingerprint",
+          "offered": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA"
+            }
+          ],
+          "known": [],
+          "recorded": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "web2",
+      "outcome": "failed",
+      "trusted": false,
+      "engine_identity_deferred": false,
+      "hops": [
+        {
+          "host": "192.0.2.12",
+          "lookup_name": "[192.0.2.12]:2222",
+          "trusted": false,
+          "change": "none",
+          "confirmed_by": "none",
+          "offered": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA"
+            }
+          ],
+          "known": [],
+          "recorded": []
+        }
+      ]
+    },
+    {
+      "name": "db1",
+      "outcome": "failed",
+      "trusted": false,
+      "engine_identity_deferred": false,
+      "hops": [
+        {
+          "host": "db1.example.com",
+          "lookup_name": null,
+          "trusted": false,
+          "change": "none",
+          "confirmed_by": "none",
+          "offered": [],
+          "known": [],
+          "recorded": []
+        }
+      ]
+    },
+    {
+      "name": "tools",
+      "outcome": "succeeded",
+      "trusted": true,
+      "engine_identity_deferred": true,
+      "hops": [
+        {
+          "host": "192.0.2.14",
+          "lookup_name": "192.0.2.14",
+          "trusted": true,
+          "change": "none",
+          "confirmed_by": "none",
+          "offered": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:v56LLWsNzmslc8ACmJ+JqO4DU592MxGavqfSqKZS8jI"
+            }
+          ],
+          "known": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:v56LLWsNzmslc8ACmJ+JqO4DU592MxGavqfSqKZS8jI",
+              "source": "the project file .starshift/known_hosts",
+              "line": 1
+            }
+          ],
+          "recorded": []
+        }
+      ]
+    }
+  ]
+}
+--- standard error ---
+Reading the host keys of 4 servers of the environment default: web1, web2, db1, tools.
+Error: no given fingerprint matches a host key that the server web2 offers (trust.fingerprint_mismatch)
+  Scope:     server web2
+  Cause:     the server web2 at 192.0.2.12 port 2222 offers ssh-ed25519 SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA, and --fingerprint names none of these fingerprints
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      obtain the fingerprint of a host key of the server through a trusted channel and compare it with the offered ones, which are only what the network presented; a fingerprint that differs from every offered one can mean that the connection is intercepted
+Error: the name of the server db1 does not exist (ssh.name_unresolved)
+  Scope:     server db1
+  Cause:     the name of the server does not exist
+  Observed:  no connection was opened and no server was changed
+  Next:      correct servers.db1.host in the configuration
+               starshift config validate
+--- .starshift/known_hosts ---
+192.0.2.14 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE tools
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

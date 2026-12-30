@@ -13,6 +13,11 @@ const (
 	environmentConfig = "STARSHIFT_CONFIG"
 	// environmentOutput holds the default of --output.
 	environmentOutput = "STARSHIFT_OUTPUT"
+	// environmentSSHProfile holds the default of --ssh-profile.
+	environmentSSHProfile = "STARSHIFT_SSH_PROFILE"
+	// environmentKnownHosts holds the content of a known hosts file, a
+	// trust source of a command that contacts servers.
+	environmentKnownHosts = "STARSHIFT_KNOWN_HOSTS"
 )
 
 // maxVersionLength is the largest number of characters of a version.
@@ -50,10 +55,10 @@ func variables() []variable {
 		{name: "STARSHIFT_LOG_DIR", value: "an absolute directory path", check: checkAbsolutePath},
 		{name: "STARSHIFT_LOG_MAX_FILES", value: "a whole number from 1", check: checkNumberFromOne},
 		{name: "STARSHIFT_LOG_MAX_AGE_DAYS", value: "a whole number from 1", check: checkNumberFromOne},
-		{name: "STARSHIFT_SSH_PROFILE", value: "operator or isolated", option: optionSSHProfile, check: checkSSHProfile},
+		{name: environmentSSHProfile, value: "operator or isolated", option: optionSSHProfile, check: checkSSHProfile},
 		// The lines of the content are read with the other trust sources,
 		// by a command that connects to servers.
-		{name: "STARSHIFT_KNOWN_HOSTS", value: "the content of a known hosts file"},
+		{name: environmentKnownHosts, value: "the content of a known hosts file"},
 		{name: "STARSHIFT_SSH_LOG_LEVEL", value: "ERROR, VERBOSE, DEBUG1, DEBUG2 or DEBUG3", check: oneOf("ERROR", "VERBOSE", "DEBUG1", "DEBUG2", "DEBUG3")},
 		{name: "STARSHIFT_VERSION", value: "a version", check: checkVersion},
 		{name: "NO_COLOR", value: "any value"},

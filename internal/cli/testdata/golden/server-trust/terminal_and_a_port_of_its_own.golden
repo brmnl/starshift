@@ -1,0 +1,16 @@
+$ starshift server trust --servers web2
+exit class: 0
+--- standard output ---
+web2: recorded, confirmed by the typed answer
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 1 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web2.
+Server web2 at 192.0.2.12 port 2222 offers these host keys:
+  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for web2 in .starshift/known_hosts? Type "yes" to confirm: 
+(no line feed at the end)
+--- .starshift/known_hosts ---
+[192.0.2.12]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web2

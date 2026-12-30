@@ -1,0 +1,10 @@
+$ starshift server trust --servers=web,-web --accept-new
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: the selection web,-web of --servers is empty: -web removes every server that the other terms select (usage.empty_selection)
+  Cause:     the result of a selection is what its terms select, without what its exclusions select
+  Observed:  no server was contacted and nothing was changed
+  Next:      correct the selection so that it selects one server or more
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

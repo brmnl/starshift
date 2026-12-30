@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -35,7 +36,140 @@ type failure struct {
 	// is the variable STARSHIFT_OUTPUT, which leaves the command line as
 	// it is.
 	jsonByOption bool
-	wantCode     exit.Code
+	// remote states the site of an invocation of a command that contacts
+	// servers. Such an invocation runs on the site, with a stand-in for
+	// the OpenSSH client, and with the isolated profile unless its
+	// variables name another.
+	remote *remoteFailure
+	// question states that a question stands before the error on
+	// standard error.
+	question bool
+	wantCode exit.Code
+}
+
+// remoteFailure is the site of a failure of a command that contacts
+// servers.
+type remoteFailure struct {
+	// configuration is the configuration file, oneServerConfiguration
+	// when it is empty, and recorded the content of the project file.
+	configuration string
+	recorded      string
+	// host is what the server web1 does. clientVersion is what the client
+	// reports, and noClient removes the client.
+	host          standInHost
+	clientVersion string
+	noClient      bool
+	// terminal states that the streams are terminals, and answers holds
+	// what is typed.
+	terminal bool
+	answers  string
+	// clock makes the waits of the invocation pass on the clock.
+	clock bool
+	// prepare changes the site before the invocation runs.
+	prepare func(t *testing.T, s *site)
+}
+
+// remoteFailures returns invocations of the command server trust that
+// reach every place at which a command that contacts servers creates an
+// error. Each acts on the one server web1 and writes no notice, so that
+// standard error holds the error alone.
+func remoteFailures(t *testing.T) []failure {
+	t.Helper()
+	offered1, offered2 := standInHost{Keys: offered(hostKey(t, 1))}, standInHost{Keys: offered(hostKey(t, 2))}
+	said := func(text string) *remoteFailure { return &remoteFailure{host: standInHost{Log: text}} }
+	trust := func(options ...string) []string {
+		return append([]string{"server", "trust", "--quiet"}, options...)
+	}
+	withJump := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    jump: ops@bastion.example.com\n", 1)
+	sameAddress := strings.Replace(oneServerConfiguration, "services:", "  web2:\n    host: 192.0.2.11\n    user: deploy\n    port: 2222\nservices:", 1)
+	sameAddress = strings.Replace(sameAddress, "    port: 8080\n", "    port: 8080\n    servers: [web1]\n", 1)
+	return []failure{
+		{name: "accept_new_with_replace", args: trust("--accept-new", "--replace"), remote: &remoteFailure{host: offered1}, wantCode: "usage.conflicting_options"},
+		{name: "fingerprint_of_another_hash", args: trust("--fingerprint", "MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48"), remote: &remoteFailure{host: offered1}, wantCode: "usage.invalid_value"},
+		{name: "server_that_is_not_declared", args: trust("--servers", "wbe1"), remote: &remoteFailure{host: offered1}, wantCode: "usage.unknown_target"},
+		{name: "selection_of_exclusions_only", args: trust("--servers=-web1"), remote: &remoteFailure{host: offered1}, wantCode: "usage.empty_selection"},
+		{
+			name: "known_hosts_of_the_variable_with_a_line_that_is_none", args: trust("--accept-new"), env: map[string]string{"STARSHIFT_KNOWN_HOSTS": "no line\n"},
+			remote: &remoteFailure{host: offered1}, wantCode: "usage.invalid_environment_variable",
+		},
+		{
+			name: "isolated_profile_without_an_account", args: trust("--accept-new"),
+			remote: &remoteFailure{configuration: strings.Replace(oneServerConfiguration, "    user: deploy\n", "", 1), host: offered1}, wantCode: "config.invalid",
+		},
+		{name: "two_servers_with_one_address", args: trust("--accept-new"), remote: &remoteFailure{configuration: sameAddress, host: offered1}, wantCode: "ssh.shared_address"},
+		{name: "client_that_is_missing", args: trust("--accept-new"), remote: &remoteFailure{host: offered1, noClient: true}, wantCode: "ssh.client_missing"},
+		{name: "client_that_is_too_old", args: trust("--accept-new"), remote: &remoteFailure{host: offered1, clientVersion: "OpenSSH_8.4p1\n"}, wantCode: "ssh.client_unsupported"},
+		{
+			name: "runtime_folder_that_is_not_private", args: trust("--accept-new"), wantCode: "runtime.directory",
+			remote: &remoteFailure{host: offered1, prepare: func(t *testing.T, s *site) {
+				t.Helper()
+				folder := filepath.Join(s.runtime, "starshift")
+				if err := os.Mkdir(folder, 0o755); err != nil { //nolint:gosec // The folder grants access to others on purpose.
+					t.Fatalf("create the folder: got error %v, want none", err)
+				}
+				if err := os.Chmod(folder, 0o755); err != nil { //nolint:gosec // The folder grants access to others on purpose.
+					t.Fatalf("set the mode of the folder: got error %v, want none", err)
+				}
+			}},
+		},
+		{
+			name: "project_file_that_is_a_folder", args: trust("--accept-new"), wantCode: "trust.file",
+			remote: &remoteFailure{host: offered1, prepare: func(_ *testing.T, s *site) { s.write(s.project, ".starshift/known_hosts/keep", "") }},
+		},
+		{
+			name: "lock_of_the_project_file_that_is_held", args: trust("--accept-new"), ownDocument: true, wantCode: "trust.lock",
+			remote: &remoteFailure{host: offered1, prepare: func(t *testing.T, s *site) {
+				t.Helper()
+				t.Cleanup(holdTrustLock(t, s))
+			}},
+		},
+		{name: "server_behind_a_jump_server", args: trust("--accept-new"), ownDocument: true, remote: &remoteFailure{configuration: withJump, host: offered1}, wantCode: "ssh.jump_unsupported"},
+		{
+			name: "server_that_refuses_the_connection", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.refused",
+			remote: said("ssh: connect to host 192.0.2.11 port 22: Connection refused\r\n"),
+		},
+		{
+			name: "server_that_does_not_answer", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.timeout",
+			remote: said("ssh: connect to host 192.0.2.11 port 22: Connection timed out\r\n"),
+		},
+		{
+			name: "server_that_cannot_be_reached", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.unreachable",
+			remote: said("debug1: Connecting to 192.0.2.11 [192.0.2.11] port 22.\r\nssh: connect to host 192.0.2.11 port 22: Network is unreachable\r\n"),
+		},
+		{
+			name: "server_whose_name_does_not_exist", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.name_unresolved",
+			remote: said("ssh: Could not resolve hostname 192.0.2.11: Name or service not known\r\n"),
+		},
+		{
+			name: "server_whose_name_is_not_resolved_for_now", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.name_temporary",
+			remote: said("ssh: Could not resolve hostname 192.0.2.11: Temporary failure in name resolution\r\n"),
+		},
+		{
+			name: "server_that_closes_the_connection_early", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.closed_early",
+			remote: said("kex_exchange_identification: Connection closed by remote host\r\nConnection closed by 192.0.2.11 port 22\r\n"),
+		},
+		{
+			name: "client_that_fails_with_another_text", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.unclassified",
+			remote: said("ssh: something that no version of the client is known to print\r\n"),
+		},
+		{
+			name: "limit_of_the_invocation", args: trust("--accept-new", "--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
+			remote: &remoteFailure{host: standInHost{Hang: true}, clock: true},
+		},
+		{
+			name: "changed_key_without_replace", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.host_key_changed",
+			remote: &remoteFailure{host: offered2, recorded: knownHostsLine(addressWeb1, hostKey(t, 1), "web1")},
+		},
+		{name: "new_server_without_a_terminal", args: trust(), ownDocument: true, remote: &remoteFailure{host: offered1}, wantCode: "confirmation.required"},
+		{
+			name: "new_server_and_an_answer_that_is_not_yes", args: trust("--no-color"), ownDocument: true, question: true, wantCode: "confirmation.declined",
+			remote: &remoteFailure{host: offered1, terminal: true, answers: "no\n"},
+		},
+		{
+			name: "fingerprint_that_matches_no_key", args: trust("--fingerprint", hostKey(t, 2).Fingerprint()), ownDocument: true, wantCode: "trust.fingerprint_mismatch",
+			remote: &remoteFailure{host: offered1},
+		},
+	}
 }
 
 // failures returns invocations that reach every place at which the program
@@ -139,12 +273,35 @@ func failures() []failure {
 
 // enter makes the directory with the files of the invocation the current
 // working directory of the test. The runs of one invocation share the
-// directory, so that they name the same paths.
-func (f failure) enter(t *testing.T) {
+// directory, so that they name the same paths. For an invocation of a
+// command that contacts servers it creates the site and returns it.
+func (f failure) enter(t *testing.T) *site {
 	t.Helper()
-	if f.files != nil {
-		enter(t, f.files)
+	if f.remote == nil {
+		if f.files != nil {
+			enter(t, f.files)
+		}
+		return nil
 	}
+	configuration := f.remote.configuration
+	if configuration == "" {
+		configuration = oneServerConfiguration
+	}
+	files := map[string]string{"starshift.yaml": configuration}
+	if f.remote.recorded != "" {
+		files[".starshift/known_hosts"] = f.remote.recorded
+	}
+	s := newSite(t, files, map[string]standInHost{addressWeb1: f.remote.host})
+	if f.remote.clientVersion != "" {
+		s.behave(standInBehaviour{Version: f.remote.clientVersion, Hosts: map[string]standInHost{addressWeb1: f.remote.host}})
+	}
+	if f.remote.noClient {
+		s.withoutClient()
+	}
+	if f.remote.prepare != nil {
+		f.remote.prepare(t, s)
+	}
+	return s
 }
 
 // diagnosticLines matches the lines that stand before an error of the
@@ -154,25 +311,32 @@ func diagnosticLines() *regexp.Regexp {
 	return regexp.MustCompile(`^(?:[^\n:]+(?::[0-9]+){0,2}: (?:error|warning): [^\n]+\n)+[0-9]+ errors?, [0-9]+ warnings?\n$`)
 }
 
-// run runs the invocation, with text output or with JSON output.
-func (f failure) run(t *testing.T, asJSON bool) result {
+// run runs the invocation, with text output or with JSON output. The
+// site is the one that enter returned.
+func (f failure) run(t *testing.T, s *site, asJSON bool) result {
 	t.Helper()
 	env := maps.Clone(f.env)
+	if env == nil {
+		env = map[string]string{}
+	}
 	args := f.args
 	switch {
 	case asJSON && f.jsonByOption:
 		args = slices.Concat([]string{"--output", "json"}, args)
 	case asJSON:
-		if env == nil {
-			env = map[string]string{}
-		}
 		env["STARSHIFT_OUTPUT"] = "json"
 	}
 	var stdout standardOutput = &bytes.Buffer{}
 	if f.stdoutFailsOnce {
 		stdout = &failsOnce{}
 	}
-	return runTo(t, env, stdout, args...)
+	if s == nil {
+		return runTo(t, env, stdout, args...)
+	}
+	if _, named := env["STARSHIFT_SSH_PROFILE"]; !named {
+		env["STARSHIFT_SSH_PROFILE"] = "isolated"
+	}
+	return s.runTo(invocation{args: args, env: env, terminal: f.remote.terminal, answers: f.remote.answers, clock: f.remote.clock}, stdout)
 }
 
 // failsOnce is a standard output whose first write fails.
@@ -258,10 +422,10 @@ func layout(t *testing.T, element map[string]any) string {
 func TestEveryErrorIsComplete(t *testing.T) {
 	form := regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z_]*$`)
 	reported := map[exit.Code]bool{}
-	for _, f := range failures() {
+	for _, f := range slices.Concat(failures(), remoteFailures(t)) {
 		t.Run(f.name, func(t *testing.T) {
-			f.enter(t)
-			asText, asJSON := f.run(t, false), f.run(t, true)
+			s := f.enter(t)
+			asText, asJSON := f.run(t, s, false), f.run(t, s, true)
 			if asText.err == nil || asJSON.err == nil {
 				t.Fatalf("Run: got the errors %v and %v, want an error with text output and with JSON output", asText.err, asJSON.err)
 			}
@@ -318,7 +482,13 @@ func TestEveryErrorIsComplete(t *testing.T) {
 				want += "Usage: " + synopsisOf(f.args) + "\n"
 			}
 			before, isLast := strings.CutSuffix(asJSON.stderr, want)
-			if !isLast || (before != "") != f.diagnostics || (before != "" && !diagnosticLines().MatchString(before)) {
+			switch {
+			case f.question:
+				// The question ends with the words that name the answer.
+				if !isLast || !strings.HasSuffix(before, "? Type \"yes\" to confirm: ") {
+					t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the question", asJSON.stderr, want)
+				}
+			case !isLast || (before != "") != f.diagnostics || (before != "" && !diagnosticLines().MatchString(before)):
 				t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the diagnostics of the configuration: %t", asJSON.stderr, want, f.diagnostics)
 			}
 			// A write that fails is another write in each form, so the
@@ -360,31 +530,16 @@ func TestEveryErrorIsComplete(t *testing.T) {
 // not listed needs a failure that reports it.
 func notYetReachable() map[exit.Code]string {
 	return map[exit.Code]string{
-		// internal/transport reports these codes. The first command that
-		// contacts a server reaches them.
-		exit.RuntimeDirectory:     "#25",
-		exit.SSHAuthentication:    "#25",
-		exit.SSHClientMissing:     "#25",
-		exit.SSHClientUnsupported: "#25",
-		exit.SSHClosedEarly:       "#25",
-		exit.SSHConnectionLost:    "#25",
-		exit.SSHControlSocket:     "#25",
-		exit.SSHHostKeyChanged:    "#25",
-		exit.SSHHostKeyRevoked:    "#25",
-		exit.SSHHostKeyUnknown:    "#25",
-		exit.SSHNameTemporary:     "#25",
-		exit.SSHNameUnresolved:    "#25",
-		exit.SSHRefused:           "#25",
-		exit.SSHSessionLimit:      "#25",
-		exit.SSHSharedAddress:     "#25",
-		exit.SSHTimeout:           "#25",
-		exit.SSHUnclassified:      "#25",
-		exit.SSHUnreachable:       "#25",
-		exit.TimeoutInvocation:    "#25",
-		// internal/transport reports these codes for the trust records of
-		// the project. The command that records trust reaches them.
-		exit.TrustFile: "#25",
-		exit.TrustLock: "#25",
+		// internal/transport reports these codes for a connection that is
+		// authenticated and carries sessions. The command server trust
+		// reads host keys without authenticating; the first command that
+		// opens a shared connection reaches them.
+		exit.SSHAuthentication: "#27",
+		exit.SSHConnectionLost: "#27",
+		exit.SSHControlSocket:  "#27",
+		exit.SSHHostKeyRevoked: "#27",
+		exit.SSHHostKeyUnknown: "#27",
+		exit.SSHSessionLimit:   "#27",
 		// internal/state reports the code for a state directory of a
 		// later format. The first command that reads the state directory
 		// reaches it.
@@ -395,12 +550,9 @@ func notYetReachable() map[exit.Code]string {
 		exit.LockFrozen:           "#35",
 		exit.LockHeld:             "#35",
 		exit.LockSessionFailed:    "#35",
-		// internal/inventory reports these codes for a selection of
-		// servers or services. The first command that evaluates a
-		// selection reaches them.
-		exit.ServiceDisabled:     "#26",
-		exit.UsageEmptySelection: "#26",
-		exit.UsageUnknownTarget:  "#26",
+		// internal/inventory reports the code for a selection of
+		// services. The first command that acts on services reaches it.
+		exit.ServiceDisabled: "#26",
 		// internal/deploy reports these codes for the procedures of one
 		// service on one server. The first command that changes a service
 		// reaches them.
@@ -412,11 +564,9 @@ func notYetReachable() map[exit.Code]string {
 		exit.RolloutCreateFailed: "#64",
 		exit.RolloutNotReady:     "#64",
 		exit.ServiceNotDeployed:  "#64",
-		// internal/output reports these codes for a confirmation and for
-		// the folder of the local log files. The first command that asks
-		// for a confirmation or writes a local log file reaches them.
-		exit.ConfirmationDeclined:   "#72",
-		exit.ConfirmationRequired:   "#72",
+		// internal/output reports the code for the folder of the local
+		// log files. The first command that writes a local log file
+		// reaches it.
 		exit.LogDirectoryNotPrivate: "#72",
 	}
 }

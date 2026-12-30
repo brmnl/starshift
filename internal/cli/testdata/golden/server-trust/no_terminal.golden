@@ -1,0 +1,17 @@
+$ starshift server trust --servers web1
+exit class: 4
+--- standard output ---
+web1: not trusted (confirmation.required)
+  offered   ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  offered   ssh-rsa  SHA256:9Ia99mMGOur4x9HI4uAadC757aHtDK01+SZXQlatqjk
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Error: the host keys of the server web1 need a confirmation, and no question can be asked without a terminal (confirmation.required)
+  Scope:     server web1
+  Cause:     standard input and standard error are not both terminals, and --fingerprint was not given; the server web1 at 192.0.2.11 port 22 offers ssh-ed25519 SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA; ssh-rsa SHA256:9Ia99mMGOur4x9HI4uAadC757aHtDK01+SZXQlatqjk
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      obtain the fingerprint of the host key through a trusted channel, compare it with the offered one, which is only what the network presented, and give it with --fingerprint <fingerprint>
+             or run the command on a terminal and answer after the comparison
+               starshift server trust --servers web1
+--- no .starshift/known_hosts ---

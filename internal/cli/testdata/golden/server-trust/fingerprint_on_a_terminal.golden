@@ -1,0 +1,11 @@
+$ starshift server trust --servers web1 --fingerprint=SHA256:9Ia99mMGOur4x9HI4uAadC757aHtDK01+SZXQlatqjk
+exit class: 0
+--- standard output ---
+web1: recorded, confirmed by a given fingerprint
+  recorded  ssh-rsa  SHA256:9Ia99mMGOur4x9HI4uAadC757aHtDK01+SZXQlatqjk
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 1 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGB web1

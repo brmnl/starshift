@@ -1,0 +1,11 @@
+$ starshift server trust --accept-new --fingerprint SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: --accept-new and --fingerprint contradict each other (usage.conflicting_options)
+  Cause:     --accept-new records keys without comparison and only for a server that no trust source knows, and --fingerprint was given as well
+  Observed:  the command line was rejected before a configuration was loaded or a server was contacted; nothing was changed
+  Next:      see the help of the command
+               starshift server trust --help
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

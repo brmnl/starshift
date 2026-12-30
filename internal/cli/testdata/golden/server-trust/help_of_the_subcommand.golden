@@ -1,0 +1,12 @@
+Record the trust in servers
+
+Usage:
+  starshift [global options] server <subcommand> [options] [arguments]
+
+Subcommands:
+  trust  Record the host keys of servers
+
+Global options:
+  --help, -h  Print help. Default: off.
+
+Run "starshift server <subcommand> --help" for the help of a subcommand.
