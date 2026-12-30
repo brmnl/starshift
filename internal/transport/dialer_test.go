@@ -28,6 +28,9 @@ type fake struct {
 	directory string
 	dialer    *Dialer
 	runtime   *RuntimeDir
+	// project is the project root of the test. It is empty for a fake
+	// without a project.
+	project string
 
 	mu      sync.Mutex
 	retries []Retry
@@ -44,13 +47,26 @@ func exampleServers(n int) []Server {
 	return servers
 }
 
+// sources states the trust sources of a fake.
+type sources struct {
+	// noProject leaves the fake without a project.
+	noProject bool
+	// knownHosts is the value of the variable STARSHIFT_KNOWN_HOSTS.
+	knownHosts string
+}
+
 // newFake creates a dialer with the stand-in as its client. The waits
 // before retries are recorded and not waited for, and their random
 // factor is 1. The dialer is closed with the test, and the test fails
 // when a master that it started still runs afterwards or the runtime
-// directory still exists.
-func newFake(t *testing.T, b behaviour, settings Settings, servers []Server, knownHosts ...string) *fake {
+// directory still exists. Its trust sources are a project in a folder of
+// the test, without a project file, unless the test states others.
+func newFake(t *testing.T, b behaviour, settings Settings, servers []Server, given ...sources) *fake {
 	t.Helper()
+	var trusted sources
+	if len(given) > 0 {
+		trusted = given[0]
+	}
 	if b.Output == "" {
 		b.Output = "OpenSSH_9.9p1\n"
 	}
@@ -85,13 +101,24 @@ func newFake(t *testing.T, b behaviour, settings Settings, servers []Server, kno
 		t.Fatalf("Write: got the error %v, want none", err)
 	}
 	f := &fake{t: t, directory: directory, runtime: runtime}
+	var project *ProjectTrust
+	if !trusted.noProject {
+		f.project = t.TempDir()
+		if project, err = NewProjectTrust(f.project); err != nil {
+			t.Fatalf("NewProjectTrust: got the error %v, want none", err)
+		}
+	}
+	trust, err := NewTrust(project, trusted.knownHosts, runtime)
+	if err != nil {
+		t.Fatalf("NewTrust: got the error %v, want none", err)
+	}
 	dialer, err := NewDialer(DialerOptions{
-		Client:          client,
-		Environment:     env,
-		Configuration:   configuration,
-		File:            file,
-		RuntimeDir:      runtime,
-		KnownHostsFiles: knownHosts,
+		Client:        client,
+		Environment:   env,
+		Configuration: configuration,
+		File:          file,
+		RuntimeDir:    runtime,
+		Trust:         trust,
 		OnRetry: func(r Retry) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -229,6 +256,20 @@ func TestNewDialer_Refused(t *testing.T) {
 		Configuration: f.dialer.configuration,
 		File:          f.dialer.file,
 		RuntimeDir:    f.runtime,
+		Trust:         f.dialer.trust,
+	}
+	other, err := NewRuntimeDir(f.dialer.environment)
+	if err != nil {
+		t.Fatalf("NewRuntimeDir: got the error %v, want none", err)
+	}
+	t.Cleanup(func() {
+		if err := other.Remove(); err != nil {
+			t.Errorf("Remove: got the error %v, want none", err)
+		}
+	})
+	elsewhere, err := NewTrust(nil, "", other)
+	if err != nil {
+		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}
 	tests := []struct {
 		name   string
@@ -238,9 +279,8 @@ func TestNewDialer_Refused(t *testing.T) {
 		{name: "no_configuration", change: func(o *DialerOptions) { o.Configuration = nil }},
 		{name: "no_runtime_directory", change: func(o *DialerOptions) { o.RuntimeDir = nil }},
 		{name: "file_outside_the_runtime_directory", change: func(o *DialerOptions) { o.File = "/etc/ssh/ssh_config" }},
-		{name: "relative_known_hosts_file", change: func(o *DialerOptions) { o.KnownHostsFiles = []string{"known_hosts"} }},
-		{name: "known_hosts_file_with_a_line_break", change: func(o *DialerOptions) { o.KnownHostsFiles = []string{"/tmp/a\nb"} }},
-		{name: "known_hosts_file_with_a_variable", change: func(o *DialerOptions) { o.KnownHostsFiles = []string{"/tmp/${HOME}/known_hosts"} }},
+		{name: "no_trust_sources", change: func(o *DialerOptions) { o.Trust = nil }},
+		{name: "trust_sources_of_another_runtime_directory", change: func(o *DialerOptions) { o.Trust = elsewhere }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

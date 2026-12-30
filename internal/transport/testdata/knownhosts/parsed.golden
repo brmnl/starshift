@@ -1,0 +1,20 @@
+ 1 blank
+ 2 blank
+ 3 record marker="" names="web1.example.com" type=ssh-ed25519 fingerprint=SHA256:mKqU+0K8OhKmA8bBQi9Rz0Q5l7/g160hIP+rJYSTNj4 comment="web1"
+ 4 record marker="" names="[203.0.113.10]:2222" type=ssh-ed25519 fingerprint=SHA256:qLUspJHZG4CFMHzwmyI4uM/cvrKLmUOPNReiuOPbqro comment="web2"
+ 5 record marker="" names="web1.example.com" type=ssh-rsa fingerprint=SHA256:sJE7gOjKmj+WCSvmpWqixSNCoOp47O7qeGcNJEMtDzw comment="web1"
+ 6 record marker="" names="db1.example.com" type=ssh-ed25519 fingerprint=SHA256:NJqjI1ybC8yy4tcWMS0WNx4730JkgRQVwlfVNW1RE6g comment="a comment of several words"
+ 7 record marker="" names="2001:db8::20" type=ssh-ed25519 fingerprint=SHA256:NJqjI1ybC8yy4tcWMS0WNx4730JkgRQVwlfVNW1RE6g comment=""
+ 8 key marker="" names="|1|BwgJCgsMDQ4PEBESExQVFhcYGRo=|h1iyvQMHmbnfXP9XIfwNnx8cFCc=" type=ssh-ed25519 fingerprint=SHA256:qLUspJHZG4CFMHzwmyI4uM/cvrKLmUOPNReiuOPbqro comment=""
+ 9 key marker="" names="*.example.org,!old.example.org" type=ssh-ed25519 fingerprint=SHA256:mKqU+0K8OhKmA8bBQi9Rz0Q5l7/g160hIP+rJYSTNj4 comment="pattern"
+10 key marker="" names="alias,web9.example.com" type=ssh-ed25519 fingerprint=SHA256:mKqU+0K8OhKmA8bBQi9Rz0Q5l7/g160hIP+rJYSTNj4 comment="two names"
+11 key marker="@cert-authority" names="*.example.com" type=ssh-ed25519 fingerprint=SHA256:NJqjI1ybC8yy4tcWMS0WNx4730JkgRQVwlfVNW1RE6g comment="authority"
+12 key marker="@revoked" names="*" type=ssh-ed25519 fingerprint=SHA256:qLUspJHZG4CFMHzwmyI4uM/cvrKLmUOPNReiuOPbqro comment="revoked"
+13 invalid: the marker is neither @cert-authority nor @revoked
+14 invalid: the line does not hold names, a key type and a key
+15 invalid: the key is not base64 with its padding
+16 invalid: the key is of another type than the line states
+17 invalid: the key does not consist of complete fields
+18 invalid: the field of the names is missing or is no list of names
+19 blank
+20 record marker="" names="last.example.com" type=ssh-ed25519 fingerprint=SHA256:qLUspJHZG4CFMHzwmyI4uM/cvrKLmUOPNReiuOPbqro comment="no line break"

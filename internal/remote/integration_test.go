@@ -193,8 +193,8 @@ type site struct {
 	closed sync.Once
 }
 
-// newSite creates a dialer for the addresses. The known hosts file of the
-// site holds the host key of the test server of each address, which was
+// newSite creates a dialer for the addresses. The trust sources of the
+// site hold the host key of the test server of each address, which was
 // read from the server itself, and host key checking is never switched
 // off. The dialer is closed with the test, and the test fails when a
 // process of the site still runs afterwards.
@@ -219,10 +219,6 @@ func (w *world) newSite(t *testing.T, addresses ...address) *site {
 		servers = append(servers, transport.Server{Name: a.name, Host: a.host, User: a.server.Account, Port: a.port, IdentityFile: a.server.IdentityFile})
 		trusted.WriteString("[" + a.host + "]:" + strconv.Itoa(a.port) + " " + a.server.HostKey + "\n")
 	}
-	knownHosts := filepath.Join(folder, "known_hosts")
-	if err := os.WriteFile(knownHosts, []byte(trusted.String()), 0o600); err != nil {
-		t.Fatalf("write the known hosts file: got %v, want no error", err)
-	}
 	configuration, err := transport.NewConfiguration(transport.Settings{Profile: transport.ProfileIsolated}, servers)
 	if err != nil {
 		t.Fatalf("NewConfiguration: got %v, want no error", err)
@@ -235,13 +231,19 @@ func (w *world) newSite(t *testing.T, addresses ...address) *site {
 	if err != nil {
 		t.Fatalf("Write: got %v, want no error", err)
 	}
+	// The keys are given as the value of the variable for known hosts,
+	// the one trust source of a site without a project.
+	trust, err := transport.NewTrust(nil, trusted.String(), runtime)
+	if err != nil {
+		t.Fatalf("NewTrust: got %v, want no error", err)
+	}
 	dialer, err := transport.NewDialer(transport.DialerOptions{
-		Client:          w.client,
-		Environment:     env,
-		Configuration:   configuration,
-		File:            generated,
-		RuntimeDir:      runtime,
-		KnownHostsFiles: []string{knownHosts},
+		Client:        w.client,
+		Environment:   env,
+		Configuration: configuration,
+		File:          generated,
+		RuntimeDir:    runtime,
+		Trust:         trust,
 	})
 	if err != nil {
 		t.Fatalf("NewDialer: got %v, want no error", err)

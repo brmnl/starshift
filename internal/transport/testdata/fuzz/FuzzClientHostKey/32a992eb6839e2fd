@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Offending  key in 0:1")

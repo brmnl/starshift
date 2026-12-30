@@ -8,11 +8,8 @@ import (
 	"math/big"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/brmnl/starshift/internal/exit"
 )
@@ -94,12 +91,13 @@ type DialerOptions struct {
 	// The dialer keeps its control sockets in it and removes it with
 	// Close.
 	RuntimeDir *RuntimeDir
-	// KnownHostsFiles names the known hosts files against which the
-	// client verifies host keys, as absolute paths. With one or more
-	// files, the client reads no other known hosts file. Without one, the
-	// client reads the files that its configuration names. Host key
-	// checking is in force in both cases.
-	KnownHostsFiles []string
+	// Trust holds the trust sources of the invocation, against which the
+	// client verifies host keys: the project file and the value of the
+	// variable STARSHIFT_KNOWN_HOSTS. With the isolated profile the client
+	// reads no other known hosts file; with the operator profile it reads
+	// its own files and the system-wide files as well. Host key checking
+	// is in force for every connection, and nothing switches it off.
+	Trust *Trust
 	// OnRetry is called before each retry of the establishment of a
 	// connection, from the goroutine that connects. It may be nil.
 	OnRetry func(Retry)
@@ -114,7 +112,7 @@ type Dialer struct {
 	configuration *Configuration
 	file          string
 	runtime       *RuntimeDir
-	knownHosts    []string
+	trust         *Trust
 	onRetry       func(Retry)
 
 	// establishing holds one entry for each connection that is being
@@ -159,11 +157,10 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		return nil, errors.New("transport: the dialer has no runtime directory")
 	case options.File != filepath.Join(options.RuntimeDir.Path(), configurationName):
 		return nil, errors.New("transport: the generated configuration file does not lie in the runtime directory")
-	}
-	for _, file := range options.KnownHostsFiles {
-		if !usablePath(file) {
-			return nil, errors.New("transport: a known hosts file is not named by an absolute path without control characters and without the characters '${'")
-		}
+	case options.Trust == nil:
+		return nil, errors.New("transport: the dialer has no trust sources")
+	case options.Trust.runtime != options.RuntimeDir:
+		return nil, errors.New("transport: the trust sources were prepared for another runtime directory")
 	}
 	settings := options.Configuration.settings
 	authentication := authenticationTimeout
@@ -176,7 +173,7 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		configuration:  options.Configuration,
 		file:           options.File,
 		runtime:        options.RuntimeDir,
-		knownHosts:     append([]string(nil), options.KnownHostsFiles...),
+		trust:          options.Trust,
 		onRetry:        options.OnRetry,
 		establishing:   make(chan struct{}, settings.connectParallel()),
 		authentication: authentication,
@@ -190,15 +187,6 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		closing:        make(chan struct{}),
 		servers:        map[string]*Connection{},
 	}, nil
-}
-
-// usablePath reports whether a path can be written as the argument of an
-// option of the client: absolute, valid UTF-8, without control characters
-// and without "${", which the client would replace with the value of an
-// environment variable.
-func usablePath(path string) bool {
-	return filepath.IsAbs(path) && utf8.ValidString(path) &&
-		!strings.ContainsFunc(path, unicode.IsControl) && !strings.Contains(path, "${")
 }
 
 // ConnectResult is the result of ConnectAll for one server.
@@ -266,20 +254,15 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 		return nil, 0, err
 	}
 	defer d.connecting.Done()
+	ctx, release := d.whileOpen(ctx)
+	defer release()
 
-	// The work ends when the dialer is closed.
-	ctx, cancel := context.WithCancelCause(ctx)
-	var watcher sync.WaitGroup
-	defer watcher.Wait()
-	defer cancel(nil)
-	watcher.Go(func() {
-		select {
-		case <-d.closing:
-			cancel(ErrDialerClosed)
-		case <-ctx.Done():
-		}
+	var connection *Connection
+	attempts, err := d.retry(ctx, server, func(ctx context.Context) *failure {
+		var failed *failure
+		connection, failed = d.establish(ctx, target, server)
+		return failed
 	})
-	connection, attempts, err := d.attempts(ctx, target, server)
 	if !d.settle(server.Name, connection) && connection != nil {
 		// The dialer was closed at the moment the connection was opened.
 		return nil, attempts, errors.Join(ErrDialerClosed, connection.Close(ctx))
@@ -287,31 +270,67 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 	return connection, attempts, err
 }
 
-// attempts makes the attempts for one server: the first and the retries.
-func (d *Dialer) attempts(ctx context.Context, target Target, server Server) (*Connection, int, error) {
+// whileOpen returns a context that ends when ctx ends and when the dialer
+// is closed. The caller calls the function that it returns when its work
+// has ended.
+func (d *Dialer) whileOpen(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	var watcher sync.WaitGroup
+	watcher.Go(func() {
+		select {
+		case <-d.closing:
+			cancel(ErrDialerClosed)
+		case <-ctx.Done():
+		}
+	})
+	return ctx, func() {
+		cancel(nil)
+		watcher.Wait()
+	}
+}
+
+// enter notes work that contacts a server without a shared connection of
+// its own. After a call without an error, the caller reports the end of
+// the work to d.connecting.
+func (d *Dialer) enter() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return ErrDialerClosed
+	}
+	d.connecting.Add(1)
+	return nil
+}
+
+// retry makes the attempts of one piece of work that contacts a server:
+// the first and the retries after a transient failure. Each attempt takes
+// a place among the connections that are being established. It returns
+// the number of attempts that were started. A failure of the host key
+// check is never tried again.
+func (d *Dialer) retry(ctx context.Context, server Server, work func(ctx context.Context) *failure) (int, error) {
 	for attempt := 1; ; attempt++ {
 		select {
 		case d.establishing <- struct{}{}:
 		case <-ctx.Done():
-			return nil, attempt - 1, d.ended(ctx, server.Name)
+			return attempt - 1, d.ended(ctx, server.Name)
 		}
-		connection, failed := d.establish(ctx, target, server)
+		failed := work(ctx)
 		<-d.establishing
 		if failed == nil {
-			return connection, attempt, nil
+			return attempt, nil
 		}
 		if ctx.Err() != nil {
-			return nil, attempt, d.ended(ctx, server.Name)
+			return attempt, d.ended(ctx, server.Name)
 		}
-		if !failed.transient || attempt > maxRetries {
-			return nil, attempt, failed.structured(server.Name, attempt)
+		if !failed.transient || failed.hostKey() || attempt > maxRetries {
+			return attempt, failed.err(server.Name, attempt)
 		}
 		wait := retryWait(attempt, d.factor())
 		if d.onRetry != nil {
 			d.onRetry(Retry{Server: server.Name, Hop: server.Name, Attempt: attempt, Code: failed.code, Reason: failed.reason, Wait: wait})
 		}
 		if err := d.sleep(ctx, wait); err != nil {
-			return nil, attempt, d.ended(ctx, server.Name)
+			return attempt, d.ended(ctx, server.Name)
 		}
 	}
 }

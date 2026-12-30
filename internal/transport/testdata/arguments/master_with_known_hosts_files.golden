@@ -27,9 +27,11 @@ ControlMaster=yes
 -o
 ControlPersist=55
 -o
-UserKnownHostsFile="/project/.starshift/known_hosts" "/srv/my project/100%%/known hosts"
+UserKnownHostsFile=none
 -o
-GlobalKnownHostsFile=none
+GlobalKnownHostsFile="<project root>/.starshift/known_hosts" "<runtime directory>/known_hosts"
+-o
+NoHostAuthenticationForLocalhost=no
 -N
 --
 203.0.113.10

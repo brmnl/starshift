@@ -127,6 +127,7 @@ type Connection struct {
 	master  *os.Process
 	pid     int
 	address netip.Addr
+	hostKey VerifiedKey
 
 	// places holds one entry for each open session.
 	places chan struct{}
@@ -160,6 +161,13 @@ func (c *Connection) Address() (netip.Addr, bool) {
 	return c.address, c.address.IsValid()
 }
 
+// HostKey returns the host key that the client accepted for the
+// connection, with the trust source that holds it, and false when the
+// client did not report the key.
+func (c *Connection) HostKey() (VerifiedKey, bool) {
+	return c.hostKey, c.hostKey.Fingerprint != ""
+}
+
 // Lost returns a channel that is closed when the connection has ended by
 // itself: the server or the network ended it, or keep-alives stayed
 // unanswered for 45s. No session can be started afterwards.
@@ -191,16 +199,7 @@ func (d *Dialer) masterArguments(server Server, name string) []string {
 		"-o", "ControlMaster=yes",
 		"-o", "ControlPersist="+strconv.Itoa(controlPersist),
 	)
-	if len(d.knownHosts) > 0 {
-		quoted := make([]string, 0, len(d.knownHosts))
-		for _, file := range d.knownHosts {
-			quoted = append(quoted, quoteArgument(literalPath(file)))
-		}
-		arguments = append(arguments,
-			"-o", "UserKnownHostsFile="+strings.Join(quoted, " "),
-			"-o", "GlobalKnownHostsFile=none",
-		)
-	}
+	arguments = append(arguments, d.trust.arguments(d.configuration.settings.Profile)...)
 	return append(arguments, "-N", "--", server.destination())
 }
 
@@ -344,6 +343,9 @@ func (d *Dialer) establish(ctx context.Context, target Target, server Server) (*
 		if failed.code == exit.SSHControlSocket {
 			failed = *d.socketFailure(name, text.shown())
 		}
+		if failed.hostKey() {
+			failed.report = d.reportHostKey(text, failed.code)
+		}
 	default:
 		failed = failure{code: exit.SSHUnclassified, reason: "client not run", cause: "the OpenSSH client could not be run: " + visible(err.Error())}
 	}
@@ -472,6 +474,13 @@ func (d *Dialer) adopt(ctx context.Context, server Server, name string, text cli
 	}
 	if address, ok := text.address(); ok && text.reached(debugEstablished) {
 		connection.address = address
+	}
+	if presented, found, ok := text.verifiedKey(); ok {
+		connection.hostKey = VerifiedKey{PresentedKey: presented}
+		if found.file != "" {
+			connection.hostKey.Source = d.trust.source(found.file)
+			connection.hostKey.Line = found.line
+		}
 	}
 	connection.work.Go(func() { connection.keepAlive(ctx) })
 	return connection, nil

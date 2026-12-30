@@ -14,6 +14,16 @@
 // tries again after a transient failure, and reports one result for
 // every server.
 //
+// The client verifies the host key of every server, and nothing switches
+// that off. A Trust holds the trust sources that starshift supplies: the
+// file .starshift/known_hosts of the project, a ProjectTrust, and the
+// value of the variable STARSHIFT_KNOWN_HOSTS. A host key that no trust
+// source holds, and one that differs from the recorded keys, ends the
+// connection before authentication with a HostKeyError. No connection
+// records a key. FetchHostKeys reads the keys that a server presents
+// without trusting one, and ProjectTrust records a key that was confirmed
+// in the project file, the only file that starshift writes for trust.
+//
 // The client is started in the runtime directory and names its control
 // socket and its log relative to it. The path that the client uses for
 // the socket is therefore short, whatever the path of the runtime
@@ -80,6 +90,13 @@ func (s Server) validate(profile Profile) error {
 			Observed: notStarted,
 			Next:     []exit.Action{{Action: "correct the name under servers in the configuration", Command: commandValidate}},
 		}
+	}
+	if holdsPrivateKey(s.Host) || holdsPrivateKey(s.User) {
+		key := "host"
+		if holdsPrivateKey(s.User) {
+			key = "user"
+		}
+		return invalidValue(s.Name, key, "the value holds the first line of a private key; a private key is never written into the configuration")
 	}
 	if !validHost(s.Host) {
 		return invalidValue(s.Name, "host", "host is 1 to 253 characters from letters, digits, '.', '-', '_' and ':', and does not begin with '-'")
@@ -185,6 +202,8 @@ func validUser(s string) bool {
 // characters literally. A path that holds them is therefore refused.
 func identityFileRule(path string) string {
 	switch {
+	case holdsPrivateKey(path):
+		return "identity.file is the path of a key file and never the key itself: the value holds the first line of a private key"
 	case !strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "~/"):
 		return "identity.file is an absolute path or begins with '~/'"
 	case !utf8.ValidString(path) || strings.ContainsFunc(path, unicode.IsControl):
@@ -194,6 +213,18 @@ func identityFileRule(path string) string {
 	default:
 		return ""
 	}
+}
+
+// holdsPrivateKey reports whether a value holds the first line of a
+// private key in PEM or OpenSSH format, such as
+// "-----BEGIN OPENSSH PRIVATE KEY-----".
+func holdsPrivateKey(value string) bool {
+	_, rest, found := strings.Cut(value, "-----BEGIN ")
+	if !found {
+		return false
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	return strings.Contains(line, "PRIVATE KEY-----")
 }
 
 // quoteArgument writes s as one argument of a line of an OpenSSH

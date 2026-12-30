@@ -3,6 +3,7 @@ package transport
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +160,9 @@ type failure struct {
 	reason string
 	// cause states the failure in one sentence.
 	cause string
+	// report holds the details of a failure of the host key check. It is
+	// nil for every other failure.
+	report *hostKeyReport
 }
 
 // diagnose classifies what the client wrote when it failed to open a
@@ -185,7 +189,7 @@ func diagnose(text clientText, settings Settings) failure {
 			reason: "changed host key",
 			cause:  "the server presented a host key that differs from every key recorded for it: the server was replaced or reinstalled, or the connection is intercepted",
 		}
-	case text.says("host key is known for") && text.says("you have requested strict checking"):
+	case text.says("host key is known for") && text.says("you have requested strict checking"), text.keyNotAccepted():
 		return failure{
 			code:   exit.SSHHostKeyUnknown,
 			reason: "unknown host key",
@@ -214,6 +218,24 @@ func diagnose(text clientText, settings Settings) failure {
 	default:
 		return unclassified(text)
 	}
+}
+
+// keyNotAccepted reports whether the client ended the connection at the
+// check of the host key without a further word. A client that was given
+// no known hosts file of the user states an unknown host key in this way:
+// its debug lines show that it received the key, and its only message is
+// that the verification failed. A changed and a revoked key have messages
+// of their own.
+func (t clientText) keyNotAccepted() bool {
+	if len(t.messages) == 0 || !t.reached(debugServerKey) {
+		return false
+	}
+	for _, message := range t.messages {
+		if message != textVerificationFailed {
+			return false
+		}
+	}
+	return true
 }
 
 // diagnoseName classifies a failure of name resolution by the text of
@@ -305,12 +327,37 @@ func (f failure) structured(server string, attempts int) *exit.StructuredError {
 	e := f.form(server)
 	e.Class = exit.Refused
 	e.Scope = exit.Scope{Server: server}
-	e.Cause = f.cause
-	e.Observed = notStarted
+	if e.Cause == "" {
+		e.Cause = f.cause
+	}
+	if e.Observed == "" {
+		e.Observed = notStarted
+	}
 	if attempts > 1 {
-		e.Observed = fmt.Sprintf("%d attempts were made; %s", attempts, notStarted)
+		e.Observed = fmt.Sprintf("%d attempts were made; %s", attempts, e.Observed)
 	}
 	return e
+}
+
+// hostKey reports whether the failure is one of the host key check.
+func (f failure) hostKey() bool {
+	return f.code == exit.SSHHostKeyUnknown || f.code == exit.SSHHostKeyChanged || f.code == exit.SSHHostKeyRevoked
+}
+
+// err returns the failure as the error that a caller receives: the
+// structured error of the server, and for a failure of the host key check
+// a *HostKeyError that wraps it and holds the keys.
+func (f failure) err(server string, attempts int) error {
+	e := f.structured(server, attempts)
+	if !f.hostKey() {
+		return e
+	}
+	failed := &HostKeyError{Code: f.code, Server: server, structured: e}
+	if f.report != nil {
+		failed.Presented = f.report.presented
+		failed.Recorded = slices.Clone(f.report.recorded)
+	}
+	return failed
 }
 
 // form returns the error of the failure with its code, its message and
@@ -323,24 +370,8 @@ func (f failure) form(server string) *exit.StructuredError {
 			Message: fmt.Sprintf("the control socket of the connection to the server %s could not be created", server),
 			Next:    []exit.Action{{Action: "make sure that XDG_RUNTIME_DIR or the temporary directory of the system can be written to and has free space"}},
 		}
-	case exit.SSHHostKeyRevoked:
-		return &exit.StructuredError{
-			Code:    exit.SSHHostKeyRevoked,
-			Message: fmt.Sprintf("the host key of the server %s is revoked", server),
-			Next:    []exit.Action{{Action: "replace the host key of the server, or correct the line that revokes it"}},
-		}
-	case exit.SSHHostKeyChanged:
-		return &exit.StructuredError{
-			Code:    exit.SSHHostKeyChanged,
-			Message: fmt.Sprintf("the host key of the server %s has changed", server),
-			Next:    []exit.Action{{Action: "obtain the fingerprint of the new key through a trusted channel, then record the key", Command: commandTrust + server + " --replace"}},
-		}
-	case exit.SSHHostKeyUnknown:
-		return &exit.StructuredError{
-			Code:    exit.SSHHostKeyUnknown,
-			Message: fmt.Sprintf("the host key of the server %s is not known", server),
-			Next:    []exit.Action{{Action: "compare the fingerprint that the server presents with a value obtained through a trusted channel, then record the key", Command: commandTrust + server}},
-		}
+	case exit.SSHHostKeyRevoked, exit.SSHHostKeyChanged, exit.SSHHostKeyUnknown:
+		return hostKeyForm(f.code, server, f.report)
 	case exit.SSHAuthentication:
 		return &exit.StructuredError{
 			Code:    exit.SSHAuthentication,

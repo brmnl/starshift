@@ -279,6 +279,10 @@ func notYetReachable() map[exit.Code]string {
 		exit.SSHUnclassified:      "#25",
 		exit.SSHUnreachable:       "#25",
 		exit.TimeoutInvocation:    "#25",
+		// internal/transport reports these codes for the trust records of
+		// the project. The command that records trust reaches them.
+		exit.TrustFile: "#25",
+		exit.TrustLock: "#25",
 		// internal/state reports the code for a state directory of a
 		// later format. The first command that reads the state directory
 		// reaches it.
