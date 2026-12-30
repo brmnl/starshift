@@ -1,0 +1,600 @@
+package model
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"io"
+	"io/fs"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/brmnl/starshift/internal/engine"
+)
+
+// anonymousLabel is the label that the engine sets on a volume that was
+// created without a name (F-669).
+const anonymousLabel = "com.docker.volume.anonymous"
+
+// maxHostname is the highest number of bytes of a host name (F-722).
+const maxHostname = 64
+
+// container is one container of the model.
+type container struct {
+	id   string
+	name string
+	// seq orders the containers by their creation.
+	seq         int
+	image       string
+	imageID     string
+	labels      map[string]string
+	policy      engine.RestartPolicy
+	stopSignal  string
+	stopTimeout time.Duration
+	// networks holds the aliases and the gateway priority of the
+	// container on each network, by the identifier of the network.
+	networks map[string]engine.Attachment
+	mounts   []engine.Mount
+	ports    []engine.Port
+	program  Process
+	paths    map[string]engine.PathStat
+
+	state      engine.State
+	health     engine.Health
+	exitCode   int
+	startedAt  time.Time
+	finishedAt time.Time
+	// exitDue states that the process ends at exitAt with exitCodeDue.
+	exitDue     bool
+	exitAt      time.Time
+	exitCodeDue int
+	// cancelled states that a request cancelled the restart manager
+	// (F-522); manual that a request killed the container (F-524).
+	cancelled bool
+	manual    bool
+	backoff   time.Duration
+	restartAt time.Time
+
+	log     []string
+	uploads []Upload
+}
+
+// Upload is one archive that a request extracted into a container.
+type Upload struct {
+	// Path is the directory of the container that received the archive.
+	Path string
+	// Archive is the archive as it was sent.
+	Archive []byte
+}
+
+// lookup returns the container with an identifier. A request names a
+// container by its identifier (design, rule R1): the model knows no
+// container by its name.
+func (s *Server) lookup(id string) (*container, bool) {
+	c, ok := s.containers[id]
+	return c, ok
+}
+
+// unknown returns the answer of a request that names a container which
+// does not exist, for the requests of which no fact states the answer.
+func unknown(request string) error {
+	return &NotModelledError{Request: request, Case: "the container does not exist"}
+}
+
+// ContainerList returns the containers in every state that carry the
+// labels, in the order of their creation.
+func (s *Server) ContainerList(ctx context.Context, labels map[string]string) ([]engine.ContainerSummary, error) {
+	if err := s.enter(ctx, "ContainerList"); err != nil {
+		return nil, err
+	}
+	defer s.mu.Unlock()
+	var found []*container
+	for _, c := range s.containers {
+		if matches(c.labels, labels) {
+			found = append(found, c)
+		}
+	}
+	slices.SortFunc(found, func(a, b *container) int { return cmp.Compare(a.seq, b.seq) })
+	summaries := make([]engine.ContainerSummary, 0, len(found))
+	for _, c := range found {
+		summaries = append(summaries, engine.ContainerSummary{
+			ID:     c.id,
+			Name:   c.name,
+			Image:  c.image,
+			Labels: copyLabels(c.labels),
+			State:  c.state,
+			Mounts: slices.Clone(c.mounts),
+		})
+	}
+	return summaries, nil
+}
+
+// ContainerInspect returns a container. The state, the exit status and
+// the start time of a container that has exited stay readable until it is
+// removed (F-121).
+func (s *Server) ContainerInspect(ctx context.Context, id string) (engine.Container, error) {
+	if err := s.enter(ctx, "ContainerInspect"); err != nil {
+		return engine.Container{}, err
+	}
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return engine.Container{}, unknown("ContainerInspect")
+	}
+	inspected := engine.Container{
+		ID:            c.id,
+		Name:          c.name,
+		Image:         c.image,
+		Labels:        copyLabels(c.labels),
+		State:         c.state,
+		Health:        c.healthAt(s.clock.Now()),
+		ExitCode:      c.exitCode,
+		StartedAt:     c.startedAt,
+		RestartPolicy: c.policy,
+		StopSignal:    c.stopSignal,
+		StopTimeout:   c.stopTimeout,
+		Mounts:        slices.Clone(c.mounts),
+		Ports:         slices.Clone(c.ports),
+	}
+	for id, attachment := range c.networks {
+		attachment.NetworkID = id
+		attachment.Network = s.networks[id].name
+		attachment.Aliases = slices.Clone(attachment.Aliases)
+		inspected.Networks = append(inspected.Networks, attachment)
+	}
+	slices.SortFunc(inspected.Networks, func(a, b engine.Attachment) int { return cmp.Compare(a.Network, b.Network) })
+	return inspected, nil
+}
+
+// ContainerCreate creates a container in the state created.
+func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec) (string, error) {
+	const request = "ContainerCreate"
+	if err := s.enter(ctx, request); err != nil {
+		return "", err
+	}
+	defer s.mu.Unlock()
+	// The engine checks the pattern of a name and no maximum length
+	// (F-718). The fact states the message and not the status.
+	if !validName(spec.Name) {
+		return "", &engine.ResponseError{Message: "Invalid container name (" + spec.Name + "), only [a-zA-Z0-9][a-zA-Z0-9_.-] are allowed"}
+	}
+	// An explicit host name of more than 64 bytes fails the creation
+	// (F-722). The fact states the message and not the status.
+	if len(spec.Hostname) > maxHostname {
+		return "", &engine.ResponseError{Message: "hostname \"" + spec.Hostname + "\" is too long (maximum 64 bytes)"}
+	}
+	// A name in use answers 409 (F-116).
+	for _, other := range s.containers {
+		if other.name == spec.Name {
+			return "", &engine.ConflictError{
+				Reason:  engine.ConflictNameInUse,
+				Message: "Conflict. The container name \"/" + spec.Name + "\" is already in use by container \"" + other.id + "\".",
+			}
+		}
+	}
+	// The creation uses the local image only and pulls nothing (F-547).
+	img, ok := s.images[spec.Image]
+	if !ok {
+		return "", &engine.NoSuchImageError{Reference: spec.Image}
+	}
+	// A container is created with all its networks, each with its
+	// aliases, which are set at creation only (F-175, F-186).
+	networks := map[string]engine.Attachment{}
+	for _, attachment := range spec.Networks {
+		n, ok := s.findNetwork(attachment.Network)
+		if !ok {
+			return "", &NotModelledError{Request: request, Case: "a network of the container does not exist"}
+		}
+		networks[n.id] = engine.Attachment{Aliases: slices.Clone(attachment.Aliases), GatewayPriority: attachment.GatewayPriority}
+	}
+	for _, mount := range spec.Mounts {
+		if _, exists := s.volumes[mount.Source]; mount.Type == engine.MountVolume && mount.Source != "" && !exists {
+			return "", &NotModelledError{Request: request, Case: "a volume of the container does not exist"}
+		}
+	}
+
+	c := &container{
+		id:          s.newID("container"),
+		name:        spec.Name,
+		seq:         s.seq,
+		image:       spec.Image,
+		imageID:     img.id,
+		labels:      copyLabels(spec.Labels),
+		policy:      spec.RestartPolicy,
+		stopSignal:  spec.StopSignal,
+		stopTimeout: spec.StopTimeout,
+		networks:    networks,
+		ports:       slices.Clone(spec.Ports),
+		program:     img.definition.Process,
+		paths:       img.definition.Paths,
+		state:       engine.StateCreated,
+		health:      engine.HealthStarting,
+	}
+	// The stop signal of the image is copied into a container that names
+	// none (F-521).
+	if c.stopSignal == "" {
+		c.stopSignal = img.definition.StopSignal
+	}
+	if c.policy == "" {
+		c.policy = engine.RestartNo
+	}
+	// A volume mount without a source, and a volume path of the image
+	// that no mount covers (F-128), get an anonymous volume: a volume with
+	// a generated name and the label of the engine (F-669).
+	covered := map[string]bool{}
+	for _, mount := range spec.Mounts {
+		covered[mount.Target] = true
+		if mount.Type == engine.MountVolume && mount.Source == "" {
+			mount.Source = s.anonymousVolume()
+		}
+		c.mounts = append(c.mounts, mount)
+	}
+	for _, target := range img.definition.Volumes {
+		if !covered[target] {
+			c.mounts = append(c.mounts, engine.Mount{Type: engine.MountVolume, Source: s.anonymousVolume(), Target: target})
+		}
+	}
+	s.containers[c.id] = c
+	return c.id, nil
+}
+
+// anonymousVolume creates an anonymous volume and returns its name.
+func (s *Server) anonymousVolume() string {
+	name := s.newID("volume")
+	s.volumes[name] = &volume{name: name, seq: s.seq, labels: map[string]string{anonymousLabel: ""}}
+	return name
+}
+
+// ContainerStart starts a container that was never started.
+func (s *Server) ContainerStart(ctx context.Context, id string) error {
+	const request = "ContainerStart"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	// A start that arrives after the removal of its container gets 404
+	// (F-534).
+	c, ok := s.lookup(id)
+	if !ok {
+		return &engine.NotFoundError{Kind: engine.KindContainer, ID: id}
+	}
+	// starshift starts a container once (design, rule R3). No fact states
+	// the answer to a start of a container that runs or has run.
+	if c.state != engine.StateCreated {
+		return &NotModelledError{Request: request, Case: "the container is in the state " + string(c.state) + ", not created"}
+	}
+	// Host ports are bound during the start (F-552). When a port is in
+	// use, the container stays in the state created (F-558). The fact
+	// states no status.
+	for _, port := range c.ports {
+		if s.portInUse(port) {
+			return &engine.ResponseError{Message: "failed to set up container networking: Bind for " + port.HostIP + ":" + strconv.Itoa(port.HostPort) + " failed: port is already allocated"}
+		}
+	}
+	// A start resets the restart manager and the mark of a manual stop
+	// (F-526).
+	c.cancelled = false
+	c.manual = false
+	c.backoff = 0
+	s.startProcess(c, s.clock.Now())
+	return nil
+}
+
+// portInUse reports whether a program outside the engine or a container
+// that runs has bound the port of the server.
+func (s *Server) portInUse(port engine.Port) bool {
+	same := func(other engine.Port) bool {
+		return other.HostPort == port.HostPort && other.Protocol == port.Protocol &&
+			(other.HostIP == port.HostIP || other.HostIP == "" || port.HostIP == "")
+	}
+	if slices.ContainsFunc(s.bound, same) {
+		return true
+	}
+	for _, other := range s.containers {
+		if other.state == engine.StateRunning && slices.ContainsFunc(other.ports, same) {
+			return true
+		}
+	}
+	return false
+}
+
+// ContainerKill sends a signal to a container.
+func (s *Server) ContainerKill(ctx context.Context, id, signal string) error {
+	const request = "ContainerKill"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	// An unknown container answers 404 (F-672).
+	c, ok := s.lookup(id)
+	if !ok {
+		return &engine.NotFoundError{Kind: engine.KindContainer, ID: id}
+	}
+	if !strings.HasPrefix(signal, "SIG") {
+		return &NotModelledError{Request: request, Case: "a signal that is not written with its prefix"}
+	}
+	// The restart manager is cancelled by SIGKILL, by the stop signal of
+	// the container and, for a container without a stop signal, by every
+	// signal (F-522).
+	cancels := signal == engine.SignalKill || c.stopSignal == "" || signal == c.stopSignal
+	switch c.state {
+	case engine.StateRunning:
+	case engine.StateRestarting:
+		// In the state restarting the answer is 204 and no signal is
+		// sent; a signal that cancels the restart manager cancels the
+		// pending restart (F-671). Every kill request marks the manual
+		// stop (F-524).
+		c.manual = true
+		if cancels {
+			c.cancelled = true
+			c.state = engine.StateExited
+		}
+		return nil
+	default:
+		// A container in the state created or exited answers 409
+		// (F-672).
+		return &engine.ConflictError{Reason: engine.ConflictNotRunning, Message: "container " + c.id + " is not running"}
+	}
+
+	now := s.clock.Now()
+	if signal == engine.SignalKill {
+		// For SIGKILL the daemon waits up to 10 s for the exit (F-511).
+		// No fact states its answer when the process still runs then.
+		if c.program.Unkillable {
+			return &NotModelledError{Request: request, Case: "SIGKILL for a process that cannot be killed"}
+		}
+		c.manual, c.cancelled = true, true
+		s.endProcess(c, now, exitKilled)
+		return nil
+	}
+	reaction, scripted := c.program.Signals[signal]
+	if !scripted && signal != engine.SignalTerminate {
+		return &NotModelledError{Request: request, Case: "the process has no reaction to " + signal}
+	}
+	// Every kill request with any signal marks the manual stop (F-524).
+	c.manual = true
+	if cancels {
+		c.cancelled = true
+	}
+	switch {
+	case !scripted:
+		// A process that does not handle SIGTERM ends with 143 (F-531).
+		s.endProcess(c, now, exitTerminated)
+	case reaction.Ignore:
+	case reaction.After == 0:
+		s.endProcess(c, now, reaction.Code)
+	case !c.exitDue || now.Add(reaction.After).Before(c.exitAt):
+		c.exitDue = true
+		c.exitAt = now.Add(reaction.After)
+		c.exitCodeDue = reaction.Code
+	}
+	return nil
+}
+
+// ContainerUpdate sets the restart policy of a container.
+func (s *Server) ContainerUpdate(ctx context.Context, id string, policy engine.RestartPolicy) error {
+	const request = "ContainerUpdate"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return unknown(request)
+	}
+	// A policy with an empty name is not applied (F-087).
+	if policy == "" {
+		return nil
+	}
+	// The policy is accepted for a stopped container too (F-086) and
+	// applies to the live restart manager (F-536). A restart that is
+	// already scheduled is not cancelled by the update (F-537): the
+	// container in the state restarting keeps its pending start.
+	c.policy = policy
+	return nil
+}
+
+// ContainerWait waits until a container does not run.
+func (s *Server) ContainerWait(ctx context.Context, id string) (int, error) {
+	const request = "ContainerWait"
+	if err := s.enter(ctx, request); err != nil {
+		return 0, err
+	}
+	defer s.mu.Unlock()
+	for {
+		c, ok := s.lookup(id)
+		if !ok {
+			return 0, unknown(request)
+		}
+		switch c.state {
+		case engine.StateRunning:
+		case engine.StateRestarting:
+			return 0, &NotModelledError{Request: request, Case: "the container is in the state restarting"}
+		default:
+			// The wait returns at once for a container that does not
+			// run, also for one that was never started (F-530).
+			return c.exitCode, nil
+		}
+		limit, limited := s.clock.deadline(ctx)
+		switch {
+		case c.exitDue && (!limited || !c.exitAt.After(limit)):
+			s.clock.advanceTo(c.exitAt)
+		case limited:
+			// When the client gives up, only the observation ends; the
+			// container is not affected (F-512).
+			s.clock.advanceTo(limit)
+			return 0, &engine.NoAnswerError{Request: request, Err: context.DeadlineExceeded}
+		default:
+			return 0, ErrNoEnd
+		}
+		s.settle()
+	}
+}
+
+// ContainerRemove removes a container.
+func (s *Server) ContainerRemove(ctx context.Context, id string, options engine.RemoveOptions) error {
+	const request = "ContainerRemove"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	// An unknown container answers 404 (F-656).
+	c, ok := s.lookup(id)
+	if !ok {
+		return &engine.NotFoundError{Kind: engine.KindContainer, ID: id}
+	}
+	if c.state == engine.StateRunning || c.state == engine.StateRestarting {
+		// Without force a container that runs or restarts answers 409
+		// (F-656).
+		if !options.Force {
+			return &engine.ConflictError{
+				Reason:  engine.ConflictRunning,
+				Message: "cannot remove container \"" + c.name + "\": container is " + string(c.state) + ": stop the container before removing or force remove",
+			}
+		}
+		// With force one request kills and removes: SIGKILL, a wait of
+		// up to 10 s, a direct kill and a further 2 s. When the process
+		// still runs, the answer is 500 and the container is not removed
+		// (F-658).
+		if c.state == engine.StateRunning && c.program.Unkillable {
+			s.clock.Advance(killWait + directKillWait)
+			return &engine.ResponseError{Status: 500, Message: "cannot remove container \"" + c.name + "\": could not kill container"}
+		}
+	}
+	// The answer is given after the removal, so it means that the
+	// container is gone (F-658). Every process in it has ended, also one
+	// started by exec, whose record goes with the container (F-665). A
+	// start that arrives later finds no container (F-534).
+	delete(s.containers, c.id)
+	for execID, e := range s.execs {
+		if e.container == c.id {
+			delete(s.execs, execID)
+		}
+	}
+	// With v=true only the volumes without a source in their mount are
+	// removed, the anonymous ones; one that another container still
+	// references stays (F-654).
+	if options.Volumes {
+		for _, mount := range c.mounts {
+			v, exists := s.volumes[mount.Source]
+			if mount.Type != engine.MountVolume || !exists {
+				continue
+			}
+			if _, anonymous := v.labels[anonymousLabel]; anonymous && !s.volumeInUse(v.name) {
+				delete(s.volumes, v.name)
+			}
+		}
+	}
+	return nil
+}
+
+// ContainerLogs returns the last lines of the log of a container.
+func (s *Server) ContainerLogs(ctx context.Context, id string, tail int) ([]byte, error) {
+	const request = "ContainerLogs"
+	if err := s.enter(ctx, request); err != nil {
+		return nil, err
+	}
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return nil, unknown(request)
+	}
+	// A logging driver that does not support reading answers 501
+	// (F-674).
+	if s.options.UnreadableLogs {
+		return nil, &engine.ResponseError{Status: 501, Message: "configured logging driver does not support reading"}
+	}
+	if tail < 1 {
+		return nil, &NotModelledError{Request: request, Case: "a tail of less than one line"}
+	}
+	// The log of a container that has stopped is readable (F-673).
+	lines := c.log
+	if len(lines) > tail {
+		lines = lines[len(lines)-tail:]
+	}
+	return []byte(strings.Join(lines, "")), nil
+}
+
+// ContainerStatPath describes a path that the image of the container
+// scripts. A symbolic link is reported as the link itself, with its
+// resolved target (F-076, F-077).
+func (s *Server) ContainerStatPath(ctx context.Context, id, path string) (engine.PathStat, error) {
+	const request = "ContainerStatPath"
+	if err := s.enter(ctx, request); err != nil {
+		return engine.PathStat{}, err
+	}
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return engine.PathStat{}, unknown(request)
+	}
+	stat, ok := c.paths[path]
+	if !ok {
+		return engine.PathStat{}, &NotModelledError{Request: request, Case: "a path that the image of the model does not script"}
+	}
+	return stat, nil
+}
+
+// ContainerUpload keeps an archive that a request extracts into a
+// directory of a container. The state of the container is not checked:
+// the upload works before the first start (F-069) and on a container that
+// runs or has stopped (F-070).
+func (s *Server) ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error {
+	const request = "ContainerUpload"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return unknown(request)
+	}
+	stat, ok := c.paths[path]
+	if !ok {
+		return &NotModelledError{Request: request, Case: "a path that the image of the model does not script"}
+	}
+	// The destination must be a directory (F-075). The fact states the
+	// message and not the status.
+	if stat.Mode&fs.ModeDir == 0 {
+		return &engine.ResponseError{Message: "extraction point is not a directory"}
+	}
+	var content bytes.Buffer
+	if _, err := content.ReadFrom(archive); err != nil {
+		return &engine.NoAnswerError{Request: request, Err: err}
+	}
+	c.uploads = append(c.uploads, Upload{Path: path, Archive: content.Bytes()})
+	return nil
+}
+
+// Uploads returns the archives that requests extracted into a container,
+// in their order.
+func (s *Server) Uploads(id string) []Upload {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return nil
+	}
+	return slices.Clone(c.uploads)
+}
+
+// validName reports whether a name matches the pattern of the engine for
+// the name of a container: a letter or digit, then one or more letters,
+// digits, underscores, dots or hyphens (F-718).
+func validName(name string) bool {
+	if len(name) < 2 {
+		return false
+	}
+	for i := range len(name) {
+		c := name[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case i > 0 && (c == '_' || c == '.' || c == '-'):
+		default:
+			return false
+		}
+	}
+	return true
+}

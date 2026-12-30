@@ -1,0 +1,503 @@
+package fault
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+
+	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/state"
+)
+
+// Files reads the state directory of a server. A path is relative to the
+// state directory. A file or directory that is missing is an error that
+// wraps fs.ErrNotExist.
+type Files interface {
+	// ReadFile returns the content of a file.
+	ReadFile(ctx context.Context, name string) ([]byte, error)
+	// ReadDir returns the names of the entries of a directory.
+	ReadDir(ctx context.Context, name string) ([]string, error)
+}
+
+// The labels by which the objects of a project and environment are found.
+// Their names are owned by docs/spec/00-overview.md, section 4.4.
+const (
+	labelProject     = "dev.starshift.project"
+	labelEnvironment = "dev.starshift.environment"
+	labelService     = "dev.starshift.service"
+	labelRelease     = "dev.starshift.release"
+	labelHash        = "dev.starshift.config-hash"
+	labelOperation   = "dev.starshift.operation"
+	labelRun         = "dev.starshift.run"
+	labelAnonymous   = "com.docker.volume.anonymous"
+)
+
+// serviceKey names one service of one project and environment on a
+// server.
+type serviceKey struct {
+	project     string
+	environment string
+	service     string
+}
+
+// String names the service as project, environment and service.
+func (k serviceKey) String() string {
+	return k.project + "/" + k.environment + "/" + k.service
+}
+
+// keyOf returns the service that the labels of a container name. It
+// reports false for a container that belongs to no service and for a task
+// container, which carries the label of its run and is no container of a
+// service in the sense of rule R2.
+func keyOf(labels map[string]string) (serviceKey, bool) {
+	key := serviceKey{labels[labelProject], labels[labelEnvironment], labels[labelService]}
+	if _, task := labels[labelRun]; task || key.project == "" || key.environment == "" || key.service == "" {
+		return serviceKey{}, false
+	}
+	return key, true
+}
+
+// record is what the record of a service states, for an application
+// service and for a stateful service alike.
+type record struct {
+	file     string
+	stateful bool
+	wanted   string
+	// container is the identifier of the container that the record
+	// names, or empty.
+	container string
+	replacing bool
+	// hash and image are the definition hash and the image of the
+	// authorised definition of a stateful service.
+	hash  string
+	image string
+}
+
+// current returns the identifier of the current container of the service
+// (design, section 4.2), or the empty string when it has none.
+//
+// Milestone M6 adds the first rule of that section here: where the site
+// record of the live ingress generation has an entry for the service, the
+// container that the entry names as its upstream is the current one, and
+// the record of the service does not count.
+func (r record) current() string {
+	return r.container
+}
+
+// observation is what a server shows at one moment: the containers in
+// every state, and the records of the services that can be read.
+type observation struct {
+	containers []engine.ContainerSummary
+	records    map[serviceKey]record
+	// pending are the files of the release records with the status
+	// pending.
+	pending []string
+	// unreadable are the state files that cannot be parsed, each with
+	// what is wrong.
+	unreadable []string
+}
+
+// observe reads the containers and the state files of a server. It makes
+// its requests to the engine directly, not through an injector: an
+// observation is no step of a run.
+func observe(ctx context.Context, eng engine.Engine, files Files) (observation, error) {
+	containers, err := eng.ContainerList(ctx, nil)
+	if err != nil {
+		return observation{}, fmt.Errorf("list the containers: %w", err)
+	}
+	o := observation{containers: containers, records: map[serviceKey]record{}}
+	err = eachNamespace(ctx, files, func(namespace state.Namespace) error {
+		return o.readNamespace(ctx, files, namespace)
+	})
+	if err != nil {
+		return observation{}, err
+	}
+	return o, nil
+}
+
+// eachNamespace calls f for every project and environment that has a
+// directory in the state directory.
+func eachNamespace(ctx context.Context, files Files, f func(state.Namespace) error) error {
+	projects, err := readDir(ctx, files, state.ProjectsDir)
+	if err != nil {
+		return err
+	}
+	for _, project := range projects {
+		environments, err := readDir(ctx, files, state.ProjectsDir+"/"+project)
+		if err != nil {
+			return err
+		}
+		for _, environment := range environments {
+			namespace, err := state.NewNamespace(project, environment)
+			if err != nil {
+				return fmt.Errorf("directory of a project and environment: %w", err)
+			}
+			if err := f(namespace); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// readDir returns the entries of a directory in ascending order, without
+// the temporary file that an interrupted fixed script may have left. A
+// directory that is missing has no entries.
+func readDir(ctx context.Context, files Files, name string) ([]string, error) {
+	names, err := files.ReadDir(ctx, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the directory %s: %w", name, err)
+	}
+	names = slices.DeleteFunc(names, func(entry string) bool { return strings.HasPrefix(entry, ".") })
+	slices.Sort(names)
+	return names, nil
+}
+
+// readNamespace reads the records of one project and environment.
+func (o *observation) readNamespace(ctx context.Context, files Files, namespace state.Namespace) error {
+	kinds := []struct {
+		dir  string
+		kind state.Kind
+	}{
+		{namespace.ServicesDir(), state.KindService},
+		{namespace.StatefulDir(), state.KindStateful},
+		{namespace.ReleasesDir(), state.KindRelease},
+		{namespace.HooksDir(), state.KindGate},
+	}
+	for _, kind := range kinds {
+		names, err := readDir(ctx, files, kind.dir)
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			file := kind.dir + "/" + name
+			data, err := files.ReadFile(ctx, file)
+			if err != nil {
+				return fmt.Errorf("read %s: %w", file, err)
+			}
+			if err := o.readFile(namespace, kind.kind, file, name, data); err != nil {
+				o.unreadable = append(o.unreadable, err.Error())
+			}
+		}
+	}
+	return nil
+}
+
+// readFile decodes one state file and keeps what the checks need of it.
+// It returns an error for a file that cannot be parsed or whose name does
+// not fit its content.
+func (o *observation) readFile(namespace state.Namespace, kind state.Kind, file, name string, data []byte) error {
+	base, isJSON := strings.CutSuffix(name, ".json")
+	if !isJSON {
+		return fmt.Errorf("%s: the name is not that of a %s", file, kind)
+	}
+	key := serviceKey{namespace.Project(), namespace.Environment(), base}
+	switch kind {
+	case state.KindService:
+		decoded, err := state.DecodeService(file, data)
+		if err != nil {
+			return err
+		}
+		if decoded.Service != base {
+			return fmt.Errorf("%s: the record names the service %q", file, decoded.Service)
+		}
+		r := record{file: file, wanted: decoded.Wanted, replacing: decoded.Replacing}
+		if decoded.Container != nil {
+			r.container = decoded.Container.ID
+		}
+		o.records[key] = r
+	case state.KindStateful:
+		// The gate of the pre_update entries lies beside the record of
+		// its service.
+		if strings.HasSuffix(base, ".hooks") {
+			_, err := state.DecodeGate(file, data)
+			return err
+		}
+		decoded, err := state.DecodeStateful(file, data)
+		if err != nil {
+			return err
+		}
+		if decoded.Service != base {
+			return fmt.Errorf("%s: the record names the service %q", file, decoded.Service)
+		}
+		r := record{
+			file: file, stateful: true, wanted: decoded.Wanted, replacing: decoded.Replacing,
+			hash: decoded.Current.DefinitionHash, image: decoded.Current.Image,
+		}
+		if decoded.Container != nil {
+			r.container = decoded.Container.ID
+		}
+		o.records[key] = r
+	case state.KindRelease:
+		decoded, err := state.DecodeRelease(file, data)
+		if err != nil {
+			return err
+		}
+		seq, release, ok := state.ParseReleaseFile(name)
+		if !ok || seq != decoded.Seq || release != decoded.Release {
+			return fmt.Errorf("%s: the name does not state the sequence number and the release of the record", file)
+		}
+		if decoded.Status == state.StatusPending {
+			o.pending = append(o.pending, file)
+		}
+	default:
+		_, err := state.DecodeGate(file, data)
+		return err
+	}
+	return nil
+}
+
+// leftovers returns the containers that are leftovers (design, section
+// 4.2): each container of a service that is not the current container of
+// that service. A service without a record has no current container. A
+// task container is no leftover.
+func (o observation) leftovers() []engine.ContainerSummary {
+	var found []engine.ContainerSummary
+	for _, c := range o.containers {
+		key, ok := keyOf(c.Labels)
+		if ok && o.records[key].current() != c.ID {
+			found = append(found, c)
+		}
+	}
+	return found
+}
+
+// Settled reports what shows that a run has not completed on a server: a
+// leftover, the mark of a service that is being replaced, a release
+// record that is pending, and a state file that cannot be parsed. After a
+// command that ran to its end without an interruption it returns nothing
+// (plan 0002, "The test of one scenario", step 5).
+func Settled(ctx context.Context, eng engine.Engine, files Files) ([]string, error) {
+	o, err := observe(ctx, eng, files)
+	if err != nil {
+		return nil, err
+	}
+	var open []string
+	for _, c := range o.leftovers() {
+		key, _ := keyOf(c.Labels)
+		open = append(open, fmt.Sprintf("leftover: the container %s of %s, %s", c.Name, key, c.State))
+	}
+	for key, r := range o.records {
+		if r.replacing {
+			open = append(open, fmt.Sprintf("mark: %s is being replaced", key))
+		}
+	}
+	for _, file := range o.pending {
+		open = append(open, "pending: the release record "+file)
+	}
+	for _, problem := range o.unreadable {
+		open = append(open, "unreadable: "+problem)
+	}
+	slices.Sort(open)
+	return open, nil
+}
+
+// Snapshot describes the state of a server in lines that two runs of the
+// same command can be compared by. What is new by design in every run is
+// left out: identifiers and names of containers, operation identifiers
+// and times. The lines are in ascending order.
+//
+// A container is described by its service, its role, its image, its
+// definition hash, its release and its state; a volume and a network by
+// its name and labels; a state file by its content. Lock files, holder
+// files and the audit log are not described. The files of the ingress
+// configuration are added with milestone M6.
+func Snapshot(ctx context.Context, eng engine.Engine, files Files) ([]string, error) {
+	o, err := observe(ctx, eng, files)
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, c := range o.containers {
+		lines = append(lines, describeContainer(o, c))
+	}
+	volumes, err := eng.VolumeList(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list the volumes: %w", err)
+	}
+	for _, v := range volumes {
+		if _, anonymous := v.Labels[labelAnonymous]; anonymous {
+			lines = append(lines, "volume, anonymous")
+			continue
+		}
+		lines = append(lines, "volume "+v.Name+describeLabels(v.Labels))
+	}
+	networks, err := eng.NetworkList(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list the networks: %w", err)
+	}
+	for _, n := range networks {
+		lines = append(lines, fmt.Sprintf("network %s internal=%t%s", n.Name, n.Internal, describeLabels(n.Labels)))
+	}
+	stateLines, err := describeFiles(ctx, files)
+	if err != nil {
+		return nil, err
+	}
+	lines = append(lines, stateLines...)
+	slices.Sort(lines)
+	return lines, nil
+}
+
+// describeContainer returns the line of a container.
+func describeContainer(o observation, c engine.ContainerSummary) string {
+	key, ok := keyOf(c.Labels)
+	if _, task := c.Labels[labelRun]; task {
+		return fmt.Sprintf("container of %s/%s/%s, task: image=%s state=%s",
+			c.Labels[labelProject], c.Labels[labelEnvironment], c.Labels[labelService], c.Image, c.State)
+	}
+	if !ok {
+		return fmt.Sprintf("container %s, not of a service: image=%s state=%s", c.Name, c.Image, c.State)
+	}
+	role := "leftover"
+	if o.records[key].current() == c.ID {
+		role = "current"
+	}
+	return fmt.Sprintf("container of %s, %s: image=%s hash=%s release=%s state=%s",
+		key, role, c.Image, c.Labels[labelHash], c.Labels[labelRelease], c.State)
+}
+
+// describeLabels returns the labels of an object without the operation
+// that created it, in ascending order.
+func describeLabels(labels map[string]string) string {
+	var parts []string
+	for name, value := range labels {
+		if name != labelOperation {
+			parts = append(parts, " "+name+"="+value)
+		}
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, "")
+}
+
+// describeFiles returns one line for every state file outside the
+// ingress configuration and the locks.
+func describeFiles(ctx context.Context, files Files) ([]string, error) {
+	var lines []string
+	describe := func(file string) error {
+		data, err := files.ReadFile(ctx, file)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", file, err)
+		}
+		lines = append(lines, "file "+file+": "+normalise(data))
+		return nil
+	}
+	for _, file := range []string{state.VersionFile, state.ServerLock().FreezeFile, state.ServerLock().EvictFile} {
+		if err := describe(file); err != nil {
+			return nil, err
+		}
+	}
+	err := eachNamespace(ctx, files, func(namespace state.Namespace) error {
+		lock := namespace.Lock()
+		for _, file := range []string{lock.FreezeFile, lock.EvictFile} {
+			if err := describe(file); err != nil {
+				return err
+			}
+		}
+		for _, dir := range []string{namespace.ReleasesDir(), namespace.ServicesDir(), namespace.StatefulDir(), namespace.HooksDir()} {
+			names, err := readDir(ctx, files, dir)
+			if err != nil {
+				return err
+			}
+			for _, name := range names {
+				if err := describe(dir + "/" + name); err != nil {
+					return err
+				}
+			}
+		}
+		// The name of a kept log tail holds a time and the identifier of
+		// a container, which are new in every run: the tails are counted.
+		tails, err := readDir(ctx, files, namespace.LogsDir())
+		if err != nil {
+			return err
+		}
+		if len(tails) > 0 {
+			lines = append(lines, fmt.Sprintf("files in %s: %d", namespace.LogsDir(), len(tails)))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return lines, nil
+}
+
+// normalise returns the content of a state file in a form that does not
+// depend on what is new in every run: in a JSON object the operation and
+// the times are replaced by a word, and so are the identifier and the
+// name of the container that a record names. Content that is no JSON
+// value is described by its digest.
+func normalise(data []byte) string {
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		sum := sha256.Sum256(data)
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+	blank(value, false)
+	normalised, err := json.Marshal(value)
+	if err != nil {
+		return "not encodable: " + err.Error()
+	}
+	return string(normalised)
+}
+
+// blank replaces in place the members of a JSON value that are new in
+// every run. inContainer states that the value is the container of a
+// record.
+func blank(value any, inContainer bool) {
+	switch typed := value.(type) {
+	case map[string]any:
+		for name, member := range typed {
+			switch {
+			case member == nil:
+			case slices.Contains([]string{"operation", "time", "created", "finished", "started", "written"}, name),
+				inContainer && (name == "id" || name == "name"):
+				typed[name] = "new in every run"
+			default:
+				blank(member, name == "container")
+			}
+		}
+	case []any:
+		for _, element := range typed {
+			blank(element, false)
+		}
+	}
+}
+
+// Diff returns the lines that two snapshots do not share: those that only
+// the wanted one has, each after a minus sign, and those that only the
+// other has, each after a plus sign. Equal snapshots have an empty
+// difference.
+func Diff(want, got []string) []string {
+	count := map[string]int{}
+	for _, line := range want {
+		count[line]++
+	}
+	var diff []string
+	for _, line := range got {
+		if count[line] > 0 {
+			count[line]--
+		} else {
+			diff = append(diff, "+ "+line)
+		}
+	}
+	for _, line := range want {
+		if count[line] > 0 {
+			count[line]--
+			diff = append(diff, "- "+line)
+		}
+	}
+	slices.Sort(diff)
+	return diff
+}
