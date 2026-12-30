@@ -1,0 +1,110 @@
+# The relationships of routes, of the shared ingress and of published
+# ports (ING-010, ING-020, ING-021, ING-025, ING-032, TLS-001 to TLS-031,
+# NET-017 to NET-019).
+version: 1
+project: shop
+servers:
+  web-1: 192.0.2.1
+secrets:
+  cert: { file: certs/shop.pem }
+  hash: { file: secrets/admin.hash }
+services:
+  web:
+    routes:
+      - paths: [/a]
+      - hosts: [shop.example.com]
+        strip_prefix: true
+        tls:
+          certificate: { secret: cert }
+      - hosts: [files.example.com]
+        tls:
+          mode: files
+          certificate: { secret: undeclared }
+      - hosts: [auto.example.com]
+        tls:
+          mode: auto
+          key: { secret: cert }
+      - hosts: [192.0.2.10, localhost, app.internal, printer.local, a.home.arpa]
+      - hosts: ["2001:db8::1", plain.example.com]
+        tls: "off"
+        redirect_to_https: true
+        client_certificates:
+          ca: certs/ca.pem
+      - hosts: [auth.example.com]
+        port: 8081
+        client_certificates: {}
+        basic_auth:
+          - user: admin
+            password_hash: { secret: hash }
+          - user: admin
+            password_hash: { secret: undeclared }
+          - password_hash: { secret: hash }
+          - user: other
+    publish:
+      - published: 80
+        exposure: ["192.0.2.1", "192.0.2.1"]
+      - target: 53
+      - published: 53
+        protocol: udp
+        exposure: loopback
+      - published: 53
+        protocol: udp
+        exposure: ["127.0.0.1"]
+      - published: 443
+        protocol: udp
+        exposure: ["10.0.0.1"]
+      - published: 9180
+        exposure: ["::1"]
+      - published: 9999
+        exposure: ["10.0.0.1"]
+      - published: 9999
+        exposure: ["10.0.0.2"]
+  api:
+    port: 8080
+    routes:
+      - hosts: [SHOP.example.com]
+        tls: internal
+      - hosts: [shop.example.com, api.example.com]
+        paths: [/API, /v2]
+        redirect_to_https: false
+        access_log: false
+      - hosts: [api.example.com]
+        paths: [/api]
+        client_certificates:
+          ca: certs/ca.pem
+        access_log:
+          enabled: false
+      - hosts: [api.example.com]
+        paths: [/v3]
+        access_log:
+          enabled: true
+          redact_query: true
+    publish:
+      - published: 9999
+        exposure: public
+ingress:
+  publish: false
+  bind: loopback
+  http_port: 8443
+  https_port: 8443
+  http3: false
+  acme:
+    ca_root: certs/root.pem
+    dns:
+      arguments: [{ secret: undeclared }]
+      options:
+        token: { secret: hash }
+  metrics:
+    enabled: true
+    port: 8443
+environments:
+  closed: {}
+  open:
+    ingress:
+      publish: true
+      bind: null
+      http_port: 80
+      https_port: null
+      http3: true
+      metrics:
+        port: null

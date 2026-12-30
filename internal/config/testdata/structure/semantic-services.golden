@@ -1,0 +1,52 @@
+file
+  no diagnostics
+environment default
+  [name.reserved] semantic-services.yaml:13:3: error: services.all: the name all is reserved
+  [key.missing] semantic-services.yaml:15:12: error: services.nowhere.servers: the service nowhere does not say where it runs, and the inventory has more than one server
+  [service.no_server] semantic-services.yaml:17:14: error: services.empty.servers: the service empty runs on no server in the environment default
+  [reference.undefined] semantic-services.yaml:19:20: error: services.unknown.servers[1]: the service unknown names the entry web-9, which is neither a server nor a group of the inventory of the environment default
+  [value.invalid] semantic-services.yaml:25:12: error: services.web.image: the reference of an external image needs a tag or a digest; no tag is implied
+  [command.shell_syntax] semantic-services.yaml:26:14: warning: services.web.command: the value holds & outside quotes, and no shell interprets it: the value is split into arguments at white space (write the command as a list, or start a shell in it)
+  [name.reserved] semantic-services.yaml:29:7: error: services.web.environment.STARSHIFT_RELEASE: the prefix STARSHIFT_ is reserved for the variables that starshift sets
+  [reference.undefined] semantic-services.yaml:30:28: error: services.web.environment.API_TOKEN.secret: the secret undeclared is not declared under secrets
+  [key.conflict] semantic-services.yaml:31:15: error: services.web.environment.BUNDLE: a secret with the format binary cannot be an environment variable; deliver it as a file with the key secrets
+  [key.conflict] semantic-services.yaml:37:17: error: services.web.server_environment.eu.REGION: the groups web and eu set the variable REGION to different values for the server web-1
+  [name.reserved] semantic-services.yaml:38:9: error: services.web.server_environment.eu.STARSHIFT_SERVER: the prefix STARSHIFT_ is reserved for the variables that starshift sets
+  [key.conflict] semantic-services.yaml:40:17: error: services.web.server_environment.us.REGION: the groups web and us set the variable REGION to different values for the server web-2
+  [server_environment.no_effect] semantic-services.yaml:42:9: warning: services.web.server_environment.db-1: the entry applies to no server on which the service web runs
+  [reference.undefined] semantic-services.yaml:43:7: error: services.web.server_environment.nowhere: the key is neither a server nor a group of the inventory of the environment default
+  [name.reserved] semantic-services.yaml:46:7: error: services.web.labels.dev.starshift.release: the namespace dev.starshift. is reserved for the labels that starshift sets
+  [key.not_permitted] semantic-services.yaml:49:7: error: services.web.health.path: the key belongs to the HTTP probe, which only a service with a route has
+  [value.invalid] semantic-services.yaml:51:17: error: services.web.health.interval: the duration is outside the range for the check of a service without a route; accepted is 1s to 10m
+  [key.not_permitted] semantic-services.yaml:53:5: error: services.web.drain_timeout: the key is valid only on a service with a route
+  [key.not_permitted] semantic-services.yaml:54:5: error: services.web.pre_update: the key is allowed only on a stateful service
+  [service.long_stop_timeout] semantic-services.yaml:56:19: warning: services.web.stop_timeout: a deployment may wait this long for the service on each server before the container is ended forcibly
+  [key.conflict] semantic-services.yaml:57:13: error: services.web.needs[0]: the service web needs itself
+  [reference.undefined] semantic-services.yaml:57:18: error: services.web.needs[1]: the entry missing names no service of the project; the services are all, nowhere, empty, unknown, disabled, web, worker, cron, db, cache and api
+  [reference.disabled] semantic-services.yaml:57:27: error: services.web.needs[2]: the service web needs the service disabled, which is disabled in the environment default
+  [name.duplicate] semantic-services.yaml:57:45: error: services.web.needs[4]: the list holds the service worker twice
+  [key.not_permitted] semantic-services.yaml:61:9: error: services.web.logging.options.max-size: the logging driver journald has no such option
+  [exception.unused] semantic-services.yaml:63:28: warning: services.web.exceptions[1]: the exception permits nothing that the service sets (remove the exception)
+  [key.conflict] semantic-services.yaml:64:17: error: services.web.privileged: the service web sets a blocked setting without the exception privileged: privileged mode gives the container every capability and the devices of the server; declare the exception in the list exceptions of the service
+  [name.duplicate] semantic-services.yaml:67:17: error: services.web.network.aliases[0]: the alias worker is the name of a service of the project
+  [name.duplicate] semantic-services.yaml:67:31: error: services.web.network.aliases[2]: the list holds the alias shop twice
+  [name.reserved] semantic-services.yaml:68:18: error: services.web.network.external[0]: the network belongs to this project and environment; a service is attached to it without a setting
+  [name.reserved] semantic-services.yaml:68:40: error: services.web.network.external[1]: the network belongs to this project and environment; a service is attached to it without a setting
+  [value.invalid] semantic-services.yaml:71:12: error: services.worker.image: the image of a service with the key build is a repository in lower case, without a tag and without a digest
+  [key.conflict] semantic-services.yaml:77:16: error: services.worker.health.disable: disable turns the health check of the image off and is not valid together with health.command
+  [key.not_permitted] semantic-services.yaml:78:7: error: services.worker.health.stable_period: the key is valid only for a service without a route and without health.command
+  [value.invalid] semantic-services.yaml:78:22: error: services.worker.health.stable_period: the duration is not shorter than the readiness timeout of the service
+  [value.invalid] semantic-services.yaml:79:17: error: services.worker.health.interval: the duration is outside the range for the check of a service without a route; accepted is 1s to 10m
+  [key.missing] semantic-services.yaml:81:7: error: services.worker.logging: the logging driver json-file needs the option max-size, so that the size of the log is bounded
+  [name.duplicate] semantic-services.yaml:83:17: error: services.worker.network.aliases[0]: the services web and worker declare the same alias
+  [key.missing] semantic-services.yaml:85:5: error: services.cron.image: the key is required with build: false
+  [key.conflict] semantic-services.yaml:86:12: error: services.cron.build: the image of the service cron is never built and has no registry; set registry.server, or name the registry in image
+  [service.cycle] semantic-services.yaml:87:13: error: services.cron.needs[0]: the services need each other in a cycle: worker -> cron -> worker
+  [value.invalid] semantic-services.yaml:89:22: error: services.cron.health.stable_period: the duration is not shorter than the readiness timeout of the service
+  [key.conflict] semantic-services.yaml:93:14: error: services.db.servers: the stateful service db runs on exactly one server; its placement resolves to web-1 and web-2
+  [key.not_permitted] semantic-services.yaml:95:5: error: services.db.replacement: a stateful service is always replaced stop-first, and only by an explicit update
+  [key.not_permitted] semantic-services.yaml:96:5: error: services.db.assets: a stateful service has no asset folder
+  [key.conflict] semantic-services.yaml:97:13: error: services.db.needs[0]: the stateful service db needs the application service web; stateful services are created before application services
+  [value.invalid] semantic-services.yaml:101:12: error: services.cache.image: the image of a service with the key build is a repository in lower case, without a tag and without a digest
+  [key.conflict] semantic-services.yaml:105:18: error: services.api.replacement: the service api publishes the port "8080", which one container at a time can bind; it cannot be replaced with overlap
+  [value.invalid] semantic-services.yaml:111:22: error: services.api.assets.keep_releases: the value is above deploy.keep_releases, which is 3

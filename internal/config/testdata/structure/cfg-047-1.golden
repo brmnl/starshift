@@ -1,3 +1,5 @@
 file
   [key.unknown] cfg-047-1.yaml:7:1: error: networks: unknown key
   [key.unknown] cfg-047-1.yaml:11:5: error: services.web.replicas: unknown key
+environment default
+  no diagnostics

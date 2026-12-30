@@ -1,0 +1,37 @@
+file
+  no diagnostics
+environment default
+  [key.conflict] semantic-storage.yaml:12:18: error: services.web.replacement: the service mounts storage for writing that is not shared between containers; it cannot be replaced with overlap
+  [name.duplicate] semantic-storage.yaml:15:9: error: services.web.volumes[1]: the target is also the target of a volume of the same service or task
+  [value.invalid] semantic-storage.yaml:16:9: error: services.web.volumes[2]: the source of the bind mount is the protected path /etc of the server or lies inside it
+  [value.invalid] semantic-storage.yaml:17:9: error: services.web.volumes[3]: the source of the bind mount contains the protected paths /var/lib/docker and /var/lib/starshift of the server
+  [key.conflict] semantic-storage.yaml:19:9: error: services.web.volumes[5]: the service web sets a blocked setting without the exception docker_socket: the socket of the Docker Engine gives the container control of the server; declare the exception in the list exceptions of the service
+  [key.conflict] semantic-storage.yaml:20:15: error: services.web.volumes[6].type: the type does not fit the source: a bind mount has an absolute path on the server as its source, and a volume a name
+  [key.conflict] semantic-storage.yaml:23:15: error: services.web.volumes[7].type: the type does not fit the source: a bind mount has an absolute path on the server as its source, and a volume a name
+  [key.conflict] semantic-storage.yaml:28:19: error: services.web.volumes[8].external: external is allowed with a volume only, and the entry is a bind mount
+  [value.invalid] semantic-storage.yaml:29:17: error: services.web.volumes[9].source: the name of a managed volume has 1 to 40 characters from lower-case letters, digits, - and _, the first a letter or a digit; a volume with another name is declared with external: true
+  [key.conflict] semantic-storage.yaml:31:9: error: services.web.volumes[10]: two entries of the project name this volume with different values of external or shared
+  [name.reserved] semantic-storage.yaml:34:17: error: services.web.volumes[11].source: the volume web-assets is the asset volume of the service web
+  [key.missing] semantic-storage.yaml:36:9: error: services.web.volumes[12].source: the required key is missing
+  [key.conflict] semantic-storage.yaml:41:9: error: services.web.files[0]: the file has a source and a content; required is exactly one of them
+  [name.duplicate] semantic-storage.yaml:43:17: error: services.web.files[0].target: the target is also the target of a volume of the same service or task
+  [key.missing] semantic-storage.yaml:44:9: error: services.web.files[1]: the file has neither a source nor a content; required is exactly one of them
+  [key.missing] semantic-storage.yaml:45:9: error: services.web.files[2].target: the required key is missing
+  [name.duplicate] semantic-storage.yaml:51:17: error: services.web.secrets[1].target: two secret files of the same service or task have this target path
+  [key.conflict] semantic-storage.yaml:53:17: error: services.web.secrets[2].target: the target path of the secret file lies at or below the path of a provisioned file of the service or task
+  [key.conflict] semantic-storage.yaml:55:17: error: services.web.secrets[3].target: the target path of the secret file lies at or below the path of a volume of the service or task
+  [reference.undefined] semantic-storage.yaml:56:17: error: services.web.secrets[4].source: the secret undeclared is not declared under secrets
+  [key.missing] semantic-storage.yaml:58:9: error: services.web.secrets[5].source: the required key is missing
+  [key.conflict] semantic-storage.yaml:60:9: error: services.web.tmpfs[0]: the path of the temporary file system is the target of a volume of the service or lies inside it
+  [key.conflict] semantic-storage.yaml:61:15: error: services.web.tmpfs[1].path: the path of the temporary file system is the target of a provisioned file of the service or lies inside it
+  [key.missing] semantic-storage.yaml:62:9: error: services.web.tmpfs[2].path: the required key is missing
+  [key.conflict] semantic-storage.yaml:63:9: error: services.web.tmpfs[3]: the path of the temporary file system is the asset folder of the service or lies inside it
+  [key.conflict] semantic-storage.yaml:66:13: error: services.web.assets.path: the asset folder equals, contains or lies inside the target of a temporary file system of the service
+  [key.conflict] semantic-storage.yaml:69:9: error: services.worker.volumes[0]: the services web and worker mount the same storage for writing on one server; such storage is declared with shared: true in both
+  [key.conflict] semantic-storage.yaml:70:9: error: services.worker.volumes[1]: two entries of the project name this volume with different values of external or shared
+  [key.conflict] semantic-storage.yaml:72:9: error: services.worker.volumes[2]: the services web and worker mount the same storage for writing on one server; such storage is declared with shared: true in both
+  [key.conflict] semantic-storage.yaml:74:13: error: services.worker.assets: the asset folder equals, contains or lies inside the target of a volume of the service
+  [key.conflict] semantic-storage.yaml:86:9: error: tasks.dump.volumes[0]: a task cannot mount the socket of the Docker Engine: the exception docker_socket exists for a service only
+  [name.duplicate] semantic-storage.yaml:88:9: error: tasks.dump.volumes[2]: the target is also the target of a volume of the same service or task
+  [reference.undefined] semantic-storage.yaml:89:15: error: tasks.dump.secrets[0]: the secret undeclared is not declared under secrets
+  [key.missing] semantic-storage.yaml:91:9: error: tasks.dump.files[0]: the file has neither a source nor a content; required is exactly one of them

@@ -1,3 +1,5 @@
 file
   [key.unknown] cfg-031-1.yaml:9:5: error: services.web.helth: unknown key (did you mean "health"?)
   [key.unknown] cfg-031-1.yaml:11:5: error: services.web.comand: unknown key (did you mean "command"?)
+environment default
+  no diagnostics

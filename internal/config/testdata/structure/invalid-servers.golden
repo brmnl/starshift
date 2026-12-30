@@ -18,3 +18,6 @@ file
   [value.invalid] invalid-servers.yaml:26:10: error: servers.web-3: the value is not accepted; required is a host name or an IP address without brackets: 1 to 253 characters from letters, digits, ., -, _ and :, the first not -, or a map
   [value.invalid] invalid-servers.yaml:29:11: error: servers.web-4.jump: the list has 0 entries; required is a list of 1 to 4 entries
   [key.unknown] invalid-servers.yaml:30:5: error: servers.web-4.hosts: unknown key (did you mean "host"?)
+environment default
+  [key.missing] invalid-servers.yaml:4:1: error: services: the required key is missing: a configuration needs at least one service
+  [key.conflict] invalid-servers.yaml:22:7: error: servers.web-2.identity: the identity names a file and a secret; required is exactly one of file and secret

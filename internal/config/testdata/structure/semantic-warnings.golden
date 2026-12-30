@@ -1,0 +1,21 @@
+file
+  no diagnostics
+environment staging
+  [registry.loopback] semantic-warnings.yaml:6:8: warning: image: the registry address is a loopback address: it is used as written on the operator machine and on every server, and it is not forwarded
+  [build.argument_name] semantic-warnings.yaml:17:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)
+  [build.provenance_arguments] semantic-warnings.yaml:18:15: warning: build.provenance: the provenance mode max records the values of the build arguments (use build secrets for values that are not public)
+  [command.shell_syntax] semantic-warnings.yaml:23:14: warning: services.web.command: the value holds & outside quotes, and no shell interprets it: the value is split into arguments at white space (write the command as a list, or start a shell in it)
+  [service.long_stop_timeout] semantic-warnings.yaml:24:19: warning: services.web.stop_timeout: a deployment may wait this long for the service on each server before the container is ended forcibly
+  [variable.sensitive] semantic-warnings.yaml:26:26: warning: services.web.environment.DATABASE_PASSWORD: the variable DB_PASSWORD has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)
+  [server_environment.no_effect] semantic-warnings.yaml:29:9: warning: services.web.server_environment.db-1: the entry applies to no server on which the service web runs
+  [exception.unused] semantic-warnings.yaml:30:18: warning: services.web.exceptions[0]: the exception permits nothing that the service sets (remove the exception)
+  [tls.many_servers] semantic-warnings.yaml:32:17: warning: services.web.routes[0].hosts[0]: the host name is served by more than 5 servers, and each needs its own certificate; the default certificate authority issues at most 5 certificates a week for the same names
+environment production
+  [registry.loopback] semantic-warnings.yaml:6:8: warning: image: the registry address is a loopback address: it is used as written on the operator machine and on every server, and it is not forwarded
+  [build.argument_name] semantic-warnings.yaml:17:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)
+  [build.provenance_arguments] semantic-warnings.yaml:18:15: warning: build.provenance: the provenance mode max records the values of the build arguments (use build secrets for values that are not public)
+  [service.long_stop_timeout] semantic-warnings.yaml:24:19: warning: services.web.stop_timeout: a deployment may wait this long for the service on each server before the container is ended forcibly
+  [variable.sensitive] semantic-warnings.yaml:26:26: warning: services.web.environment.DATABASE_PASSWORD: the variable DB_PASSWORD has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)
+  [server_environment.no_effect] semantic-warnings.yaml:29:9: warning: services.web.server_environment.db-1: the entry applies to no server on which the service web runs
+  [exception.unused] semantic-warnings.yaml:30:18: warning: services.web.exceptions[0]: the exception permits nothing that the service sets (remove the exception)
+  [tls.many_servers] semantic-warnings.yaml:32:17: warning: services.web.routes[0].hosts[0]: the host name is served by more than 5 servers, and each needs its own certificate; the default certificate authority issues at most 5 certificates a week for the same names

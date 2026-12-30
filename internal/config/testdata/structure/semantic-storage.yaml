@@ -1,0 +1,91 @@
+# The relationships of volumes, provisioned files, secret files, temporary
+# file systems and asset folders (DAT-021, DAT-026, DAT-031, SCT-017,
+# SVC-040, SVC-042, SVC-045, SEC-018).
+version: 1
+project: shop
+servers:
+  web-1: 192.0.2.1
+secrets:
+  token: { environment: TOKEN }
+services:
+  web:
+    replacement: overlap
+    volumes:
+      - uploads:/data
+      - cache:/data
+      - /etc/ssl:/certs:ro
+      - /var/lib:/host
+      - /srv/data:/srv
+      - /var/run/docker.sock:/var/run/docker.sock
+      - type: bind
+        source: reports
+        target: /reports
+      - type: volume
+        source: /srv/reports
+        target: /srv/reports
+      - source: /srv/external
+        target: /external
+        external: true
+      - source: Legacy.Reports
+        target: /legacy
+      - source: Legacy.Reports
+        target: /legacy-2
+        external: true
+      - source: web-assets
+        target: /old-assets
+      - target: /no-source
+      - source: shared_data
+        target: /shared
+        shared: true
+    files:
+      - source: conf/app.conf
+        content: both
+        target: /data
+      - target: /etc/app/neither.conf
+      - content: hello
+      - content: hello
+        target: /etc/app/app.conf
+    secrets:
+      - token
+      - source: token
+        target: token
+      - source: token
+        target: /etc/app/app.conf
+      - source: token
+        target: /data/token
+      - source: undeclared
+        target: other
+      - target: /no/source
+    tmpfs:
+      - /data/tmp
+      - path: /etc/app/app.conf
+      - size: 1MiB
+      - /app/public/tmp
+      - /tmp
+    assets:
+      path: /app/public
+  worker:
+    volumes:
+      - uploads:/uploads
+      - source: shared_data
+        target: /shared
+      - /srv/data/sub:/sub
+      - legacy_ro:/ro:ro
+    assets: /uploads
+  reader:
+    volumes:
+      - legacy_ro:/ro:ro
+      - source: uploads
+        target: /uploads
+        read_only: true
+tasks:
+  dump:
+    service: web
+    command: [dump]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - dumps:/dumps
+      - dumps:/dumps
+    secrets: [undeclared]
+    files:
+      - target: /etc/dump.conf

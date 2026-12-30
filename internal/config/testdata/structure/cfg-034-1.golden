@@ -1,3 +1,5 @@
 file
   [key.unknown] cfg-034-1.yaml:14:5: error: services.web.helth: unknown key (did you mean "health"?)
   [value.type] cfg-034-1.yaml:22:17: error: services.worker.health.interval: the value is no duration: the number 30 has no unit; write 30s, for example; required is a duration from 100ms to 10m
+environment default
+  [reference.undefined] cfg-034-1.yaml:40:17: error: hooks.pre-deploy[0].secrets[0]: the secret chat_webhook is not declared under secrets

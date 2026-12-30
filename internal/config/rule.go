@@ -336,7 +336,7 @@ func isNormalised(text string) bool {
 // absolute path on the server for a bind mount, or the name of a volume.
 func isVolumeSource(text string) bool {
 	if strings.HasPrefix(text, "/") {
-		return isServerPath(text)
+		return isNormalised(text)
 	}
 	return isDockerName(text)
 }
@@ -360,7 +360,7 @@ func isManagedVolume(text string) bool {
 // name of a managed volume. An external volume is declared with a map.
 func isEntrySource(text string) bool {
 	if strings.HasPrefix(text, "/") {
-		return isServerPath(text)
+		return isNormalised(text)
 	}
 	return isManagedVolume(text)
 }
@@ -707,14 +707,14 @@ func secretTargets() *rule {
 
 func volumeSources() *rule {
 	return &rule{
-		accepted: "the name of a volume, or an absolute path on the server without a .. component for a bind mount",
+		accepted: "the name of a volume, or an absolute, normalised path on the server for a bind mount",
 		accepts:  isVolumeSource,
 	}
 }
 
 func volumeEntries() *rule {
 	return &rule{
-		accepted: "SOURCE:TARGET or SOURCE:TARGET:ACCESS: SOURCE is the name of a managed volume or an absolute path on the server, " +
+		accepted: "SOURCE:TARGET or SOURCE:TARGET:ACCESS: SOURCE is the name of a managed volume or an absolute, normalised path on the server, " +
 			"TARGET an absolute, normalised path in the container other than /, and ACCESS ro or rw",
 		accepts: isVolumeEntry,
 		why:     whyNoVolumeEntry,
@@ -731,7 +731,7 @@ func whyNoVolumeEntry(text string) string {
 	case len(fields) > 3:
 		return "an entry has at most the three fields SOURCE, TARGET and ACCESS"
 	case !isEntrySource(fields[0]) && (strings.HasPrefix(fields[0], ".") || strings.Contains(fields[0], "/")):
-		return "a bind mount needs an absolute path on the server without a .. component"
+		return "a bind mount needs an absolute, normalised path on the server"
 	case !isEntrySource(fields[0]):
 		return "the source is no name of a managed volume: 1 to 40 characters from lower-case letters, digits, - and _, the first a letter or a digit"
 	case !isMountTarget(fields[1]):

@@ -65,21 +65,28 @@ func variablesOf(text string) map[string]string {
 }
 
 // validate loads a text as the file of the given name and resolves each of
-// its environments, as a command that validates the whole file does. It
-// returns the diagnostics as the text of a golden file, and those of each
-// stage: of the file, and of each environment.
+// its environments, as a command that validates the whole file does. For a
+// file whose structure is not valid it goes on with the parts that are
+// valid, so that one run reports every problem. It returns the diagnostics
+// as the text of a golden file, and those of each stage: of the file, and
+// of each environment.
 func validate(t *testing.T, name, text string) (string, []Diagnostics) {
 	t.Helper()
 	cfg, err := decode(Source{Name: name}, []byte(text), "1.4.0")
 	var invalid *InvalidError
+	var stages []Diagnostics
 	switch {
 	case errors.As(err, &invalid):
-		return goldenSection("file", invalid.Diagnostics), []Diagnostics{invalid.Diagnostics}
+		stages = append(stages, invalid.Diagnostics)
+		if cfg = invalid.Partial; cfg == nil {
+			return goldenSection("file", invalid.Diagnostics), stages
+		}
 	case err != nil:
 		t.Fatalf("decode: got error %v (%T), want none or an *InvalidError", err, err)
+	default:
+		stages = append(stages, cfg.Warnings)
 	}
-	stages := []Diagnostics{cfg.Warnings}
-	golden := goldenSection("file", cfg.Warnings)
+	golden := goldenSection("file", stages[0])
 	environments := cfg.Environments
 	if len(environments) == 0 {
 		environments = []string{DefaultEnvironment}
@@ -89,6 +96,9 @@ func validate(t *testing.T, name, text string) (string, []Diagnostics) {
 		effective, err := cfg.Resolve(environment, variables(variablesOf(text)))
 		switch {
 		case errors.As(err, &invalid):
+			if effective != nil {
+				t.Fatalf("Resolve(%q): got an effective configuration together with the error %v", environment, err)
+			}
 			diags = invalid.Diagnostics
 		case err != nil:
 			t.Fatalf("Resolve(%q): got error %v (%T), want none or an *InvalidError", environment, err, err)
@@ -128,7 +138,7 @@ func writeGolden(t *testing.T, name, content string) {
 	}
 }
 
-// Spec: CFG-010, CFG-031, CFG-034, CFG-037, CFG-039, CFG-047
+// Spec: CFG-010, CFG-031, CFG-032, CFG-033, CFG-034, CFG-037, CFG-039, CFG-047
 func TestStructure_Golden(t *testing.T) {
 	update := flag.Lookup(updateFlag).Value.String() == "true"
 	folder, names := fixtures(t)

@@ -1,0 +1,113 @@
+# The relationships of the keys of a service (SVC-002 to SVC-045, IMG-005,
+# IMG-006, DAT-001, DAT-002, DAT-015, CFG-028).
+version: 1
+project: shop
+servers:
+  web-1: { host: 192.0.2.1, groups: [web, eu] }
+  web-2: { host: 192.0.2.2, groups: [web, us] }
+  db-1: 192.0.2.3
+secrets:
+  token: { environment: TOKEN }
+  bundle: { file: certs/bundle.p12, format: binary }
+services:
+  all:
+    servers: [web-1]
+  nowhere: {}
+  empty:
+    servers: []
+  unknown:
+    servers: [web, web-9]
+  disabled:
+    enabled: false
+    servers: [web-9]
+  web:
+    servers: [web]
+    image: redis
+    command: "migrate && serve | tee log"
+    entrypoint: "sh -c 'a && b'"
+    environment:
+      STARSHIFT_RELEASE: mine
+      API_TOKEN: { secret: undeclared }
+      BUNDLE: { secret: bundle }
+      OK: { secret: token }
+    server_environment:
+      web:
+        REGION: eu
+      eu:
+        REGION: eu-1
+        STARSHIFT_SERVER: x
+      us:
+        REGION: us
+      db-1:
+        REGION: none
+      nowhere:
+        REGION: none
+    labels:
+      dev.starshift.release: custom
+      team: storefront
+    health:
+      path: /up
+      stable_period: 10s
+      interval: 500ms
+      timeout: 30s
+    drain_timeout: 10s
+    pre_update:
+      - ./backup.sh
+    stop_timeout: 10m
+    needs: [web, missing, disabled, worker, worker]
+    logging:
+      driver: journald
+      options:
+        max-size: 20m
+        tag: web
+    exceptions: [host_pid, docker_socket]
+    privileged: true
+    pid: host
+    network:
+      aliases: [worker, shop, shop]
+      external: [shop-default-default, shop-default-ingress, monitoring]
+  worker:
+    servers: [web-1]
+    image: registry.example.com/shop/worker:1.4
+    build:
+      context: services/worker
+    needs: [cron]
+    health:
+      command: [check]
+      disable: true
+      stable_period: 30s
+      interval: 500ms
+    logging:
+      driver: json-file
+    network:
+      aliases: [shop]
+  cron:
+    servers: [web-1]
+    build: false
+    needs: [worker]
+    health:
+      stable_period: 45s
+      readiness_timeout: 40s
+  db:
+    stateful: true
+    servers: [web]
+    image: postgres:17.2
+    replacement: stop-first
+    assets: /public
+    needs: [web]
+  cache:
+    stateful: true
+    servers: [db-1]
+    image: redis:7
+    build: {}
+  api:
+    servers: [db-1]
+    replacement: overlap
+    publish:
+      - published: 8080
+        exposure: public
+    assets:
+      path: /app/public
+      keep_releases: 9
+deploy:
+  keep_releases: 3

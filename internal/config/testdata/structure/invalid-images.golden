@@ -38,3 +38,6 @@ file
   [value.invalid] invalid-images.yaml:56:12: error: services.worker.image: the value is not accepted; required is an image reference such as registry.example/team/app:1.4, with or without a digest
   [value.invalid] invalid-images.yaml:57:12: error: services.worker.build: the value is not accepted; required is false, or a map
   [value.invalid] invalid-images.yaml:61:10: error: ingress.image: the value is not accepted; required is an image reference with a digest, such as registry.example/team/app@sha256:<digest>
+environment default
+  [key.conflict] invalid-images.yaml:24:5: error: registry.verify: a signature policy holds either key, or exactly one of the two identity keys together with exactly one of the two issuer keys
+  [key.missing] invalid-images.yaml:59:5: error: services.agent.image: the key is required with build: false

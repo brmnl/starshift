@@ -73,3 +73,7 @@ file
   [value.invalid] invalid-services.yaml:89:16: error: services.db.health.retries: the value is not accepted; required is an integer from 1 to 20
   [value.invalid] invalid-services.yaml:90:16: error: services.db.health.command: the list has 0 entries; required is a list of at least 1 entry
   [value.type] invalid-services.yaml:91:16: error: services.db.health.disable: the value is no boolean: use true or false; required is true or false
+environment default
+  [key.conflict] invalid-services.yaml:71:17: error: services.worker.privileged: the service worker sets a blocked setting without the exception privileged: privileged mode gives the container every capability and the devices of the server; declare the exception in the list exceptions of the service
+  [key.not_permitted] invalid-services.yaml:85:7: error: services.db.health.headers: the key belongs to the HTTP probe, which only a service with a route has
+  [key.not_permitted] invalid-services.yaml:87:7: error: services.db.health.status: the key belongs to the HTTP probe, which only a service with a route has

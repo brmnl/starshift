@@ -7,3 +7,5 @@ file
   [key.unknown] cfg-031-3.yaml:9:5: error: services.web.networks: unknown key (use network)
   [key.unknown] cfg-031-3.yaml:14:1: error: networks: unknown key
   [key.unknown] cfg-031-3.yaml:16:1: error: volumes: unknown key
+environment default
+  [key.missing] cfg-031-3.yaml:3:1: error: servers: the required key is missing: the inventory holds no server

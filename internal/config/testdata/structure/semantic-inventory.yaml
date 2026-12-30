@@ -1,0 +1,72 @@
+# The relationships of the inventory, of the registries and of the build
+# settings (HST-003, HST-004, HST-020, IMG-001 to IMG-003, IMG-006,
+# IMG-013, IMG-014, IMG-017, IMG-018, IMG-020, IMG-021, IMG-040).
+version: 1
+project: shop
+image: registry.example.com/shop/app
+registry:
+  server: registry.other.example
+  username: deploy
+  pull:
+    password: { secret: missing_pull }
+  additional:
+    Registry.Other.Example:
+      username: a
+      password: { secret: token }
+    index.docker.io:
+      username: a
+      password: { secret: token }
+    docker.io:
+      password: { secret: token }
+  verify:
+    key: keys/cosign.pub
+    certificate_identity: someone
+build:
+  platforms: [linux/amd64, linux/amd64]
+  args:
+    NPM_TOKEN: abc
+    api_key: abc
+    VERSION: "1"
+  labels:
+    dev.starshift.project: other
+    org.opencontainers.image.version: "1"
+    org.opencontainers.image.title: shop
+  secrets: [token, undeclared]
+  cache_from: ["type=registry,ref=Registry.Example.com/shop/app:cache", "type=local,src=.cache"]
+  cache_to: ["type=registry,ref=registry.other.example/shop/cache"]
+  provenance: max
+servers:
+  all: 192.0.2.1
+  web-1:
+    host: Web1.Example.com
+    groups: [web, web, all, db-1]
+    platform: linux/amd64
+    identity:
+      file: ~/.ssh/key
+      secret: token
+  web-2:
+    host: web1.example.com
+    port: 22
+    platform: linux/amd64
+    identity:
+      certificate_secret: token
+  web-3:
+    host: web1.example.com
+    jump: bastion.example.com
+    platform: linux/arm64
+    identity: {}
+  web-4:
+    host: web1.example.com
+    jump: [deploy@Bastion.Example.com:22]
+    platform: linux/arm64
+    identity:
+      secret: undeclared
+  db-1:
+    user: deploy
+  tools: "2001:db8::1"
+  tools-2: { host: "2001:0db8::1", platform: linux/amd64 }
+secrets:
+  token: { environment: TOKEN }
+services:
+  web:
+    servers: [web-1]

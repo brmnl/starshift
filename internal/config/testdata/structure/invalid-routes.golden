@@ -57,3 +57,5 @@ file
   [value.invalid] invalid-routes.yaml:60:77: error: services.web.publish[2].exposure[4]: the value is not accepted; required is an IPv4 or IPv6 address without brackets, port, prefix length and zone identifier; no multicast address and not the IPv4 broadcast address
   [value.invalid] invalid-routes.yaml:60:93: error: services.web.publish[2].exposure[5]: the value is not accepted; required is an IPv4 or IPv6 address without brackets, port, prefix length and zone identifier; no multicast address and not the IPv4 broadcast address
   [value.type] invalid-routes.yaml:61:9: error: services.web.publish[3]: a scalar is not accepted; required is a map
+environment default
+  [key.missing] invalid-routes.yaml:9:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port

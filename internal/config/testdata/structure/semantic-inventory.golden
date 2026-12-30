@@ -1,0 +1,35 @@
+file
+  no diagnostics
+environment default
+  [key.conflict] semantic-inventory.yaml:6:8: error: image: the registry address of image differs from registry.server
+  [key.missing] semantic-inventory.yaml:8:3: error: registry.password: username and password are given together
+  [key.missing] semantic-inventory.yaml:11:5: error: registry.pull.username: username and password are given together
+  [reference.undefined] semantic-inventory.yaml:11:25: error: registry.pull.password.secret: the secret missing_pull is not declared under secrets
+  [name.duplicate] semantic-inventory.yaml:13:5: error: registry.additional.Registry.Other.Example: the address is the registry address of the project image; its credentials stand under registry
+  [name.duplicate] semantic-inventory.yaml:19:5: error: registry.additional.docker.io: the address is listed twice under registry.additional
+  [key.missing] semantic-inventory.yaml:20:7: error: registry.additional.docker.io.username: username and password are given together
+  [key.conflict] semantic-inventory.yaml:22:5: error: registry.verify: a signature policy holds either key, or exactly one of the two identity keys together with exactly one of the two issuer keys
+  [name.duplicate] semantic-inventory.yaml:25:28: error: build.platforms[1]: the list holds the platform linux/amd64 twice
+  [build.argument_name] semantic-inventory.yaml:27:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)
+  [build.argument_name] semantic-inventory.yaml:28:14: warning: build.args.api_key: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)
+  [name.reserved] semantic-inventory.yaml:31:5: error: build.labels.dev.starshift.project: the label is set by starshift and cannot be set in the configuration
+  [name.reserved] semantic-inventory.yaml:32:5: error: build.labels.org.opencontainers.image.version: the label is set by starshift and cannot be set in the configuration
+  [reference.undefined] semantic-inventory.yaml:34:20: error: build.secrets[1]: the secret undeclared is not declared under secrets
+  [key.conflict] semantic-inventory.yaml:35:16: error: build.cache_from[0]: the cache entry names the repository of a versioned image of the project; a cache has a repository of its own
+  [build.provenance_arguments] semantic-inventory.yaml:37:15: warning: build.provenance: the provenance mode max records the values of the build arguments (use build secrets for values that are not public)
+  [name.reserved] semantic-inventory.yaml:39:3: error: servers.all: the name all is reserved
+  [key.missing] semantic-inventory.yaml:39:8: error: servers.all: the server all states no platform, and build.platforms has several entries; set platform on the server
+  [name.duplicate] semantic-inventory.yaml:42:19: error: servers.web-1.groups[1]: the server web-1 lists the group web twice
+  [name.reserved] semantic-inventory.yaml:42:24: error: servers.web-1.groups[2]: the name all is reserved
+  [name.duplicate] semantic-inventory.yaml:42:29: error: servers.web-1.groups[3]: the name db-1 is used for a server and for a group
+  [key.conflict] semantic-inventory.yaml:45:7: error: servers.web-1.identity: the identity names a file and a secret; required is exactly one of file and secret
+  [name.duplicate] semantic-inventory.yaml:48:5: error: servers.web-2: the servers web-1 and web-2 have the same host, the same port and the same route; an entry names one server
+  [key.missing] semantic-inventory.yaml:52:7: error: servers.web-2.identity: the identity names neither a file nor a secret; required is exactly one of file and secret
+  [key.not_permitted] semantic-inventory.yaml:52:7: error: servers.web-2.identity.certificate_secret: the key is allowed together with identity.secret only
+  [key.missing] semantic-inventory.yaml:57:15: error: servers.web-3.identity: the identity names neither a file nor a secret; required is exactly one of file and secret
+  [name.duplicate] semantic-inventory.yaml:59:5: error: servers.web-4: the servers web-3 and web-4 have the same host, the same port and the same route; an entry names one server
+  [reference.undefined] semantic-inventory.yaml:63:15: error: servers.web-4.identity.secret: the secret undeclared is not declared under secrets
+  [key.missing] semantic-inventory.yaml:65:5: error: servers.db-1: the server db-1 states no platform, and build.platforms has several entries; set platform on the server
+  [key.missing] semantic-inventory.yaml:65:5: error: servers.db-1.host: the required key is missing
+  [key.missing] semantic-inventory.yaml:66:10: error: servers.tools: the server tools states no platform, and build.platforms has several entries; set platform on the server
+  [name.duplicate] semantic-inventory.yaml:67:12: error: servers.tools-2: the servers tools and tools-2 have the same host, the same port and the same route; an entry names one server
