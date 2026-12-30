@@ -1,0 +1,155 @@
+{
+  "Service": "db",
+  "Server": "app-1",
+  "Mode": "stop-first",
+  "Hash": "1:21e4aa09ae8728ff36b158bcb084a3d2bb57cacdef4eeaa556fbae941a0c5c95",
+  "Readiness": {
+    "Check": "running",
+    "Timeout": 30000000000,
+    "StablePeriod": 10000000000
+  },
+  "Definition": {
+    "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "entrypoint": null,
+    "command": null,
+    "working_dir": "",
+    "environment": [],
+    "user": "",
+    "hostname": "db",
+    "labels": {},
+    "init": false,
+    "health": {
+      "command": null,
+      "shell": false,
+      "disable": false,
+      "interval": "0s",
+      "timeout": "0s",
+      "retries": 0,
+      "start_period": "0s",
+      "start_interval": "0s",
+      "stable_period": "10s",
+      "readiness_timeout": "30s"
+    },
+    "restart": {
+      "policy": "unless-stopped",
+      "retries": 0
+    },
+    "stop": {
+      "signal": "",
+      "timeout": "30s"
+    },
+    "resources": {
+      "memory": 0,
+      "nano_cpus": 0,
+      "pids_limit": 4096
+    },
+    "safety": {
+      "no_new_privileges": true,
+      "cap_drop": [],
+      "cap_add": [],
+      "read_only": false,
+      "privileged": false,
+      "pid": "",
+      "exceptions": []
+    },
+    "logging": {
+      "driver": "local",
+      "options": {
+        "compress": "true",
+        "max-file": "5",
+        "max-size": "20m"
+      }
+    },
+    "networks": [
+      {
+        "name": "shop-default-default",
+        "aliases": [
+          "db"
+        ],
+        "gateway_priority": 100
+      }
+    ],
+    "mounts": []
+  },
+  "Spec": {
+    "Name": "",
+    "Image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "Entrypoint": null,
+    "Command": null,
+    "WorkingDir": "",
+    "Environment": [
+      {
+        "Name": "STARSHIFT_PROJECT",
+        "Value": "shop"
+      },
+      {
+        "Name": "STARSHIFT_ENVIRONMENT",
+        "Value": "default"
+      },
+      {
+        "Name": "STARSHIFT_SERVICE",
+        "Value": "db"
+      },
+      {
+        "Name": "STARSHIFT_SERVER",
+        "Value": "app-1"
+      },
+      {
+        "Name": "STARSHIFT_IMAGE_DIGEST",
+        "Value": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ],
+    "User": "",
+    "Hostname": "db",
+    "Labels": {},
+    "Init": false,
+    "HealthCheck": {
+      "Disable": false,
+      "Command": null,
+      "Shell": false,
+      "Interval": 0,
+      "Timeout": 0,
+      "Retries": 0,
+      "StartPeriod": 0,
+      "StartInterval": 0
+    },
+    "RestartPolicy": "unless-stopped",
+    "RestartRetries": 0,
+    "StopSignal": "",
+    "StopTimeout": 30000000000,
+    "Resources": {
+      "Memory": 0,
+      "NanoCPUs": 0,
+      "PidsLimit": 4096
+    },
+    "Security": {
+      "NoNewPrivileges": true,
+      "CapDrop": [],
+      "CapAdd": [],
+      "ReadOnly": false,
+      "Privileged": false,
+      "PIDMode": ""
+    },
+    "Logging": {
+      "Driver": "local",
+      "Options": {
+        "compress": "true",
+        "max-file": "5",
+        "max-size": "20m"
+      }
+    },
+    "Networks": [
+      {
+        "Network": "shop-default-default",
+        "NetworkID": "",
+        "Aliases": [
+          "db"
+        ],
+        "GatewayPriority": 100
+      }
+    ],
+    "Mounts": null,
+    "Ports": null
+  },
+  "NoSpec": ""
+}

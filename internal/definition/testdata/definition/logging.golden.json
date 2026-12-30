@@ -1,0 +1,165 @@
+{
+  "Service": "app",
+  "Server": "app-1",
+  "Mode": "start-first",
+  "Hash": "1:ce0941e83f5659b1432003c1a6ba3b2b8a039163a55bd7a600e2051e5d2596b4",
+  "Readiness": {
+    "Check": "running",
+    "Timeout": 30000000000,
+    "StablePeriod": 10000000000
+  },
+  "Definition": {
+    "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "entrypoint": null,
+    "command": null,
+    "working_dir": "",
+    "environment": [],
+    "user": "",
+    "hostname": "app",
+    "labels": {},
+    "init": false,
+    "health": {
+      "command": null,
+      "shell": false,
+      "disable": false,
+      "interval": "0s",
+      "timeout": "0s",
+      "retries": 0,
+      "start_period": "0s",
+      "start_interval": "0s",
+      "stable_period": "10s",
+      "readiness_timeout": "30s"
+    },
+    "restart": {
+      "policy": "unless-stopped",
+      "retries": 0
+    },
+    "stop": {
+      "signal": "",
+      "timeout": "30s"
+    },
+    "resources": {
+      "memory": 0,
+      "nano_cpus": 0,
+      "pids_limit": 4096
+    },
+    "safety": {
+      "no_new_privileges": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "cap_add": [],
+      "read_only": false,
+      "privileged": false,
+      "pid": "",
+      "exceptions": []
+    },
+    "logging": {
+      "driver": "json-file",
+      "options": {
+        "max-file": "3",
+        "max-size": "50m"
+      }
+    },
+    "networks": [
+      {
+        "name": "shop-default-default",
+        "aliases": [
+          "app"
+        ],
+        "gateway_priority": 100
+      }
+    ],
+    "mounts": []
+  },
+  "Spec": {
+    "Name": "",
+    "Image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "Entrypoint": null,
+    "Command": null,
+    "WorkingDir": "",
+    "Environment": [
+      {
+        "Name": "STARSHIFT_PROJECT",
+        "Value": "shop"
+      },
+      {
+        "Name": "STARSHIFT_ENVIRONMENT",
+        "Value": "default"
+      },
+      {
+        "Name": "STARSHIFT_SERVICE",
+        "Value": "app"
+      },
+      {
+        "Name": "STARSHIFT_SERVER",
+        "Value": "app-1"
+      },
+      {
+        "Name": "STARSHIFT_IMAGE_DIGEST",
+        "Value": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "Name": "STARSHIFT_RELEASE",
+        "Value": "20261229-143015-3f9a1c2b"
+      },
+      {
+        "Name": "STARSHIFT_VERSION",
+        "Value": "4f2c9a7d1e8b3c6a5d0f9e2b7c4a1d8e3f6b0c52"
+      }
+    ],
+    "User": "",
+    "Hostname": "app",
+    "Labels": {},
+    "Init": false,
+    "HealthCheck": {
+      "Disable": false,
+      "Command": null,
+      "Shell": false,
+      "Interval": 0,
+      "Timeout": 0,
+      "Retries": 0,
+      "StartPeriod": 0,
+      "StartInterval": 0
+    },
+    "RestartPolicy": "unless-stopped",
+    "RestartRetries": 0,
+    "StopSignal": "",
+    "StopTimeout": 30000000000,
+    "Resources": {
+      "Memory": 0,
+      "NanoCPUs": 0,
+      "PidsLimit": 4096
+    },
+    "Security": {
+      "NoNewPrivileges": true,
+      "CapDrop": [
+        "ALL"
+      ],
+      "CapAdd": [],
+      "ReadOnly": false,
+      "Privileged": false,
+      "PIDMode": ""
+    },
+    "Logging": {
+      "Driver": "json-file",
+      "Options": {
+        "max-file": "3",
+        "max-size": "50m"
+      }
+    },
+    "Networks": [
+      {
+        "Network": "shop-default-default",
+        "NetworkID": "",
+        "Aliases": [
+          "app"
+        ],
+        "GatewayPriority": 100
+      }
+    ],
+    "Mounts": null,
+    "Ports": null
+  },
+  "NoSpec": ""
+}

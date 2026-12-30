@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -382,6 +383,136 @@ func TestContainerInspect_StateAndHealth(t *testing.T) {
 			}
 			if exit := test.process.Exit; exit != nil && (c.State != engine.StateExited || c.ExitCode != exit.Code) {
 				t.Errorf("state and exit status: got %q and %d, want exited and %d", c.State, c.ExitCode, exit.Code)
+			}
+		})
+	}
+}
+
+// A container keeps what it was created with, and an inspection returns
+// it: what it runs and its environment (F-147), its host name, its init
+// process (F-099), its health check (F-125), its resources (F-135, F-136),
+// its security settings (F-138, F-140), its logging configuration (F-131)
+// and its file systems in memory (F-129). The inspected value shares
+// nothing with the request.
+func TestContainerInspect_Definition(t *testing.T) {
+	ctx := context.Background()
+	s := newServer(t)
+	s.AddImage(Image{}, webImage)
+	spec := engine.ContainerSpec{
+		Name:        "shop-production-worker-a",
+		Image:       webImage,
+		Entrypoint:  []string{"/bin/wrapper"},
+		Command:     []string{"bin/worker", "--queue", "a b"},
+		WorkingDir:  "/app",
+		Environment: []engine.Variable{{Name: "QUEUES", Value: "default"}, {Name: "PRICE_FORMAT", Value: "$%.2f"}},
+		User:        "1000:1000",
+		Hostname:    "worker",
+		Init:        true,
+		HealthCheck: engine.HealthCheck{
+			Command: []string{"pg_isready", "-U", "app"}, Interval: 30 * time.Second, Timeout: 5 * time.Second,
+			Retries: 3, StartPeriod: 30 * time.Second, StartInterval: time.Second,
+		},
+		RestartPolicy: engine.RestartUnlessStopped,
+		StopSignal:    "SIGQUIT",
+		StopTimeout:   2 * time.Minute,
+		Resources:     engine.Resources{Memory: 536870912, NanoCPUs: 1500000000, PidsLimit: 4096},
+		Security: engine.Security{
+			NoNewPrivileges: true, CapDrop: []string{"ALL"}, CapAdd: []string{"CHOWN"}, ReadOnly: true, PIDMode: engine.PIDModeHost,
+		},
+		Logging: engine.Logging{Driver: "local", Options: map[string]string{"max-size": "20m", "max-file": "5", "compress": "true"}},
+		Mounts:  []engine.Mount{{Type: engine.MountTmpfs, Target: "/tmp", Size: 1 << 20}},
+	}
+	id, err := s.ContainerCreate(ctx, spec)
+	if err != nil {
+		t.Fatalf("ContainerCreate: got %v, want no error", err)
+	}
+	want := engine.Container{
+		Entrypoint: spec.Entrypoint, Command: spec.Command, WorkingDir: spec.WorkingDir, Environment: spec.Environment, User: spec.User,
+		Hostname: spec.Hostname, Init: spec.Init, HealthCheck: spec.HealthCheck, Resources: spec.Resources, Security: spec.Security,
+		Logging: spec.Logging,
+	}
+	got := inspect(ctx, t, s, id)
+	kept := engine.Container{
+		Entrypoint: got.Entrypoint, Command: got.Command, WorkingDir: got.WorkingDir, Environment: got.Environment, User: got.User,
+		Hostname: got.Hostname, Init: got.Init, HealthCheck: got.HealthCheck, Resources: got.Resources, Security: got.Security,
+		Logging: got.Logging,
+	}
+	if !reflect.DeepEqual(kept, want) {
+		t.Errorf("inspected definition:\ngot  %+v\nwant %+v", kept, want)
+	}
+	if !slices.Equal(got.Mounts, spec.Mounts) {
+		t.Errorf("mounts: got %+v, want %+v", got.Mounts, spec.Mounts)
+	}
+
+	// A change of the request or of an inspected value does not reach the
+	// container.
+	spec.Command[0] = "changed"
+	spec.Environment[0].Value = "changed"
+	spec.Security.CapDrop[0] = "changed"
+	spec.Logging.Options["max-size"] = "changed"
+	got.Entrypoint[0] = "changed"
+	got.HealthCheck.Command[0] = "changed"
+	got.Logging.Options["max-file"] = "changed"
+	again := inspect(ctx, t, s, id)
+	for what, text := range map[string]string{
+		"command":     again.Command[0],
+		"environment": again.Environment[0].Value,
+		"cap_drop":    again.Security.CapDrop[0],
+		"max-size":    again.Logging.Options["max-size"],
+		"entrypoint":  again.Entrypoint[0],
+		"health":      again.HealthCheck.Command[0],
+		"max-file":    again.Logging.Options["max-file"],
+	} {
+		if text == "changed" {
+			t.Errorf("%s after a change outside the model: got the changed value, want the value of the creation", what)
+		}
+	}
+}
+
+// An entry point that is an empty list removes the entry point of the
+// image, and one that is nil leaves it: an inspection tells the two
+// apart.
+func TestContainerInspect_Entrypoint(t *testing.T) {
+	ctx := context.Background()
+	s := newServer(t)
+	s.AddImage(Image{}, webImage)
+	removed := inspect(ctx, t, s, create(ctx, t, s, engine.ContainerSpec{Name: "web-a", Image: webImage, Entrypoint: []string{}}, Process{}))
+	if removed.Entrypoint == nil || len(removed.Entrypoint) != 0 {
+		t.Errorf("entry point of a creation with an empty list: got %#v, want an empty list that is not nil", removed.Entrypoint)
+	}
+	untouched := inspect(ctx, t, s, create(ctx, t, s, engine.ContainerSpec{Name: "web-b", Image: webImage}, Process{}))
+	if untouched.Entrypoint != nil {
+		t.Errorf("entry point of a creation without one: got %#v, want nil", untouched.Entrypoint)
+	}
+}
+
+// The health check that a container is created with decides whether it
+// has one: turned off, it has none whatever its image does (F-125); with
+// a command of its own it has one also on an image without a health
+// check, and its state is starting until a check passes (F-123).
+func TestContainerInspect_HealthCheckOfTheContainer(t *testing.T) {
+	ctx := context.Background()
+	command := engine.HealthCheck{Command: []string{"true"}}
+	tests := []struct {
+		name    string
+		check   engine.HealthCheck
+		process Process
+		want    engine.Health
+	}{
+		{"turned_off_on_an_image_with_a_check", engine.HealthCheck{Disable: true}, Process{Health: engine.HealthHealthy}, engine.HealthNone},
+		{"turned_off_on_an_image_without_a_check", engine.HealthCheck{Disable: true}, Process{}, engine.HealthNone},
+		{"command_on_an_image_without_a_check", command, Process{}, engine.HealthStarting},
+		{"command_with_a_scripted_result", command, Process{Health: engine.HealthHealthy, HealthAfter: 5 * time.Second}, engine.HealthHealthy},
+		{"timing_only_on_an_image_without_a_check", engine.HealthCheck{Interval: time.Second}, Process{}, engine.HealthNone},
+		{"timing_only_on_an_image_with_a_check", engine.HealthCheck{StartPeriod: time.Minute}, Process{Health: engine.HealthHealthy}, engine.HealthHealthy},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := newServer(t)
+			id := run(ctx, t, s, engine.ContainerSpec{Name: "web-a", HealthCheck: test.check}, test.process)
+			s.Clock().Advance(time.Minute)
+			if got := inspect(ctx, t, s, id).Health; got != test.want {
+				t.Errorf("health: got %q, want %q", got, test.want)
 			}
 		})
 	}

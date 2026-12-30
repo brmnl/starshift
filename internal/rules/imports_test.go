@@ -64,6 +64,14 @@ func quietPackages() []quiet {
 				"it reaches internal/config and internal/output, so what is allowed there is allowed here; the terminal library only reads whether a stream is a terminal",
 		},
 		{
+			pkg:       "internal/definition",
+			forbidden: acts,
+			permitted: []string{"net/netip"},
+			modules:   []string{"go.yaml.in/yaml/"},
+			reason: "the definition of a container and its hash are computed from the configuration alone, so that no server is needed for them (REL-002); " +
+				"the package reaches internal/config, so the packages and the module that are allowed there are allowed here",
+		},
+		{
 			pkg:       "internal/planner",
 			forbidden: append(slices.Clone(acts), "io/ioutil", "log", "log/", "os", "os/"),
 			permitted: []string{"net/netip"},

@@ -15,7 +15,10 @@ type Process struct {
 	// a start: engine.HealthHealthy or engine.HealthUnhealthy. Until then
 	// the health is engine.HealthStarting (F-123). With
 	// engine.HealthStarting the check never leaves that state. Empty
-	// means a container without a health check.
+	// means an image without a health check: a container of it has none,
+	// unless it is created with a command of its own, whose check then
+	// stays in the state starting. A container that is created with the
+	// health check turned off has none in every case (F-125).
 	Health engine.Health
 	// HealthAfter is the time from a start to the result of Health.
 	HealthAfter time.Duration
@@ -233,7 +236,18 @@ func (c *container) restarts(code int) bool {
 // healthAt returns the health of the container at a time.
 func (c *container) healthAt(at time.Time) engine.Health {
 	script := c.program.Health
+	// The process of an image without a health check scripts none. A
+	// container that was created with a command of its own has a health
+	// check all the same: its first state is starting (F-123), and it
+	// stays there, because no script states a result.
+	if (script == "" || script == engine.HealthNone) && len(c.definition.HealthCheck.Command) > 0 {
+		script = engine.HealthStarting
+	}
 	switch {
+	case c.definition.HealthCheck.Disable:
+		// The container was created with the health check of its image
+		// turned off (F-125).
+		return engine.HealthNone
 	case script == "" || script == engine.HealthNone:
 		return engine.HealthNone
 	case c.state != engine.StateRunning:
