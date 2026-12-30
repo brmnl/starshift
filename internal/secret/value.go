@@ -1,4 +1,5 @@
-// Package secret holds the type of secret values, the set of the secret
+// Package secret holds the type of secret values, the sources of secrets
+// and their resolution on the operator machine, the set of the secret
 // values that one invocation knows, and the filter that replaces them in
 // relayed output.
 //
@@ -10,6 +11,22 @@
 // A Set holds the forms of the values that an invocation resolved, and a
 // Filter replaces every such form in a stream of output that comes from
 // another program (SCT-028). The limits of the filter are those of SCT-029.
+//
+// A Resolver resolves the secrets of an invocation from the sources that
+// the configuration of the operator machine declares: an environment
+// variable, a file, or the standard output of a declared command
+// (SCT-002 to SCT-004). Definitions reads the declarations from the
+// effective configuration. A secret is resolved only when a call names
+// it, and at most once in an invocation (SCT-011); its value is held in
+// memory only and is added to the Set before it can be obtained. A
+// failure is an error of SCT-014 that names the secret and its source and
+// holds nothing of what was read.
+//
+// The package is one of the three places that use a shell: a secret
+// command is text for /bin/sh, passed as the configuration writes it,
+// with the environment of SCT-005 and nothing else of the environment of
+// starshift. The package reads the environment through the functions of
+// its caller only. It writes nothing: no log, no output and no file.
 package secret
 
 import (

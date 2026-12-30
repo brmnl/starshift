@@ -54,6 +54,13 @@ func startSites() []startSite {
 				"which reads the text and the values from standard input",
 		},
 		{
+			pkg:      "internal/secret",
+			function: "command",
+			program:  fromConstant,
+			reason: "the shell of a secret command: SCT-004 names /bin/sh, and the command string of the loaded configuration is its one argument after -c, unchanged; " +
+				"the environment is the one of SCT-005 and nothing else of the environment of starshift",
+		},
+		{
 			pkg:      "internal/transport",
 			function: "command",
 			program:  fromParameter,

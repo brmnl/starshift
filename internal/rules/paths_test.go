@@ -70,6 +70,17 @@ func pathSites() []pathSite {
 				"and the folders of starshift and every log file below it are reached through an os.Root",
 		},
 		{
+			pkg: "internal/secret", function: "unconfined.Stat", call: "os.Stat",
+			reason: "the file of a secret that the configuration names by an absolute path or below the home directory of the user: " +
+				"SCT-003 permits both, CFG-038 lists the key among those that take an absolute path, and a symbolic link in such a path is followed; " +
+				"the path comes from the configuration of the operator machine and never from a server (SCT-015); only kind, mode and size are read; " +
+				"a relative path is opened through an os.Root of the project root",
+		},
+		{
+			pkg: "internal/secret", function: "unconfined.OpenFile", call: "os.OpenFile",
+			reason: "the same file, opened for reading without blocking and read up to the limit of 1 MiB; nothing is written",
+		},
+		{
 			pkg: "internal/script", function: "lookPath", call: "os.Stat",
 			reason: "the lookup of a program: a constant name in an absolute directory of the search path; only kind and mode are read",
 		},
