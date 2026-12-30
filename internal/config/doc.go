@@ -22,16 +22,12 @@
 //	8     Fill in the built-in defaults                        later
 //	9     Apply recognised environment variables and           later
 //	      command-line options
-//	10    Check the required keys and the relationships of     Resolve
+//	10    Check the required keys and the relationships of     Resolve: semantics
 //	      the effective configuration
 //
-// Some steps are not complete yet, and each has its place:
-//
-//   - Steps 7 to 9 follow the substitution in Resolve.
-//   - Step 10: Resolve reports a removal of a key that the base does not
-//     hold. Semantic validation is added at the end of Resolve: the
-//     required keys other than version and project, the references between
-//     keys and the combinations of settings.
+// The steps 7 to 9 are not built yet. They follow the substitution in
+// Resolve, and until then the rules of step 10 read the default of a key
+// that has no value.
 //
 // The index of keys in the file index.go is the closed set of keys of the
 // configuration: one row for each key with its path, its owning
@@ -50,6 +46,32 @@
 // variable reference or a "$$", is the exception: its text in the file is
 // not the text that its key receives. It is checked in step 6, in the
 // effective configuration of the selected environment only.
+//
+// The relationships of the effective configuration are validated in step
+// 10, by the rules in the files semantic*.go: every required key has a
+// value, every reference to a server, group, service or secret resolves,
+// names are unique and not reserved, and no settings are combined that a
+// requirement declares invalid. These rules concern one environment: an
+// error in the effective configuration of another environment does not
+// stop a command. A rule looks only at parts whose structure is valid, and
+// it never falls back on a default for a value that is not valid.
+//
+// All of this is the static stage of validation. It uses the file, the
+// variables that the file refers to, and of the project files that the
+// configuration names by path their existence, their kind and their
+// links, looked at through the project root and never opened. Nothing of
+// a server or a registry is part of it: those checks belong to the
+// preflight stage of the commands.
+//
+// A command that validates reports every problem of a file in one run.
+// For a file whose structure is not valid, the *InvalidError of Load
+// carries the configuration as far as it is valid, and Resolve of that
+// configuration returns the further diagnostics of an environment. The
+// diagnostics of both, in the order of their positions, are the report.
+//
+// A diagnostic is an error, which makes the configuration invalid, or a
+// warning, which does not: a configuration with warnings only is loaded
+// and resolved, and its warnings are returned with it.
 //
 // The order gives the precedence: a value of the entry of the selected
 // environment replaces that of the base configuration, and a substituted

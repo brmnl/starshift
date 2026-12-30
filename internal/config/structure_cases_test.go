@@ -601,7 +601,7 @@ func TestStructure_PathsOnServers(t *testing.T) {
 			text: service("working_dir: /data/../etc", "volumes:", "  - {source: /srv/../etc, target: /etc/host}"),
 			want: []expected{
 				fault(codeValueInvalid, "services.web.working_dir", 8, "without a .. component"),
-				fault(codeValueInvalid, "services.web.volumes[0].source", 10, "without a .. component"),
+				fault(codeValueInvalid, "services.web.volumes[0].source", 10, "an absolute, normalised path on the server"),
 			},
 		},
 		{
@@ -797,8 +797,8 @@ func TestRules(t *testing.T) {
 		},
 		{
 			name: "volume_source", rule: volumeSources(),
-			accepted: []string{"uploads", "Legacy.vol", "/srv/data", "a"},
-			rejected: []string{"", "./data", "data/x", "/srv/../etc", "-a", "a b"},
+			accepted: []string{"uploads", "Legacy.vol", "/srv/data", "a", "/"},
+			rejected: []string{"", "./data", "data/x", "/srv/../etc", "/srv/./data", "/srv//data", "/srv/data/", "-a", "a b"},
 		},
 		{
 			name: "size_of_a_log_file", rule: logSizes(),

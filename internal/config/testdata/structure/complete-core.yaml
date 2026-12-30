@@ -54,7 +54,9 @@ servers:
     host: db1.internal.example.com
     jump: bastion.example.com
     platform: linux/amd64
-  tools: 198.51.100.7
+  tools:
+    host: 198.51.100.7
+    platform: linux/amd64
 
 secrets:
   registry_password:

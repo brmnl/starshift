@@ -17,17 +17,48 @@ func variables(set map[string]string) func(string) (string, bool) {
 	}
 }
 
-// resolveText loads a text as the file starshift.yaml and resolves the
-// effective configuration of the environment default with the given
-// variables. It returns the effective configuration and its warnings, or
-// nil and every diagnostic.
+// resolveText loads a text as the file starshift.yaml and runs the steps 5
+// and 6 of the order of evaluation for the environment default with the
+// given variables. It returns the effective configuration and its
+// warnings, or nil and every diagnostic.
 func resolveText(t *testing.T, text string, set map[string]string) (*Effective, Diagnostics) {
 	t.Helper()
 	return resolveIn(t, text, DefaultEnvironment, set)
 }
 
-// resolveIn does the same for a declared environment.
+// resolveIn does the same for a declared environment: it merges the entry
+// of the environment over the base configuration, substitutes the
+// variables and checks the substituted values. The rules about the
+// relationships of the effective configuration, step 10, are not run, so
+// that a test of the merge or of the substitution needs no complete
+// configuration; validateIn runs them.
 func resolveIn(t *testing.T, text, environment string, set map[string]string) (*Effective, Diagnostics) {
+	t.Helper()
+	cfg, diags := decodeText(t, text, "1.4.0")
+	if cfg == nil {
+		t.Fatalf("decode: got %v, want a configuration", diags)
+	}
+	before := dump(cfg.Document)
+	r := &report{file: cfg.Source.Name}
+	document, removed := cfg.substituted(environment, variables(set), r)
+	if after := dump(cfg.Document); after != before {
+		t.Fatalf("document of the file after the merge and the substitution:\n got %s\nwant %s", after, before)
+	}
+	r.diags.sortByPosition()
+	if r.diags.HasErrors() {
+		return nil, r.diags
+	}
+	if _, found := document.Entry(keyEnvironments); found {
+		t.Fatalf("effective configuration: got the key environments, want none")
+	}
+	return &Effective{Environment: environment, Document: document, Removed: removed, Warnings: r.diags}, r.diags
+}
+
+// validateIn loads a text as the file starshift.yaml and resolves the
+// effective configuration of an environment with every step, the rules
+// about its relationships included. It returns the effective configuration
+// and its warnings, or nil and every diagnostic.
+func validateIn(t *testing.T, text, environment string, set map[string]string) (*Effective, Diagnostics) {
 	t.Helper()
 	cfg, diags := decodeText(t, text, "1.4.0")
 	if cfg == nil {
@@ -44,9 +75,6 @@ func resolveIn(t *testing.T, text, environment string, set map[string]string) (*
 		}
 		if effective.Warnings.HasErrors() {
 			t.Fatalf("Resolve: got an effective configuration with errors %v", effective.Warnings)
-		}
-		if _, found := effective.Document.Entry(keyEnvironments); found {
-			t.Fatalf("Resolve: got an effective configuration with the key environments, want none")
 		}
 		return effective, effective.Warnings
 	}
@@ -872,7 +900,7 @@ func TestResolve_ReferenceInAValueThatCameFromAnAnchor(t *testing.T) {
 
 // Spec: CFG-016
 func TestResolve_WithoutALookup(t *testing.T) {
-	cfg, _ := decodeText(t, service("image: ${IMAGE:-web}", "hostname: ${HOST}"), "1.4.0")
+	cfg, _ := decodeText(t, service("image: ${IMAGE:-web:1.4}", "hostname: ${HOST}"), "1.4.0")
 	if cfg == nil {
 		t.Fatalf("decode: got no configuration, want one")
 	}

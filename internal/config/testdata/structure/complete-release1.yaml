@@ -119,6 +119,8 @@ services:
     exceptions: [privileged, host_pid, docker_socket]
     privileged: true
     pid: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     publish:
       - published: 9100
         target: 9100

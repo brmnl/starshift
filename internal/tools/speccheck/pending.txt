@@ -28,10 +28,10 @@ CFG-027 partial
 CFG-028 partial
 CFG-029 partial
 CFG-031 partial
-CFG-032
+CFG-032 partial
 CFG-033 partial
 CFG-034 partial
-CFG-035
+CFG-035 partial
 CFG-036 partial
 CFG-037 partial
 CFG-038 partial

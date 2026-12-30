@@ -9,3 +9,9 @@ file
   [value.invalid] environments.yaml:38:40: error: environments.production.servers.web-2.port: the value is not accepted; required is an integer from 1 to 65535 {environment production}
   [key.unknown] environments.yaml:40:7: error: environments.production.deploy.keep_release: unknown key (did you mean "keep_releases"?) {environment production}
   [value.type] environments.yaml:42:14: error: environments.qa.confirm: the value is no boolean: use true or false; required is true or false {environment qa}
+environment staging
+  no diagnostics
+environment production
+  [key.missing] environments.yaml:14:5: error: services.web.servers: the service web does not say where it runs, and the inventory has more than one server
+environment qa
+  [variable.unset] environments.yaml:43:12: error: environments.qa.image: the variable IMAGE is not set (set IMAGE, or give the reference a default: ${IMAGE:-text}) {environment qa}

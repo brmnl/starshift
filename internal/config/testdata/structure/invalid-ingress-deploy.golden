@@ -40,3 +40,5 @@ file
   [value.invalid] invalid-ingress-deploy.yaml:54:23: error: environments.staging.ingress.global_options: the value is not accepted: the option admin is set by starshift; required is text of at most 16KiB in which no line starts with one of the options admin, persist_config, auto_https, servers, metrics, email, acme_ca, acme_ca_root, acme_dns, default_bind, http_port, https_port, storage, log, debug, grace_period, shutdown_delay and on_demand_tls {environment staging}
   [value.invalid] invalid-ingress-deploy.yaml:58:15: error: environments.staging.ingress.metrics.bind: the value is not accepted; required is loopback, or a list of 1 to 16 entries {environment staging}
   [value.type] invalid-ingress-deploy.yaml:60:19: error: environments.staging.deploy.batch_size: the value is no integer: an integer is written in decimal digits, with an optional leading -; required is an integer of 1 or more, or a percentage from 1% to 100% {environment staging}
+environment staging
+  no diagnostics

@@ -68,6 +68,10 @@ type Node struct {
 	// "$$". Such a scalar is checked against the type of its key after the
 	// substitution.
 	substituted bool
+	// invalid is true for a value that is not of the form of its key. The
+	// error was reported, and the rules about the relationships of the
+	// effective configuration leave the value out.
+	invalid bool
 
 	// size is the number of values of the node and its content. height is
 	// the number of levels of maps and lists that the node spans.

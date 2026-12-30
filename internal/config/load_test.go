@@ -821,6 +821,28 @@ func FuzzDecode(f *testing.F) {
 				t.Fatalf("Error(): got an empty text")
 			}
 			wellFormed(t, invalid.Diagnostics)
+			// A file whose structure is not valid is validated further
+			// for its valid parts. It never has an effective
+			// configuration.
+			if partial := invalid.Partial; partial != nil {
+				names := partial.Environments
+				if len(names) == 0 {
+					names = []string{DefaultEnvironment}
+				}
+				for _, name := range names {
+					effective, err := partial.Resolve(name, func(name string) (string, bool) { return variableValue + name, len(name)%2 == 0 })
+					var further *InvalidError
+					if effective != nil || !errors.As(err, &further) {
+						t.Fatalf("Resolve(%q) of a file that is not valid: got configuration %t and error %v, want only an *InvalidError", name, effective != nil, err)
+					}
+					wellFormed(t, further.Diagnostics)
+					for _, d := range further.Diagnostics {
+						if strings.Contains(d.String(), variableValue) {
+							t.Fatalf("Resolve(%q): got the diagnostic %q, want it without the value of a variable", name, d.String())
+						}
+					}
+				}
+			}
 			return
 		}
 		wellFormed(t, cfg.Warnings)

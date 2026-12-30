@@ -311,7 +311,7 @@ func TestStructure_HooksTasksAndFurtherKeys(t *testing.T) {
 			name: "volume_entries_that_are_refused",
 			text: service("volumes:", "  - ./data:/data", "  - /data", "  - cache:/cache:nocopy"),
 			want: []expected{
-				fault(codeValueInvalid, "services.web.volumes[0]", 9, "a bind mount needs an absolute path on the server"),
+				fault(codeValueInvalid, "services.web.volumes[0]", 9, "a bind mount needs an absolute, normalised path on the server"),
 				fault(codeValueInvalid, "services.web.volumes[1]", 10, "anonymous volume", "not supported"),
 				fault(codeValueInvalid, "services.web.volumes[2]", 11, `"nocopy"`),
 			},

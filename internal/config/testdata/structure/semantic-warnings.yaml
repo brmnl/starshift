@@ -1,0 +1,38 @@
+# A configuration whose diagnostics are warnings only (CFG-033): it is
+# valid, and each environment has its effective configuration.
+# set DB_PASSWORD=hunter2-secret
+version: 1
+project: shop
+image: localhost:5000/shop/app
+servers:
+  web-1: { host: 192.0.2.1, groups: [web] }
+  web-2: { host: 192.0.2.2, groups: [web] }
+  web-3: { host: 192.0.2.3, groups: [web] }
+  web-4: { host: 192.0.2.4, groups: [web] }
+  web-5: { host: 192.0.2.5, groups: [web] }
+  web-6: { host: 192.0.2.6, groups: [web] }
+  db-1: 192.0.2.7
+build:
+  args:
+    NPM_TOKEN: public
+  provenance: max
+services:
+  web:
+    servers: [web]
+    port: 8080
+    command: "migrate && serve"
+    stop_timeout: 10m
+    environment:
+      DATABASE_PASSWORD: ${DB_PASSWORD}
+    server_environment:
+      db-1:
+        REGION: none
+    exceptions: [privileged]
+    routes:
+      - hosts: [shop.example.com]
+environments:
+  staging: {}
+  production:
+    services:
+      web:
+        command: [serve]

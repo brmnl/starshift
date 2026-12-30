@@ -34,3 +34,5 @@ file
   [value.type] invalid-types.yaml:51:14: error: ingress.http_port: the value is no integer: a leading + is not accepted; required is an integer from 1 to 65535
   [value.type] invalid-types.yaml:52:18: error: ingress.log_max_files: the value is no integer: exponents are not accepted; required is an integer from 1 to 100
   [value.type] invalid-types.yaml:53:14: error: ingress.mem_limit: the value is no size: the character " " is not allowed; a size is a whole number and one of the units B, KiB, MiB, GiB and TiB, and in short b, k, kb, m, mb, g and gb, without spaces; required is a size of 64MiB or more
+environment default
+  no diagnostics

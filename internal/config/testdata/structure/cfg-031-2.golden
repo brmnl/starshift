@@ -2,3 +2,7 @@ file
   [value.type] cfg-031-2.yaml:18:15: error: environments.production.services.web.port: the value is no integer: an integer is written in decimal digits, with an optional leading -; required is an integer from 1 to 65535 {environment production}
   [value.type] cfg-031-2.yaml:19:23: error: environments.production.services.web.stop_timeout: the value is no duration: the number 90 has no unit; write 90s, for example; required is a duration from 1s to 1h, in whole seconds {environment production}
   [key.unknown] cfg-031-2.yaml:20:9: error: environments.production.services.web.replicas: unknown key {environment production}
+environment staging
+  no diagnostics
+environment production
+  no diagnostics

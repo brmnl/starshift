@@ -21,3 +21,6 @@ file
   [value.invalid] cfg-037-2.yaml:56:18: error: ingress.timeouts.read_header: the duration is outside the range of its key; accepted is 0s to 1h
   [value.type] cfg-037-2.yaml:57:11: error: ingress.timeouts.idle: the value is no duration: the character " " is not allowed; a duration holds whole numbers and the units h, m, s and ms, without spaces; required is a duration from 0s to 1h
   [value.invalid] cfg-037-2.yaml:60:14: error: registry.verify.timeout: the duration is outside the range of its key; accepted is 1s to 10m
+environment default
+  [key.missing] cfg-037-2.yaml:15:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port
+  [key.conflict] cfg-037-2.yaml:60:5: error: registry.verify: a signature policy holds either key, or exactly one of the two identity keys together with exactly one of the two issuer keys

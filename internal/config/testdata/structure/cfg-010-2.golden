@@ -6,3 +6,5 @@ file
   [key.unknown] cfg-010-2.yaml:20:3: error: deploy.x-note: unknown key
   [key.not_permitted] cfg-010-2.yaml:23:5: error: environments.staging.x-note: x-note cannot be set per environment: an extension key is accepted at the top level of the file only (remove the key from the entry) {environment staging}
   [key.unknown] cfg-010-2.yaml:26:9: error: environments.staging.services.web.x-note: unknown key {environment staging}
+environment staging
+  [key.missing] cfg-010-2.yaml:13:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port

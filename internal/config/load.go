@@ -46,6 +46,9 @@ type Config struct {
 	// index is the index of keys that the structure of the file was
 	// checked against. Resolve checks the substituted values against it.
 	index *schema
+	// partial is true for the configuration of a file that is not valid,
+	// which an *InvalidError carries.
+	partial bool
 }
 
 // Load finds, reads and checks the configuration file. It returns the
@@ -134,7 +137,10 @@ func decode(source Source, data []byte, tool string) (*Config, error) {
 	diags = append(diags, r.diags...)
 	diags.sortByPosition()
 	if diags.HasErrors() {
-		return nil, &InvalidError{Source: source, Diagnostics: diags}
+		// The values that are not valid are marked, so the rest of the
+		// file can still be validated.
+		cfg.partial = true
+		return nil, &InvalidError{Source: source, Diagnostics: diags, Partial: cfg}
 	}
 	cfg.Warnings = diags
 	return cfg, nil
@@ -169,6 +175,14 @@ type InvalidError struct {
 	Source Source
 	// Diagnostics holds every error and warning in the order of the file.
 	Diagnostics Diagnostics
+	// Partial is the configuration as far as its structure is valid. It
+	// is set by Load when the text was read as a document of a supported
+	// format version, and nil otherwise. No command acts on it. A command
+	// that validates reports every problem of a file in one run: it
+	// passes each environment of Partial to Resolve, whose error then
+	// holds the further diagnostics of that environment, for the parts
+	// whose structure is valid.
+	Partial *Config
 }
 
 // Error returns the first error of the file and the number of the others.

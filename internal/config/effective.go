@@ -1,5 +1,20 @@
 package config
 
+import (
+	"fmt"
+	"os"
+)
+
+// rootError returns the error for a project root that cannot be opened to
+// look at the files that the configuration names.
+func rootError(source Source, cause error) *SourceError {
+	return sourceError(
+		fmt.Sprintf("the project root of the configuration file %s cannot be read", source.Name),
+		cause.Error(),
+		"check the permissions of the directory",
+	)
+}
+
 // Effective is the effective configuration of one environment: the base
 // configuration with the entry of the environment merged over it and the
 // variable references replaced.
@@ -38,14 +53,27 @@ type Effective struct {
 //     type of its key, and the allowed values, the range or the pattern.
 //     The structure of everything else was checked when the file was
 //     loaded.
+//   - Step 10: the relationships of the effective configuration are
+//     validated: every required key has a value, every reference to a
+//     server, group, service or secret resolves, names are unique and not
+//     reserved, an enabled service runs on a server, and no settings are
+//     combined that a requirement declares invalid. The paths of project
+//     files stay inside the project root; of such a file only the
+//     existence, the kind and the links are looked at, through the project
+//     root, and a file that does not exist is a warning.
 //
 // The value of an entry of the environment therefore takes precedence over
 // that of the base configuration, and a substituted value has the rank of
-// the place where its reference is written. What follows in the order of
-// evaluation is added here: the server_environment entries (step 7), the
-// built-in defaults (step 8), the recognised environment variables and the
-// command-line options (step 9), and the required keys and the
-// relationships of the effective configuration (step 10).
+// the place where its reference is written. What stands between in the
+// order of evaluation is added later: the server_environment entries
+// (step 7), the built-in defaults (step 8), and the recognised environment
+// variables and the command-line options (step 9). Until then the rules of
+// step 10 read the default of a key that has no value.
+//
+// The rules of step 10 belong to the static stage: they need nothing but
+// the file, the variables and the project files. Nothing of a server or a
+// registry is looked at, no secret is resolved and no command of the
+// configuration runs.
 //
 // environment is a declared environment, or DefaultEnvironment for a
 // configuration that declares none; Select gives the one that a command
@@ -58,18 +86,64 @@ type Effective struct {
 // adds no key and no entry, whatever the variable holds. Keys are never
 // substituted, nor are the values that the specification excludes.
 //
-// An error is a *SelectionError when the environment is not declared, and
-// otherwise an *InvalidError with every diagnostic, for which a command
-// ends with the exit class 3. No diagnostic holds the value of a variable.
-// Resolve changes neither c nor its document, and it has no side effects.
+// An error is a *SelectionError when the environment is not declared, a
+// *SourceError when the project root cannot be opened, and otherwise an
+// *InvalidError with every diagnostic, for which a command ends with the
+// exit class 3. A warning alone gives no error. No diagnostic holds the
+// value of a variable or of a secret. Resolve changes neither c nor its
+// document, and it changes no file.
+//
+// For the configuration that an *InvalidError of Load carries, Resolve
+// always returns an *InvalidError: its diagnostics are those of this
+// environment, for the parts of the file whose structure is valid, and
+// they may hold no error.
 func (c *Config) Resolve(environment string, lookup func(name string) (value string, set bool)) (*Effective, error) {
 	if !c.declares(environment) {
 		return nil, c.undeclared(environment)
 	}
+	r := &report{file: c.Source.Name}
+	document, removed := c.substituted(environment, lookup, r)
+
+	// Step 10. The relationships of the effective configuration are
+	// validated: the required keys, the references between keys and the
+	// combinations of settings. The steps 7 to 9 are not built yet, so
+	// the rules read a default where a key has no value.
+	rules := &semantics{report: r, project: c.Project, environment: environment, top: top(document), removed: map[string]Position{}}
+	for _, removal := range removed {
+		rules.removed[removal.Path] = removal.Pos
+	}
+	if c.Source.Root != "" {
+		files, err := os.OpenRoot(c.Source.Root)
+		if err != nil {
+			return nil, rootError(c.Source, err)
+		}
+		rules.files = files
+	}
+	rules.check()
+	if rules.files != nil {
+		if err := rules.files.Close(); err != nil {
+			return nil, rootError(c.Source, err)
+		}
+	}
+
+	r.diags.sortByPosition()
+	// The configuration of a file that is not valid has no effective
+	// configuration, also when this environment adds no error.
+	if r.diags.HasErrors() || c.partial {
+		return nil, &InvalidError{Source: c.Source, Diagnostics: r.diags}
+	}
+	return &Effective{Environment: environment, Document: document, Removed: removed, Warnings: r.diags}, nil
+}
+
+// substituted runs the steps 5 and 6 for one environment: it merges the
+// entry of the environment over the base configuration, replaces the
+// variable references and checks each scalar that the substitution
+// changed. It returns the document and the keys that the entry removed,
+// and reports what it finds.
+func (c *Config) substituted(environment string, lookup func(name string) (value string, set bool), r *report) (*Node, []Removal) {
 	if lookup == nil {
 		lookup = func(string) (string, bool) { return "", false }
 	}
-	r := &report{file: c.Source.Name}
 
 	// Step 5. The base configuration is the file without the entries of
 	// the environments. The key confirm of an entry is no override.
@@ -91,15 +165,6 @@ func (c *Config) Resolve(environment string, lookup func(name string) (value str
 	if index == nil {
 		index = newSchema()
 	}
-	(&structure{report: r, schema: index}).document(top(document))
-
-	// Step 10. Semantic validation of the effective configuration follows
-	// here: the required keys, the references between keys and the
-	// combinations of settings (CFG-032).
-
-	r.diags.sortByPosition()
-	if r.diags.HasErrors() {
-		return nil, &InvalidError{Source: c.Source, Diagnostics: r.diags}
-	}
-	return &Effective{Environment: environment, Document: document, Removed: removed, Warnings: r.diags}, nil
+	(&structure{report: r, schema: index}).document(top(document), c.partial)
+	return document, removed
 }

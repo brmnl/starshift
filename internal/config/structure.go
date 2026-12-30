@@ -48,6 +48,10 @@ type structure struct {
 	// Only the scalars that the substitution changed are checked in it;
 	// everything else was checked in the document of the file.
 	effective bool
+	// partial is true for the effective configuration of a file whose
+	// structure is not valid. What the check of the file reported is not
+	// reported again.
+	partial bool
 	// compose is true while the hint about Docker Compose is still to be
 	// given.
 	compose bool
@@ -66,8 +70,8 @@ func (s *structure) file(root value) {
 
 // document checks the effective configuration of an environment after the
 // substitution: the second part of step 6.
-func (s *structure) document(root value) {
-	s.effective = true
+func (s *structure) document(root value, partial bool) {
+	s.effective, s.partial = true, partial
 	s.mapping(root, s.schema.top)
 }
 
@@ -84,6 +88,9 @@ func (s *structure) value(v value, f *form) {
 	n := v.node
 	switch {
 	case f.kind == formAny:
+		return
+	case s.effective && n.invalid:
+		// The check of the file reported the value.
 		return
 	case isNull(n):
 		// In the entry of an environment a null value removes the key.
@@ -107,12 +114,31 @@ func (s *structure) value(v value, f *form) {
 	}
 	first := len(s.report.diags)
 	s.check(v, f)
+	if len(s.report.diags) > first {
+		s.mark(v, s.report.diags[first:])
+	}
 	if f.advice == "" {
 		return
 	}
 	for i := first; i < len(s.report.diags); i++ {
 		if d := &s.report.diags[i]; d.Code == codeValueType && d.Hint == "" {
 			d.Hint = f.advice
+		}
+	}
+}
+
+// mark notes on a value that it is not of the form of its key, when one of
+// the diagnostics concerns the value itself and not something inside it.
+// The rules about the relationships of the configuration then leave the
+// value out. The document of a file is marked while it is loaded, and a
+// substituted scalar is the copy that the substitution made for one
+// effective configuration, so no mark reaches a document that is in use.
+func (s *structure) mark(v value, diags Diagnostics) {
+	path := v.keyPath()
+	for _, d := range diags {
+		if d.Path == path && (d.Code == codeValueType || d.Code == codeValueInvalid) {
+			v.node.invalid = true
+			return
 		}
 	}
 }
@@ -228,7 +254,7 @@ func (s *structure) environments(v value, f *form) {
 // the names.
 func (s *structure) name(v value, f *form) {
 	names := f.names
-	if names == nil || names.accepts(v.name()) {
+	if s.effective || names == nil || names.accepts(v.name()) {
 		return
 	}
 	if len(names.known) > 0 {
@@ -243,6 +269,10 @@ func (s *structure) name(v value, f *form) {
 // key that is not in the index, with the closest key of the map as a
 // suggestion.
 func (s *structure) unknown(v value, f *form, isTop bool) {
+	if s.effective {
+		// The keys were checked in the document of the file.
+		return
+	}
 	if refused, found := f.refused[v.name()]; found {
 		s.report.faultKey(refused.code, v, refused.message, refused.hint)
 		return
@@ -268,7 +298,7 @@ func (s *structure) list(v value, f *form) {
 // count reports a list or map whose number of items or entries is outside
 // the range of its key.
 func (s *structure) count(v value, f *form, number int) {
-	if number >= f.least && (f.most == 0 || number <= f.most) {
+	if s.partial || (number >= f.least && (f.most == 0 || number <= f.most)) {
 		return
 	}
 	what, units := "list", "entries"

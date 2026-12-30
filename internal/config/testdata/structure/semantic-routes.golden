@@ -1,0 +1,76 @@
+file
+  no diagnostics
+environment closed
+  [key.missing] semantic-routes.yaml:13:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port
+  [key.missing] semantic-routes.yaml:14:9: error: services.web.routes[0].hosts: the required key is missing
+  [key.conflict] semantic-routes.yaml:16:23: error: services.web.routes[1].strip_prefix: strip_prefix is true only together with paths
+  [key.missing] semantic-routes.yaml:18:11: error: services.web.routes[1].tls.mode: the required key is missing
+  [key.missing] semantic-routes.yaml:21:11: error: services.web.routes[2].tls.key: the key is required with the mode files
+  [reference.undefined] semantic-routes.yaml:22:34: error: services.web.routes[2].tls.certificate.secret: the secret undeclared is not declared under secrets
+  [key.not_permitted] semantic-routes.yaml:26:11: error: services.web.routes[3].tls.key: the key is allowed with the mode files only
+  [value.invalid] semantic-routes.yaml:27:17: error: services.web.routes[4].hosts[0]: an IP address is served over HTTP only; the route needs tls: "off"
+  [value.invalid] semantic-routes.yaml:27:29: error: services.web.routes[4].hosts[1]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [value.invalid] semantic-routes.yaml:27:40: error: services.web.routes[4].hosts[2]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [value.invalid] semantic-routes.yaml:27:54: error: services.web.routes[4].hosts[3]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [value.invalid] semantic-routes.yaml:27:69: error: services.web.routes[4].hosts[4]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [key.not_permitted] semantic-routes.yaml:30:9: error: services.web.routes[5].redirect_to_https: the route has tls: "off", so there is nothing to redirect to
+  [key.not_permitted] semantic-routes.yaml:31:9: error: services.web.routes[5].client_certificates: client certificates need TLS, and the route has tls: "off"
+  [key.missing] semantic-routes.yaml:35:30: error: services.web.routes[6].client_certificates.ca: the required key is missing
+  [name.duplicate] semantic-routes.yaml:39:19: error: services.web.routes[6].basic_auth[1].user: the list holds the user admin twice
+  [reference.undefined] semantic-routes.yaml:40:38: error: services.web.routes[6].basic_auth[1].password_hash.secret: the secret undeclared is not declared under secrets
+  [key.missing] semantic-routes.yaml:41:13: error: services.web.routes[6].basic_auth[2].user: the required key is missing
+  [key.missing] semantic-routes.yaml:42:13: error: services.web.routes[6].basic_auth[3].password_hash: the required key is missing
+  [name.duplicate] semantic-routes.yaml:45:33: error: services.web.publish[0].exposure[1]: the list holds the address 192.0.2.1 twice
+  [key.missing] semantic-routes.yaml:46:9: error: services.web.publish[1].published: the required key is missing
+  [key.missing] semantic-routes.yaml:46:9: error: services.web.publish[1].exposure: the key is required: public for every address of the server, loopback, or a list of addresses
+  [key.conflict] semantic-routes.yaml:50:9: error: services.web.publish[3]: the mapping publishes its port on a server and an address on which a mapping of the service web publishes the same port of the same protocol
+  [name.duplicate] semantic-routes.yaml:65:17: error: services.api.routes[0].hosts[0]: a route of the service web and a route of the service api have this host name and no path prefix; a request has one route
+  [key.conflict] semantic-routes.yaml:66:14: error: services.api.routes[0].tls: tls is a setting of the host name "SHOP.example.com", and another route of the host name sets it to another value on line 18
+  [key.conflict] semantic-routes.yaml:69:28: error: services.api.routes[1].redirect_to_https: the host name "api.example.com" requires client certificates by the key client_certificates on line 74, and redirect_to_https: false would serve its routes over HTTP without one
+  [name.duplicate] semantic-routes.yaml:71:17: error: services.api.routes[2].hosts[0]: a route of the service api and a route of the service api have this host name and the same path prefix; a request has one route
+  [key.conflict] semantic-routes.yaml:80:11: error: services.api.routes[3].access_log: access_log is a setting of the host name "api.example.com", and another route of the host name sets it to another value on line 70
+  [key.conflict] semantic-routes.yaml:83:9: error: services.api.publish[0]: the mapping publishes its port on a server and an address on which a mapping of the service web publishes the same port of the same protocol
+  [key.conflict] semantic-routes.yaml:87:3: error: ingress.bind: the key has no effect with publish: false on line 86, which publishes no port of the ingress
+  [key.conflict] semantic-routes.yaml:88:3: error: ingress.http_port: the key has no effect with publish: false on line 86, which publishes no port of the ingress
+  [key.conflict] semantic-routes.yaml:89:3: error: ingress.https_port: the key has no effect with publish: false on line 86, which publishes no port of the ingress
+  [key.conflict] semantic-routes.yaml:89:15: error: ingress.https_port: http_port and https_port are the same port
+  [key.not_permitted] semantic-routes.yaml:92:5: error: ingress.acme.ca_root: the key is allowed together with ingress.acme.ca only
+  [key.missing] semantic-routes.yaml:94:7: error: ingress.acme.dns.provider: the required key is missing
+  [reference.undefined] semantic-routes.yaml:94:29: error: ingress.acme.dns.arguments[0].secret: the secret undeclared is not declared under secrets
+  [key.conflict] semantic-routes.yaml:99:11: error: ingress.metrics.port: the port of the metrics is the HTTP or the HTTPS port of the ingress
+environment open
+  [key.missing] semantic-routes.yaml:13:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port
+  [key.missing] semantic-routes.yaml:14:9: error: services.web.routes[0].hosts: the required key is missing
+  [key.conflict] semantic-routes.yaml:16:23: error: services.web.routes[1].strip_prefix: strip_prefix is true only together with paths
+  [key.missing] semantic-routes.yaml:18:11: error: services.web.routes[1].tls.mode: the required key is missing
+  [key.missing] semantic-routes.yaml:21:11: error: services.web.routes[2].tls.key: the key is required with the mode files
+  [reference.undefined] semantic-routes.yaml:22:34: error: services.web.routes[2].tls.certificate.secret: the secret undeclared is not declared under secrets
+  [key.not_permitted] semantic-routes.yaml:26:11: error: services.web.routes[3].tls.key: the key is allowed with the mode files only
+  [value.invalid] semantic-routes.yaml:27:17: error: services.web.routes[4].hosts[0]: an IP address is served over HTTP only; the route needs tls: "off"
+  [value.invalid] semantic-routes.yaml:27:29: error: services.web.routes[4].hosts[1]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [value.invalid] semantic-routes.yaml:27:40: error: services.web.routes[4].hosts[2]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [value.invalid] semantic-routes.yaml:27:54: error: services.web.routes[4].hosts[3]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [value.invalid] semantic-routes.yaml:27:69: error: services.web.routes[4].hosts[4]: no certificate authority issues a certificate for this host name, and the TLS mode of the route is auto; the choices are the modes internal, files and "off"
+  [key.not_permitted] semantic-routes.yaml:30:9: error: services.web.routes[5].redirect_to_https: the route has tls: "off", so there is nothing to redirect to
+  [key.not_permitted] semantic-routes.yaml:31:9: error: services.web.routes[5].client_certificates: client certificates need TLS, and the route has tls: "off"
+  [key.missing] semantic-routes.yaml:35:30: error: services.web.routes[6].client_certificates.ca: the required key is missing
+  [name.duplicate] semantic-routes.yaml:39:19: error: services.web.routes[6].basic_auth[1].user: the list holds the user admin twice
+  [reference.undefined] semantic-routes.yaml:40:38: error: services.web.routes[6].basic_auth[1].password_hash.secret: the secret undeclared is not declared under secrets
+  [key.missing] semantic-routes.yaml:41:13: error: services.web.routes[6].basic_auth[2].user: the required key is missing
+  [key.missing] semantic-routes.yaml:42:13: error: services.web.routes[6].basic_auth[3].password_hash: the required key is missing
+  [key.conflict] semantic-routes.yaml:44:9: error: services.web.publish[0]: the mapping publishes its port on a server and an address on which the ingress publishes the same port of the same protocol
+  [name.duplicate] semantic-routes.yaml:45:33: error: services.web.publish[0].exposure[1]: the list holds the address 192.0.2.1 twice
+  [key.missing] semantic-routes.yaml:46:9: error: services.web.publish[1].published: the required key is missing
+  [key.missing] semantic-routes.yaml:46:9: error: services.web.publish[1].exposure: the key is required: public for every address of the server, loopback, or a list of addresses
+  [key.conflict] semantic-routes.yaml:50:9: error: services.web.publish[3]: the mapping publishes its port on a server and an address on which a mapping of the service web publishes the same port of the same protocol
+  [key.conflict] semantic-routes.yaml:53:9: error: services.web.publish[4]: the mapping publishes its port on a server and an address on which the ingress publishes the same port of the same protocol
+  [key.conflict] semantic-routes.yaml:56:9: error: services.web.publish[5]: the mapping publishes its port on a server and an address on which the ingress publishes the same port of the same protocol
+  [name.duplicate] semantic-routes.yaml:65:17: error: services.api.routes[0].hosts[0]: a route of the service web and a route of the service api have this host name and no path prefix; a request has one route
+  [key.conflict] semantic-routes.yaml:66:14: error: services.api.routes[0].tls: tls is a setting of the host name "SHOP.example.com", and another route of the host name sets it to another value on line 18
+  [key.conflict] semantic-routes.yaml:69:28: error: services.api.routes[1].redirect_to_https: the host name "api.example.com" requires client certificates by the key client_certificates on line 74, and redirect_to_https: false would serve its routes over HTTP without one
+  [name.duplicate] semantic-routes.yaml:71:17: error: services.api.routes[2].hosts[0]: a route of the service api and a route of the service api have this host name and the same path prefix; a request has one route
+  [key.conflict] semantic-routes.yaml:80:11: error: services.api.routes[3].access_log: access_log is a setting of the host name "api.example.com", and another route of the host name sets it to another value on line 70
+  [key.conflict] semantic-routes.yaml:83:9: error: services.api.publish[0]: the mapping publishes its port on a server and an address on which a mapping of the service web publishes the same port of the same protocol
+  [key.not_permitted] semantic-routes.yaml:92:5: error: ingress.acme.ca_root: the key is allowed together with ingress.acme.ca only
+  [key.missing] semantic-routes.yaml:94:7: error: ingress.acme.dns.provider: the required key is missing
+  [reference.undefined] semantic-routes.yaml:94:29: error: ingress.acme.dns.arguments[0].secret: the secret undeclared is not declared under secrets
