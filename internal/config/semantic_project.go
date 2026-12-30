@@ -164,6 +164,9 @@ func (s *semantics) inventory() {
 					continue
 				}
 				seen[text] = true
+				if _, named := members[text]; !named {
+					s.groupNames = append(s.groupNames, text)
+				}
 				members[text] = append(members[text], name)
 				memberships = append(memberships, group)
 			}
