@@ -61,53 +61,40 @@ The setup met these questions while it built `version`. The code holds the readi
 - **Notices.** [NOTICE](../../NOTICE) holds the notice of the project. The licence texts and notices of the modules that a binary contains are added with the release artefacts (DST-002, DST-005).
 - **Scorecard badge.** The README gets the badge of the OpenSSF Scorecard after the workflow `scorecard.yml` has published its first result.
 - **Closing pull requests automatically.** No workflow closes a pull request that does not meet the contribution rules. The check `policy` fails on it, and the maintainer closes it. A workflow for this is added only if such pull requests become frequent.
-- **Tool updates.** The version of `golangci-lint` in the `Makefile` is raised by hand, together with `tools/golangci-lint-checksums.txt`. Whether Dependabot updates the modules of `tools/go.mod`, which are required only through `tool` lines, is seen at its first weekly run.
+- **Tool updates.** The version of `golangci-lint` in the `Makefile` is raised by hand, together with `tools/golangci-lint-checksums.txt`. Dependabot gained support for modules that are required only through `tool` lines on 15 December 2026 (pull request 17256 of its repository); its first weekly run shows whether it updates `tools/go.mod`.
 
 ### Repository settings
 
-These settings are set by hand on GitHub. The repository belongs to a personal account. A setting marked "to confirm" could not be confirmed for such an account from the documentation alone.
+The settings of the repository on GitHub are not part of the repository, so they are listed here. The repository belongs to a personal account.
 
-General:
+Open:
 
-- [ ] Description and topics are set.
-- [ ] Wikis and Projects are off. Issues are on.
-- [ ] Discussions are on, with a category for questions and answers. The issue forms link to it.
-- [ ] Only squash merging is allowed, with the pull request title and description as the default message.
-- [ ] Head branches are deleted automatically. Auto-merge is allowed.
-- [ ] Sign-off is required on web-based commits. To confirm: that the commit of a squash merge then carries a `Signed-off-by` line.
-- [ ] Releases are immutable.
+- [ ] The description and the topics are set.
+- [ ] A limit of one open pull request for accounts without write access is set under the interaction limits. It is set in the web interface.
+- [ ] Discussions are off. The issue forms hold a link for questions that leads to a Discussions category: either the link is removed and questions are issues, or Discussions are turned on.
+- [ ] The first squash merge shows whether its commit carries a `Signed-off-by` line when sign-off on web-based commits is required. The documentation of GitHub does not state it for squash merges.
 
-Rules for the branch `main`, as a ruleset:
+Set on 30 December 2026:
 
-- [ ] Deletion and force pushes are blocked. A linear history is required.
-- [ ] A pull request is required, with no required approval while there is one maintainer, and with resolved conversations.
-- [ ] The status checks `required` (workflow `ci.yml`) and `policy` (workflow `pr-policy.yml`) are required.
-- [ ] Code scanning results are required.
-- [ ] Administrators may bypass, for pull requests only.
+- [x] Wikis and Projects are off. Issues are on.
+- [x] Only squash merging is allowed, with the title and the description of the pull request as the message.
+- [x] Head branches are deleted automatically. Auto-merge is allowed.
+- [x] Sign-off is required on web-based commits.
+- [x] Releases are immutable.
+- [x] Ruleset `main`: deletion and force pushes are blocked; a linear history is required; a pull request is required, with no required approval while there is one maintainer and with resolved conversations; the status checks `required` (workflow `ci.yml`) and `policy` (workflow `pr-policy.yml`) are required; code scanning results of CodeQL are required; administrators may bypass, for pull requests only.
+- [x] Ruleset `tags v*: creation`: only administrators create a tag `v*`.
+- [x] Ruleset `tags v*: never moved or deleted`: update, deletion and force pushes of a tag `v*` are blocked for everyone.
+- [x] The default permissions of the workflow token are read-only, and Actions may not create or approve pull requests.
+- [x] Allowed actions: those of GitHub, and `ossf/scorecard-action` and `zizmorcore/zizmor-action`. A new action is added to this list before a workflow uses it.
+- [x] Actions must be pinned to a full commit hash.
+- [x] Workflows of pull requests from forks need approval for all external contributors.
+- [x] The dependency graph, Dependabot alerts and Dependabot security updates are on. The job `dependency review` needs the dependency graph.
+- [x] Secret scanning and push protection are on.
+- [x] Private vulnerability reporting is on. [SECURITY.md](../../SECURITY.md) points to it.
+- [x] The default setup of code scanning is off: the workflow `codeql.yml` does the scanning.
+- [x] The labels exist.
 
-Rules for the tags `v*`, as a ruleset:
-
-- [ ] Creation is restricted to administrators. Update, deletion and force pushes are blocked.
-
-Actions:
-
-- [ ] The default permissions of the workflow token are read-only.
-- [ ] Actions may not create or approve pull requests.
-- [ ] Allowed actions: those of GitHub, and `ossf/scorecard-action` and `zizmorcore/zizmor-action`.
-- [ ] Actions must be pinned to a full commit hash.
-- [ ] Workflows of pull requests from forks need approval for all external contributors.
-
-Security:
-
-- [ ] The dependency graph, Dependabot alerts and Dependabot security updates are on.
-- [ ] Secret scanning and push protection are on.
-- [ ] Private vulnerability reporting is on. [SECURITY.md](../../SECURITY.md) points to it.
-- [ ] The default setup of code scanning stays off: the workflow `codeql.yml` does the scanning.
-- [ ] To confirm: a limit of one open pull request for accounts without write access, under the interaction limits.
-
-Done:
-
-- [x] The labels exist (30 December 2026).
+When a second maintainer joins, the ruleset `main` requires one approval.
 
 ## Progress and decisions
 
@@ -118,4 +105,6 @@ Done:
 - `golangci-lint` runs as the released binary, verified against committed checksums, as its documentation recommends. `govulncheck` and `actionlint` are pinned in `tools/go.mod` and run through `go tool`.
 - The workflow that checks pull requests against the contribution rules counts only issues of this repository and ignores merge commits in the sign-off check.
 - Every action in the workflows is pinned to the commit of a release that was at least seven days old on this date.
+- The repository settings were set as listed under "Repository settings". Discussions stay off for now.
+- The notice file keeps the line "The StarShift authors".
 EOF
