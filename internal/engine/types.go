@@ -110,6 +110,9 @@ type Mount struct {
 	Target string
 	// ReadOnly states that the container cannot write to the mount.
 	ReadOnly bool
+	// Size is the size of a tmpfs mount in bytes. Zero means the default
+	// of the kernel. Every other mount has none.
+	Size int64
 }
 
 // Attachment is the connection of a container to one network.
@@ -140,35 +143,170 @@ type Port struct {
 	Protocol string
 }
 
+// Variable is one environment variable of a container.
+type Variable struct {
+	// Name is the name of the variable.
+	Name string
+	// Value is its value, which reaches the process as it is.
+	Value string
+}
+
+// HealthCheck is the health check that a container is created with. The
+// zero value leaves the health check of the image as it is.
+type HealthCheck struct {
+	// Disable turns the health check of the image off in the container
+	// (F-125). The other fields are then not used.
+	Disable bool
+	// Command replaces the command of the health check of the image when
+	// it is not empty (F-125). The exit status zero means healthy.
+	Command []string
+	// Shell states that Command is one text, which the shell of the image
+	// runs. Without it Command is a program with its arguments, which is
+	// run directly.
+	Shell bool
+	// Interval is the time between two checks after the start period,
+	// and Timeout the time that one check may take. Zero means the value
+	// of the image, or the default of the engine where the image states
+	// none (F-124, F-125).
+	Interval time.Duration
+	Timeout  time.Duration
+	// Retries is the number of failed checks in a row after which the
+	// health is unhealthy (F-123). Zero means the value of the image, or
+	// the default of the engine (F-124).
+	Retries int
+	// StartPeriod is the time after a start in which a failed check does
+	// not count, and StartInterval the time between two checks in that
+	// period (F-124). Zero means the value of the image, or the default of
+	// the engine.
+	StartPeriod   time.Duration
+	StartInterval time.Duration
+}
+
+// Resources are the resource limits of a container.
+type Resources struct {
+	// Memory is the hard limit of the memory in bytes. Zero means no
+	// limit. On a server with swap space the container may use swap of the
+	// same amount (F-135).
+	Memory int64
+	// NanoCPUs is the limit of the processor time in billionths of one
+	// processor: 1500000000 allows the time of one and a half processors.
+	// Zero means no limit.
+	NanoCPUs int64
+	// PidsLimit is the highest number of processes and threads in the
+	// container. Zero means that the container gets no limit of its own;
+	// the engine documents no default (F-136).
+	PidsLimit int64
+}
+
+// Security holds the settings of a container that limit what its
+// processes may do. The system call filter and the mandatory access
+// control of the engine are no part of it: the default profiles apply to
+// every container that is not privileged (F-141).
+type Security struct {
+	// NoNewPrivileges keeps the processes from gaining privileges through
+	// set-user-ID programs and file capabilities, so that programs which
+	// switch the user do not work (F-140).
+	NoNewPrivileges bool
+	// CapDrop holds the capabilities that are taken from the default set
+	// of the engine (F-138), without the prefix CAP_. ALL takes every
+	// capability.
+	CapDrop []string
+	// CapAdd holds the capabilities that are added, without the prefix
+	// CAP_.
+	CapAdd []string
+	// ReadOnly mounts the root file system of the container read-only.
+	ReadOnly bool
+	// Privileged gives the container every capability and the devices of
+	// the server. The default profiles of the engine do not apply to such
+	// a container (F-141).
+	Privileged bool
+	// PIDMode is PIDModeHost for a container that shares the process
+	// namespace of the server, and empty for a container with its own.
+	PIDMode string
+}
+
+// PIDModeHost is the PIDMode of a container that shares the process
+// namespace of the server.
+const PIDModeHost = "host"
+
+// Logging is the logging configuration of a container. It belongs to the
+// container: a change of the configuration of the daemon never affects a
+// container that exists (F-131).
+type Logging struct {
+	// Driver is the name of the logging driver, such as local, which
+	// rotates and compresses its files by default (F-133), or json-file,
+	// which rotates nothing unless an option says so (F-130). Empty means
+	// that the container states none, and the default of the daemon
+	// applies.
+	Driver string
+	// Options are the options of the driver, by their names as the engine
+	// writes them, such as max-size.
+	Options map[string]string
+}
+
 // ContainerSpec is what a container is created from. It holds the
-// properties that the procedures of the design set.
+// properties that the procedures of the design set and those that the
+// definition of a service states.
 type ContainerSpec struct {
 	// Name is the name of the container, which no other container of the
 	// server has. It has no maximum length (F-718).
 	Name string
 	// Image is the reference of the image, which the server must hold.
 	Image string
+	// Entrypoint replaces the entry point of the image when it is not
+	// nil. An empty list that is not nil removes the entry point.
+	Entrypoint []string
 	// Command replaces the command of the image when it is not empty.
 	Command []string
+	// WorkingDir is the working directory of the process. Empty means
+	// that of the image.
+	WorkingDir string
+	// Environment holds the environment variables that are set in
+	// addition to those of the image. The values are stored in the
+	// configuration of the container and returned by an inspection
+	// (F-147).
+	Environment []Variable
+	// User is the user of the process, as <user> or <user>:<group>. Empty
+	// means the user of the image.
+	User string
 	// Hostname is the host name of the container. Without one the engine
-	// uses the short identifier (F-721).
+	// uses the short identifier (F-721). A name of more than 64 bytes
+	// fails the creation (F-722).
 	Hostname string
 	// Labels state what the container is. They cannot be changed later
 	// (F-113).
 	Labels map[string]string
-	// RestartPolicy is the restart policy. Empty means RestartNo.
+	// Init runs the init process of the engine as the first process of
+	// the container, which forwards signals and collects ended child
+	// processes (F-099).
+	Init bool
+	// HealthCheck is the health check of the container.
+	HealthCheck HealthCheck
+	// RestartPolicy is the restart policy (F-089). Empty means RestartNo.
 	RestartPolicy RestartPolicy
+	// RestartRetries is the highest number of restarts in a row under
+	// RestartOnFailure (F-089). Zero means no limit. Every other policy
+	// has none.
+	RestartRetries int
 	// StopSignal is the stop signal. Empty means that of the image, or
 	// SIGTERM where the image names none (F-521).
 	StopSignal string
 	// StopTimeout is the time that a stop gives the process after its
-	// stop signal. Zero means that the container names none.
+	// stop signal, before the engine kills it (F-096, F-097). Zero means
+	// that the container names none.
 	StopTimeout time.Duration
+	// Resources are the resource limits.
+	Resources Resources
+	// Security holds the settings that limit the processes.
+	Security Security
+	// Logging is the logging configuration.
+	Logging Logging
 	// Networks are all the networks of the container, each with its
 	// aliases (F-175).
 	Networks []Attachment
 	// Mounts are the volumes and the paths of the server that the
-	// container uses.
+	// container uses, and its file systems in memory, whose content is
+	// lost when the container stops (F-129).
 	Mounts []Mount
 	// Ports are the published ports. They are bound at the start (F-552).
 	Ports []Port
@@ -199,14 +337,35 @@ type Container struct {
 	ExitCode int
 	// StartedAt is the time of the last start, or the zero time for a
 	// container that was never started.
-	StartedAt     time.Time
+	StartedAt time.Time
+	// Entrypoint, Command, WorkingDir, Environment and User state what
+	// the container runs, as it was created.
+	Entrypoint  []string
+	Command     []string
+	WorkingDir  string
+	Environment []Variable
+	User        string
+	// Hostname is the host name of the container.
+	Hostname string
+	// Init states that the init process of the engine is the first
+	// process of the container (F-099).
+	Init bool
+	// HealthCheck is the health check that the container was created
+	// with.
+	HealthCheck   HealthCheck
 	RestartPolicy RestartPolicy
+	// RestartRetries is the highest number of restarts in a row under
+	// RestartOnFailure, or zero.
+	RestartRetries int
 	// StopSignal is the stop signal of the container, or empty: then
 	// SIGTERM is its stop signal (F-521).
 	StopSignal string
 	// StopTimeout is the stop timeout of the container, or zero where it
 	// names none.
 	StopTimeout time.Duration
+	Resources   Resources
+	Security    Security
+	Logging     Logging
 	Networks    []Attachment
 	Mounts      []Mount
 	Ports       []Port

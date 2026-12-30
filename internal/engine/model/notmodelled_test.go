@@ -183,6 +183,10 @@ func TestNotModelled(t *testing.T) {
 			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "blog-data", Target: "/data"}}})
 			return err
 		}},
+		{"create_with_a_limit_of_restarts", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, RestartPolicy: engine.RestartOnFailure, RestartRetries: 3})
+			return err
+		}},
 		{"connect_of_a_container_that_does_not_run_to_an_unknown_network", func(ctx context.Context, s *Server, container, _ string) error {
 			if err := s.ContainerKill(ctx, container, "SIGKILL"); err != nil {
 				return err

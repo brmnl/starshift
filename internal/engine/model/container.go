@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,10 @@ type container struct {
 	policy      engine.RestartPolicy
 	stopSignal  string
 	stopTimeout time.Duration
+	// definition holds the properties that the model keeps as the request
+	// gave them and returns with an inspection: those that kept copies.
+	// Every other property of a request has a field of its own here.
+	definition engine.ContainerSpec
 	// networks holds the aliases and the gateway priority of the
 	// container on each network, by the identifier of the network.
 	networks map[string]engine.Attachment
@@ -139,6 +144,23 @@ func (s *Server) ContainerInspect(ctx context.Context, id string) (engine.Contai
 		Mounts:        slices.Clone(c.mounts),
 		Ports:         slices.Clone(c.ports),
 	}
+	// The properties of the definition are returned as the creation gave
+	// them. An image of the model states no entry point, command, working
+	// directory, environment or user, so nothing of an image is merged
+	// in. The environment is stored in the configuration of the container
+	// and returned by an inspection (F-147).
+	definition := kept(c.definition)
+	inspected.Entrypoint = definition.Entrypoint
+	inspected.Command = definition.Command
+	inspected.WorkingDir = definition.WorkingDir
+	inspected.Environment = definition.Environment
+	inspected.User = definition.User
+	inspected.Hostname = definition.Hostname
+	inspected.Init = definition.Init
+	inspected.HealthCheck = definition.HealthCheck
+	inspected.Resources = definition.Resources
+	inspected.Security = definition.Security
+	inspected.Logging = definition.Logging
 	for id, attachment := range c.networks {
 		attachment.NetworkID = id
 		attachment.Network = s.networks[id].name
@@ -165,6 +187,12 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 	// (F-722). The fact states the message and not the status.
 	if len(spec.Hostname) > maxHostname {
 		return "", &engine.ResponseError{Message: "hostname \"" + spec.Hostname + "\" is too long (maximum 64 bytes)"}
+	}
+	// The policy on-failure takes a limit of restarts (F-089). No fact
+	// states what the restart manager does at the limit, or what the
+	// engine answers to a limit under another policy.
+	if spec.RestartRetries != 0 {
+		return "", &NotModelledError{Request: request, Case: "a limit of the restarts of a restart policy"}
 	}
 	// A name in use answers 409 (F-116).
 	for _, other := range s.containers {
@@ -206,6 +234,7 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 		policy:      spec.RestartPolicy,
 		stopSignal:  spec.StopSignal,
 		stopTimeout: spec.StopTimeout,
+		definition:  kept(spec),
 		networks:    networks,
 		ports:       slices.Clone(spec.Ports),
 		program:     img.definition.Process,
@@ -239,6 +268,32 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 	}
 	s.containers[c.id] = c
 	return c.id, nil
+}
+
+// kept returns a copy of the properties of a definition that the model
+// keeps as they are and returns with an inspection: what the container
+// runs, its host name, its health check, its resources, its security
+// settings and its logging configuration. The copy shares nothing with
+// the definition given.
+func kept(spec engine.ContainerSpec) engine.ContainerSpec {
+	copied := engine.ContainerSpec{
+		Entrypoint:  slices.Clone(spec.Entrypoint),
+		Command:     slices.Clone(spec.Command),
+		WorkingDir:  spec.WorkingDir,
+		Environment: slices.Clone(spec.Environment),
+		User:        spec.User,
+		Hostname:    spec.Hostname,
+		Init:        spec.Init,
+		HealthCheck: spec.HealthCheck,
+		Resources:   spec.Resources,
+		Security:    spec.Security,
+		Logging:     spec.Logging,
+	}
+	copied.HealthCheck.Command = slices.Clone(spec.HealthCheck.Command)
+	copied.Security.CapDrop = slices.Clone(spec.Security.CapDrop)
+	copied.Security.CapAdd = slices.Clone(spec.Security.CapAdd)
+	copied.Logging.Options = maps.Clone(spec.Logging.Options)
+	return copied
 }
 
 // anonymousVolume creates an anonymous volume and returns its name.
