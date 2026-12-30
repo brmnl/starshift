@@ -236,17 +236,36 @@ The section "Open points" of [docs/design/assumptions.md](../design/assumptions.
 | Linux (11) | M4 | The apt points F-641 to F-646 and the key F-419 with `server setup`, on every Tier 1 distribution (HST-047); F-702 in M6 |
 | Go and release tooling (7) | M12 | F-450 in M2; F-448 in M3 |
 
-### Questions for the maintainer
+### Acceptance suite on the Tier 1 platforms
 
-| Question | Why it matters | Proposal |
-|---|---|---|
-| CLI-002 and CLI-003 are Core requirements, and both include aliases. Aliases are Release 1 (CFG-030, HKS-025 to HKS-027) | The two requirements cannot be complete at the end of the Core tier | They stay `partial` until Release 1. The same holds for every Core requirement whose text also covers a Release 1 feature, such as CLI-014 with the key `confirm`. The Core tier counts as complete when no entry without the mark `partial` is left and every remaining entry names the Release 1 feature it waits for |
-| Where the acceptance suite runs on the Tier 1 platforms, with dual-stack and IPv6-only servers on amd64 and arm64 | DST-019 and ING-036 need real machines; the hosted runners do not provide them | Decided before M6: virtual machines of a provider, or machines of the project |
-| The acceptance test of ING-036 lasts about 75 minutes for one platform and address family, and four combinations are required | It cannot run on every pull request | It runs before a release and on request; task S1 and M6 run a short form in CI |
-| Whether the Core tier ends with a published version | DST-023 allows versions `0.y.z` before the interfaces are stable | To be decided when M11 begins |
+DST-019 and ING-036 need installations of each Tier 1 distribution on amd64 and arm64, with dual-stack servers and servers reachable over IPv6 only. No machines are rented for this. How the suite runs is decided with the maintainer before M6. Virtual machines on the hosted runners of GitHub are one way: the terms for Actions allow the testing of the project, and the documentation of the runners states that nested virtualisation is possible and not officially supported. Nothing of this kind is set up without the agreement of the maintainer. A combination that cannot be tested is put to the maintainer with the gap, before the first release.
+
+### Use of the hosted runners
+
+The terms of GitHub for Actions allow hosted runners for the production, testing, deployment and publication of the project of the repository, and restrict excessive usage in public repositories. The workflows therefore keep to these rules:
+
+- A job only builds and tests this repository.
+- A load test addresses only containers inside its own runner, never another machine.
+- A job connects to nothing outside its runner, except to download what the build and the tests need (Go modules, the pinned tools, container images, the vulnerability database) and to send its results to GitHub and to the Scorecard service. No job opens an SSH connection to, or probes, a machine outside its runner.
+- Workflows of pull requests from outside the project run only after approval, so that no one else decides what the runners do.
+- No job offers a service, opens remote access to a runner or runs longer than its work needs; every job has a time limit.
+- Long jobs, such as the full acceptance test of ING-036, run only on request.
+
+## Decisions
+
+| Subject | Decision |
+|---|---|
+| Core requirements that also cover a Release 1 feature, such as CLI-002 and CLI-003 with aliases | They stay `partial` until Release 1. The Core tier is complete when every remaining entry of the list is `partial` and names the Release 1 feature it waits for |
+| The full acceptance test of ING-036, about 75 minutes for each of four combinations | It runs only on request; a release is such a request (ING-002). A short form of a few minutes runs in CI for changes to the ingress |
+| A published version at the end of the Core tier | None. The first published version follows the Release 1 tier |
+| Rented machines for the acceptance suite | None; see "Acceptance suite on the Tier 1 platforms" |
+| Dependencies | `go.yaml.in/yaml/v4` and `golang.org/x/term` are approved, each with its decision record (0002 and 0003) |
+| Way of working | Several streams run at the same time, each on its own branch with its own pull request |
 
 ## Progress and decisions
 
 **30 December 2026.** The plan was written. Nothing of it is implemented yet.
 
 **30 December 2026.** The twelve milestones exist on GitHub, with the issues of M1 and M2 and of task S1 (#3 to #17).
+
+**30 December 2026.** The decisions above were taken. The first streams started: the measurement of the traffic switch (#8), the grammar, the error codes and the environment variables of M1 (#3, #6, #7), the YAML library and file discovery of M2 (#9, #10), the threat model, and the decision records for the decisions of the design.
