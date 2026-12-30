@@ -1,0 +1,18 @@
+$ starshift config validate --config compose.yaml
+exit class: 3
+--- standard output ---
+--- standard error ---
+compose.yaml:1:1: error: version: the required key is missing (add "version: 1")
+compose.yaml:1:1: error: project: the required key is missing (add "project: <name>")
+compose.yaml:1:1: error: name: unknown key (the file looks like a Docker Compose file, which is no configuration of starshift; the documentation has a guide for the migration from Docker Compose)
+compose.yaml:1:1: error: servers: the required key is missing: the inventory holds no server
+compose.yaml:4:12: error: services.web.image: the reference of an external image needs a tag or a digest; no tag is implied
+compose.yaml:5:5: error: services.web.ports: unknown key (use publish)
+compose.yaml:6:1: error: networks: unknown key
+compose.yaml:8:1: error: volumes: unknown key
+8 errors, 0 warnings
+Error: the configuration file compose.yaml is not valid (config.invalid)
+  Cause:     the static validation of the environment default found 8 errors, 0 warnings
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      correct what the diagnostics name, then check the file again
+               starshift config validate

@@ -1,0 +1,11 @@
+$ starshift config validate --environment staging
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: the environment "staging" is not declared: the configuration declares no environment, so only default is accepted (usage.unknown_environment)
+  Cause:     a configuration without the key environments has the one environment default
+  Observed:  no environment was selected and nothing was changed
+  Next:      leave the option --environment out, or declare the environment under environments
+             see the help of the command
+               starshift config validate --help
+Usage: starshift config validate [--environment <name>] [--strict] [--allow-unset] [--config <file>] [--output text|json]

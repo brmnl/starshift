@@ -1,0 +1,66 @@
+$ starshift config validate --output json
+exit class: 3
+--- standard output ---
+{
+  "schema": "config-validate/v1",
+  "tool_version": "1.4.2",
+  "command": "config validate",
+  "project": null,
+  "environment": null,
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "invalid_configuration",
+  "exit_class": 3,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 3,
+      "code": "config.unsupported_version",
+      "message": "the format version of the configuration file starshift.yaml is not supported",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the static validation found a format version that this version of starshift does not read",
+      "observed": {
+        "summary": "only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed"
+      },
+      "next": [
+        {
+          "action": "use a version of starshift that reads the format version, as the diagnostic states",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "valid": false,
+  "file": "starshift.yaml",
+  "template": false,
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "config.unsupported_version",
+      "file": "starshift.yaml",
+      "line": 1,
+      "column": 10,
+      "path": "version",
+      "environment": null,
+      "message": "the file has the format version 2; the newest format version that starshift 1.4.2 supports is 1; a newer starshift is needed",
+      "hint": "install a newer version of starshift"
+    }
+  ]
+}
+--- standard error ---
+starshift.yaml:1:10: error: version: the file has the format version 2; the newest format version that starshift 1.4.2 supports is 1; a newer starshift is needed (install a newer version of starshift)
+1 error, 0 warnings
+Error: the format version of the configuration file starshift.yaml is not supported (config.unsupported_version)
+  Cause:     the static validation found a format version that this version of starshift does not read
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      use a version of starshift that reads the format version, as the diagnostic states

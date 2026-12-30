@@ -161,6 +161,7 @@ func TestValidator(t *testing.T) {
 		{name: "object_that_can_be_null", document: valid("sealed", `null`)},
 		{name: "member_without_a_rule", document: valid("scope", `{"server": "web-1"}, "anything": [1, {"a": null}]`)},
 		{name: "member_that_the_schema_does_not_declare", document: valid("scope", `{"server": null, "zone": "a"}, "later": 1`)},
+		{name: "members_of_a_value_without_a_rule_when_closed", document: valid("scope", `{"server": null}, "anything": {"a": {"b": [1, {"c": null}]}}`), closed: true},
 
 		{name: "not_json", document: `{"schema": `, want: []string{"not one valid JSON value"}},
 		{name: "two_documents", document: valid("", "") + "\n" + valid("", ""), want: []string{"not one valid JSON value"}},

@@ -17,6 +17,7 @@ func main() {
 	err := cli.Run(context.Background(), cli.Invocation{
 		Args:      os.Args[1:],
 		Getenv:    os.Getenv,
+		LookupEnv: os.LookupEnv,
 		Stdout:    os.Stdout,
 		Stderr:    os.Stderr,
 		Terminals: output.Detect(output.Files{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}),

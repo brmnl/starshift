@@ -1,0 +1,11 @@
+$ starshift config show
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: no environment is selected: the configuration declares production, which is never used without a selection (usage.environment_required)
+  Cause:     the environment production is used only when it is named on the command line
+  Observed:  no environment was selected and nothing was changed
+  Next:      run the command with --environment production
+             see the help of the command
+               starshift config show --help
+Usage: starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]

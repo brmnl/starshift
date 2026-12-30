@@ -14,6 +14,7 @@ type (
 	stamp string
 	state string
 	code  string
+	free  struct{}
 
 	common struct {
 		Kind    string `json:"kind"`
@@ -49,6 +50,7 @@ func namedTypes() map[reflect.Type]*Schema {
 		reflect.TypeFor[stamp](): DateTime(),
 		reflect.TypeFor[state](): Closed("on", "off"),
 		reflect.TypeFor[code]():  Open("codes"),
+		reflect.TypeFor[free]():  Any("A value of any form."),
 	}
 }
 
@@ -75,6 +77,8 @@ func TestGenerate(t *testing.T) {
 		{name: "timestamp", typ: reflect.TypeFor[stamp](), want: `{` + timestamp + `,"type":"string","format":"date-time"}`},
 		{name: "closed_enumeration", typ: reflect.TypeFor[state](), want: `{` + closed + `,"type":"string","enum":["on","off"]}`},
 		{name: "open_enumeration", typ: reflect.TypeFor[code](), want: `{` + open + `,"type":"string"}`},
+		{name: "value_of_any_form", typ: reflect.TypeFor[free](), want: `{"description":"A value of any form."}`},
+		{name: "list_of_values_of_any_form", typ: reflect.TypeFor[[]free](), want: `{"type":"array","items":{"description":"A value of any form."}}`},
 		{
 			name: "object",
 			typ:  reflect.TypeFor[sample](),
@@ -117,10 +121,11 @@ func TestGenerate_DoesNotChangeTheNamedTypes(t *testing.T) {
 	if _, err := Generate(reflect.TypeFor[sample](), named); err != nil {
 		t.Fatalf("Generate: got error %v, want none", err)
 	}
+	unchanged := namedTypes()
 	for typ, rule := range named {
 		t.Run(typ.Name(), func(t *testing.T) {
-			if len(rule.Types) != 1 || rule.Types[0] != "string" {
-				t.Errorf("types of the rule after Generate: got %v, want the one type string", rule.Types)
+			if want := unchanged[typ]; !reflect.DeepEqual(rule, want) {
+				t.Errorf("rule after Generate: got %+v, want it unchanged, %+v", rule, want)
 			}
 		})
 	}

@@ -1,0 +1,68 @@
+$ starshift config show
+exit class: 0
+--- standard output ---
+# Project: myapp
+# Environment: default
+# Configuration file: starshift.yaml
+version: 1
+project: myapp
+image: registry.example.com/myapp/web
+build:
+  args:
+    RUBY_VERSION: "1.10"
+    NPM_TOKEN: "[redacted]"
+servers:
+  web-1: "192.0.2.10"
+  web-2:
+    host: web2.example.com
+    port: 2222
+    groups:
+      - web
+secrets:
+  db_password:
+    command: "printf '%s' \"${TOKEN}\""
+  api_key:
+    environment: API_KEY_SOURCE
+services:
+  web:
+    servers:
+      - web-1
+    port: 8080
+    stop_timeout: 30s
+    mem_limit: 512MiB
+    enabled: true
+    command: bin/server --port 8080
+    environment:
+      LOG_LEVEL: info
+      REGION: ""
+      SHELL_TEXT: "echo $HOME"
+      DOLLARS: "a$b"
+      PRICE: "5$ per unit"
+      API_TOKEN: "[redacted]"
+      DATABASE_URL: "postgres://app:[redacted]@db.internal/app"
+      UPSTREAM_AUTH: "[redacted]"
+      DB_PASSWORD:
+        secret: db_password
+      MOTTO: "say \"hi\": now"
+      LINES: "a: b\nc: d"
+      CACHE: "on"
+  mailer:
+    servers:
+      - web-2
+    environment:
+      QUEUE: mail
+    enabled: false
+    command:
+      - bin/worker
+hooks:
+  pre-deploy:
+    - "echo ${HOME} $$"
+    - name: notify
+      run: scripts/notify.sh started
+      timeout: 1m
+aliases:
+  tail: "logs --services ${SVC}"
+--- standard error ---
+starshift.yaml:10:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)
+starshift.yaml:38:22: warning: services.web.environment.UPSTREAM_AUTH: the variable API_TOKEN has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)
+0 errors, 2 warnings

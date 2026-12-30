@@ -1,0 +1,81 @@
+$ starshift config validate --output json
+exit class: 3
+--- standard output ---
+{
+  "schema": "config-validate/v1",
+  "tool_version": "1.4.2",
+  "command": "config validate",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "invalid_configuration",
+  "exit_class": 3,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 3,
+      "code": "config.invalid",
+      "message": "the configuration file starshift.yaml is not valid",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the static validation of the environment default found 2 errors, 0 warnings",
+      "observed": {
+        "summary": "only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed"
+      },
+      "next": [
+        {
+          "action": "correct what the diagnostics name, then check the file again",
+          "command": "starshift config validate"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "valid": false,
+  "file": "starshift.yaml",
+  "template": false,
+  "environments": [
+    "default"
+  ],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "key.unknown",
+      "file": "starshift.yaml",
+      "line": 8,
+      "column": 5,
+      "path": "services.web.helth",
+      "environment": null,
+      "message": "unknown key",
+      "hint": "did you mean \"health\"?"
+    },
+    {
+      "severity": "error",
+      "code": "value.type",
+      "file": "starshift.yaml",
+      "line": 9,
+      "column": 19,
+      "path": "services.web.stop_timeout",
+      "environment": null,
+      "message": "the value is no duration: the number 30 has no unit; write 30s, for example; required is a duration from 1s to 1h, in whole seconds",
+      "hint": null
+    }
+  ]
+}
+--- standard error ---
+starshift.yaml:8:5: error: services.web.helth: unknown key (did you mean "health"?)
+starshift.yaml:9:19: error: services.web.stop_timeout: the value is no duration: the number 30 has no unit; write 30s, for example; required is a duration from 1s to 1h, in whole seconds
+2 errors, 0 warnings
+Error: the configuration file starshift.yaml is not valid (config.invalid)
+  Cause:     the static validation of the environment default found 2 errors, 0 warnings
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      correct what the diagnostics name, then check the file again
+               starshift config validate

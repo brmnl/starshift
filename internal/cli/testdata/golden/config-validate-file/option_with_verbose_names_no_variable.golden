@@ -1,0 +1,5 @@
+$ starshift config validate --verbose --config b.yaml
+exit class: 0
+--- standard output ---
+Configuration valid: b.yaml (project myapp; environments: default)
+--- standard error ---

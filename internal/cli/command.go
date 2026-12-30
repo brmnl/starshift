@@ -2,6 +2,7 @@ package cli
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -39,9 +40,21 @@ type classNote struct {
 	when  string
 }
 
+// parentPurposes returns the purpose of each command that has subcommands,
+// by its name. Such a command does nothing on its own: the command line
+// names one of its subcommands.
+func parentPurposes() map[string]string {
+	return map[string]string{
+		commandConfig: "Check and display the configuration",
+	}
+}
+
 // command defines one command: what the command line accepts for it, what
 // its help says and what it does.
 type command struct {
+	// name is the command as the command line names it: one word, or the
+	// word of a command that has subcommands followed by the word of the
+	// subcommand, such as "config validate".
 	name        string
 	group       int
 	purpose     string
@@ -53,14 +66,34 @@ type command struct {
 	// the ones that every command accepts. The table of globalsByCommand
 	// holds them.
 	globals []string
-	// arguments states whether the command takes arguments.
-	arguments bool
-	examples  []string
-	classes   []classNote
+	// globalDefaults states the default of a global option where the
+	// command has one of its own, by the name of the option. The help of
+	// the command shows it.
+	globalDefaults map[string]string
+	// maxArguments is the largest number of arguments that the command
+	// takes. A command with zero takes none.
+	maxArguments int
+	examples     []string
+	classes      []classNote
 	// documents declares the JSON documents that the command writes when
 	// it ran far enough to construct one.
 	documents []output.Declaration
 	run       func(a *app, cmd *cobra.Command) error
+}
+
+// words returns the words of the name of the command: the command and,
+// for a subcommand, the subcommand after it.
+func (c command) words() []string {
+	return strings.Fields(c.name)
+}
+
+// parent returns the command that the command is a subcommand of, or the
+// empty string for a command that is none.
+func (c command) parent() string {
+	if words := c.words(); len(words) > 1 {
+		return words[0]
+	}
+	return ""
 }
 
 // accepts reports whether the command accepts the global option.
@@ -73,9 +106,13 @@ func (c command) accepts(global option) bool {
 func (c command) acceptedGlobals() []option {
 	var accepted []option
 	for _, opt := range globalOptions() {
-		if c.accepts(opt) {
-			accepted = append(accepted, opt)
+		if !c.accepts(opt) {
+			continue
 		}
+		if def, ok := c.globalDefaults[opt.name]; ok {
+			opt.def = def
+		}
+		accepted = append(accepted, opt)
 	}
 	return accepted
 }
@@ -89,7 +126,7 @@ func (c command) allOptions() []option {
 // commands returns every command of starshift, each with the global
 // options that the table of globalsByCommand names for it.
 func commands() []command {
-	all := []command{versionCommand()}
+	all := []command{configValidateCommand(), configShowCommand(), versionCommand()}
 	accepted := globalsByCommand()
 	for i := range all {
 		all[i].globals = accepted[all[i].name]
@@ -97,13 +134,42 @@ func commands() []command {
 	return all
 }
 
-func findCommand(commands []command, name string) (command, bool) {
+// findWords returns the command that the words of a command line name: one
+// word for a command without subcommands, and the word of a command with
+// the word of its subcommand otherwise. A word is never split, so a word
+// that holds a space names no command.
+func findWords(commands []command, words []string) (command, bool) {
 	for _, cmd := range commands {
-		if cmd.name == name {
+		if slices.Equal(cmd.words(), words) {
 			return cmd, true
 		}
 	}
 	return command{}, false
+}
+
+// subcommands returns the subcommands of the command with the name parent,
+// in the order of the commands.
+func subcommands(commands []command, parent string) []command {
+	var found []command
+	for _, cmd := range commands {
+		if parent != "" && cmd.parent() == parent {
+			found = append(found, cmd)
+		}
+	}
+	return found
+}
+
+// firstWords returns the words that can start a command line: the name of
+// each command without subcommands and of each command that has them, each
+// once, in the order of the commands.
+func firstWords(commands []command) []string {
+	var words []string
+	for _, cmd := range commands {
+		if first := cmd.words()[0]; !slices.Contains(words, first) {
+			words = append(words, first)
+		}
+	}
+	return words
 }
 
 // flagSet is the part of a flag set of cobra that the options are
@@ -144,9 +210,26 @@ func (a *app) newRoot(commands []command) *cobra.Command {
 	root.SetOut(a.inv.Stdout)
 	root.SetErr(a.inv.Stderr)
 	register(root.PersistentFlags(), globalOptions())
+	parents := map[string]*cobra.Command{}
 	for _, cmd := range commands {
+		words := cmd.words()
+		parent := root
+		if name := cmd.parent(); name != "" {
+			parent = parents[name]
+			if parent == nil {
+				parent = &cobra.Command{
+					Use:  name,
+					Args: cobra.ArbitraryArgs,
+					RunE: func(*cobra.Command, []string) error {
+						return noSubcommand(name, commands)
+					},
+				}
+				parents[name] = parent
+				root.AddCommand(parent)
+			}
+		}
 		sub := &cobra.Command{
-			Use:   cmd.name,
+			Use:   words[len(words)-1],
 			Short: cmd.purpose,
 			Args:  cobra.ArbitraryArgs,
 			RunE: func(c *cobra.Command, _ []string) error {
@@ -154,7 +237,7 @@ func (a *app) newRoot(commands []command) *cobra.Command {
 			},
 		}
 		register(sub.Flags(), cmd.options)
-		root.AddCommand(sub)
+		parent.AddCommand(sub)
 	}
 	return root
 }

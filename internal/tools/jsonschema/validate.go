@@ -248,7 +248,9 @@ func (v *Validator) Validate(document []byte) []string {
 // ValidateClosed checks as Validate does and reports in addition every
 // member that the schema does not declare. A schema allows such members
 // for readers of a later minor version; a document that the program writes
-// today holds none.
+// today holds none. An object whose schema has no keyword properties is
+// the exception: the schema states nothing about its members, so none of
+// them is reported.
 func (v *Validator) ValidateClosed(document []byte) []string {
 	return v.validate(document, true)
 }
@@ -292,7 +294,7 @@ func (r *rule) check(value any, path string, closed bool, problems *[]string) {
 			switch {
 			case declared:
 				member.check(v[name], path+"."+name, closed, problems)
-			case closed || !r.additional:
+			case closed && r.properties != nil || !r.additional:
 				report("got the member %q, which the schema does not declare", name)
 			}
 		}

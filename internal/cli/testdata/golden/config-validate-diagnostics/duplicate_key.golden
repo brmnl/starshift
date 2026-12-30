@@ -1,0 +1,11 @@
+$ starshift config validate
+exit class: 3
+--- standard output ---
+--- standard error ---
+starshift.yaml:9:1: error: project: duplicate key: "project" is defined on line 2 and again on line 9
+1 error, 0 warnings
+Error: the configuration file starshift.yaml is not valid (config.invalid)
+  Cause:     the static validation of the environment default found 1 error, 0 warnings
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      correct what the diagnostics name, then check the file again
+               starshift config validate

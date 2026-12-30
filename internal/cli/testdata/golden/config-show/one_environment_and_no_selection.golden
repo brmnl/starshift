@@ -1,0 +1,9 @@
+$ starshift config show services.web.environment
+exit class: 0
+--- standard output ---
+# Project: myapp
+# Environment: staging
+# Configuration file: starshift.yaml
+# Key path: services.web.environment
+LOG_LEVEL: debug
+--- standard error ---

@@ -1,0 +1,14 @@
+$ starshift config show --environment production
+exit class: 0
+--- standard output ---
+# Project: myapp
+# Environment: production
+# Configuration file: starshift.yaml
+version: 1
+project: myapp
+servers:
+  web-1:
+    host: "192.0.2.10"
+services:
+  web: {}
+--- standard error ---

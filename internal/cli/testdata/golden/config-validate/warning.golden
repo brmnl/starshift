@@ -1,0 +1,7 @@
+$ starshift config validate
+exit class: 0
+--- standard output ---
+Configuration valid: starshift.yaml (project myapp; environments: default)
+--- standard error ---
+starshift.yaml:9:17: warning: services.web.environment.DATABASE: the variable DB_PASSWORD has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)
+0 errors, 1 warning

@@ -1,0 +1,9 @@
+$ starshift config show project --config deploy/app.yaml
+exit class: 0
+--- standard output ---
+# Project: myapp
+# Environment: default
+# Configuration file: deploy/app.yaml
+# Key path: project
+myapp
+--- standard error ---

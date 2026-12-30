@@ -5,7 +5,9 @@
 // Generate derives the schema of a document from its Go type, and a
 // Validator checks a document against a schema file. Both know only the
 // keywords that these schemas need: type, enum, format, properties,
-// required, additionalProperties and items, with title and description.
+// required, additionalProperties and items, with title and description. A
+// schema without the keyword properties states nothing about the members
+// of an object.
 package jsonschema
 
 import (
@@ -108,6 +110,13 @@ func DateTime() *Schema {
 		Types:       []string{typeString},
 		Format:      formatDateTime,
 	}
+}
+
+// Any returns the schema of a value whose form the schema does not state:
+// a value of any type, and for an object any members. The description
+// states what the value is.
+func Any(description string) *Schema {
+	return &Schema{Description: description}
 }
 
 // Property returns the schema of the member with the name. It reports

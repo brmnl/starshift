@@ -1,0 +1,54 @@
+$ starshift config validate --environment qa --output json
+exit class: 2
+--- standard output ---
+{
+  "schema": "error/v1",
+  "tool_version": "1.4.2",
+  "command": "config validate",
+  "project": null,
+  "environment": null,
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "usage_error",
+  "exit_class": 2,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 2,
+      "code": "usage.unknown_environment",
+      "message": "the environment \"qa\" is not declared: the configuration declares staging and production",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "only a declared environment can be selected",
+      "observed": {
+        "summary": "no environment was selected and nothing was changed"
+      },
+      "next": [
+        {
+          "action": "select an environment with --environment \u003cname\u003e",
+          "command": null
+        },
+        {
+          "action": "see the help of the command",
+          "command": "starshift config validate --help"
+        }
+      ]
+    }
+  ],
+  "log_file": null
+}
+--- standard error ---
+Error: the environment "qa" is not declared: the configuration declares staging and production (usage.unknown_environment)
+  Cause:     only a declared environment can be selected
+  Observed:  no environment was selected and nothing was changed
+  Next:      select an environment with --environment <name>
+             see the help of the command
+               starshift config validate --help
+Usage: starshift config validate [--environment <name>] [--strict] [--allow-unset] [--config <file>] [--output text|json]

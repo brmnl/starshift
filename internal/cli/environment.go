@@ -7,8 +7,13 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 )
 
-// environmentOutput is the variable that holds the default of --output.
-const environmentOutput = "STARSHIFT_OUTPUT"
+// The variables that hold the default of a global option.
+const (
+	// environmentConfig holds the default of --config.
+	environmentConfig = "STARSHIFT_CONFIG"
+	// environmentOutput holds the default of --output.
+	environmentOutput = "STARSHIFT_OUTPUT"
+)
 
 // maxVersionLength is the largest number of characters of a version.
 const maxVersionLength = 128
@@ -39,7 +44,7 @@ func variables() []variable {
 	return []variable{
 		// Any text can name a file. Whether the file exists is found when
 		// the configuration is loaded.
-		{name: "STARSHIFT_CONFIG", value: "a file path", option: optionConfig},
+		{name: environmentConfig, value: "a file path", option: optionConfig},
 		{name: environmentOutput, value: "text or json", option: optionOutput, check: checkOutput},
 		{name: "STARSHIFT_LOG_FILES", value: "on or off", check: oneOf("on", "off")},
 		{name: "STARSHIFT_LOG_DIR", value: "an absolute directory path", check: checkAbsolutePath},

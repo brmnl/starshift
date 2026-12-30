@@ -1,0 +1,8 @@
+$ starshift config validate --config 
+exit class: 3
+--- standard output ---
+--- standard error ---
+Error: the path of the configuration file, given with --config, is empty (config.invalid)
+  Cause:     an empty path names no file
+  Observed:  no configuration was loaded and nothing was changed
+  Next:      give --config the path of the configuration file, or leave the option out

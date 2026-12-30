@@ -1,0 +1,49 @@
+$ starshift config show services.web.port --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "config-show/v1",
+  "tool_version": "1.4.2",
+  "command": "config show",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [
+    {
+      "code": "build.argument_name",
+      "message": "starshift.yaml:10:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      }
+    },
+    {
+      "code": "variable.sensitive",
+      "message": "starshift.yaml:38:22: warning: services.web.environment.UPSTREAM_AUTH: the variable API_TOKEN has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      }
+    }
+  ],
+  "errors": [],
+  "log_file": null,
+  "file": "starshift.yaml",
+  "template": false,
+  "config": 8080
+}
+--- standard error ---
+starshift.yaml:10:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)
+starshift.yaml:38:22: warning: services.web.environment.UPSTREAM_AUTH: the variable API_TOKEN has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)
+0 errors, 2 warnings

@@ -1,0 +1,11 @@
+$ starshift config show --environment production
+exit class: 3
+--- standard output ---
+--- standard error ---
+starshift.yaml:35:23: error: environments.production.services.web.environment.PUBLIC_URL: the variable PROD_DOMAIN is not set (set PROD_DOMAIN, or give the reference a default: ${PROD_DOMAIN:-text})
+1 error, 0 warnings
+Error: the configuration file starshift.yaml is not valid (config.invalid)
+  Cause:     the static validation of the environment production found 1 error, 0 warnings
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      correct what the diagnostics name, then check the file again
+               starshift config validate

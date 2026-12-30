@@ -1,0 +1,47 @@
+$ starshift config validate --output json
+exit class: 3
+--- standard output ---
+{
+  "schema": "error/v1",
+  "tool_version": "1.4.2",
+  "command": "config validate",
+  "project": null,
+  "environment": null,
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "invalid_configuration",
+  "exit_class": 3,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 3,
+      "code": "config.invalid",
+      "message": "no configuration file was found in <dir>/app",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the directory holds none of starshift.yaml, starshift.yml, starshift.yaml.tmpl and starshift.yml.tmpl; parent directories are not searched",
+      "observed": {
+        "summary": "a parent directory holds <dir>/starshift.yaml, which was not used; no configuration was loaded and nothing was changed"
+      },
+      "next": [
+        {
+          "action": "run the command in the project root, or name the file with --config or STARSHIFT_CONFIG",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null
+}
+--- standard error ---
+Error: no configuration file was found in <dir>/app (config.invalid)
+  Cause:     the directory holds none of starshift.yaml, starshift.yml, starshift.yaml.tmpl and starshift.yml.tmpl; parent directories are not searched
+  Observed:  a parent directory holds <dir>/starshift.yaml, which was not used; no configuration was loaded and nothing was changed
+  Next:      run the command in the project root, or name the file with --config or STARSHIFT_CONFIG

@@ -1,0 +1,7 @@
+$ starshift config validate --allow-unset
+exit class: 0
+--- standard output ---
+Configuration valid: starshift.yaml (project myapp; environments: staging, production)
+--- standard error ---
+starshift.yaml:15:23: warning: environments.production.services.web.environment.PUBLIC_URL: the variable PROD_DOMAIN is not set (set PROD_DOMAIN, or give the reference a default: ${PROD_DOMAIN:-text})
+0 errors, 1 warning

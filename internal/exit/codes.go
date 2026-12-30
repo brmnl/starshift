@@ -11,6 +11,7 @@ type Code string
 // value. A package that reports a new condition adds its code here.
 const (
 	ConfigInvalid                   Code = "config.invalid"
+	ConfigUnsupportedVersion        Code = "config.unsupported_version"
 	InternalUnexpected              Code = "internal.unexpected"
 	LockChangeInProgress            Code = "lock.change_in_progress"
 	LockFrozen                      Code = "lock.frozen"
@@ -39,10 +40,12 @@ const (
 	TrustFile                       Code = "trust.file"
 	TrustLock                       Code = "trust.lock"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
+	UsageEnvironmentRequired        Code = "usage.environment_required"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
 	UsageOptionNotApplicable        Code = "usage.option_not_applicable"
 	UsageUnknownCommand             Code = "usage.unknown_command"
+	UsageUnknownEnvironment         Code = "usage.unknown_environment"
 	UsageUnknownOption              Code = "usage.unknown_option"
 )
 
@@ -67,8 +70,14 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    ConfigInvalid,
 			Classes: []Class{InvalidConfiguration},
-			Meaning: "The configuration is not valid",
+			Meaning: "The configuration file cannot be found, is ambiguous or cannot be read, or the configuration is not valid",
 			Next:    "Correct the configuration and check it with `starshift config validate`",
+		},
+		{
+			Code:    ConfigUnsupportedVersion,
+			Classes: []Class{InvalidConfiguration},
+			Meaning: "The format version of the configuration is newer than the versions that this version of `starshift` reads",
+			Next:    "Use a version of `starshift` that reads the format version",
 		},
 		{
 			Code:    InternalUnexpected,
@@ -239,6 +248,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Give one of the options, or give the option once",
 		},
 		{
+			Code:    UsageEnvironmentRequired,
+			Classes: []Class{Usage},
+			Meaning: "No environment is selected, and the configuration declares more than one environment or the environment `production`",
+			Next:    "Select an environment with `--environment`; the message lists the declared ones",
+		},
+		{
 			Code:    UsageInvalidEnvironmentVariable,
 			Classes: []Class{Usage},
 			Meaning: "A recognised environment variable has a value that is not valid",
@@ -247,7 +262,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    UsageInvalidValue,
 			Classes: []Class{Usage},
-			Meaning: "The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take",
+			Meaning: "The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take or that names nothing, such as a key path that does not exist",
 			Next:    "Correct the value as the help of the command states",
 		},
 		{
@@ -259,8 +274,14 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    UsageUnknownCommand,
 			Classes: []Class{Usage},
-			Meaning: "The command line names no command, or its first word is not a command",
-			Next:    "Choose a command from the overview of `starshift --help`",
+			Meaning: "The command line names no command, its first word is not a command, or a command that has subcommands is followed by none of them",
+			Next:    "Choose a command from the overview of `starshift --help`, or a subcommand from the help of its command",
+		},
+		{
+			Code:    UsageUnknownEnvironment,
+			Classes: []Class{Usage},
+			Meaning: "The environment that `--environment` names is not declared in the configuration",
+			Next:    "Name a declared environment; the message lists them",
 		},
 		{
 			Code:    UsageUnknownOption,
