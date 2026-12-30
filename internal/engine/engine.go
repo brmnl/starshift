@@ -1,0 +1,236 @@
+// Package engine is the one interface of starshift to Docker Engine. No
+// other package talks to the engine: every request that a procedure of
+// docs/design/design.md sends is a method of Engine.
+//
+// A method means what the request of the Engine API with the same name
+// means, so that an implementation over the API maps each method to one
+// request. Facts about the behaviour of the engine are cited as F-nnn from
+// docs/design/assumptions.md.
+//
+// # Rules for every method
+//
+// A method takes the context of the request first. Every request has a
+// deadline (design, section 2, item 7), which the context carries.
+//
+// A method names a container by its identifier, never by its name
+// (design, rule R1). A network is named by its identifier as well. A
+// volume is named by its name, which is its only identifier (F-669), and
+// an image by a reference.
+//
+// A method returns one of the error types of this package, so that a
+// caller tells the cases apart with errors.As: NotFoundError,
+// NoSuchImageError, ConflictError, ResponseError and NoAnswerError. After a
+// NoAnswerError the request may or may not have been carried out, and for
+// some requests it may still be carried out later (design, section 2, item
+// 7).
+package engine
+
+import (
+	"context"
+	"io"
+)
+
+// Engine is the Docker Engine of one server.
+type Engine interface {
+	// Info returns the identifier and the version of the engine (GET
+	// /info, F-112). The identifier is compared with VERSION before the
+	// first changing request (design, section 2, item 5).
+	Info(ctx context.Context) (Info, error)
+
+	// ContainerList returns the containers in every state that carry all
+	// the given labels with the given values (GET /containers/json). Without
+	// labels it returns every container of the server. It is the
+	// observation of design, section 4.1: containers are found by their
+	// labels, which are fixed for the life of a container (F-113).
+	ContainerList(ctx context.Context, labels map[string]string) ([]ContainerSummary, error)
+
+	// ContainerInspect returns one container (GET /containers/{id}/json).
+	// The state, the exit status and the start time stay readable on a
+	// container that has exited until it is removed (F-121).
+	ContainerInspect(ctx context.Context, id string) (Container, error)
+
+	// ContainerCreate creates a container and returns its identifier (POST
+	// /containers/create; design, rule R3, step 2). The container gets all
+	// its networks and their aliases at creation (F-175, F-186). A name in
+	// use is a ConflictError with the reason ConflictNameInUse (409,
+	// F-116). An image that the server does not hold is a NoSuchImageError
+	// (404, F-547): the request pulls nothing. Nothing starts the
+	// container but ContainerStart (F-085). After a NoAnswerError the
+	// container may exist (F-514).
+	ContainerCreate(ctx context.Context, spec ContainerSpec) (string, error)
+
+	// ContainerStart starts a container that ContainerCreate returned (POST
+	// /containers/{id}/start; design, rule R3, step 4). Host ports are
+	// bound during the start (F-552); when a port is in use the request
+	// fails and the container stays in the state created (F-558). A
+	// container that was removed is a NotFoundError (F-534). After a
+	// NoAnswerError the container may run (F-513).
+	ContainerStart(ctx context.Context, id string) error
+
+	// ContainerKill sends a signal to a container (POST
+	// /containers/{id}/kill; design, rule R4, step 3). The signal is
+	// written with its prefix, for example SIGTERM. The stop signal of the
+	// container, SIGKILL, and any signal for a container without a stop
+	// signal cancel the restart manager (F-522, F-523), also in the state
+	// restarting, where no signal is sent (F-671). A container that does
+	// not run is a ConflictError with the reason ConflictNotRunning (409,
+	// F-672), a container that does not exist a NotFoundError (F-672). The
+	// request runs to completion when its client is gone (F-511).
+	ContainerKill(ctx context.Context, id, signal string) error
+
+	// ContainerUpdate sets the restart policy of a container (POST
+	// /containers/{id}/update; design, rule R4, step 2). The policy applies
+	// to a stopped container too (F-086) and to the live restart manager
+	// (F-536). An empty policy changes nothing: restarts are switched off
+	// with RestartNo (F-087). The request runs to completion when its
+	// client is gone (F-519).
+	ContainerUpdate(ctx context.Context, id string, policy RestartPolicy) error
+
+	// ContainerWait waits until a container does not run and returns its
+	// exit status (POST /containers/{id}/wait; design, rule R4, step 4).
+	// It returns at once for a container that does not run, also for one
+	// that was never started (F-530). The caller bounds the wait with the
+	// deadline of ctx; when it passes, the error is a NoAnswerError that
+	// wraps the cause, only the observation has ended and the container is
+	// not affected (F-512).
+	ContainerWait(ctx context.Context, id string) (int, error)
+
+	// ContainerRemove removes a container (DELETE /containers/{id};
+	// design, rule R2, step 3). With Force one request kills and removes a
+	// container that runs, and the answer means that the container is gone
+	// (F-658): every process in it has ended, also one started by exec
+	// (F-665), and a start that arrives later fails (F-534). With Volumes
+	// the anonymous volumes of the container are removed and no other
+	// volume (F-654). A container that does not exist is a NotFoundError
+	// (404, F-656), which a caller counts as removed. A removal that
+	// another request already performs is a ConflictError with the reason
+	// ConflictRemovalInProgress (409, F-657), which a caller repeats.
+	// Without Force a container that runs is a ConflictError with the
+	// reason ConflictRunning (409, F-656). The request runs to completion
+	// when its client is gone (F-515).
+	ContainerRemove(ctx context.Context, id string, options RemoveOptions) error
+
+	// ContainerLogs returns the last tail lines of the log of a container,
+	// as the engine wrote them and with its timestamps (GET
+	// /containers/{id}/logs; design, rule R2, step 2). It works for a
+	// container that has stopped with the logging drivers json-file and
+	// local (F-673). A driver that cannot be read is a ResponseError with
+	// the status 501 (F-674), a container that is being removed a
+	// ConflictError (409, F-675).
+	ContainerLogs(ctx context.Context, id string, tail int) ([]byte, error)
+
+	// ContainerStatPath describes a path in the file system of a container
+	// (HEAD /containers/{id}/archive; design, rule R3, step 3). A symbolic
+	// link is reported as the link itself, with its resolved target
+	// (F-076, F-077).
+	ContainerStatPath(ctx context.Context, id, path string) (PathStat, error)
+
+	// ContainerUpload extracts a tar archive into the directory path of a
+	// container (PUT /containers/{id}/archive; design, rule R3, step 3;
+	// docs/design/ingress.md, section 6). It works before the first start
+	// (F-069) and on a container that runs or has stopped (F-070). The
+	// archive may be compressed (F-080).
+	ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error
+
+	// ExecCreate prepares a process in a container that runs and returns
+	// the identifier of the exec (POST /containers/{id}/exec). A container
+	// that does not exist is a NotFoundError, one that does not run a
+	// ConflictError with the reason ConflictNotRunning (F-659).
+	ExecCreate(ctx context.Context, container string, spec ExecSpec) (string, error)
+
+	// ExecStart starts the process of an exec, sends it the standard input
+	// of streams and copies its output there until its streams close (POST
+	// /exec/{id}/start, F-660). It returns no exit status: that is read
+	// with ExecInspect after the stream ended (F-662). An exec that is not
+	// known, or whose container was removed, is a NotFoundError; a
+	// container that does not run and an exec that was started before are
+	// a ConflictError (F-664). The process is not ended when its client is
+	// gone (F-516): after a NoAnswerError it may run, and run on.
+	ExecStart(ctx context.Context, id string, streams Streams) error
+
+	// ExecInspect returns the state of an exec (GET /exec/{id}/json,
+	// F-662). The record of an exec is kept for a few minutes after its
+	// process ended and only while its container exists (F-663); after
+	// that, and after a forced removal of the container (F-665), the
+	// answer is a NotFoundError and the outcome of the process is unknown.
+	ExecInspect(ctx context.Context, id string) (Exec, error)
+
+	// NetworkCreate creates a network and returns its identifier (POST
+	// /networks/create; design, section 7.1, phase prepare). A name in use
+	// is a ConflictError with the reason ConflictNameInUse (409, F-677).
+	NetworkCreate(ctx context.Context, spec NetworkSpec) (string, error)
+
+	// NetworkList returns the networks that carry all the given labels
+	// with the given values, or every network without labels (GET
+	// /networks). The ingress networks of a server are found this way
+	// (docs/design/ingress.md, section 7.1).
+	NetworkList(ctx context.Context, labels map[string]string) ([]Network, error)
+
+	// NetworkConnect attaches a container to a network (POST
+	// /networks/{id}/connect; docs/design/ingress.md, section 7.5). It
+	// gives no gateway priority, so the other endpoints of the container
+	// stay as they are (F-681). A container that runs and is attached
+	// already is a ResponseError with the status 403 (F-679). The outcome
+	// after a NoAnswerError is not known (F-518): the caller inspects the
+	// container in every case.
+	NetworkConnect(ctx context.Context, network, container string) error
+
+	// NetworkDisconnect detaches a container from a network (POST
+	// /networks/{id}/disconnect; docs/design/ingress.md, section 7.5). A
+	// container that is not attached is a ResponseError with the status
+	// 500, a network or container that does not exist a NotFoundError
+	// (F-680). The request runs to completion when its client is gone
+	// (F-519).
+	NetworkDisconnect(ctx context.Context, network, container string) error
+
+	// NetworkRemove removes a network (DELETE /networks/{id}). A network
+	// with attached endpoints is a ResponseError with the status 403, a
+	// network that does not exist a NotFoundError (F-678).
+	NetworkRemove(ctx context.Context, id string) error
+
+	// VolumeCreate creates a volume (POST /volumes/create; design, section
+	// 5.4, step 2). Under the name of an existing volume it returns that
+	// volume with its own labels and without an error (F-667), so a caller
+	// checks the labels of the answer.
+	VolumeCreate(ctx context.Context, spec VolumeSpec) (Volume, error)
+
+	// VolumeInspect returns one volume (GET /volumes/{name}; design,
+	// section 5.4, step 2).
+	VolumeInspect(ctx context.Context, name string) (Volume, error)
+
+	// VolumeList returns the volumes that carry all the given labels with
+	// the given values, or every volume without labels (GET /volumes).
+	VolumeList(ctx context.Context, labels map[string]string) ([]Volume, error)
+
+	// VolumeRemove deletes a volume by its name (DELETE /volumes/{name};
+	// design, section 9.4). No other procedure sends this request (design,
+	// invariant 8). A volume that a container references, in whatever
+	// state, is refused with a ConflictError of the reason ConflictInUse
+	// (F-539).
+	VolumeRemove(ctx context.Context, name string) error
+
+	// ImagePull pulls an image by a reference that names a digest (POST
+	// /images/create; design, rule R3, step 2, and section 7.1, phase
+	// preflight). The pull is cancelled when its client is gone (F-517),
+	// so a pull without an answer is repeated.
+	ImagePull(ctx context.Context, reference string) error
+
+	// ImageInspect returns an image that the server holds (GET
+	// /images/{name}/json; design, section 5.4, step 2).
+	ImageInspect(ctx context.Context, reference string) (Image, error)
+
+	// ImageRemove deletes an image by a reference, without force (DELETE
+	// /images/{name}; design, section 7.2, rule 5). While other references
+	// to the image exist, only the reference is removed (F-541). The last
+	// reference of an image that a container uses is refused with a
+	// ConflictError of the reason ConflictInUse (409, F-542).
+	ImageRemove(ctx context.Context, reference string) error
+}
+
+// RemoveOptions are the options of a container removal.
+type RemoveOptions struct {
+	// Force kills a container that runs before it removes it.
+	Force bool
+	// Volumes removes the anonymous volumes of the container.
+	Volumes bool
+}
