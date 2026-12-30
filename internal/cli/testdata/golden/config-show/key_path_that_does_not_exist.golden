@@ -1,0 +1,12 @@
+$ starshift config show services.wbe
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: "services.wbe" is not a key path of the effective configuration (usage.invalid_value)
+  Cause:     the effective configuration of the environment default holds no value at that key path; a key path is written like services.web.command[0]
+  Observed:  the configuration was loaded and nothing was printed; no server was contacted and nothing was changed
+  Next:      print the whole effective configuration to see its key paths
+               starshift config show
+             see the help of the command
+               starshift config show --help
+Usage: starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]

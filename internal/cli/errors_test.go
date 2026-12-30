@@ -108,6 +108,32 @@ func failures() []failure {
 			name: "environment_that_is_not_declared", args: []string{"config", "validate", "--environment", "qa"},
 			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "usage.unknown_environment",
 		},
+		{name: "more_arguments_than_a_subcommand_takes", args: []string{"config", "show", "servers", "services"}, wantCode: "usage.invalid_value"},
+		{name: "no_configuration_file_to_show", args: []string{"config", "show"}, files: map[string]string{}, wantCode: "config.invalid"},
+		{
+			name: "configuration_to_show_that_is_not_valid", args: []string{"config", "show"},
+			files: map[string]string{"starshift.yaml": brokenConfiguration}, diagnostics: true, wantCode: "config.invalid",
+		},
+		{
+			name: "environment_to_show_with_a_variable_that_is_not_set", args: []string{"config", "show", "--environment", "production"},
+			files: map[string]string{"starshift.yaml": productionVariable}, diagnostics: true, wantCode: "config.invalid",
+		},
+		{
+			name: "format_version_to_show_that_is_not_supported", args: []string{"config", "show"},
+			files: map[string]string{"starshift.yaml": "version: 2\nproject: myapp\n"}, diagnostics: true, wantCode: "config.unsupported_version",
+		},
+		{
+			name: "no_environment_selected", args: []string{"config", "show"},
+			files: map[string]string{"starshift.yaml": productionVariable}, wantCode: "usage.environment_required",
+		},
+		{
+			name: "environment_to_show_that_is_not_declared", args: []string{"config", "show", "--environment", "qa"},
+			files: map[string]string{"starshift.yaml": productionVariable}, wantCode: "usage.unknown_environment",
+		},
+		{
+			name: "key_path_that_does_not_exist", args: []string{"config", "show", "services.wbe"},
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "usage.invalid_value",
+		},
 	}
 }
 

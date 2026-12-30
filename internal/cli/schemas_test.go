@@ -61,6 +61,7 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		reflect.TypeFor[output.WarningCode](): jsonschema.Open("warning codes"),
 		reflect.TypeFor[diagnosticSeverity](): jsonschema.Closed(severities...),
 		reflect.TypeFor[diagnosticCode]():     jsonschema.Open("codes of the diagnostics of the configuration"),
+		reflect.TypeFor[shownJSON]():          jsonschema.Any("The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."),
 	}
 }
 
@@ -199,6 +200,7 @@ func TestDocuments_Declaration(t *testing.T) {
 	// The kinds that the commands write, as the documents of the commands
 	// name them.
 	wantByCommand := map[string][]output.Schema{
+		commandConfigShow:     {"config-show/v1"},
 		commandConfigValidate: {"config-validate/v1"},
 		commandVersion:        {"version/v1"},
 	}
@@ -400,10 +402,9 @@ func specificationTable(t *testing.T, requirement, heading string) [][]string {
 	return tableOf(t, specification, requirement, heading)
 }
 
-// tableOf returns the rows of one table of a requirement of a document of
-// the specification, each as its cells: the table whose first heading is
-// the given one.
-func tableOf(t *testing.T, specification, requirement, heading string) [][]string {
+// requirementOf returns the text of one requirement of a document of the
+// specification, from its heading to the next one.
+func requirementOf(t *testing.T, specification, requirement string) string {
 	t.Helper()
 	content, err := fs.ReadFile(os.DirFS(filepath.Dir(specification)), filepath.Base(specification))
 	if err != nil {
@@ -414,6 +415,27 @@ func tableOf(t *testing.T, specification, requirement, heading string) [][]strin
 		t.Fatalf("requirement %s in %s: got none, want it", requirement, specification)
 	}
 	text, _, _ := strings.Cut(rest, "\n### ")
+	return text
+}
+
+// sentenceOf returns the sentence of a requirement that starts with the
+// given words, up to its full stop.
+func sentenceOf(t *testing.T, specification, requirement, start string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(requirementOf(t, specification, requirement), start)
+	if !found {
+		t.Fatalf("sentence %q of %s: got none, want it", start, requirement)
+	}
+	sentence, _, _ := strings.Cut(rest, ".\n")
+	return sentence
+}
+
+// tableOf returns the rows of one table of a requirement of a document of
+// the specification, each as its cells: the table whose first heading is
+// the given one.
+func tableOf(t *testing.T, specification, requirement, heading string) [][]string {
+	t.Helper()
+	text := requirementOf(t, specification, requirement)
 	var rows [][]string
 	inTable := false
 	lines := strings.Split(text, "\n")
@@ -514,6 +536,17 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	wantDiagnostic := codeNames(ofDiagnostic)
 	if kind := codeNames(ofDocument)[0]; kind+"/v1" != string(schemaConfigValidate) || len(wantDiagnostic) == 0 {
 		t.Fatalf("row of CFG-041: got the kind %q and the members %q of a diagnostic, want the kind of %s and its members", kind, wantDiagnostic, schemaConfigValidate)
+	}
+	// The members of the document of config show, as the sentence of
+	// CFG-043 about JSON output lists them.
+	shown := sentenceOf(t, configurationSpecification, "CFG-043", "With JSON output the result document contains ")
+	for _, name := range codeNames(shown) {
+		if !slices.Contains(commonNames, name) {
+			further[schemaConfigShow] = append(further[schemaConfigShow], name)
+		}
+	}
+	if len(further[schemaConfigShow]) == 0 {
+		t.Fatalf("sentence of CFG-043: got %q, want the members of the document", shown)
 	}
 	t.Run("diagnostic_of_config-validate", func(t *testing.T) {
 		members := propertiesOf(t, schemaOf(t, schemaConfigValidate))

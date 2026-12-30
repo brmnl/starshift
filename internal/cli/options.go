@@ -133,6 +133,7 @@ func globalOptions() []option {
 func globalsByCommand() map[string][]string {
 	return map[string][]string{
 		commandConfigValidate: {optionConfig, optionEnvironment, optionOutput},
+		commandConfigShow:     {optionConfig, optionEnvironment, optionOutput},
 		commandVersion:        {optionOutput},
 	}
 }

@@ -1,0 +1,301 @@
+package config
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/brmnl/starshift/internal/size"
+)
+
+// Redacted stands for a value that output does not show.
+const Redacted = "[redacted]"
+
+// ScalarType is the type of a scalar as output writes it. The definition
+// of the key gives it, never the way the value is written in the file.
+type ScalarType int
+
+// The types of scalars in output. A duration and a size are written as
+// strings, such as "30s" and "512MiB".
+const (
+	TypeString ScalarType = iota + 1
+	TypeBoolean
+	TypeInteger
+	TypeDecimal
+)
+
+// Shown is a value of an effective configuration as output shows it: with
+// the type of its key, and without what the rules of redaction keep out of
+// output. It holds no place in the file.
+type Shown struct {
+	Kind Kind
+	// Type is the type of a scalar.
+	Type ScalarType
+	// Text is the text of a scalar: true or false for a boolean, the
+	// digits of a number as they are written, and the content of a string.
+	// A size is written in the largest unit that gives a whole number.
+	Text string
+	// Entries holds the entries of a map in the order of the effective
+	// configuration.
+	Entries []ShownEntry
+	// Items holds the items of a list.
+	Items []Shown
+}
+
+// ShownEntry is one entry of a map of a Shown value.
+type ShownEntry struct {
+	Key   string
+	Value Shown
+}
+
+// Display returns the effective configuration as the command config show
+// shows it. Every scalar has the type that the definition of its key
+// states, and the rules of redaction are applied:
+//
+//   - A scalar under a name that the user chose and that is sensitive,
+//     such as a variable name in an environment map, is Redacted. A key
+//     that the configuration format defines is never sensitive.
+//   - A scalar that holds the value of a variable with a sensitive name is
+//     Redacted.
+//   - The password in the user information part of a URL is replaced by
+//     Redacted.
+//
+// A secret is shown as it is declared and referred to, by its name and the
+// kind of its source: nothing resolves it. The rules concern display only,
+// and no option turns them off.
+//
+// e is an effective configuration of c. Display changes neither, and it
+// has no side effects.
+func (c *Config) Display(e *Effective) Shown {
+	index := c.index
+	if index == nil {
+		index = newSchema()
+	}
+	return show(top(e.Document), index.top, false)
+}
+
+// show returns a value as output shows it. f is the form of the key that
+// holds the value, or nil where the index states none, and named is true
+// for the value of a key that is a name chosen by the user.
+func show(v value, f *form, named bool) Shown {
+	if f != nil && f.narrow != nil {
+		if narrowed := f.narrow(v.effectivePath()); narrowed != nil {
+			f = narrowed
+		}
+	}
+	switch n := v.node; n.Kind {
+	case KindMap:
+		shown := Shown{Kind: KindMap, Entries: make([]ShownEntry, 0, len(n.Entries))}
+		for _, e := range n.Entries {
+			child, isName := memberForm(f, e.Key)
+			shown.Entries = append(shown.Entries, ShownEntry{Key: e.Key, Value: show(v.member(e), child, isName)})
+		}
+		return shown
+	case KindList:
+		var element *form
+		if list := alternativeOf(f, formList); list != nil {
+			element = list.element
+		}
+		shown := Shown{Kind: KindList, Items: make([]Shown, 0, len(n.Items))}
+		for i := range n.Items {
+			shown.Items = append(shown.Items, show(v.item(i), element, false))
+		}
+		return shown
+	default:
+		return showScalar(v, f, named)
+	}
+}
+
+// alternativeOf returns the form among those of f that takes a value of
+// one of the kinds, or nil.
+func alternativeOf(f *form, kinds ...formKind) *form {
+	if f == nil {
+		return nil
+	}
+	return f.alternative(kinds...)
+}
+
+// memberForm returns the form of the value of a key of a map, and whether
+// the key is a name that the user chose and not a key that the index
+// lists.
+func memberForm(f *form, key string) (child *form, isName bool) {
+	if m := alternativeOf(f, formMap); m != nil {
+		if listed := m.member(key); listed != nil {
+			return listed, false
+		}
+		if m.named != nil {
+			return m.named, true
+		}
+	}
+	// A secret reference is a map with the one key secret.
+	if reference := alternativeOf(f, formReference); reference != nil && key == keySecret {
+		return reference.element, false
+	}
+	return nil, false
+}
+
+// showScalar returns a scalar as output shows it.
+func showScalar(v value, f *form, named bool) Shown {
+	n := v.node
+	shown := Shown{Kind: KindScalar, Type: TypeString, Text: n.Text}
+	if named && isSensitive(v.name()) {
+		shown.Text = Redacted
+		return shown
+	}
+	for _, name := range n.Variables {
+		if isSensitive(name) {
+			shown.Text = Redacted
+			return shown
+		}
+	}
+	switch taken := scalarForm(v, f); {
+	case taken == nil:
+	case taken.kind == formBoolean:
+		shown.Type = TypeBoolean
+	case taken.kind == formInteger:
+		shown.Type = TypeInteger
+	case taken.kind == formDecimal:
+		shown.Type = TypeDecimal
+	case taken.kind == formSize:
+		if bytes, err := size.Parse(n.Text); err == nil {
+			shown.Text = size.Format(bytes)
+		}
+	}
+	if shown.Type == TypeString {
+		shown.Text = withoutPasswords(shown.Text)
+	}
+	return shown
+}
+
+// scalarForm returns the form that takes a scalar as it is: the first of
+// the forms of its key that reads it without a diagnostic. It returns nil
+// when the key has no form for the scalar, and the scalar is then shown as
+// a string.
+func scalarForm(v value, f *form) *form {
+	if f == nil {
+		return nil
+	}
+	for _, alternative := range f.alternatives() {
+		if !alternative.isScalar() {
+			continue
+		}
+		trial := &report{}
+		if trial.typed(v, alternative, ""); len(trial.diags) == 0 {
+			return alternative
+		}
+	}
+	return nil
+}
+
+// withoutPasswords returns a text in which the password of every URL with
+// a user information part is replaced by Redacted. A URL is a scheme,
+// "://" and an authority; the user information part ends at the last "@"
+// of the authority, and the password follows its first ":".
+func withoutPasswords(text string) string {
+	const separator = "://"
+	var out strings.Builder
+	rest := text
+	for {
+		at := strings.Index(rest, separator)
+		if at < 0 {
+			break
+		}
+		out.WriteString(rest[:at+len(separator)])
+		hasScheme := endsWithScheme(rest[:at])
+		rest = rest[at+len(separator):]
+		if !hasScheme {
+			continue
+		}
+		authority := rest
+		if end := strings.IndexAny(rest, "/?# \t\r\n\"'<>"); end >= 0 {
+			authority = rest[:end]
+		}
+		user := strings.LastIndexByte(authority, '@')
+		if user < 0 {
+			continue
+		}
+		colon := strings.IndexByte(authority[:user], ':')
+		if colon < 0 || colon+1 == user {
+			continue
+		}
+		out.WriteString(rest[:colon+1] + Redacted)
+		rest = rest[user:]
+	}
+	out.WriteString(rest)
+	return out.String()
+}
+
+// endsWithScheme reports whether a text ends with the scheme of a URL: a
+// letter followed by letters, digits, "+", "-" and ".".
+func endsWithScheme(text string) bool {
+	start := len(text)
+	for start > 0 {
+		c := text[start-1]
+		letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+		if !letter && (c < '0' || c > '9') && c != '+' && c != '-' && c != '.' {
+			break
+		}
+		start--
+	}
+	// The scheme starts at the first letter of the run.
+	for start < len(text) {
+		c := text[start]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			return true
+		}
+		start++
+	}
+	return false
+}
+
+// Lookup returns the part of the value at a key path, written as
+// diagnostics write one: keys separated by ".", and the index of a list
+// item in brackets, counted from 0, such as "services.web.command[1]". A
+// key that holds a "." is found as it is written. The empty path names
+// the value itself. Lookup reports false for a path that names no part.
+func (s Shown) Lookup(path string) (Shown, bool) {
+	if path == "" {
+		return s, true
+	}
+	switch s.Kind {
+	case KindMap:
+		for _, e := range s.Entries {
+			rest, found := strings.CutPrefix(path, e.Key)
+			if !found {
+				continue
+			}
+			if part, ok := e.Value.below(rest); ok {
+				return part, true
+			}
+		}
+	case KindList:
+		if path[0] != '[' {
+			break
+		}
+		end := strings.IndexByte(path, ']')
+		if end < 0 || !isNumber(path[1:end]) {
+			break
+		}
+		index, err := strconv.Atoi(path[1:end])
+		if err != nil || index >= len(s.Items) {
+			break
+		}
+		return s.Items[index].below(path[end+1:])
+	case KindScalar:
+	}
+	return Shown{}, false
+}
+
+// below returns the part of the value that the rest of a key path names,
+// after the key or the index of the value itself: nothing more, a "." and
+// a further path, or the index of a list item.
+func (s Shown) below(rest string) (Shown, bool) {
+	switch {
+	case rest == "":
+		return s, true
+	case rest[0] == '.' && len(rest) > 1 && s.Kind == KindMap:
+		return s.Lookup(rest[1:])
+	case rest[0] == '[' && s.Kind == KindList:
+		return s.Lookup(rest)
+	}
+	return Shown{}, false
+}

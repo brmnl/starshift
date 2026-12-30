@@ -347,6 +347,13 @@ func commandLines() [][]string {
 		{"config", "validate", "--config", "broken.yaml"},
 		{"config", "validate", "--config", "broken.yaml", "--output", "json"},
 		{"config", "validate", "--config", "missing.yaml"},
+		{"config", "show", "--help"},
+		{"config", "show"},
+		{"config", "show", "--output", "json"},
+		{"config", "show", "services.web", "--environment", "staging", "--output", "json"},
+		{"config", "show", "services.web.port", "--quiet"},
+		{"config", "show", "--config", "broken.yaml"},
+		{"config", "show", "--config", "broken.yaml", "--output", "json"},
 	}
 	for _, f := range failures() {
 		if f.env == nil && f.files == nil && !f.stdoutFailsOnce {

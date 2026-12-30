@@ -18,6 +18,9 @@ func fuzzedCommandLines(file string) []struct {
 	classes []exit.Class
 } {
 	validated := []exit.Class{exit.Success, exit.InvalidConfiguration}
+	// A file can declare environments of which none is used without a
+	// selection, and it can lack the part that a key path names.
+	shown := []exit.Class{exit.Success, exit.Usage, exit.InvalidConfiguration}
 	return []struct {
 		args    []string
 		classes []exit.Class
@@ -25,6 +28,9 @@ func fuzzedCommandLines(file string) []struct {
 		{args: []string{"config", "validate", "--config", file}, classes: validated},
 		{args: []string{"config", "validate", "--config", file, "--output", "json"}, classes: validated},
 		{args: []string{"config", "validate", "--config", file, "--output", "json", "--allow-unset", "--strict"}, classes: validated},
+		{args: []string{"config", "show", "--config", file}, classes: shown},
+		{args: []string{"config", "show", "--config", file, "--output", "json"}, classes: shown},
+		{args: []string{"config", "show", "services", "--config", file, "--environment", "production"}, classes: shown},
 	}
 }
 
@@ -36,6 +42,7 @@ func fuzzedCommandLines(file string) []struct {
 //
 // Spec: SEC-032
 // Spec: CFG-041
+// Spec: CFG-043
 func FuzzConfigCommands(f *testing.F) {
 	for _, seed := range []string{
 		"", minimalConfiguration, validConfiguration, brokenConfiguration, twoEnvironments, productionVariable, syntaxError,

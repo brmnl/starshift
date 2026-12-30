@@ -26,8 +26,6 @@ const (
 	// an environment variable that is removed from diagnostics. A shorter
 	// value is kept, because its removal would damage unrelated text.
 	minRedactedLength = 4
-	// redacted stands for a value that output does not show.
-	redacted = "[redacted]"
 )
 
 // staticStage is what is observed when the static validation ends a
@@ -280,7 +278,7 @@ func (r *variableReader) redact(diags config.Diagnostics) config.Diagnostics {
 	slices.SortStableFunc(values, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	pairs := make([]string, 0, 2*len(values))
 	for _, value := range values {
-		pairs = append(pairs, value, redacted)
+		pairs = append(pairs, value, config.Redacted)
 	}
 	replacer := strings.NewReplacer(pairs...)
 	cleaned := make(config.Diagnostics, 0, len(diags))

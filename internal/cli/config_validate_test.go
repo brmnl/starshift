@@ -88,8 +88,9 @@ services:
   web: {}
 `
 
-// validateCase is one run of config validate in a directory with files.
-type validateCase struct {
+// configCase is one run of a command of the configuration in a directory
+// with files.
+type configCase struct {
 	name  string
 	files map[string]string
 	// in is the directory below that of the files in which the command
@@ -110,7 +111,7 @@ type validateCase struct {
 
 // run runs the case and checks what it states. It returns the result and
 // the directory of the run.
-func (c validateCase) run(t *testing.T) (result, string) {
+func (c configCase) run(t *testing.T) (result, string) {
 	t.Helper()
 	dir := enter(t, c.files)
 	if c.in != "" {
@@ -147,7 +148,7 @@ func (c validateCase) run(t *testing.T) (result, string) {
 func TestConfigValidate(t *testing.T) {
 	golden := goldenFolder(t, "config-validate")
 	sensitive := strings.Replace(minimalConfiguration, "  web: {}\n", "  web:\n    environment:\n      DATABASE: \"${DB_PASSWORD}\"\n", 1)
-	tests := []validateCase{
+	tests := []configCase{
 		{
 			// Case CFG-041-1.
 			name:       "valid_file_with_two_environments",
@@ -434,7 +435,7 @@ func TestConfigValidate_Document(t *testing.T) {
 func TestConfigValidate_ConfigurationFile(t *testing.T) {
 	golden := goldenFolder(t, "config-validate-file")
 	other := strings.Replace(minimalConfiguration, "project: myapp", "project: other", 1)
-	tests := []validateCase{
+	tests := []configCase{
 		{
 			// Case CFG-001-1.
 			name:       "candidate_in_the_working_directory",
@@ -710,7 +711,7 @@ func TestConfigValidate_Diagnostics(t *testing.T) {
 		"  staging:\n    servers:\n      web-1:\n        host: 192.0.2.10\n" +
 		"  production:\n    servers:\n      web-2:\n        host: 192.0.2.11\n"
 	compose := "name: shop\nservices:\n  web:\n    image: example/web\n    ports: [\"80:80\"]\nnetworks:\n  front: {}\nvolumes:\n  data: {}\n"
-	tests := []validateCase{
+	tests := []configCase{
 		{
 			// Case CFG-015-1.
 			name:       "minimal_configuration",

@@ -1,0 +1,11 @@
+$ starshift config show
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: no environment is selected: the configuration declares staging and production (usage.environment_required)
+  Cause:     a configuration with more than one environment has none that is used without a selection, and production is never used without one
+  Observed:  no environment was selected and nothing was changed
+  Next:      select an environment with --environment <name>
+             see the help of the command
+               starshift config show --help
+Usage: starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]

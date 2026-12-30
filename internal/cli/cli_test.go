@@ -40,9 +40,20 @@ type standardOutput interface {
 }
 
 // runTo runs the command line as run does, with the given standard output.
+// A variable of env is set, also with an empty value, for a configuration
+// that refers to it.
 func runTo(t *testing.T, env map[string]string, stdout standardOutput, args ...string) result {
 	t.Helper()
-	return invoke(t, func(name string) string { return env[name] }, stdout, args...)
+	return invokeWith(t, output.Terminals{}, func(name string) string { return env[name] }, lookupIn(env), stdout, args...)
+}
+
+// lookupIn returns the lookup of the variables that a configuration refers
+// to: a variable is set when the map holds its name.
+func lookupIn(env map[string]string) func(name string) (string, bool) {
+	return func(name string) (string, bool) {
+		value, set := env[name]
+		return value, set
+	}
 }
 
 // invoke runs the command line with a fixed clock and build, with the given
@@ -57,12 +68,20 @@ func invoke(t *testing.T, getenv func(name string) string, stdout standardOutput
 // as terminals.
 func runOn(t *testing.T, terminals output.Terminals, env map[string]string, args ...string) result {
 	t.Helper()
-	return invokeOn(t, terminals, func(name string) string { return env[name] }, &bytes.Buffer{}, args...)
+	return invokeWith(t, terminals, func(name string) string { return env[name] }, lookupIn(env), &bytes.Buffer{}, args...)
 }
 
 // invokeOn runs the command line as invoke does, with the given standard
 // streams as terminals.
 func invokeOn(t *testing.T, terminals output.Terminals, getenv func(name string) string, stdout standardOutput, args ...string) result {
+	t.Helper()
+	return invokeWith(t, terminals, getenv, nil, stdout, args...)
+}
+
+// invokeWith runs the command line as invokeOn does, with the given lookup
+// of the variables that a configuration refers to. With a nil lookup these
+// variables are read through getenv.
+func invokeWith(t *testing.T, terminals output.Terminals, getenv func(name string) string, lookup func(name string) (string, bool), stdout standardOutput, args ...string) result {
 	t.Helper()
 	var stderr bytes.Buffer
 	start := time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC)
@@ -70,6 +89,7 @@ func invokeOn(t *testing.T, terminals output.Terminals, getenv func(name string)
 	err := Run(context.Background(), Invocation{
 		Args:      args,
 		Getenv:    getenv,
+		LookupEnv: lookup,
 		Stdout:    stdout,
 		Stderr:    &stderr,
 		Terminals: terminals,
@@ -145,7 +165,7 @@ func TestVersion_Text(t *testing.T) {
 				"Platform:              linux/arm64\n" +
 				"Configuration format:  1\n" +
 				"State format:          1\n" +
-				"Schemas:               config-validate/v1, error/v1, version/v1\n" +
+				"Schemas:               config-show/v1, config-validate/v1, error/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
 				"Ingress:               not set\n",
 		},
@@ -258,7 +278,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "platform", want: "linux/arm64"},
 		{member: "configuration_formats", want: []any{float64(1)}},
 		{member: "state_formats", want: []any{float64(1)}},
-		{member: "schemas", want: []any{"config-validate/v1", "error/v1", "version/v1"}},
+		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "error/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
 		{member: "ingress", want: nil},
 	}
@@ -381,7 +401,7 @@ func TestHelp(t *testing.T) {
 		want []string
 	}{
 		{name: "overview", args: []string{"--help"}, want: []string{
-			"Configuration and secrets:\n  config validate  Check the configuration file\n",
+			"Configuration and secrets:\n  config validate  Check the configuration file\n  config show      Print the effective configuration\n",
 			"The tool itself:\n  version          Print version information\n",
 		}},
 		{
@@ -390,7 +410,7 @@ func TestHelp(t *testing.T) {
 			want: []string{
 				"Check and display the configuration\n",
 				"Usage:\n  starshift [global options] config <subcommand> [options] [arguments]\n",
-				"Subcommands:\n  validate  Check the configuration file\n",
+				"Subcommands:\n  validate  Check the configuration file\n  show      Print the effective configuration\n",
 				"Run \"starshift config <subcommand> --help\" for the help of a subcommand.\n",
 			},
 		},
@@ -411,6 +431,20 @@ func TestHelp(t *testing.T) {
 			},
 		},
 		{name: "subcommand_with_the_option_between_the_words", args: []string{"config", "-h", "validate"}, want: []string{"Check the configuration file\n"}},
+		{
+			name: "subcommand_with_an_argument",
+			args: []string{"config", "show", "--help"},
+			want: []string{
+				"Print the effective configuration\n",
+				"Usage:\n  starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]\n",
+				"changes no server and asks for no\nconfirmation",
+				"printed as [redacted]; no option\nturns this off",
+				"--environment <name>  Select the environment. Default: the only environment of the configuration, unless it is named production.\n",
+				"Examples:\n  starshift config show\n  starshift config show services.web --environment staging\n",
+				"Exit classes:\n  0    The configuration was printed\n",
+			},
+		},
+		{name: "subcommand_precedence_over_its_argument", args: []string{"config", "show", "services.web", "--help"}, want: []string{"Print the effective configuration\n"}},
 		{name: "subcommand_precedence_over_a_file_that_does_not_exist", args: []string{"config", "validate", "--config", "missing.yaml", "--help"}, want: []string{"Check the configuration file\n"}},
 		{name: "overview_short_form", args: []string{"-h"}, want: []string{"The tool itself:\n"}},
 		{
@@ -724,6 +758,8 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 	}{
 		{word: "version", wantListed: true},
 		{word: "config validate", wantListed: true},
+		{word: "config show", wantListed: true},
+		{word: "show", wantListed: false},
 		{word: "config", wantListed: false},
 		{word: "validate", wantListed: false},
 		{word: "config render", wantListed: false},
@@ -878,6 +914,13 @@ func TestOptionsThatDoNotApply(t *testing.T) {
 		{name: "timeout_for_config_validate", args: []string{"config", "validate", "--timeout", "30s"}, wantCode: "usage.option_not_applicable", want: "--timeout does not apply to config validate"},
 		{name: "trust_for_config_validate", args: []string{"config", "validate", "--trust"}, wantCode: "usage.option_not_applicable", want: "--trust does not apply to config validate"},
 		{name: "environment_for_version", args: []string{"version", "--environment", "staging"}, wantCode: "usage.option_not_applicable", want: "--environment does not apply to version"},
+		// The selection of one server for config show waits for the
+		// inventory and for the server_environment entries.
+		{name: "servers_for_config_show", args: []string{"config", "show", "--servers", "web-1"}, wantCode: "usage.option_not_applicable", want: "--servers does not apply to config show"},
+		{name: "services_for_config_show", args: []string{"config", "show", "--services", "web"}, wantCode: "usage.option_not_applicable", want: "--services does not apply to config show"},
+		{name: "yes_for_config_show", args: []string{"config", "show", "--yes"}, wantCode: "usage.option_not_applicable", want: "--yes does not apply to config show"},
+		{name: "strict_for_config_show", args: []string{"config", "show", "--strict"}, wantCode: "usage.unknown_option", want: "--strict is not an option of config show"},
+		{name: "provenance_for_config_show", args: []string{"config", "show", "--provenance"}, wantCode: "usage.unknown_option", want: "--provenance is not an option of config show"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1109,6 +1152,11 @@ func FuzzRun(f *testing.F) {
 		"--config testdata/fuzz-project/broken.yaml config validate", "config --config=testdata/fuzz-project/broken.yaml validate --output json",
 		"config validate --config testdata/fuzz-project/valid.yaml --environment qa", "config validate --environment", "config validate extra",
 		"config validate --config testdata", "config validate --config= --strict", "config -h", "config validate --servers web-1",
+		"config show", "config show --config testdata/fuzz-project/valid.yaml", "config show --config testdata/fuzz-project/valid.yaml --environment staging",
+		"config show services.web --config testdata/fuzz-project/valid.yaml --environment production --output json", "config show a b",
+		"config show services.web.environment.LOG_LEVEL --environment=staging --config=testdata/fuzz-project/valid.yaml",
+		"config show servers[0] --config testdata/fuzz-project/valid.yaml --environment staging", "config show --config testdata/fuzz-project/broken.yaml",
+		"config show -- --environment", "config show --environment qa --config testdata/fuzz-project/valid.yaml", "config shwo",
 	} {
 		f.Add(seed, "")
 	}

@@ -113,6 +113,10 @@ func staticCommandLines() [][]string {
 		{"config", "validate", "--allow-unset", "-vv"},
 		{"config", "validate", "--help"},
 		{"config", "--help"},
+		{"config", "show", "--environment", "staging"},
+		{"config", "show", "--environment", "production", "--output", "json"},
+		{"config", "show", "secrets", "--environment", "staging", "-vv"},
+		{"config", "show", "--help"},
 	}
 }
 

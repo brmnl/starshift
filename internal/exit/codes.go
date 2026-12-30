@@ -40,6 +40,7 @@ const (
 	TrustFile                       Code = "trust.file"
 	TrustLock                       Code = "trust.lock"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
+	UsageEnvironmentRequired        Code = "usage.environment_required"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
 	UsageOptionNotApplicable        Code = "usage.option_not_applicable"
@@ -247,6 +248,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Give one of the options, or give the option once",
 		},
 		{
+			Code:    UsageEnvironmentRequired,
+			Classes: []Class{Usage},
+			Meaning: "No environment is selected, and the configuration declares more than one environment or the environment `production`",
+			Next:    "Select an environment with `--environment`; the message lists the declared ones",
+		},
+		{
 			Code:    UsageInvalidEnvironmentVariable,
 			Classes: []Class{Usage},
 			Meaning: "A recognised environment variable has a value that is not valid",
@@ -255,7 +262,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    UsageInvalidValue,
 			Classes: []Class{Usage},
-			Meaning: "The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take",
+			Meaning: "The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take or that names nothing, such as a key path that does not exist",
 			Next:    "Correct the value as the help of the command states",
 		},
 		{
