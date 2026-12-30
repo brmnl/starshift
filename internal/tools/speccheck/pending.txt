@@ -408,7 +408,7 @@ SEC-028
 SEC-029
 SEC-030
 SEC-031
-SEC-032
+SEC-032 partial
 STA-001 partial
 STA-002 partial
 STA-003 partial

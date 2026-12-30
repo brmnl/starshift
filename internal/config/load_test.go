@@ -768,6 +768,8 @@ func wellFormed(t *testing.T, diags Diagnostics) {
 // effective configuration of each environment after the substitution. A
 // configuration that is returned has a valid structure, and no diagnostic
 // holds the value of a variable.
+//
+// Spec: SEC-032
 func FuzzDecode(f *testing.F) {
 	seeds := []string{
 		"",
