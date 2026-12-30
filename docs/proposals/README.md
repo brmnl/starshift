@@ -48,3 +48,9 @@ The status is `proposed`, then `accepted` or `rejected`. A rejected proposal is 
 1. The proposal is opened as a pull request, for an issue that describes the problem.
 2. It is merged before the code, or together with it. The pull request that implements it changes the specification and the test cases in the same change ([docs/README.md](../README.md), "Changing a document").
 3. A requirement of the specification changes only with the agreement of the maintainer.
+
+## Proposals
+
+| Proposal | Subject | Status |
+|---|---|---|
+| [0001](0001-traffic-switch-by-upstream-file.md) | The traffic switch replaces an upstream file and reloads nothing | proposed |
