@@ -1,0 +1,24 @@
+deploy: nothing needed to change
+  Project:      shop
+  Environment:  production
+  Release:      20261229-101502-8b1f4e7a
+  Version:      3f9a1c2b
+  Operation:    5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c
+  Outcome:      ␛[32munchanged␛[0m (exit class 0)
+  State after:  unchanged: what is being served did not change
+  Duration:     3.0s
+
+Phases:
+  validate   ␛[32mdone␛[0m     0.2s
+  build      skipped
+  check      skipped
+  publish    skipped
+  lock       ␛[32mdone␛[0m     0.4s
+  preflight  ␛[32mdone␛[0m     2.0s
+  finalise   ␛[32mdone␛[0m     0.3s
+
+Servers:
+  SERVER  BATCH  OUTCOME    RELEASE                   BEFORE                    DURATION  DETAIL
+  web-1   -      ␛[32munchanged␛[0m  20261229-101502-8b1f4e7a  20261229-101502-8b1f4e7a  0.0s
+  web-2   -      ␛[32munchanged␛[0m  20261229-101502-8b1f4e7a  20261229-101502-8b1f4e7a  0.0s
+  web-3   -      ␛[32munchanged␛[0m  20261229-101502-8b1f4e7a  20261229-101502-8b1f4e7a  0.0s

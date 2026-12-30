@@ -1,0 +1,2 @@
+2026-12-29T10:15:04Z preflight web: Warning: the image of web declares the volume path /var/cache, which no volume covers (image.uncovered_volume)
+2026-12-29T10:15:25Z finalise web-2: Warning: an image beyond the retention limit could not be removed: it is in use (retention.image_not_removed)

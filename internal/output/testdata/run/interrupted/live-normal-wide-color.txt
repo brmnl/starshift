@@ -1,0 +1,219 @@
+validate   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jvalidate   ␛[32mdone␛[0m     0.2s
+deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+build      skipped
+check      skipped
+publish    skipped
+lock       ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+␛[2A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+␛[3A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[4A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[3A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-3  take_lock  0s
+␛[2A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jlock       ␛[32mdone␛[0m     0.4s
+preflight  ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+␛[2A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+␛[3A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+  web-3  pull_image  0s
+␛[4A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+  web-2  pull_image  2s
+  web-3  pull_image  2s
+␛[3A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+  web-3  pull_image  2s
+␛[2A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+␛[1A␍␛[Jpreflight: Plan:
+preflight:   web-1: web replace
+preflight:   web-2: web replace
+preflight:   web-3: web replace
+preflight  ␛[36mrunning␛[0m  2s
+␛[1A␍␛[Jpreflight  ␛[32mdone␛[0m     2.0s
+prepare    ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-1  write_record  0s
+␛[2A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+␛[3A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[4A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[3A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-3  write_record  0s
+␛[2A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jprepare    ␛[32mdone␛[0m     0.3s
+rollout    ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 1: 0 of 3 servers finished
+␛[2A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  create_container  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  create_container  0s
+  web-2/web
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  create_container  0s
+  web-2/web  create_container  0s
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  create_container  0s
+  web-2/web  create_container  0s
+  web-3/web
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  create_container  0s
+  web-2/web  create_container  0s
+  web-3/web  create_container  0s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+  web-2/web  create_container  1s
+  web-3/web  create_container  1s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready        waiting for readiness, 0s of 30s
+  web-2/web  create_container  1s
+  web-3/web  create_container  1s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready        waiting for readiness, 0s of 30s
+  web-2/web
+  web-3/web  create_container  1s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready        waiting for readiness, 0s of 30s
+  web-2/web  wait_ready        waiting for readiness, 0s of 30s
+  web-3/web  create_container  1s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 0s of 30s
+  web-2/web  wait_ready  waiting for readiness, 0s of 30s
+  web-3/web
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 0s of 30s
+  web-2/web  wait_ready  waiting for readiness, 0s of 30s
+  web-3/web  wait_ready  waiting for readiness, 0s of 30s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  5s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 4s of 30s
+  web-2/web  wait_ready  waiting for readiness, 4s of 30s
+  web-3/web  wait_ready  waiting for readiness, 4s of 30s
+␛[5A␍␛[JSIGINT received: stopping in an orderly way; a second signal ends starshift at once
+rollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 8s of 30s
+  web-2/web  wait_ready  waiting for readiness, 8s of 30s
+  web-3/web  wait_ready  waiting for readiness, 8s of 30s
+␛[5A␍␛[Jrollout web-1/web: wait_ready: failed (8.0s): the wait was cancelled by the signal
+rollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+  web-2/web  wait_ready  waiting for readiness, 8s of 30s
+  web-3/web  wait_ready  waiting for readiness, 8s of 30s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+  web-2/web  wait_ready        waiting for readiness, 8s of 30s
+  web-3/web  wait_ready        waiting for readiness, 8s of 30s
+␛[5A␍␛[Jrollout web-2/web: wait_ready: failed (8.0s): the wait was cancelled by the signal
+rollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+  web-2/web
+  web-3/web  wait_ready        waiting for readiness, 8s of 30s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+  web-2/web  remove_container  0s
+  web-3/web  wait_ready        waiting for readiness, 8s of 30s
+␛[5A␍␛[Jrollout web-3/web: wait_ready: failed (8.0s): the wait was cancelled by the signal
+rollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+  web-2/web  remove_container  0s
+  web-3/web
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+  web-2/web  remove_container  0s
+  web-3/web  remove_container  0s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+  web-2/web  remove_container  0s
+  web-3/web  remove_container  0s
+␛[5A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 0 of 3 servers finished
+  web-2/web  remove_container  0s
+  web-3/web  remove_container  0s
+␛[4A␍␛[Jrollout web-1: failed (9.6s): web: interrupted before the new container was ready; 1 of 3 servers finished
+rollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web  remove_container  0s
+  web-3/web  remove_container  0s
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web
+  web-3/web  remove_container  0s
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 1 of 3 servers finished
+  web-3/web  remove_container  0s
+␛[3A␍␛[Jrollout web-2: failed (9.6s): web: interrupted before the new container was ready; 2 of 3 servers finished
+rollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web  remove_container  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  9s
+  batch 1 of 1: 2 of 3 servers finished
+␛[2A␍␛[Jrollout web-3: failed (9.6s): web: interrupted before the new container was ready; 3 of 3 servers finished
+rollout    ␛[36mrunning␛[0m  9s
+␛[1A␍␛[Jrollout    ␛[31mfailed␛[0m   9.6s
+␛[31mError␛[0m: the deployment was interrupted by SIGINT (interrupted.signal)
+  Scope:     release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+  Cause:     the signal SIGINT was received while the deployment waited for readiness
+  Observed:  the new containers were removed and their log tails kept; release 20261228-170233-0d4e5f6c is still serving on every server
+  Next:      deploy again
+               starshift deploy --version 3f9a1c2b
+finalise   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+␛[2A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+␛[3A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[4A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[3A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-3  release_lock  0s
+␛[2A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jfinalise   ␛[32mdone␛[0m     0.3s

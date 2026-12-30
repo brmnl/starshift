@@ -1,0 +1,73 @@
+2026-12-29T10:15:02Z validate: started
+2026-12-29T10:15:02Z validate: done (0.2s)
+2026-12-29T10:15:02Z deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+2026-12-29T10:15:02Z build: skipped
+2026-12-29T10:15:02Z check: skipped
+2026-12-29T10:15:02Z publish: skipped
+2026-12-29T10:15:02Z lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: started
+2026-12-29T10:15:02Z lock web-2: take_lock: started
+2026-12-29T10:15:02Z lock web-3: take_lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-2: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-3: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock: done (0.4s)
+2026-12-29T10:15:02Z preflight: started
+2026-12-29T10:15:02Z preflight web-1: pull_image: started
+2026-12-29T10:15:02Z preflight web-2: pull_image: started
+2026-12-29T10:15:02Z preflight web-3: pull_image: started
+2026-12-29T10:15:04Z preflight web-1: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-2: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-3: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight: Plan:
+2026-12-29T10:15:04Z preflight:   web-1: web replace
+2026-12-29T10:15:04Z preflight:   web-2: web replace
+2026-12-29T10:15:04Z preflight:   web-3: web replace
+2026-12-29T10:15:04Z preflight: done (2.0s)
+2026-12-29T10:15:04Z prepare: started
+2026-12-29T10:15:04Z prepare web-1: write_record: started
+2026-12-29T10:15:04Z prepare web-2: write_record: started
+2026-12-29T10:15:04Z prepare web-3: write_record: started
+2026-12-29T10:15:04Z prepare web-1: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare web-2: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare web-3: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare: done (0.3s)
+2026-12-29T10:15:04Z rollout: started
+2026-12-29T10:15:04Z rollout web-1: started (batch 1 of 3)
+2026-12-29T10:15:04Z rollout web-1/web: create_container: started
+2026-12-29T10:15:05Z rollout web-1/web: create_container: done (1.0s)
+2026-12-29T10:15:05Z rollout web-1/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:11Z rollout web-1/web: wait_ready: done (6.0s)
+2026-12-29T10:15:11Z rollout web-1/web: apply_route: started
+2026-12-29T10:15:12Z rollout web-1/web: apply_route: done (0.3s)
+2026-12-29T10:15:12Z rollout web-1/web: remove_container: started
+2026-12-29T10:15:12Z rollout web-1/web: remove_container: done (0.7s)
+2026-12-29T10:15:12Z rollout web-1: succeeded (8.0s); 1 of 3 servers finished
+2026-12-29T10:15:12Z rollout web-2: started (batch 2 of 3)
+2026-12-29T10:15:12Z rollout web-2/web: create_container: started
+2026-12-29T10:15:13Z rollout web-2/web: create_container: done (1.0s)
+2026-12-29T10:15:13Z rollout web-2/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:43Z rollout web-2/web: wait_ready: failed (30.0s): the readiness check failed 6 times in 30s
+2026-12-29T10:15:43Z rollout web-2/web: container shop-production-web-20261229-101502-8b1f4e7a-k3x9: listen tcp :8080: bind: address already in use
+2026-12-29T10:15:43Z rollout web-2/web: container shop-production-web-20261229-101502-8b1f4e7a-k3x9: exit status 1
+2026-12-29T10:15:43Z rollout web-2/web: remove_container: started
+2026-12-29T10:15:44Z rollout web-2/web: remove_container: done (0.6s)
+2026-12-29T10:15:44Z rollout web-2/web: Error: the new container of web did not become ready (rollout.not_ready)
+2026-12-29T10:15:44Z rollout web-2/web:   Scope:     server web-2, service web, release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+2026-12-29T10:15:44Z rollout web-2/web:   Cause:     the readiness check failed 6 times in 30s: GET /up returned 503
+2026-12-29T10:15:44Z rollout web-2/web:   Observed:  the new container was removed and its log tail kept; release 20261228-170233-0d4e5f6c is still serving
+2026-12-29T10:15:44Z rollout web-2/web:   Next:      fix the cause and deploy again
+2026-12-29T10:15:44Z rollout web-2/web:                starshift deploy
+2026-12-29T10:15:44Z rollout web-2: failed (31.6s): web: the new container did not become ready; 2 of 3 servers finished
+2026-12-29T10:15:44Z rollout web-3: not_started; 3 of 3 servers finished
+2026-12-29T10:15:44Z rollout: failed (39.6s)
+2026-12-29T10:15:44Z finalise: started
+2026-12-29T10:15:44Z finalise web-1: release_lock: started
+2026-12-29T10:15:44Z finalise web-2: release_lock: started
+2026-12-29T10:15:44Z finalise web-3: release_lock: started
+2026-12-29T10:15:44Z finalise web-1: release_lock: done (0.3s)
+2026-12-29T10:15:44Z finalise web-2: release_lock: done (0.3s)
+2026-12-29T10:15:44Z finalise web-3: release_lock: done (0.3s)
+2026-12-29T10:15:44Z finalise: hook on-failure notify: started
+2026-12-29T10:15:45Z finalise: hook on-failure notify: done (1.0s, exit code 0)
+2026-12-29T10:15:45Z finalise: done (1.3s)

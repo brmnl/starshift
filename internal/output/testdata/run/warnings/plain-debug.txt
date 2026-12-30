@@ -1,0 +1,85 @@
+2026-12-29T10:15:02Z validate: started
+2026-12-29T10:15:02Z validate: done (0.2s)
+2026-12-29T10:15:02Z deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+2026-12-29T10:15:02Z build: skipped
+2026-12-29T10:15:02Z check: skipped
+2026-12-29T10:15:02Z publish: skipped
+2026-12-29T10:15:02Z lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: started
+2026-12-29T10:15:02Z lock web-2: take_lock: started
+2026-12-29T10:15:02Z lock web-3: take_lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-2: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-3: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock: done (0.4s)
+2026-12-29T10:15:02Z preflight: started
+2026-12-29T10:15:02Z preflight web-1: pull_image: started
+2026-12-29T10:15:02Z preflight web-2: pull_image: started
+2026-12-29T10:15:02Z preflight web-3: pull_image: started
+2026-12-29T10:15:04Z preflight web-1: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-2: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-3: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight: Plan:
+2026-12-29T10:15:04Z preflight:   web-1: web replace
+2026-12-29T10:15:04Z preflight:   web-2: web replace
+2026-12-29T10:15:04Z preflight:   web-3: web replace
+2026-12-29T10:15:04Z preflight:   web-1: db create, with new and empty volumes
+2026-12-29T10:15:04Z preflight web: Warning: the image of web declares the volume path /var/cache, which no volume covers (image.uncovered_volume)
+2026-12-29T10:15:04Z preflight: done (2.0s)
+2026-12-29T10:15:04Z prepare: started
+2026-12-29T10:15:04Z prepare web-1: write_record: started
+2026-12-29T10:15:04Z prepare web-2: write_record: started
+2026-12-29T10:15:04Z prepare web-3: write_record: started
+2026-12-29T10:15:04Z prepare web-1: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare web-2: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare web-3: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare web-1/db: create_container: started
+2026-12-29T10:15:06Z prepare web-1/db: create_container: done (2.0s)
+2026-12-29T10:15:06Z prepare web-1/db: stateful service: created
+2026-12-29T10:15:06Z prepare: done (2.3s)
+2026-12-29T10:15:06Z rollout: started
+2026-12-29T10:15:06Z rollout web-1: started (batch 1 of 1)
+2026-12-29T10:15:06Z rollout web-1/web: create_container: started
+2026-12-29T10:15:07Z rollout web-1/web: create_container: done (1.0s)
+2026-12-29T10:15:07Z rollout web-1/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:11Z rollout web-1/web: wait_ready: done (4.0s)
+2026-12-29T10:15:11Z rollout web-1/web: apply_route: started
+2026-12-29T10:15:12Z rollout web-1/web: apply_route: done (0.3s)
+2026-12-29T10:15:12Z rollout web-1/web: remove_container: started
+2026-12-29T10:15:12Z rollout web-1/web: remove_container: done (0.7s)
+2026-12-29T10:15:12Z rollout web-1/web: service done (6.0s)
+2026-12-29T10:15:12Z rollout web-1: succeeded (6.0s); 1 of 3 servers finished
+2026-12-29T10:15:12Z rollout web-2: started (batch 1 of 1)
+2026-12-29T10:15:12Z rollout web-2/web: create_container: started
+2026-12-29T10:15:13Z rollout web-2/web: create_container: done (1.0s)
+2026-12-29T10:15:13Z rollout web-2/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:17Z rollout web-2/web: wait_ready: done (4.0s)
+2026-12-29T10:15:17Z rollout web-2/web: apply_route: started
+2026-12-29T10:15:18Z rollout web-2/web: apply_route: done (0.3s)
+2026-12-29T10:15:18Z rollout web-2/web: remove_container: started
+2026-12-29T10:15:18Z rollout web-2/web: remove_container: done (0.7s)
+2026-12-29T10:15:18Z rollout web-2/web: service done (6.0s)
+2026-12-29T10:15:18Z rollout web-2: succeeded (6.0s); 2 of 3 servers finished
+2026-12-29T10:15:18Z rollout web-3: started (batch 1 of 1)
+2026-12-29T10:15:18Z rollout web-3/web: create_container: started
+2026-12-29T10:15:19Z rollout web-3/web: create_container: done (1.0s)
+2026-12-29T10:15:19Z rollout web-3/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:23Z rollout web-3/web: wait_ready: done (4.0s)
+2026-12-29T10:15:23Z rollout web-3/web: apply_route: started
+2026-12-29T10:15:24Z rollout web-3/web: apply_route: done (0.3s)
+2026-12-29T10:15:24Z rollout web-3/web: remove_container: started
+2026-12-29T10:15:24Z rollout web-3/web: remove_container: done (0.7s)
+2026-12-29T10:15:24Z rollout web-3/web: service done (6.0s)
+2026-12-29T10:15:24Z rollout web-3: succeeded (6.0s); 3 of 3 servers finished
+2026-12-29T10:15:24Z rollout: done (18.0s)
+2026-12-29T10:15:24Z finalise: started
+2026-12-29T10:15:24Z finalise web-2: remove_image: started
+2026-12-29T10:15:25Z finalise web-2: remove_image: failed (0.4s)
+2026-12-29T10:15:25Z finalise web-2: Warning: an image beyond the retention limit could not be removed: it is in use (retention.image_not_removed)
+2026-12-29T10:15:25Z finalise web-1: release_lock: started
+2026-12-29T10:15:25Z finalise web-2: release_lock: started
+2026-12-29T10:15:25Z finalise web-3: release_lock: started
+2026-12-29T10:15:25Z finalise web-1: release_lock: done (0.3s)
+2026-12-29T10:15:25Z finalise web-2: release_lock: done (0.3s)
+2026-12-29T10:15:25Z finalise web-3: release_lock: done (0.3s)
+2026-12-29T10:15:25Z finalise: done (0.7s)

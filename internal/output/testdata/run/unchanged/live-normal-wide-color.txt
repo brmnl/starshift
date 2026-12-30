@@ -1,0 +1,65 @@
+validate   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jvalidate   ␛[32mdone␛[0m     0.2s
+deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+build      skipped
+check      skipped
+publish    skipped
+lock       ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+␛[2A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+␛[3A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[4A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[3A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-3  take_lock  0s
+␛[2A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jlock       ␛[32mdone␛[0m     0.4s
+preflight  ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+␛[2A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+␛[3A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+  web-3  pull_image  0s
+␛[4A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+  web-2  pull_image  2s
+  web-3  pull_image  2s
+␛[3A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+  web-3  pull_image  2s
+␛[2A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+␛[1A␍␛[Jpreflight: Plan: nothing to change
+preflight:   web-1: web unchanged
+preflight:   web-2: web unchanged
+preflight:   web-3: web unchanged
+preflight  ␛[36mrunning␛[0m  2s
+␛[1A␍␛[Jpreflight  ␛[32mdone␛[0m     2.0s
+preflight web-1: unchanged; 1 of 3 servers finished
+preflight web-2: unchanged; 2 of 3 servers finished
+preflight web-3: unchanged; 3 of 3 servers finished
+finalise   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+␛[2A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+␛[3A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[4A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[3A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-3  release_lock  0s
+␛[2A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jfinalise   ␛[32mdone␛[0m     0.3s

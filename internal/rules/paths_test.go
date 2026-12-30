@@ -64,6 +64,12 @@ func pathSites() []pathSite {
 				"not from a configuration or a server; only its kind is read, and the file is then read through an os.Root",
 		},
 		{
+			pkg: "internal/output", function: "openLogDirectory", call: "os.MkdirAll",
+			reason: "the base of the local log files: the state directory that XDG_STATE_HOME or HOME names, or the parent of the directory that STARSHIFT_LOG_DIR names, " +
+				"an absolute path of the environment of the operator, not of the project or of a server; it is created where it is missing, " +
+				"and the folders of starshift and every log file below it are reached through an os.Root",
+		},
+		{
 			pkg: "internal/script", function: "lookPath", call: "os.Stat",
 			reason: "the lookup of a program: a constant name in an absolute directory of the search path; only kind and mode are read",
 		},

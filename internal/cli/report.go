@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"io"
-	"strings"
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
@@ -48,36 +47,7 @@ func writeErrors(w io.Writer, errs []*exit.StructuredError, synopsis string, col
 // writeError writes one error in its text layout. The colour of its first
 // word only repeats what the word states.
 func writeError(p *printer, e *exit.StructuredError, color bool) {
-	p.printf("%s: %s (%s)\n", output.WordError.Styled(color), e.Message, e.Code)
-	if scope := scopeText(e.Scope); scope != "" {
-		p.printf("  Scope:     %s\n", scope)
-	}
-	p.printf("  Cause:     %s\n", e.Cause)
-	p.printf("  Observed:  %s\n", e.Observed)
-	label := "Next:"
-	for _, next := range e.Next {
-		p.printf("  %-9s  %s\n", label, next.Action)
-		if next.Command != "" {
-			p.printf("               %s\n", next.Command)
-		}
-		label = ""
-	}
-}
-
-func scopeText(s exit.Scope) string {
-	var parts []string
-	for _, part := range []struct{ label, value string }{
-		{"server", s.Server},
-		{"service", s.Service},
-		{"release", s.Release},
-		{"operation", s.Operation},
-		{"phase", s.Phase},
-	} {
-		if part.value != "" {
-			parts = append(parts, part.label+" "+part.value)
-		}
-	}
-	return strings.Join(parts, ", ")
+	p.printf("%s", output.ErrorText(e, color))
 }
 
 // structured returns err as a structured error. An error of another type

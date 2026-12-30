@@ -1,0 +1,93 @@
+2026-12-29T10:15:02Z validate: started
+2026-12-29T10:15:02Z validate: done (0.2s)
+2026-12-29T10:15:02Z deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+2026-12-29T10:15:02Z build: started
+2026-12-29T10:15:02Z build: build_image: started
+2026-12-29T10:15:02Z build: command: docker buildx build --tag registry.example/shop:3f9a1c2b .
+2026-12-29T10:15:06Z build: #5 [2/4] RUN make build
+2026-12-29T10:15:32Z build: waiting for build_image (30s elapsed)
+2026-12-29T10:15:46Z build: #6 exporting to image
+2026-12-29T10:15:47Z build: build_image: done (45.0s)
+2026-12-29T10:15:47Z build: done (45.0s)
+2026-12-29T10:15:47Z check: started
+2026-12-29T10:15:47Z check: hook post-build[1]: started
+2026-12-29T10:15:48Z check: post-build[1]: the image has 3 layers
+2026-12-29T10:15:49Z check: hook post-build[1]: done (2.0s, exit code 0)
+2026-12-29T10:15:49Z check: done (2.0s)
+2026-12-29T10:15:49Z publish: started
+2026-12-29T10:15:49Z publish: push_image: started
+2026-12-29T10:15:54Z publish: push_image: done (5.0s)
+2026-12-29T10:15:54Z publish: done (5.0s)
+2026-12-29T10:15:54Z lock: started
+2026-12-29T10:15:54Z lock web-1: take_lock: started
+2026-12-29T10:15:54Z lock web-2: take_lock: started
+2026-12-29T10:15:54Z lock web-3: take_lock: started
+2026-12-29T10:15:54Z lock web-1: take_lock: done (0.4s)
+2026-12-29T10:15:54Z lock web-2: take_lock: done (0.4s)
+2026-12-29T10:15:54Z lock web-3: take_lock: done (0.4s)
+2026-12-29T10:15:54Z lock web-1: the connection to web-1 is shared by 2 sessions
+2026-12-29T10:15:54Z lock: done (0.4s)
+2026-12-29T10:15:54Z preflight: started
+2026-12-29T10:15:54Z preflight web-1: pull_image: started
+2026-12-29T10:15:54Z preflight web-2: pull_image: started
+2026-12-29T10:15:54Z preflight web-3: pull_image: started
+2026-12-29T10:15:56Z preflight web-1: pull_image: done (2.0s)
+2026-12-29T10:15:56Z preflight web-2: pull_image: done (2.0s)
+2026-12-29T10:15:56Z preflight web-3: pull_image: done (2.0s)
+2026-12-29T10:15:56Z preflight: Plan:
+2026-12-29T10:15:56Z preflight:   web-1: web replace
+2026-12-29T10:15:56Z preflight:   web-2: web replace
+2026-12-29T10:15:56Z preflight:   web-3: web replace
+2026-12-29T10:15:56Z preflight: done (2.0s)
+2026-12-29T10:15:56Z prepare: started
+2026-12-29T10:15:56Z prepare web-1: write_record: started
+2026-12-29T10:15:56Z prepare web-2: write_record: started
+2026-12-29T10:15:56Z prepare web-3: write_record: started
+2026-12-29T10:15:56Z prepare web-1: write_record: done (0.3s)
+2026-12-29T10:15:56Z prepare web-2: write_record: done (0.3s)
+2026-12-29T10:15:56Z prepare web-3: write_record: done (0.3s)
+2026-12-29T10:15:56Z prepare: done (0.3s)
+2026-12-29T10:15:56Z rollout: started
+2026-12-29T10:15:56Z rollout web-1: started (batch 1 of 2)
+2026-12-29T10:15:56Z rollout web-2: started (batch 1 of 2)
+2026-12-29T10:15:56Z rollout web-1/web: create_container: started
+2026-12-29T10:15:56Z rollout web-2/web: create_container: started
+2026-12-29T10:15:57Z rollout web-1/web: create_container: done (1.0s)
+2026-12-29T10:15:57Z rollout web-1/web: waiting for readiness (limit 1m)
+2026-12-29T10:15:57Z rollout web-2/web: create_container: done (1.0s)
+2026-12-29T10:15:57Z rollout web-2/web: waiting for readiness (limit 1m)
+2026-12-29T10:16:10Z rollout web-1/web: wait_ready: done (12.5s)
+2026-12-29T10:16:10Z rollout web-1/web: apply_route: started
+2026-12-29T10:16:10Z rollout web-1/web: apply_route: done (0.3s)
+2026-12-29T10:16:10Z rollout web-1/web: remove_container: started
+2026-12-29T10:16:11Z rollout web-1/web: remove_container: done (0.7s)
+2026-12-29T10:16:11Z rollout web-1/web: service done (14.5s)
+2026-12-29T10:16:11Z rollout web-1: succeeded (14.5s); 1 of 3 servers finished
+2026-12-29T10:16:27Z rollout web-2/web: waiting for readiness (30s elapsed, limit 1m)
+2026-12-29T10:16:32Z rollout web-2/web: wait_ready: done (35.0s)
+2026-12-29T10:16:32Z rollout web-2/web: apply_route: started
+2026-12-29T10:16:33Z rollout web-2/web: apply_route: done (0.3s)
+2026-12-29T10:16:33Z rollout web-2/web: remove_container: started
+2026-12-29T10:16:33Z rollout web-2/web: remove_container: done (0.7s)
+2026-12-29T10:16:33Z rollout web-2/web: service done (37.0s)
+2026-12-29T10:16:33Z rollout web-2: succeeded (37.0s); 2 of 3 servers finished
+2026-12-29T10:16:33Z rollout web-3: started (batch 2 of 2)
+2026-12-29T10:16:33Z rollout web-3/web: create_container: started
+2026-12-29T10:16:34Z rollout web-3/web: create_container: done (1.0s)
+2026-12-29T10:16:34Z rollout web-3/web: waiting for readiness (limit 30s)
+2026-12-29T10:16:39Z rollout web-3/web: wait_ready: done (5.0s)
+2026-12-29T10:16:39Z rollout web-3/web: apply_route: started
+2026-12-29T10:16:40Z rollout web-3/web: apply_route: done (0.3s)
+2026-12-29T10:16:40Z rollout web-3/web: remove_container: started
+2026-12-29T10:16:40Z rollout web-3/web: remove_container: done (0.7s)
+2026-12-29T10:16:40Z rollout web-3/web: service done (7.0s)
+2026-12-29T10:16:40Z rollout web-3: succeeded (7.0s); 3 of 3 servers finished
+2026-12-29T10:16:40Z rollout: done (44.0s)
+2026-12-29T10:16:40Z finalise: started
+2026-12-29T10:16:40Z finalise web-1: release_lock: started
+2026-12-29T10:16:40Z finalise web-2: release_lock: started
+2026-12-29T10:16:40Z finalise web-3: release_lock: started
+2026-12-29T10:16:41Z finalise web-1: release_lock: done (0.3s)
+2026-12-29T10:16:41Z finalise web-2: release_lock: done (0.3s)
+2026-12-29T10:16:41Z finalise web-3: release_lock: done (0.3s)
+2026-12-29T10:16:41Z finalise: done (0.3s)

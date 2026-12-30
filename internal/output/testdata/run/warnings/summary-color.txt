@@ -1,0 +1,34 @@
+deploy: succeeded
+  Project:      shop
+  Environment:  production
+  Release:      20261229-101502-8b1f4e7a
+  Version:      3f9a1c2b
+  Operation:    5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c
+  Outcome:      ␛[32msucceeded␛[0m (exit class 0)
+  State after:  changed: every change of the plan was made
+  Duration:     23.7s
+
+Phases:
+  validate   ␛[32mdone␛[0m     0.2s
+  build      skipped
+  check      skipped
+  publish    skipped
+  lock       ␛[32mdone␛[0m     0.4s
+  preflight  ␛[32mdone␛[0m     2.0s
+  prepare    ␛[32mdone␛[0m     2.3s
+  rollout    ␛[32mdone␛[0m     18.0s
+  finalise   ␛[32mdone␛[0m     0.7s
+
+Servers:
+  SERVER  BATCH  OUTCOME    RELEASE                   BEFORE                    DURATION  DETAIL
+  web-1   1      ␛[32msucceeded␛[0m  20261229-101502-8b1f4e7a  20261228-170233-0d4e5f6c  6.0s
+  web-2   1      ␛[32msucceeded␛[0m  20261229-101502-8b1f4e7a  20261228-170233-0d4e5f6c  6.0s
+  web-3   1      ␛[32msucceeded␛[0m  20261229-101502-8b1f4e7a  20261228-170233-0d4e5f6c  6.0s
+
+Stateful services:
+  db on web-1: created
+
+␛[33mWarning␛[0m: the image of web declares the volume path /var/cache, which no volume covers (image.uncovered_volume)
+  Scope:     service web, phase preflight
+␛[33mWarning␛[0m: an image beyond the retention limit could not be removed: it is in use (retention.image_not_removed)
+  Scope:     server web-2, phase finalise

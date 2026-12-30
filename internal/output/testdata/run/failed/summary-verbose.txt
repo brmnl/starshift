@@ -1,0 +1,42 @@
+deploy: ended in a partial state
+  Project:      shop
+  Environment:  production
+  Release:      20261229-101502-8b1f4e7a
+  Version:      3f9a1c2b
+  Operation:    5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c
+  Outcome:      partial (exit class 5)
+  State after:  partial: some changes of the plan were made
+  Duration:     43.9s
+
+Phases:
+  validate   done     0.2s
+  build      skipped
+  check      skipped
+  publish    skipped
+  lock       done     0.4s
+  preflight  done     2.0s
+  prepare    done     0.3s
+  rollout    failed   39.6s
+  finalise   done     1.3s
+
+Servers:
+  SERVER  BATCH  OUTCOME      RELEASE                   BEFORE                    DURATION  DETAIL
+  web-1   1      succeeded    20261229-101502-8b1f4e7a  20261228-170233-0d4e5f6c  8.0s
+  web-2   2      failed       20261228-170233-0d4e5f6c  20261228-170233-0d4e5f6c  31.6s     web: the new container did not become ready
+  web-3   -      not_started  20261228-170233-0d4e5f6c  20261228-170233-0d4e5f6c  0.0s
+
+The environment is mixed: the targeted servers do not all run the same release.
+
+Next:  continue the release on the servers that did not reach it
+         starshift deploy --version 3f9a1c2b --servers web-2,web-3
+       or return the server that succeeded to the release it had before
+         starshift rollback 20261228-170233-0d4e5f6c --servers web-1
+
+Error: the new container of web did not become ready (rollout.not_ready)
+  Scope:     server web-2, service web, release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+  Cause:     the readiness check failed 6 times in 30s: GET /up returned 503
+  Observed:  the new container was removed and its log tail kept; release 20261228-170233-0d4e5f6c is still serving
+  Next:      fix the cause and deploy again
+               starshift deploy
+
+Log file: /home/op/.local/state/starshift/logs/20261229T101502Z-deploy-5c1e9a0b.jsonl

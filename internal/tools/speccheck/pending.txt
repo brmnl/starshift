@@ -50,30 +50,30 @@ CLI-010 partial
 CLI-011 partial
 CLI-012 partial
 CLI-013 partial
-CLI-014
+CLI-014 partial
 CLI-015 partial
 CLI-016 partial
 CLI-017 partial
 CLI-018 partial
-CLI-019
-CLI-020
+CLI-019 partial
+CLI-020 partial
 CLI-021 partial
 CLI-022 partial
 CLI-023 partial
 CLI-024 partial
-CLI-025
-CLI-026
+CLI-025 partial
+CLI-026 partial
 CLI-028 partial
 CLI-029 partial
 CLI-030 partial
 CLI-031 partial
-CLI-032
-CLI-033
-CLI-034
-CLI-035
-CLI-036
-CLI-037
-CLI-038
+CLI-032 partial
+CLI-033 partial
+CLI-034 partial
+CLI-035 partial
+CLI-036 partial
+CLI-037 partial
+CLI-038 partial
 CLI-041 partial
 CLI-042 partial
 DAT-001 partial
@@ -303,9 +303,9 @@ OPR-020
 OPR-021
 OPR-023
 OPR-024
-OPR-027
+OPR-027 partial
 OPR-028 partial
-OPR-029
+OPR-029 partial
 OPR-030
 OPR-031
 OPR-032
@@ -343,8 +343,8 @@ REL-031 partial
 REL-032 partial
 REL-033
 REL-034
-REL-035
-REL-036
+REL-035 partial
+REL-036 partial
 REL-037 partial
 REL-038
 REL-039

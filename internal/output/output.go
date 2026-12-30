@@ -8,6 +8,22 @@
 // The result of a command goes to standard output and everything else to
 // standard error. No decision on the presentation changes a result or an
 // exit class: each concerns standard error or the styling of text.
+//
+// # A command that works
+//
+// A command that contacts servers or builds reports what it does as
+// events, which are plain values (Event), to a Run. The Run shows them on
+// standard error, as live progress on a terminal or as plain lines,
+// records them in the operation log as they occur, and writes the final
+// summary to standard output when the command ends. The command opens the
+// files of the operation log itself (OpenLogFile, OpenNamedLogFile) and
+// asks for a confirmation through the Run (Run.Confirm) or with Ask.
+//
+// Nothing here names a stream or a file of the process: every form of
+// output is written to an io.Writer that the caller passes in and can
+// wrap, the clock and the width of the terminal are functions of the
+// caller, and the directories of the log files come from values of the
+// environment that the caller reads.
 package output
 
 // Names of the environment variables that change the presentation.

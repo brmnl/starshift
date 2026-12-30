@@ -1,0 +1,26 @@
+deploy: succeeded
+  Project:      shop
+  Environment:  production
+  Release:      20261229-101502-8b1f4e7a
+  Version:      3f9a1c2b
+  Operation:    5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c
+  Outcome:      ␛[32msucceeded␛[0m (exit class 0)
+  State after:  changed: every change of the plan was made
+  Duration:     1m39s
+
+Phases:
+  validate   ␛[32mdone␛[0m     0.2s
+  build      ␛[32mdone␛[0m     45.0s
+  check      ␛[32mdone␛[0m     2.0s
+  publish    ␛[32mdone␛[0m     5.0s
+  lock       ␛[32mdone␛[0m     0.4s
+  preflight  ␛[32mdone␛[0m     2.0s
+  prepare    ␛[32mdone␛[0m     0.3s
+  rollout    ␛[32mdone␛[0m     44.0s
+  finalise   ␛[32mdone␛[0m     0.3s
+
+Servers:
+  SERVER  BATCH  OUTCOME    RELEASE                   BEFORE                    DURATION  DETAIL
+  web-1   1      ␛[32msucceeded␛[0m  20261229-101502-8b1f4e7a  20261228-170233-0d4e5f6c  14.5s
+  web-2   1      ␛[32msucceeded␛[0m  20261229-101502-8b1f4e7a  20261228-170233-0d4e5f6c  37.0s
+  web-3   2      ␛[32msucceeded␛[0m  20261229-101502-8b1f4e7a  20261228-170233-0d4e5f6c  7.0s

@@ -1,0 +1,2 @@
+preflight web: Warning: the image of web declares the volume path /var/cache, which no volume covers (image.uncovered_volume)
+finalise web-2: Warning: an image beyond the retention limit could not be removed: it is in use (retention.image_not_removed)
