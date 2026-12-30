@@ -486,8 +486,10 @@ func TestParse_OriginOfExpandedValues(t *testing.T) {
 		{name: "anchor_position", got: health.Anchor, want: Position{Line: 1, Column: 7}},
 		{name: "content_keeps_the_position_of_the_anchored_value", got: lookup(t, root, "web", "health", "interval").Pos, want: Position{Line: 2, Column: 13}},
 		{name: "merged_entry_names_the_alias", got: merged.Merge, want: Position{Line: 6, Column: 7}},
+		{name: "merged_entry_names_the_anchor", got: merged.Anchor, want: Position{Line: 1, Column: 7}},
 		{name: "merged_entry_keeps_the_position_of_its_key", got: merged.KeyPos, want: Position{Line: 2, Column: 3}},
 		{name: "written_entry_has_no_alias", got: written.Merge, want: Position{}},
+		{name: "written_entry_has_no_anchor", got: written.Anchor, want: Position{}},
 		{name: "written_value_has_no_anchor", got: lookup(t, root, "base", "interval").Anchor, want: Position{}},
 	}
 	for _, tt := range tests {

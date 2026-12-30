@@ -29,8 +29,16 @@ type Config struct {
 	// Project is the project name.
 	Project string
 	// Document is the top-level map of the file after the expansion of
-	// aliases and merge keys.
+	// aliases and merge keys, without the extension keys. It holds the
+	// base configuration and, under the key environments, the entry of
+	// every environment. Resolve gives the effective configuration of one
+	// environment.
 	Document *Node
+	// Environments holds the names of the declared environments in the
+	// order of the file. It is empty for a configuration that declares
+	// none; such a configuration has the one environment
+	// DefaultEnvironment.
+	Environments []string
 	// Warnings holds the warnings in the order of the file. A command
 	// prints them once, on standard error.
 	Warnings Diagnostics
@@ -81,19 +89,24 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 	return decode(source, data, tool)
 }
 
-// decode checks the text of a configuration file: the YAML subset and the
-// limits, then the minimum tool version and the format version, then the
-// project name.
+// decode checks the text of a configuration file. It runs the steps 2 to 4
+// of the order of evaluation; Resolve runs those that follow.
 func decode(source Source, data []byte, tool string) (*Config, error) {
+	// Step 2. The text is parsed within the accepted subset and the
+	// limits, aliases and merge keys are expanded, and the extension keys
+	// are left out.
 	root, diags := Parse(source.Name, data)
 	if root == nil {
 		return nil, &InvalidError{Source: source, Diagnostics: diags}
 	}
-	cfg := &Config{Source: source, Version: FormatVersion, Document: root}
-	h := &header{file: source.Name, root: root, tool: tool}
-	// An unmet minimum tool version and an unsupported format version are
-	// each reported alone: a file for another version of starshift is not
-	// judged by the rules of this one.
+	document := withoutExtensions(root)
+	cfg := &Config{Source: source, Version: FormatVersion, Document: document}
+	r := &report{file: source.Name}
+	h := &header{report: r, root: top(document), tool: tool}
+
+	// Step 3. An unmet minimum tool version and an unsupported format
+	// version are each reported alone: a file for another version of
+	// starshift is not judged by the rules of this one.
 	if alone := h.minimumToolVersion(); alone != nil {
 		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*alone}}
 	}
@@ -102,9 +115,15 @@ func decode(source Source, data []byte, tool string) (*Config, error) {
 		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*alone}}
 	}
 	cfg.Version = formatVersion
-	cfg.Project = h.project()
 
-	diags = append(diags, h.diags...)
+	// Step 4. The structure of the whole file is checked, the entry of
+	// every environment included: here the project name and the
+	// declaration of the environments. Structural validation of every key
+	// of the index belongs to this step.
+	cfg.Project = h.project()
+	cfg.Environments = r.environments(h.root)
+
+	diags = append(diags, r.diags...)
 	diags.sortByPosition()
 	if diags.HasErrors() {
 		return nil, &InvalidError{Source: source, Diagnostics: diags}

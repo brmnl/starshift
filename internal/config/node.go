@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // Kind is the kind of a value of the document.
 type Kind int
 
@@ -49,6 +51,12 @@ type Node struct {
 	Text string
 	// Style is the style of a scalar.
 	Style Style
+	// Variables holds the names of the variables that a scalar of an
+	// effective configuration refers to, each once. Text is then the result
+	// of the substitution, and it is one scalar of the type of its key
+	// whatever it holds: it is never a null value. Variables is empty for a
+	// scalar without a reference.
+	Variables []string
 	// Entries holds the entries of a map: those written in the map in
 	// their order, followed by those that a merge key brought.
 	Entries []Entry
@@ -68,8 +76,17 @@ type Entry struct {
 	KeyPos Position
 	Value  *Node
 	// Merge is the place of the alias of the merge key that brought the
-	// entry. It is zero for an entry that is written in the map.
-	Merge Position
+	// entry, and Anchor the place of the anchored map that this alias
+	// refers to. Both are zero for an entry that is written in the map. In
+	// an effective configuration they also name the alias through which
+	// the map that held the entry was reached.
+	Merge  Position
+	Anchor Position
+	// Environment names the environment whose entry supplied the entry of
+	// an effective configuration: the entry and everything below it is
+	// written under environments.<name>. It is empty for an entry of the
+	// base configuration and in the document of a file.
+	Environment string
 }
 
 // Entry returns the entry of a map with the given key.
@@ -94,4 +111,30 @@ func (n *Node) grow(child *Node) {
 	if child.height+1 > n.height {
 		n.height = child.height + 1
 	}
+}
+
+// extensionPrefix starts the name of an extension key. Such a key is
+// accepted at the top level and is no part of the configuration.
+const extensionPrefix = "x-"
+
+// withoutExtensions returns the top-level map without its extension keys.
+// Their content was checked like every other part of the document, and the
+// values that their anchors name stay where aliases refer to them.
+func withoutExtensions(root *Node) *Node {
+	return without(root, func(key string) bool { return strings.HasPrefix(key, extensionPrefix) })
+}
+
+// without returns a map without the entries whose keys are dropped. The map
+// itself is returned when it holds no such entry.
+func without(n *Node, dropped func(key string) bool) *Node {
+	kept := &Node{Kind: KindMap, Pos: n.Pos, Anchor: n.Anchor, size: 1, height: 1}
+	for _, e := range n.Entries {
+		if !dropped(e.Key) {
+			kept.add(e)
+		}
+	}
+	if len(kept.Entries) == len(n.Entries) {
+		return n
+	}
+	return kept
 }

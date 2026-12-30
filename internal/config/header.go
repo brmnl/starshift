@@ -19,8 +19,8 @@ const (
 	keyProject            = "project"
 )
 
-// maxProjectName is the largest number of characters of a project name.
-const maxProjectName = 32
+// maxName is the largest number of characters of a name.
+const maxName = 32
 
 // reservedProjectName is the project name that no project can have.
 const reservedProjectName = "starshift"
@@ -41,41 +41,44 @@ const (
 // header checks the three keys that state what the file is: the minimum
 // tool version, the format version and the project name.
 type header struct {
-	file string
-	root *Node
+	report *report
+	root   value
 	// tool is the version of the running starshift.
-	tool  string
-	diags Diagnostics
+	tool string
 }
 
 // minimumToolVersion checks the key minimum_tool_version. It returns the
 // diagnostic that is reported alone when the running starshift is older
 // than the file requires.
 func (h *header) minimumToolVersion() *Diagnostic {
-	e, ok := h.root.Entry(keyMinimumToolVersion)
+	e, ok := h.root.node.Entry(keyMinimumToolVersion)
 	if !ok {
 		return nil
 	}
+	v := h.root.member(e)
 	const form = "the form MAJOR.MINOR or MAJOR.MINOR.PATCH, each part a decimal integer without leading zeros"
-	text, ok := h.scalar(e, "a version of "+form)
+	if h.reference(v) {
+		return nil
+	}
+	text, ok := h.report.text(v, "a version of "+form)
 	if !ok {
 		return nil
 	}
 	required, ok := parseRelease(text)
 	if !ok {
-		h.report(SeverityError, codeValueInvalid, e, "the value is no version; required is "+form)
+		h.report.fault(codeValueInvalid, v, "the value is no version; required is "+form, "")
 		return nil
 	}
 	running, ok := parseRunning(h.tool)
 	if !ok {
-		h.report(SeverityWarning, codeToolNotEvaluated, e, fmt.Sprintf(
-			"this build of starshift has no release version (%s), so the minimum version %s is not checked", h.tool, required))
+		h.report.add(SeverityWarning, codeToolNotEvaluated, v, fmt.Sprintf(
+			"this build of starshift has no release version (%s), so the minimum version %s is not checked", h.tool, required), "")
 		return nil
 	}
 	if !running.before(required) {
 		return nil
 	}
-	d := h.diagnostic(SeverityError, codeToolTooOld, e, fmt.Sprintf(
+	d := h.report.diagnostic(SeverityError, codeToolTooOld, v, fmt.Sprintf(
 		"this file requires starshift %s or newer; the running version is %s", required, h.tool))
 	d.Hint = fmt.Sprintf("upgrade starshift to %s or newer", required)
 	return &d
@@ -86,32 +89,36 @@ func (h *header) minimumToolVersion() *Diagnostic {
 // error, and validation continues as for the newest supported version. A
 // version that is newer than the supported ones is reported alone.
 func (h *header) formatVersion() (int, *Diagnostic) {
-	e, ok := h.root.Entry(keyVersion)
+	e, ok := h.root.node.Entry(keyVersion)
 	if !ok {
 		h.missing(keyVersion, fmt.Sprintf("add \"version: %d\"", FormatVersion))
 		return FormatVersion, nil
 	}
-	accepted := fmt.Sprintf("the format version %d", FormatVersion)
-	text, ok := h.scalar(e, "an integer: "+accepted)
+	v := h.root.member(e)
+	accepted := fmt.Sprintf("an integer: the format version %d", FormatVersion)
+	if h.reference(v) {
+		return FormatVersion, nil
+	}
+	text, ok := h.report.scalar(v, accepted)
 	if !ok {
 		return FormatVersion, nil
 	}
-	if !isInteger(text) {
-		h.report(SeverityError, codeValueType, e, "the value is no integer; accepted is "+accepted)
+	if fault := integerFault(text); fault != "" {
+		h.report.mistyped(v, "integer", fault, accepted)
 		return FormatVersion, nil
 	}
 	// An integer beyond the range of int is larger than every supported
 	// format version or smaller than the first one.
 	number, err := strconv.Atoi(text)
 	if (err != nil && !strings.HasPrefix(text, "-")) || number > FormatVersion {
-		d := h.diagnostic(SeverityError, codeUnsupportedVersion, e, fmt.Sprintf(
+		d := h.report.diagnostic(SeverityError, codeUnsupportedVersion, v, fmt.Sprintf(
 			"the file has the format version %s; the newest format version that starshift %s supports is %d; a newer starshift is needed",
 			text, h.tool, FormatVersion))
 		d.Hint = "install a newer version of starshift"
 		return FormatVersion, &d
 	}
 	if err != nil || number < 1 {
-		h.report(SeverityError, codeValueInvalid, e, fmt.Sprintf("there is no format version %s; accepted is %s", text, accepted))
+		h.report.fault(codeValueInvalid, v, fmt.Sprintf("there is no format version %s; accepted is the format version %d", text, FormatVersion), "")
 		return FormatVersion, nil
 	}
 	return number, nil
@@ -120,110 +127,65 @@ func (h *header) formatVersion() (int, *Diagnostic) {
 // project checks the key project and returns the project name, or an
 // empty string when the file has no valid one.
 func (h *header) project() string {
-	e, ok := h.root.Entry(keyProject)
+	e, ok := h.root.node.Entry(keyProject)
 	if !ok {
 		h.missing(keyProject, "add \"project: <name>\"")
 		return ""
 	}
-	const accepted = "1 to 32 characters: lower-case letters a to z, digits and hyphens; " +
-		"the name starts with a letter and ends with a letter or a digit"
-	name, ok := h.scalar(e, "a string of "+accepted)
+	v := h.root.member(e)
+	if h.reference(v) {
+		return ""
+	}
+	name, ok := h.report.text(v, "a string of "+nameRule)
 	if !ok {
 		return ""
 	}
 	if !isName(name) {
-		h.report(SeverityError, codeValueInvalid, e, "the project name is not valid; accepted are "+accepted)
+		h.report.fault(codeValueInvalid, v, "the project name is not valid; accepted are "+nameRule, "")
 		return ""
 	}
 	if name == reservedProjectName {
-		h.report(SeverityError, codeValueInvalid, e, "the project name "+reservedProjectName+" is reserved")
+		h.report.fault(codeValueInvalid, v, "the project name "+reservedProjectName+" is reserved", "")
 		return ""
 	}
 	return name
 }
 
-// scalar returns the text of the scalar value of an entry. A map, a list
-// and a null value are errors; accepted states what the key requires.
-func (h *header) scalar(e Entry, accepted string) (string, bool) {
-	if e.Value.Kind != KindScalar {
-		h.report(SeverityError, codeValueType, e, "a map or a list is not accepted; required is "+accepted)
-		return "", false
+// reference reports a variable reference in the value of one of the three
+// keys. Their values are never substituted, and a "${" in them is an
+// error.
+func (h *header) reference(v value) bool {
+	if v.node.Kind != KindScalar || !strings.Contains(v.node.Text, referenceStart) {
+		return false
 	}
-	if isNull(e.Value) {
-		h.report(SeverityError, codeValueType, e, "the key has no value; required is "+accepted)
-		return "", false
-	}
-	return e.Value.Text, true
+	h.report.fault(codeVariableNotAllowed, v, "variable substitution is not allowed in "+v.name(), "write the value itself")
+	return true
 }
 
 // missing reports a required key that the file does not hold. The
 // position is that of the top-level map.
 func (h *header) missing(key, hint string) {
-	h.diags = append(h.diags, Diagnostic{
+	h.report.diags = append(h.report.diags, Diagnostic{
 		Severity: SeverityError,
 		Code:     codeKeyMissing,
-		File:     h.file,
-		Line:     h.root.Pos.Line,
-		Column:   h.root.Pos.Column,
+		File:     h.report.file,
+		Line:     h.root.node.Pos.Line,
+		Column:   h.root.node.Pos.Column,
 		Path:     key,
 		Message:  "the required key is missing",
 		Hint:     hint,
 	})
 }
 
-// report collects a diagnostic about the value of an entry.
-func (h *header) report(severity Severity, code string, e Entry, message string) {
-	h.diags = append(h.diags, h.diagnostic(severity, code, e, message))
-}
-
-// diagnostic returns a diagnostic about the value of a top-level entry.
-func (h *header) diagnostic(severity Severity, code string, e Entry, message string) Diagnostic {
-	return Diagnostic{
-		Severity: severity,
-		Code:     code,
-		File:     h.file,
-		Line:     e.Value.Pos.Line,
-		Column:   e.Value.Pos.Column,
-		Path:     e.Key,
-		Message:  message,
-	}
-}
-
-// isNull reports whether a scalar is a null value: a key without a value,
-// "~" or "null", written without quotes.
-func isNull(n *Node) bool {
-	if n.Style != StylePlain {
-		return false
-	}
-	return n.Text == "" || n.Text == "~" || strings.EqualFold(n.Text, "null")
-}
-
-// isInteger reports whether text is an integer as a configuration writes
-// it: decimal digits with an optional leading "-" and without leading
-// zeros.
-func isInteger(text string) bool {
-	return isNumber(strings.TrimPrefix(text, "-"))
-}
-
-// isNumber reports whether text consists of decimal digits without a
-// leading zero.
-func isNumber(text string) bool {
-	if text == "" || (len(text) > 1 && text[0] == '0') {
-		return false
-	}
-	for i := range len(text) {
-		if text[i] < '0' || text[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
+// nameRule states what a name is.
+const nameRule = "1 to 32 characters: lower-case letters a to z, digits and hyphens; " +
+	"the name starts with a letter and ends with a letter or a digit"
 
 // isName reports whether text is a name: 1 to 32 characters, lower-case
 // letters a to z, digits and hyphens, starting with a letter and ending
 // with a letter or a digit.
 func isName(text string) bool {
-	if text == "" || len(text) > maxProjectName {
+	if text == "" || len(text) > maxName {
 		return false
 	}
 	for i := range len(text) {

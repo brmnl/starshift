@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
@@ -58,13 +57,6 @@ type builder struct {
 	open map[*yaml.Node]bool
 
 	path []segment
-}
-
-// segment is one step of a key path: a key, or an index of a list.
-type segment struct {
-	key     string
-	index   int
-	isIndex bool
 }
 
 // document checks the text and builds the top-level map.
@@ -416,7 +408,7 @@ func (b *builder) merge(n *Node, m *members, depth int) {
 			if !b.count(e.Value.size, at) {
 				return
 			}
-			n.add(Entry{Key: e.Key, KeyPos: e.KeyPos, Value: e.Value, Merge: at})
+			n.add(Entry{Key: e.Key, KeyPos: e.KeyPos, Value: e.Value, Merge: at, Anchor: target.Pos})
 		}
 	}
 }
@@ -579,18 +571,7 @@ func (b *builder) pop() {
 // keyPath returns the key path of the value that is being built, such as
 // "services.web.command[1]".
 func (b *builder) keyPath() string {
-	var path strings.Builder
-	for _, s := range b.path {
-		if s.isIndex {
-			path.WriteString("[" + strconv.Itoa(s.index) + "]")
-			continue
-		}
-		if path.Len() > 0 {
-			path.WriteByte('.')
-		}
-		path.WriteString(s.key)
-	}
-	return path.String()
+	return formatPath(b.path)
 }
 
 func position(y *yaml.Node) Position {

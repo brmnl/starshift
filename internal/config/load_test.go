@@ -303,7 +303,13 @@ func TestLoad_Project(t *testing.T) {
 		{name: "space", value: "my app", want: invalid},
 		{name: "letter_outside_a_to_z", value: "zürich", want: invalid},
 		{name: "line_break", value: "|\n  app", want: invalid},
-		{name: "variable_reference", value: "${NAME}", want: invalid},
+		{
+			name: "variable_reference", value: "${NAME}",
+			want: []expected{{
+				severity: SeverityError, code: codeVariableNotAllowed, path: "project", line: 2,
+				contains: []string{"variable substitution is not allowed in project"},
+			}},
+		},
 		{
 			name: "reserved_name", value: "starshift",
 			want: []expected{{severity: SeverityError, code: codeValueInvalid, path: "project", line: 2, contains: []string{"starshift", "reserved"}}},
@@ -342,6 +348,156 @@ func TestLoad_ProjectIsRequiredAndNotOverridden(t *testing.T) {
 			t.Errorf("project: got %q, want myapp", cfg.Project)
 		}
 	})
+}
+
+// Spec: CFG-007
+func TestLoad_HeaderValuesAreTypedByTheirKeys(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []expected
+	}{
+		{
+			name: "plain_no_as_project",
+			text: "version: 1\nproject: no\n",
+			want: []expected{{severity: SeverityError, code: codeValueType, path: "project", line: 2, contains: []string{"quote this value"}}},
+		},
+		{
+			name: "plain_boolean_word_in_upper_case_as_project",
+			text: "version: 1\nproject: Yes\n",
+			want: []expected{{severity: SeverityError, code: codeValueType, path: "project", line: 2, contains: []string{"quote this value"}}},
+		},
+		{
+			name: "plain_tilde_as_project",
+			text: "version: 1\nproject: ~\n",
+			want: []expected{{severity: SeverityError, code: codeValueType, path: "project", line: 2, contains: []string{"the key has no value"}}},
+		},
+		{
+			name: "plain_null_as_minimum_tool_version",
+			text: "version: 1\nminimum_tool_version: Null\nproject: app\n",
+			want: []expected{{severity: SeverityError, code: codeValueType, path: "minimum_tool_version", line: 2, contains: []string{"the key has no value"}}},
+		},
+		{name: "quoted_no_as_project", text: "version: 1\nproject: \"no\"\n"},
+		{name: "quoted_on_as_project", text: "version: 1\nproject: 'on'\n"},
+		{
+			name: "plain_number_as_project_is_taken_as_written",
+			text: "version: 1\nproject: 0777\n",
+			want: []expected{{severity: SeverityError, code: codeValueInvalid, path: "project", line: 2, contains: []string{"starts with a letter"}}},
+		},
+		{
+			name: "plain_off_as_minimum_tool_version",
+			text: "version: 1\nminimum_tool_version: off\nproject: app\n",
+			want: []expected{{severity: SeverityError, code: codeValueType, path: "minimum_tool_version", line: 2, contains: []string{"quote this value", "MAJOR.MINOR"}}},
+		},
+		{name: "plain_number_as_minimum_tool_version_is_taken_as_written", text: "version: 1\nminimum_tool_version: 1.10\nproject: app\n"},
+		{
+			name: "leading_zero_in_version",
+			text: "version: 0777\nproject: app\n",
+			want: []expected{{
+				severity: SeverityError, code: codeValueType, path: "version", line: 1,
+				contains: []string{"a leading zero is not accepted", "octal forms are not supported"},
+			}},
+		},
+		{
+			name: "hexadecimal_form_in_version",
+			text: "version: 0x1\nproject: app\n",
+			want: []expected{{severity: SeverityError, code: codeValueType, path: "version", line: 1, contains: []string{"hexadecimal forms are not supported"}}},
+		},
+		{
+			name: "boolean_word_in_version",
+			text: "version: yes\nproject: app\n",
+			want: []expected{{severity: SeverityError, code: codeValueType, path: "version", line: 1, contains: []string{"the value is no integer"}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The running version is 1.10.0, so that the plain scalar 1.10
+			// is met only when it is not read as the number 1.1.
+			cfg, diags := decodeText(t, tt.text, "1.10.0")
+			compare(t, diags, tt.want)
+			if got := cfg != nil; got != (len(tt.want) == 0) {
+				t.Errorf("configuration is loaded: got %t, want %t", got, len(tt.want) == 0)
+			}
+		})
+	}
+}
+
+// Spec: CFG-010
+func TestLoad_ExtensionKeys(t *testing.T) {
+	t.Run("content_is_not_validated_and_is_left_out", func(t *testing.T) {
+		// What the extension key holds would be an error in every other
+		// place: a null value, a boolean word without quotes, a variable
+		// reference in a key that takes none.
+		text := "x-defaults: &defaults\n" +
+			"  anything:\n" +
+			"  flag: yes\n" +
+			"  project: ${NAME}\n" +
+			"  nested: {x-more: [1, ~]}\n" +
+			"  command: [\"bin/worker\"]\n" +
+			"x-: text\n" +
+			"x-list: [a, b]\n" +
+			minimal +
+			"tasks:\n  cleanup: *defaults\n"
+		cfg, diags := decodeText(t, text, "1.4.0")
+		if cfg == nil || len(diags) != 0 {
+			t.Fatalf("decode: got configuration %t and diagnostics %v, want a configuration and no diagnostics", cfg != nil, diags)
+		}
+		for _, e := range cfg.Document.Entries {
+			if strings.HasPrefix(e.Key, "x-") {
+				t.Errorf("document: got the extension key %q, want none", e.Key)
+			}
+		}
+		// The anchor of an extension key stays usable.
+		want := `{anything: , flag: yes, project: ${NAME}, nested: {x-more: [1, ~]}, command: ["bin/worker"]}`
+		if got := dump(lookup(t, cfg.Document, "tasks", "cleanup")); got != want {
+			t.Errorf("value of the alias:\n got %s\nwant %s", got, want)
+		}
+		if got, want := len(cfg.Document.Entries), 5; got != want {
+			t.Errorf("top-level keys: got %d, want %d", got, want)
+		}
+	})
+	t.Run("document_without_extension_keys_is_kept_as_it_is", func(t *testing.T) {
+		cfg, _ := decodeText(t, minimal, "1.4.0")
+		if cfg == nil {
+			t.Fatalf("decode: got no configuration, want one")
+		}
+		if got, want := dump(cfg.Document), `{version: 1, project: myapp, servers: {web-1: {host: 192.0.2.10}}, services: {web: {}}}`; got != want {
+			t.Errorf("document:\n got %s\nwant %s", got, want)
+		}
+	})
+	t.Run("key_that_only_holds_the_prefix_elsewhere_is_no_extension_key", func(t *testing.T) {
+		cfg, _ := decodeText(t, minimal+"ax-b: 1\nX-c: 2\n", "1.4.0")
+		if cfg == nil {
+			t.Fatalf("decode: got no configuration, want one")
+		}
+		for _, key := range []string{"ax-b", "X-c"} {
+			if _, ok := cfg.Document.Entry(key); !ok {
+				t.Errorf("document: got no key %q, want it kept", key)
+			}
+		}
+	})
+
+	// The content of an extension key follows the accepted subset and the
+	// limits.
+	rejected := []struct {
+		name string
+		text string
+		code string
+		line int
+	}{
+		{name: "duplicate_key", text: minimal + "x-a:\n  k: 1\n  k: 2\n", code: codeDuplicateKey, line: 10},
+		{name: "explicit_tag", text: minimal + "x-a: !!binary aGVsbG8=\n", code: codeTag, line: 8},
+		{name: "nesting_beyond_the_limit", text: minimal + "x-a: " + strings.Repeat("[", 32) + strings.Repeat("]", 32) + "\n", code: codeLimitDepth, line: 8},
+		{name: "extension_key_twice", text: minimal + "x-a: 1\nx-a: 2\n", code: codeDuplicateKey, line: 9},
+	}
+	for _, tt := range rejected {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, diags := decodeText(t, tt.text, "1.4.0")
+			if cfg != nil || len(diags) != 1 || diags[0].Code != tt.code || diags[0].Line != tt.line {
+				t.Errorf("decode: got configuration %t and diagnostics %v, want only %s on line %d", cfg != nil, diags, tt.code, tt.line)
+			}
+		})
+	}
 }
 
 // Spec: CFG-015
@@ -609,6 +765,11 @@ func FuzzDecode(f *testing.F) {
 		"version: 99999999999999999999\nproject: " + strings.Repeat("a", 33) + "\n",
 		nestedFlow(33),
 		aliasBomb(),
+		minimal + "x-env: &env {A: \"${A}\", B: \"${BB:-b}\"}\nlabels: *env\nhooks:\n  pre-deploy:\n    - echo ${HOME} $$\n",
+		minimal + "image: \"${\"\naliases: {tail: \"logs ${SVC}\"}\nenvironments:\n  staging:\n    image: \"${IMAGE}\"\n",
+		minimal + "environments:\n  staging: {confirm: true, services: {web: {port: 80}, api: null}, servers: null}\n  production: {}\n",
+		minimal + "x-s: &s {a: {b: 1}}\nlabels: *s\nenvironments:\n  a: {labels: {a: {c: [~]}, <<: *s}}\n  b: *s\n",
+		minimal + "environments: {Prod_1: {project: other}, default: , x: [a]}\n",
 	}
 	for _, seed := range seeds {
 		f.Add([]byte(seed))
@@ -637,8 +798,67 @@ func FuzzDecode(f *testing.F) {
 		if cfg.Version != FormatVersion || !isName(cfg.Project) || cfg.Project == reservedProjectName {
 			t.Fatalf("configuration: got version %d and project %q, want version %d and a valid name", cfg.Version, cfg.Project, FormatVersion)
 		}
-		if values, depth := measure(cfg.Document); values > maxValues || depth > maxDepth {
+		values, depth := measure(cfg.Document)
+		if values > maxValues || depth > maxDepth {
 			t.Fatalf("document: got %d values and %d levels, want at most %d and %d", values, depth, maxValues, maxDepth)
 		}
+
+		// Every environment has an effective configuration or diagnostics.
+		// Without an entry, the effective configuration has the structure
+		// of the document, whatever the variables hold.
+		names := cfg.Environments
+		if len(names) == 0 {
+			names = []string{DefaultEnvironment}
+		}
+		for _, name := range names {
+			effective, err := cfg.Resolve(name, func(name string) (string, bool) { return "a: [b]\n- " + name, len(name)%2 == 0 })
+			if err != nil {
+				var invalid *InvalidError
+				if effective != nil || !errors.As(err, &invalid) || !invalid.Diagnostics.HasErrors() {
+					t.Fatalf("Resolve(%q): got configuration %t and error %v, want only an *InvalidError with an error", name, effective != nil, err)
+				}
+				continue
+			}
+			if effective == nil || effective.Document == nil || effective.Warnings.HasErrors() {
+				t.Fatalf("Resolve(%q): got neither an effective configuration without errors nor an error", name)
+			}
+			if _, found := effective.Document.Entry(keyEnvironments); found {
+				t.Fatalf("Resolve(%q): got the key environments in the effective configuration", name)
+			}
+			if merged, levels := measure(effective.Document); merged > values || levels > depth {
+				t.Fatalf("Resolve(%q): got %d values and %d levels, want at most the %d and %d of the document", name, merged, levels, values, depth)
+			}
+			if len(cfg.Environments) > 0 {
+				continue
+			}
+			base := without(cfg.Document, func(key string) bool { return key == keyEnvironments })
+			if got, want := shape(effective.Document), shape(base); got != want {
+				t.Fatalf("structure of the effective configuration:\n got %s\nwant %s", got, want)
+			}
+		}
+		if _, err := cfg.Resolve("not-declared", nil); !errors.As(err, new(*SelectionError)) {
+			t.Fatalf("Resolve of an environment that is not declared: got error %v, want a *SelectionError", err)
+		}
 	})
+}
+
+// shape writes the structure of a value: its keys and the kinds of its
+// values, without the text of a scalar.
+func shape(n *Node) string {
+	switch n.Kind {
+	case KindMap:
+		parts := make([]string, 0, len(n.Entries))
+		for _, e := range n.Entries {
+			parts = append(parts, strconv.Quote(e.Key)+": "+shape(e.Value))
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case KindList:
+		parts := make([]string, 0, len(n.Items))
+		for _, item := range n.Items {
+			parts = append(parts, shape(item))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	default:
+		return "scalar"
+	}
 }
