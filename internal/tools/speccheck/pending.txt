@@ -254,14 +254,14 @@ ING-048
 NET-001
 NET-002
 NET-003
-NET-004
+NET-004 partial
 NET-005
 NET-006
 NET-007
 NET-008
 NET-009
 NET-010
-NET-011
+NET-011 partial
 NET-012
 NET-013
 NET-014
@@ -312,7 +312,7 @@ OPR-036
 OPR-037
 OPR-039
 REL-001 partial
-REL-002
+REL-002 partial
 REL-003
 REL-004
 REL-005
@@ -453,17 +453,17 @@ SVC-023 partial
 SVC-024 partial
 SVC-025 partial
 SVC-026 partial
-SVC-027
+SVC-027 partial
 SVC-028 partial
 SVC-029
 SVC-030 partial
 SVC-031
-SVC-034
-SVC-036
-SVC-038
+SVC-034 partial
+SVC-036 partial
+SVC-038 partial
 SVC-039 partial
-SVC-041
-SVC-043
+SVC-041 partial
+SVC-043 partial
 SVC-044
 TLS-001 partial
 TLS-002 partial

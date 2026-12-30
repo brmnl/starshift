@@ -1,0 +1,252 @@
+{
+  "Service": "app",
+  "Server": "app-1",
+  "Mode": "stop-first",
+  "Hash": "1:f5f2961daba7736fc627a6bdf72f8cd423980100b228d9f8b3b8232dda8841ed",
+  "Readiness": {
+    "Check": "running",
+    "Timeout": 30000000000,
+    "StablePeriod": 10000000000
+  },
+  "Definition": {
+    "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "entrypoint": null,
+    "command": null,
+    "working_dir": "",
+    "environment": [],
+    "user": "",
+    "hostname": "app",
+    "labels": {},
+    "init": false,
+    "health": {
+      "command": null,
+      "shell": false,
+      "disable": false,
+      "interval": "0s",
+      "timeout": "0s",
+      "retries": 0,
+      "start_period": "0s",
+      "start_interval": "0s",
+      "stable_period": "10s",
+      "readiness_timeout": "30s"
+    },
+    "restart": {
+      "policy": "unless-stopped",
+      "retries": 0
+    },
+    "stop": {
+      "signal": "",
+      "timeout": "30s"
+    },
+    "resources": {
+      "memory": 0,
+      "nano_cpus": 0,
+      "pids_limit": 4096
+    },
+    "safety": {
+      "no_new_privileges": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "cap_add": [],
+      "read_only": false,
+      "privileged": false,
+      "pid": "",
+      "exceptions": []
+    },
+    "logging": {
+      "driver": "local",
+      "options": {
+        "compress": "true",
+        "max-file": "5",
+        "max-size": "20m"
+      }
+    },
+    "networks": [
+      {
+        "name": "shop-default-default",
+        "aliases": [
+          "app",
+          "shop-api",
+          "storefront"
+        ],
+        "gateway_priority": 100
+      },
+      {
+        "name": "monitoring",
+        "aliases": [
+          "shop-default-app"
+        ],
+        "gateway_priority": 0
+      }
+    ],
+    "mounts": [
+      {
+        "type": "volume",
+        "source": "shop-default-cache",
+        "target": "/app/cache",
+        "read_only": false,
+        "shared": true,
+        "external": false,
+        "size": 0
+      },
+      {
+        "type": "volume",
+        "source": "shop-default-uploads",
+        "target": "/app/public/uploads",
+        "read_only": false,
+        "shared": false,
+        "external": false,
+        "size": 0
+      },
+      {
+        "type": "bind",
+        "source": "/srv/certs/corporate",
+        "target": "/etc/ssl/corporate",
+        "read_only": true,
+        "shared": false,
+        "external": false,
+        "size": 0
+      },
+      {
+        "type": "volume",
+        "source": "legacy_reports",
+        "target": "/reports",
+        "read_only": true,
+        "shared": false,
+        "external": true,
+        "size": 0
+      }
+    ]
+  },
+  "Spec": {
+    "Name": "",
+    "Image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "Entrypoint": null,
+    "Command": null,
+    "WorkingDir": "",
+    "Environment": [
+      {
+        "Name": "STARSHIFT_PROJECT",
+        "Value": "shop"
+      },
+      {
+        "Name": "STARSHIFT_ENVIRONMENT",
+        "Value": "default"
+      },
+      {
+        "Name": "STARSHIFT_SERVICE",
+        "Value": "app"
+      },
+      {
+        "Name": "STARSHIFT_SERVER",
+        "Value": "app-1"
+      },
+      {
+        "Name": "STARSHIFT_IMAGE_DIGEST",
+        "Value": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "Name": "STARSHIFT_RELEASE",
+        "Value": "20261229-143015-3f9a1c2b"
+      },
+      {
+        "Name": "STARSHIFT_VERSION",
+        "Value": "4f2c9a7d1e8b3c6a5d0f9e2b7c4a1d8e3f6b0c52"
+      }
+    ],
+    "User": "",
+    "Hostname": "app",
+    "Labels": {},
+    "Init": false,
+    "HealthCheck": {
+      "Disable": false,
+      "Command": null,
+      "Shell": false,
+      "Interval": 0,
+      "Timeout": 0,
+      "Retries": 0,
+      "StartPeriod": 0,
+      "StartInterval": 0
+    },
+    "RestartPolicy": "unless-stopped",
+    "RestartRetries": 0,
+    "StopSignal": "",
+    "StopTimeout": 30000000000,
+    "Resources": {
+      "Memory": 0,
+      "NanoCPUs": 0,
+      "PidsLimit": 4096
+    },
+    "Security": {
+      "NoNewPrivileges": true,
+      "CapDrop": [
+        "ALL"
+      ],
+      "CapAdd": [],
+      "ReadOnly": false,
+      "Privileged": false,
+      "PIDMode": ""
+    },
+    "Logging": {
+      "Driver": "local",
+      "Options": {
+        "compress": "true",
+        "max-file": "5",
+        "max-size": "20m"
+      }
+    },
+    "Networks": [
+      {
+        "Network": "shop-default-default",
+        "NetworkID": "",
+        "Aliases": [
+          "app",
+          "shop-api",
+          "storefront"
+        ],
+        "GatewayPriority": 100
+      },
+      {
+        "Network": "monitoring",
+        "NetworkID": "",
+        "Aliases": [
+          "shop-default-app"
+        ],
+        "GatewayPriority": 0
+      }
+    ],
+    "Mounts": [
+      {
+        "Type": "volume",
+        "Source": "shop-default-cache",
+        "Target": "/app/cache",
+        "ReadOnly": false,
+        "Size": 0
+      },
+      {
+        "Type": "volume",
+        "Source": "shop-default-uploads",
+        "Target": "/app/public/uploads",
+        "ReadOnly": false,
+        "Size": 0
+      },
+      {
+        "Type": "bind",
+        "Source": "/srv/certs/corporate",
+        "Target": "/etc/ssl/corporate",
+        "ReadOnly": true,
+        "Size": 0
+      },
+      {
+        "Type": "volume",
+        "Source": "legacy_reports",
+        "Target": "/reports",
+        "ReadOnly": true,
+        "Size": 0
+      }
+    ],
+    "Ports": null
+  },
+  "NoSpec": ""
+}
