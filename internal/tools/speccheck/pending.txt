@@ -173,10 +173,10 @@ HST-041 partial
 HST-042 partial
 HST-043
 HST-044
-HST-045
-HST-046
-HST-047
-HST-049
+HST-045 partial
+HST-046 partial
+HST-047 partial
+HST-049 partial
 HST-052
 IMG-001 partial
 IMG-002 partial
