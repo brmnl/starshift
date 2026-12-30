@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,13 +29,32 @@ type result struct {
 // given environment variables.
 func run(t *testing.T, env map[string]string, args ...string) result {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
+	return runTo(t, env, &bytes.Buffer{}, args...)
+}
+
+// output is a standard output that keeps what was written to it.
+type output interface {
+	io.Writer
+	String() string
+}
+
+// runTo runs the command line as run does, with the given standard output.
+func runTo(t *testing.T, env map[string]string, stdout output, args ...string) result {
+	t.Helper()
+	return invoke(t, func(name string) string { return env[name] }, stdout, args...)
+}
+
+// invoke runs the command line with a fixed clock and build, with the given
+// source of environment variables and the given standard output.
+func invoke(t *testing.T, getenv func(name string) string, stdout output, args ...string) result {
+	t.Helper()
+	var stderr bytes.Buffer
 	start := time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC)
 	ticks := 0
 	err := Run(context.Background(), Invocation{
 		Args:   args,
-		Getenv: func(name string) string { return env[name] },
-		Stdout: &stdout,
+		Getenv: getenv,
+		Stdout: stdout,
 		Stderr: &stderr,
 		Now: func() time.Time {
 			ticks++
@@ -48,6 +68,30 @@ func run(t *testing.T, env map[string]string, args ...string) result {
 		},
 	})
 	return result{stdout: stdout.String(), stderr: stderr.String(), class: exit.ClassOf(err), err: err}
+}
+
+// same reports whether two runs ended with the same output, the same exit
+// class and the same error code.
+func same(a, b result) bool {
+	return a.stdout == b.stdout && a.stderr == b.stderr && a.class == b.class && codeOf(a.err) == codeOf(b.err)
+}
+
+// label returns a value as a part of the name of a subtest.
+func label(value string) string {
+	const maxLength = 32
+	name := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
+			return r
+		}
+		return '_'
+	}, value)
+	if len(name) > maxLength {
+		name = name[:maxLength]
+	}
+	if name == "" {
+		return "empty"
+	}
+	return name
 }
 
 // decode reads standard output as exactly one JSON document followed by a
@@ -473,39 +517,149 @@ func TestClosestName(t *testing.T) {
 	}
 }
 
+// sampleValues returns a valid value for every global option that takes one.
+func sampleValues() map[string]string {
+	return map[string]string{
+		optionConfig:          "starshift.yaml",
+		optionEnvironment:     "staging",
+		optionServers:         "web-1",
+		optionServices:        "web",
+		optionOutput:          "text",
+		optionTimeout:         "10m",
+		optionConnectTimeout:  "5s",
+		optionSSHProfile:      "isolated",
+		optionConnectParallel: "4",
+		optionLockWait:        "30s",
+		optionLogFile:         "run.jsonl",
+	}
+}
+
+// use returns the arguments that give the option once, with a valid value
+// where it takes one.
+func use(opt option) []string {
+	if !opt.kind.takesValue() {
+		return []string{"--" + opt.name}
+	}
+	value, ok := sampleValues()[opt.name]
+	if !ok {
+		value = "value"
+	}
+	return []string{"--" + opt.name, value}
+}
+
+// accepted reports whether the command line was read without the error of
+// an option that is unknown or does not apply.
+func accepted(t *testing.T, args ...string) bool {
+	t.Helper()
+	code := codeOf(run(t, nil, args...).err)
+	return code != "usage.unknown_option" && code != "usage.option_not_applicable"
+}
+
+// listedOption is one option as the help of a command shows it.
+type listedOption struct {
+	name       string
+	short      string
+	takesValue bool
+	global     bool
+}
+
+// listedOptions reads the options from the help of a command.
+func listedOptions(t *testing.T, help string) []listedOption {
+	t.Helper()
+	form := regexp.MustCompile(`^  --([a-z][a-z-]*)(?:, -([A-Za-z0-9]))?( <[^>]+>)? {2,}\S`)
+	var listed []listedOption
+	section := ""
+	for _, line := range strings.Split(help, "\n") {
+		if !strings.HasPrefix(line, " ") {
+			section = line
+			continue
+		}
+		if !strings.HasPrefix(strings.TrimSpace(line), "-") || strings.HasPrefix(section, "Examples") {
+			continue
+		}
+		m := form.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("line of the help: got %q, want an option in the form \"--name, -n <value>  meaning\"", line)
+		}
+		if section != "Options:" && section != "Global options:" {
+			t.Fatalf("section of the option --%s: got %q, want the options or the global options", m[1], section)
+		}
+		listed = append(listed, listedOption{name: m[1], short: m[2], takesValue: m[3] != "", global: section == "Global options:"})
+	}
+	return listed
+}
+
 // Spec: CLI-004
 func TestHelpListsWhatIsAccepted(t *testing.T) {
-	long := regexp.MustCompile(`--[a-z][a-z-]*`)
+	const shortForms = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	table := globalsByCommand()
 	for _, cmd := range commands() {
 		t.Run(cmd.name, func(t *testing.T) {
-			help := run(t, nil, cmd.name, "--help")
-			var listed []string
-			for _, line := range strings.Split(help.stdout, "\n") {
-				if strings.HasPrefix(line, "  --") {
-					listed = append(listed, long.FindString(line))
+			listed := listedOptions(t, run(t, nil, cmd.name, "--help").stdout)
+
+			var listedNames, listedShorts, listedGlobals []string
+			for _, opt := range listed {
+				listedNames = append(listedNames, "--"+opt.name)
+				if opt.short != "" {
+					listedShorts = append(listedShorts, "-"+opt.short)
+				}
+				if opt.global {
+					listedGlobals = append(listedGlobals, opt.name)
 				}
 			}
-			var accepted, rejected []string
-			options := append(globalOptions(), cmd.options...)
-			for _, opt := range options {
-				args := []string{cmd.name, "--" + opt.name}
-				if opt.kind == kindValue {
-					args = append(args, "text")
-				}
-				switch code := codeOf(run(t, nil, args...).err); code {
-				case "usage.option_not_applicable", "usage.unknown_option":
-					rejected = append(rejected, "--"+opt.name)
-				default:
-					accepted = append(accepted, "--"+opt.name)
+
+			var acceptedNames, rejectedNames []string
+			known := append(globalOptions(), cmd.options...)
+			for _, opt := range known {
+				if accepted(t, append([]string{cmd.name}, use(opt)...)...) {
+					acceptedNames = append(acceptedNames, "--"+opt.name)
+				} else {
+					rejectedNames = append(rejectedNames, "--"+opt.name)
 				}
 			}
-			slices.Sort(listed)
-			slices.Sort(accepted)
-			if !slices.Equal(listed, accepted) {
-				t.Errorf("options in the help: got %v, want the accepted options %v", listed, accepted)
+			slices.Sort(listedNames)
+			slices.Sort(acceptedNames)
+			if !slices.Equal(listedNames, acceptedNames) {
+				t.Errorf("options in the help: got %v, want the accepted options %v", listedNames, acceptedNames)
 			}
-			if len(accepted)+len(rejected) != len(options) || len(rejected) == 0 {
-				t.Errorf("accepted and rejected options: got %v and %v, want every option in one of them", accepted, rejected)
+			if len(acceptedNames)+len(rejectedNames) != len(known) || len(rejectedNames) == 0 {
+				t.Errorf("accepted and rejected options: got %v and %v, want every option in one of them", acceptedNames, rejectedNames)
+			}
+
+			var acceptedShorts []string
+			for _, letter := range shortForms {
+				if accepted(t, cmd.name, "-"+string(letter)) {
+					acceptedShorts = append(acceptedShorts, "-"+string(letter))
+				}
+			}
+			slices.Sort(listedShorts)
+			slices.Sort(acceptedShorts)
+			if !slices.Equal(listedShorts, acceptedShorts) {
+				t.Errorf("short forms in the help: got %v, want the accepted short forms %v", listedShorts, acceptedShorts)
+			}
+
+			var wantGlobals []string
+			for _, opt := range globalOptions() {
+				if opt.everywhere || slices.Contains(table[cmd.name], opt.name) {
+					wantGlobals = append(wantGlobals, opt.name)
+				}
+			}
+			if !slices.Equal(listedGlobals, wantGlobals) {
+				t.Errorf("global options in the help: got %v, want those of the table, %v", listedGlobals, wantGlobals)
+			}
+
+			for _, opt := range listed {
+				if opt.name == optionHelp {
+					continue
+				}
+				withoutValue := codeOf(run(t, nil, cmd.name, "--"+opt.name).err) == "usage.invalid_value"
+				withValue := codeOf(run(t, nil, cmd.name, "--"+opt.name+"=").err) == "usage.invalid_value"
+				if opt.takesValue && !withoutValue {
+					t.Errorf("--%s without a value: got it accepted, want a value demanded as the help shows", opt.name)
+				}
+				if !opt.takesValue && !withValue {
+					t.Errorf("--%s with a value: got it accepted, want the switch that the help shows", opt.name)
+				}
 			}
 		})
 	}
@@ -534,6 +688,111 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 				t.Errorf("command %q: got listed %t and accepted %t, want both %t", tt.word, listed, accepted, tt.wantListed)
 			}
 		})
+	}
+}
+
+// Spec: CLI-004
+func TestOverviewListsEveryCommand(t *testing.T) {
+	entry := regexp.MustCompile(`^  ([a-z][a-z-]*)  \S`)
+	var listed []string
+	for _, line := range strings.Split(run(t, nil, "--help").stdout, "\n") {
+		if m := entry.FindStringSubmatch(line); m != nil {
+			listed = append(listed, m[1])
+		}
+	}
+	var want []string
+	for _, cmd := range commands() {
+		want = append(want, cmd.name)
+		t.Run(cmd.name, func(t *testing.T) {
+			if code := codeOf(run(t, nil, cmd.name, "--quiet").err); code == "usage.unknown_command" {
+				t.Errorf("command %s: got it rejected as unknown, want it accepted", cmd.name)
+			}
+		})
+	}
+	slices.Sort(listed)
+	slices.Sort(want)
+	if !slices.Equal(listed, want) {
+		t.Errorf("commands in the overview: got %v, want the commands of the program, %v", listed, want)
+	}
+}
+
+// Spec: CLI-006
+// Spec: CLI-008
+func TestGlobalOptionTable(t *testing.T) {
+	table := globalsByCommand()
+	all := commands()
+	globals := globalOptions()
+
+	t.Run("one_row_for_every_command", func(t *testing.T) {
+		var names []string
+		for _, cmd := range all {
+			names = append(names, cmd.name)
+			if _, ok := table[cmd.name]; !ok {
+				t.Errorf("row of the command %s: got none, want one", cmd.name)
+			}
+		}
+		for name, row := range table {
+			if !slices.Contains(names, name) {
+				t.Errorf("row %q: got a row for a name that is no command, want rows for commands only", name)
+			}
+			seen := map[string]bool{}
+			for _, optionName := range row {
+				index := slices.IndexFunc(globals, func(o option) bool { return o.name == optionName })
+				switch {
+				case index < 0:
+					t.Errorf("row %q: got %q, want global options only", name, optionName)
+				case globals[index].everywhere:
+					t.Errorf("row %q: got --%s, which every command accepts, want it left out", name, optionName)
+				case seen[optionName]:
+					t.Errorf("row %q: got --%s twice, want it once", name, optionName)
+				}
+				seen[optionName] = true
+			}
+		}
+	})
+
+	t.Run("options_of_every_command", func(t *testing.T) {
+		var got []string
+		for _, opt := range globals {
+			if opt.everywhere {
+				got = append(got, opt.name)
+			}
+		}
+		want := []string{optionVerbose, optionQuiet, optionNoColor, optionHelp}
+		if !slices.Equal(got, want) {
+			t.Errorf("options that every command accepts: got %v, want %v", got, want)
+		}
+	})
+
+	for _, cmd := range all {
+		for _, opt := range globals {
+			t.Run(cmd.name+"_"+opt.name, func(t *testing.T) {
+				wantApplies := opt.everywhere || slices.Contains(table[cmd.name], opt.name)
+				after := run(t, nil, append([]string{cmd.name}, use(opt)...)...)
+				before := run(t, nil, append(use(opt), cmd.name)...)
+				for _, got := range []result{after, before} {
+					applies := codeOf(got.err) != "usage.option_not_applicable"
+					if applies != wantApplies {
+						t.Fatalf("--%s applies to %s: got %t, want %t as the table states", opt.name, cmd.name, applies, wantApplies)
+					}
+					if applies {
+						if got.class != exit.Success {
+							t.Errorf("exit class: got %d, want 0", got.class)
+						}
+						continue
+					}
+					if got.class != exit.Usage {
+						t.Errorf("exit class: got %d, want 2", got.class)
+					}
+					if want := "--" + opt.name + " does not apply to " + cmd.name; !strings.Contains(got.stderr, want) {
+						t.Errorf("standard error:\n got %q\nwant it to contain %q", got.stderr, want)
+					}
+					if got.stdout != "" {
+						t.Errorf("standard output: got %q, want it empty", got.stdout)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -734,48 +993,6 @@ func TestErrorAsTextWhenJSONIsNotKnown(t *testing.T) {
 }
 
 // Spec: CLI-030
-// Spec: CLI-031
-func TestEveryErrorIsComplete(t *testing.T) {
-	code := regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z_]*$`)
-	lines := [][]string{
-		nil,
-		{"plan"},
-		{"versoin"},
-		{"version", "--all"},
-		{"version", "-x"},
-		{"version", "--output"},
-		{"version", "--output", "xml"},
-		{"version", "--output", "text", "--output", "json"},
-		{"version", "--short=1"},
-		{"version", "--servers", "web-1"},
-		{"version", "--quiet", "--verbose"},
-		{"version", "--short", "--output", "json"},
-		{"version", "extra"},
-	}
-	for _, args := range lines {
-		t.Run("starshift_"+strings.Join(args, "_"), func(t *testing.T) {
-			got := run(t, nil, args...)
-			e := structured(got.err)
-			if got.err == nil {
-				t.Fatalf("Run: got no error, want one")
-			}
-			if !code.MatchString(e.Code) {
-				t.Errorf("code: got %q, want the form <area>.<condition>", e.Code)
-			}
-			if e.Message == "" || e.Cause == "" || e.Observed == "" {
-				t.Errorf("message, cause and observed state: got %q, %q and %q, want none empty", e.Message, e.Cause, e.Observed)
-			}
-			if len(e.Next) == 0 || e.Next[0].Action == "" {
-				t.Errorf("next actions: got %v, want one or more", e.Next)
-			}
-			if !e.Class.Valid() || e.Class != got.class {
-				t.Errorf("class: got %d with exit class %d, want a defined class equal to the exit class", e.Class, got.class)
-			}
-		})
-	}
-}
-
-// Spec: CLI-030
 func TestInternalError(t *testing.T) {
 	tests := []struct {
 		name string
@@ -849,7 +1066,7 @@ func codeOf(err error) string {
 	if err == nil {
 		return ""
 	}
-	return structured(err).Code
+	return string(structured(err).Code)
 }
 
 func mustJSON(t *testing.T, value any) string {

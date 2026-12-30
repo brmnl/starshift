@@ -48,7 +48,9 @@ type command struct {
 	description string
 	// options are the options of the command itself.
 	options []option
-	// globals names the global options that the command accepts, besides --help.
+	// globals names the global options that the command accepts besides
+	// the ones that every command accepts. The table of globalsByCommand
+	// holds them.
 	globals []string
 	// arguments states whether the command takes arguments.
 	arguments bool
@@ -58,8 +60,8 @@ type command struct {
 }
 
 // accepts reports whether the command accepts the global option.
-func (c command) accepts(global string) bool {
-	return global == optionHelp || slices.Contains(c.globals, global)
+func (c command) accepts(global option) bool {
+	return global.everywhere || slices.Contains(c.globals, global.name)
 }
 
 // acceptedGlobals returns the global options that the command accepts, in
@@ -67,7 +69,7 @@ func (c command) accepts(global string) bool {
 func (c command) acceptedGlobals() []option {
 	var accepted []option
 	for _, opt := range globalOptions() {
-		if c.accepts(opt.name) {
+		if c.accepts(opt) {
 			accepted = append(accepted, opt)
 		}
 	}
@@ -80,9 +82,15 @@ func (c command) allOptions() []option {
 	return append(slices.Clone(c.options), c.acceptedGlobals()...)
 }
 
-// commands returns every command of starshift.
+// commands returns every command of starshift, each with the global
+// options that the table of globalsByCommand names for it.
 func commands() []command {
-	return []command{versionCommand()}
+	all := []command{versionCommand()}
+	accepted := globalsByCommand()
+	for i := range all {
+		all[i].globals = accepted[all[i].name]
+	}
+	return all
 }
 
 func findCommand(commands []command, name string) (command, bool) {
@@ -109,7 +117,7 @@ func register(flags flagSet, options []option) {
 			flags.BoolP(opt.name, opt.short, false, opt.meaning)
 		case kindCounter:
 			flags.CountP(opt.name, opt.short, opt.meaning)
-		case kindValue:
+		case kindValue, kindList:
 			flags.StringArrayP(opt.name, opt.short, nil, opt.meaning)
 		}
 	}

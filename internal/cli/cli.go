@@ -12,9 +12,6 @@ import (
 	"github.com/brmnl/starshift/internal/version"
 )
 
-// environmentOutput is the variable that holds the default of --output.
-const environmentOutput = "STARSHIFT_OUTPUT"
-
 // Invocation is everything that one run of starshift receives from outside.
 type Invocation struct {
 	// Args is the command line without the program name.
@@ -40,12 +37,15 @@ type app struct {
 	output string
 	// outputFromEnvironment states that the environment variable selected it.
 	outputFromEnvironment bool
-	line                  line
+	// supplied holds the settings that environment variables supplied.
+	supplied []supplied
+	line     line
 }
 
-// Run reads the command line, runs the command that it names and reports
-// the result. It returns nil on success. A failure has been reported when
-// Run returns, and the returned error carries the exit class.
+// Run reads the command line and the environment, runs the command that the
+// command line names and reports the result. It returns nil on success. A
+// failure has been reported when Run returns, and the returned error
+// carries the exit class.
 func Run(ctx context.Context, inv Invocation) error {
 	a := &app{inv: inv, started: inv.Now(), output: outputText}
 	all := commands()
@@ -55,11 +55,16 @@ func Run(ctx context.Context, inv Invocation) error {
 	if ln.help {
 		return a.help(all)
 	}
-	if err := a.selectOutput(); err != nil {
-		return a.fail(err)
-	}
+	values, errs := readEnvironment(inv.Getenv)
+	a.selectOutput(values[environmentOutput])
 	if usageErr != nil {
-		return a.fail(usageErr)
+		errs = append(errs, usageErr)
+	}
+	if len(errs) > 0 {
+		return a.report(errs)
+	}
+	if len(ln.given[optionVerbose]) > 0 {
+		a.noteEnvironment()
 	}
 
 	root := a.newRoot(all)
@@ -86,33 +91,19 @@ func (a *app) help(all []command) error {
 }
 
 // selectOutput determines the form of the result: the option on the command
-// line, otherwise the environment variable, otherwise text. It is settled
-// before the command line is rejected, so that a usage error is reported in
-// the requested form wherever the command line states one.
-func (a *app) selectOutput() *exit.StructuredError {
-	typed, isTyped := a.typedOutput()
-	if isTyped {
+// line, otherwise the valid value of the environment variable, otherwise
+// text. It is settled before the invocation is rejected, so that an error
+// is reported in the requested form wherever one is stated.
+func (a *app) selectOutput(fromEnvironment string) {
+	if typed, isTyped := a.typedOutput(); isTyped {
 		a.output = typed
+		return
 	}
-	fromEnvironment := a.inv.Getenv(environmentOutput)
-	if fromEnvironment == "" {
-		return nil
-	}
-	if reason := checkOutput(fromEnvironment); reason != "" {
-		return &exit.StructuredError{
-			Class:    exit.Usage,
-			Code:     "usage.invalid_environment_variable",
-			Message:  fmt.Sprintf("the environment variable %s has the invalid value %s", environmentOutput, quote(fromEnvironment)),
-			Cause:    reason,
-			Observed: nothingDone,
-			Next:     []exit.Action{{Action: fmt.Sprintf("set %s to text or json, or unset it", environmentOutput)}},
-		}
-	}
-	if !isTyped {
+	if fromEnvironment != "" {
 		a.output = fromEnvironment
 		a.outputFromEnvironment = true
+		a.supplied = append(a.supplied, supplied{setting: "The form of the result", value: fromEnvironment, variable: environmentOutput})
 	}
-	return nil
 }
 
 // typedOutput returns the value of --output when the command line gives
@@ -130,19 +121,24 @@ func (a *app) typedOutput() (string, bool) {
 	return values[0], true
 }
 
-// fail reports an error and returns it in its structured form. The error
-// is written to standard error and, with JSON output, as a document of the
-// kind error to standard output.
+// fail reports an error and returns it in its structured form.
 func (a *app) fail(err error) error {
-	e := structured(err)
+	return a.report([]*exit.StructuredError{structured(err)})
+}
+
+// report reports the errors of the invocation, one or more, and returns
+// the first, whose class is the exit class. Each error is written to
+// standard error and, with JSON output, all are written in one document of
+// the kind error to standard output.
+func (a *app) report(errs []*exit.StructuredError) error {
 	// Standard error is the last place to report to: a failure to write
 	// there cannot be reported anywhere.
-	_ = writeError(a.inv.Stderr, e, a.line.command)
+	_ = writeErrors(a.inv.Stderr, errs, a.line.command)
 	if a.output == outputJSON {
-		doc := a.newDocument(schemaError, a.line.command, []*exit.StructuredError{e})
+		doc := a.newDocument(schemaError, a.line.command, errs)
 		// The exit class of the error stands, whether or not the document
 		// could be written.
 		_ = writeDocument(a.inv.Stdout, doc)
 	}
-	return e
+	return errs[0]
 }

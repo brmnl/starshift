@@ -21,7 +21,8 @@ The packages below are the intended structure. Each carries one of the project r
 | Package | Content | Rule it carries |
 |---|---|---|
 | `internal/cli` | Grammar of the command line, help, commands | A command ends through the error type that carries the exit class |
-| `internal/exit`, `internal/version` | Exit classes and the structured error; build information | |
+| `internal/exit`, `internal/version` | Exit classes, the structured error and the declaration of the error codes; build information | |
+| `internal/duration` | The durations of the command line and of the configuration (CFG-008) | |
 | `internal/output` | Progress, plain line output, JSON documents, the operation log, local log files, redaction | Results to standard output, diagnostics to standard error |
 | `internal/config` | Loading, substitution, environments, validation, the index of keys | Loading has no side effects |
 | `internal/secret` | The secret value type, sources, resolution | Secrets are a distinct type that redacts itself |

@@ -69,7 +69,7 @@ type Action struct {
 // Class is the exit class that the error leads to on its own.
 type StructuredError struct {
 	Class    Class
-	Code     string
+	Code     Code
 	Message  string
 	Scope    Scope
 	Cause    string
@@ -79,7 +79,7 @@ type StructuredError struct {
 
 // Error returns the message followed by the code.
 func (e *StructuredError) Error() string {
-	return e.Message + " (" + e.Code + ")"
+	return e.Message + " (" + string(e.Code) + ")"
 }
 
 // MarshalJSON writes the error with every member present. A scope field
@@ -105,7 +105,7 @@ func (e *StructuredError) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		Class    Class    `json:"class"`
-		Code     string   `json:"code"`
+		Code     Code     `json:"code"`
 		Message  string   `json:"message"`
 		Scope    scope    `json:"scope"`
 		Cause    string   `json:"cause"`

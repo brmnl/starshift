@@ -119,10 +119,23 @@ func writeDocument(w io.Writer, doc any) error {
 	return nil
 }
 
-// writeError writes an error in its text layout. For a usage error the
-// synopsis of the command concerned follows.
-func writeError(w io.Writer, e *exit.StructuredError, cmd *command) error {
+// writeErrors writes the errors in their text layout. When one of them is a
+// usage error, the synopsis of the command concerned follows.
+func writeErrors(w io.Writer, errs []*exit.StructuredError, cmd *command) error {
 	p := &printer{w: w}
+	usage := false
+	for _, e := range errs {
+		writeError(p, e)
+		usage = usage || e.Class == exit.Usage
+	}
+	if usage {
+		p.printf("Usage: %s\n", usageLine(cmd))
+	}
+	return p.err
+}
+
+// writeError writes one error in its text layout.
+func writeError(p *printer, e *exit.StructuredError) {
 	p.printf("Error: %s (%s)\n", e.Message, e.Code)
 	if scope := scopeText(e.Scope); scope != "" {
 		p.printf("  Scope:     %s\n", scope)
@@ -137,10 +150,6 @@ func writeError(w io.Writer, e *exit.StructuredError, cmd *command) error {
 		}
 		label = ""
 	}
-	if e.Class == exit.Usage {
-		p.printf("Usage: %s\n", usageLine(cmd))
-	}
-	return p.err
 }
 
 func scopeText(s exit.Scope) string {
@@ -168,7 +177,7 @@ func structured(err error) *exit.StructuredError {
 	}
 	return &exit.StructuredError{
 		Class:    exit.Failed,
-		Code:     "internal.unexpected",
+		Code:     exit.InternalUnexpected,
 		Message:  "an internal error occurred",
 		Cause:    err.Error(),
 		Observed: "the command ended before it contacted a server; nothing was changed",
