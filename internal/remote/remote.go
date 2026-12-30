@@ -40,12 +40,6 @@ import (
 	"github.com/brmnl/starshift/internal/transport"
 )
 
-// shell is the remote command of every session of this package: the words
-// of script.Shell, joined by single spaces as the OpenSSH client joins the
-// words of a remote command. It is a constant, because the transport
-// accepts no other text; a test compares it with script.Shell.
-const shell = "bash --noprofile --norc -s"
-
 // maxOutput is the number of bytes that a Runner keeps of each output
 // stream of a script. A script writes one line.
 const maxOutput = 64 << 10
@@ -72,7 +66,7 @@ func New(connection *transport.Connection) (*Runner, error) {
 	if connection == nil {
 		return nil, errors.New("remote: the runner has no connection")
 	}
-	command, err := transport.NewCommand(shell)
+	command, err := transport.NewCommand(script.RemoteCommand)
 	if err != nil {
 		return nil, fmt.Errorf("remote: the command of the fixed scripts: %w", err)
 	}

@@ -629,7 +629,7 @@ func framed(values ...string) []byte {
 // constant command of the fixed scripts, and sends the text and the input.
 func start(ctx context.Context, t *testing.T, connection *transport.Connection, text string, input []byte) *transport.Session {
 	t.Helper()
-	command, err := transport.NewCommand(shell)
+	command, err := transport.NewCommand(script.RemoteCommand)
 	if err != nil {
 		t.Fatalf("NewCommand: got %v, want the command of the fixed scripts", err)
 	}
