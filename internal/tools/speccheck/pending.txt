@@ -43,7 +43,7 @@ CLI-002 partial
 CLI-003 partial
 CLI-004 partial
 CLI-006 partial
-CLI-007
+CLI-007 partial
 CLI-008 partial
 CLI-009 partial
 CLI-010 partial
@@ -138,10 +138,10 @@ HST-001 partial
 HST-002 partial
 HST-003 partial
 HST-004 partial
-HST-005
-HST-006
-HST-007
-HST-008
+HST-005 partial
+HST-006 partial
+HST-007 partial
+HST-008 partial
 HST-009 partial
 HST-010 partial
 HST-011 partial

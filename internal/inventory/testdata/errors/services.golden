@@ -1,0 +1,90 @@
+== name_of_no_service: --services dbb
+class:    2
+code:     usage.unknown_target
+message:  --services names dbb, which is no service of the configuration; the configuration declares the services web, worker, db and web-admin; disabled in the environment default: demo
+cause:    a name in a selection of services is the name of a service of the environment default; services have no groups
+observed: no server was contacted and nothing was changed
+next:     name a service of the configuration
+
+== name_of_a_server: --services web-1
+class:    2
+code:     usage.unknown_target
+message:  --services names web-1, which is no service of the configuration; the configuration declares the services web, worker, db and web-admin; disabled in the environment default: demo
+cause:    a name in a selection of services is the name of a service of the environment default; services have no groups
+observed: no server was contacted and nothing was changed
+next:     name a service of the configuration
+
+== exclusion_of_an_unknown_name: --services all,-nosuch
+class:    2
+code:     usage.unknown_target
+message:  --services names nosuch, which is no service of the configuration; the configuration declares the services web, worker, db and web-admin; disabled in the environment default: demo
+cause:    a name in a selection of services is the name of a service of the environment default; services have no groups
+observed: no server was contacted and nothing was changed
+next:     name a service of the configuration
+
+== pattern_that_matches_no_service: --services x*
+class:    2
+code:     usage.unknown_target
+message:  the pattern x* of --services matches no service; the configuration declares the services web, worker, db and web-admin; disabled in the environment default: demo
+cause:    a pattern matches the names of services as a whole: * stands for any sequence of characters and ? for one character
+observed: no server was contacted and nothing was changed
+next:     correct the pattern, or name the services
+
+== pattern_that_matches_a_disabled_service_only: --services dem?
+class:    2
+code:     usage.unknown_target
+message:  the pattern dem? of --services matches no service; the configuration declares the services web, worker, db and web-admin; disabled in the environment default: demo
+cause:    a pattern matches the names of services as a whole: * stands for any sequence of characters and ? for one character
+observed: no server was contacted and nothing was changed
+next:     correct the pattern, or name the services
+
+== only_an_exclusion: --services -db
+class:    2
+code:     usage.empty_selection
+message:  the selection of --services holds only exclusions: one term must select services; write all,-db for every service without the excluded ones
+cause:    an exclusion removes from what the other terms select and selects nothing itself
+observed: no server was contacted and nothing was changed
+next:     give --services the value all,-db
+
+== exclusion_of_everything_selected: --services web*,-web,-web-admin
+class:    2
+code:     usage.empty_selection
+message:  the selection web*,-web,-web-admin of --services is empty: -web and -web-admin remove every service that the other terms select
+cause:    the result of a selection is what its terms select, without what its exclusions select
+observed: no server was contacted and nothing was changed
+next:     correct the selection so that it selects one service or more
+
+== joined_operands_that_share_no_service: --services web+db
+class:    2
+code:     usage.empty_selection
+message:  term 1 of --services, web+db, selects no service
+cause:    operands joined with + select the services that every operand selects, and these operands share none
+observed: no server was contacted and nothing was changed
+next:     correct the term or leave it out
+
+== empty_term: --services web,,db
+class:    2
+code:     usage.invalid_value
+message:  the selection of --services is malformed: term 2 is empty
+cause:    a selection is a list of terms separated by commas; a term is a name, the word all, a pattern with * or ?, or several of these joined with +, and a - before a term makes it an exclusion
+observed: no server was contacted and nothing was changed
+next:     correct the term; the terms are counted from 1 over every use of --services
+
+== disabled_service: --services demo
+class:    4
+code:     service.disabled
+message:  the service demo is disabled in the environment default
+scope:    service demo
+cause:    the effective configuration of the environment holds enabled: false for the service, and no command acts on a disabled service
+observed: no server was contacted and nothing was changed
+next:     select another service, or enable the service in the environment
+
+== disabled_service_among_others: --services web,demo,db
+class:    4
+code:     service.disabled
+message:  the service demo is disabled in the environment default
+scope:    service demo
+cause:    the effective configuration of the environment holds enabled: false for the service, and no command acts on a disabled service
+observed: no server was contacted and nothing was changed
+next:     select another service, or enable the service in the environment
+

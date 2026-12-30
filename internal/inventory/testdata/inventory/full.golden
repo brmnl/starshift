@@ -1,0 +1,61 @@
+environment: default
+
+server web1
+  host:     203.0.113.10
+  user:     deploy
+  port:     (none)
+  jump:     (none)
+  groups:   web, eu
+  identity: file=(none) secret=(none) certificate_secret=(none)
+  platform: linux/amd64
+  allow_unmanaged_firewall: false
+
+server web2
+  host:     web2.example.com
+  user:     deploy
+  port:     2222
+  jump:     (none)
+  groups:   web
+  identity: file=/home/deploy/.ssh/id_ed25519 secret=(none) certificate_secret=(none)
+  platform: linux/arm64
+  allow_unmanaged_firewall: true
+
+server db1
+  host:     2001:db8::20
+  user:     root
+  port:     (none)
+  jump:     user=deploy host=bastion.example.com port=0
+  groups:   data, eu
+  identity: file=(none) secret=deploy_key certificate_secret=deploy_certificate
+  platform: linux/amd64
+  allow_unmanaged_firewall: false
+
+server db2
+  host:     10.0.0.20
+  user:     (none)
+  port:     (none)
+  jump:     user=ops host=2001:db8::1 port=2200; user=(none) host=inner.example.com port=2022; user=(none) host=last.example.com port=0
+  groups:   (none)
+  identity: file=(none) secret=(none) certificate_secret=(none)
+  platform: linux/amd64
+  allow_unmanaged_firewall: false
+
+server tools
+  host:     198.51.100.7
+  user:     (none)
+  port:     (none)
+  jump:     (none)
+  groups:   (none)
+  identity: file=(none) secret=(none) certificate_secret=(none)
+  platform: linux/amd64
+  allow_unmanaged_firewall: false
+
+group web: web1, web2
+group eu: web1, db1
+group data: db1
+
+service web enabled=true stateful=false: web1, web2
+service api enabled=true stateful=false: web1, web2, db1
+service worker enabled=true stateful=false: web2, tools
+service db enabled=true stateful=false: db1
+service demo enabled=false stateful=false: db1

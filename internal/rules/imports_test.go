@@ -42,6 +42,14 @@ func quietPackages() []quiet {
 				"it reads files, so the package os is allowed; net/netip only reads the text of an address; the YAML library reads the text of the file",
 		},
 		{
+			pkg:       "internal/inventory",
+			forbidden: acts,
+			permitted: []string{"net/netip"},
+			modules:   []string{"go.yaml.in/yaml/"},
+			reason: "a selection of servers or services is evaluated and refused before any server is contacted (HST-007); " +
+				"the package reaches internal/config, so the packages and the module that are allowed there are allowed here",
+		},
+		{
 			pkg:       "internal/planner",
 			forbidden: append(slices.Clone(acts), "io/ioutil", "log", "log/", "os", "os/"),
 			permitted: []string{"net/netip"},
@@ -53,10 +61,10 @@ func quietPackages() []quiet {
 
 func quietRule() rule {
 	return rule{
-		text: "the planner performs no input or output, and loading a configuration has no side effects: " +
-			"neither package reaches, through the imports of the module, a package that starts a process or opens a connection",
+		text: "the planner performs no input or output, loading a configuration has no side effects, and a selection is evaluated before a server is contacted: " +
+			"none of these packages reaches, through the imports of the module, a package that starts a process or opens a connection",
 		written: "CONTRIBUTING.md, \"Rules specific to this project\", rule 5; docs/spec/01-configuration.md, CFG-036; " +
-			"docs/spec/16-security.md, SEC-010; docs/plans/0002-implementation-and-tests.md, \"Packages\"",
+			"docs/spec/02-servers-and-ssh.md, HST-007; docs/spec/16-security.md, SEC-010; docs/plans/0002-implementation-and-tests.md, \"Packages\"",
 		exception: "a package that only reads text, or a module that only parses, goes into the entry of quietPackages() in internal/rules/imports_test.go, " +
 			"under permitted or modules, with the reason; a package that acts has no exception: move the code that needs it out of the package",
 	}
@@ -75,7 +83,7 @@ func quietRule() rule {
 // internal/cli a static command reaches: that package holds every
 // command, and the test of the trace covers it.
 //
-// Spec: CFG-036, SEC-010, SEC-027
+// Spec: CFG-036, HST-007, SEC-010, SEC-027
 func TestProductCode_QuietPackagesReachNothingThatActs(t *testing.T) {
 	t.Parallel()
 	report(t, quietRule(), checkQuiet(loadModule(t), quietPackages()))
