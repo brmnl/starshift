@@ -63,6 +63,12 @@ type Node struct {
 	// Items holds the items of a list.
 	Items []*Node
 
+	// substituted is true for a scalar of an effective configuration whose
+	// text the substitution changed: it held a variable reference or a
+	// "$$". Such a scalar is checked against the type of its key after the
+	// substitution.
+	substituted bool
+
 	// size is the number of values of the node and its content. height is
 	// the number of levels of maps and lists that the node spans.
 	size   int

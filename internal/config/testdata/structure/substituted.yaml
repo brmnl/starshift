@@ -1,0 +1,51 @@
+# A scalar that the substitution changes is checked against the type of
+# its key after the substitution, in the selected environment only: a
+# scalar with a variable reference, and a scalar with $$ and no reference.
+# The diagnostics name the variables and never their values.
+# set PORT=eighty
+# set TIMEOUT=90
+# set HOSTNAME=Main_Node
+# set PLATFORM=linux/riscv64
+# set MEMORY=1MiB
+# set HEALTH={path: /up}
+# set EMPTY=
+# set API_TOKEN=tok-9f3a71c2
+version: 1
+project: myapp
+servers:
+  web-1:
+    host: 192.0.2.10
+    platform: ${PLATFORM}
+services:
+  web:
+    port: ${PORT}
+    stop_timeout: "${TIMEOUT}"
+    hostname: ${HOSTNAME}
+    mem_limit: ${MEMORY}
+    health: ${HEALTH}
+    init: ${EMPTY}
+    working_dir: $$HOME/app
+    user: "app:$$group user"
+    drain_timeout: 5$$
+    environment:
+      PRICE: "5$$"
+      UPSTREAM_AUTH: ${API_TOKEN}
+    restart: ${API_TOKEN}
+    command: [bin/server, "${EMPTY}"]
+    replacement: ${MISSING:-rolling}
+hooks:
+  pre-deploy:
+    - run: echo $$ ${NEVER_READ}
+      name: check-${PORT}
+      timeout: ${TIMEOUT}
+environments:
+  staging:
+    services:
+      web:
+        port: 8080
+        hostname: web
+        cpus: ${PORT}
+  production:
+    services:
+      web:
+        stop_timeout: ${UNSET}

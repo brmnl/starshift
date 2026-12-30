@@ -1,0 +1,26 @@
+# CFG-010-2: an extension key is accepted at the top level only. At every
+# other level it is an unknown key, and in the entry of an environment it
+# is not permitted.
+version: 1
+project: myapp
+x-note: top level
+servers:
+  web-1:
+    host: 192.0.2.10
+    x-note: server
+services:
+  web:
+    x-note: service
+    routes:
+      - hosts: [example.com]
+        x-note: route
+    health:
+      x-note: health
+deploy:
+  x-note: deploy
+environments:
+  staging:
+    x-note: entry
+    services:
+      web:
+        x-note: service of the entry

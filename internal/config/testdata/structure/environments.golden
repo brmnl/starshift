@@ -1,0 +1,11 @@
+file
+  [value.type] environments.yaml:21:14: error: environments.staging.confirm: the value is no boolean: use true or false; required is true or false {environment staging}
+  [key.unknown] environments.yaml:28:9: error: environments.staging.services.web.helth: unknown key (did you mean "health"?) {environment staging}
+  [value.type] environments.yaml:29:23: error: environments.staging.services.web.stop_timeout: the value is no duration: the number 90 has no unit; write 90s, for example; required is a duration from 1s to 1h, in whole seconds {environment staging}
+  [key.not_permitted] environments.yaml:30:5: error: environments.staging.aliases: aliases cannot be set per environment: aliases are read before an environment is selected (remove the key from the entry) {environment staging}
+  [key.not_permitted] environments.yaml:32:5: error: environments.staging.version: version cannot be set per environment: it states what the file is (remove the key from the entry) {environment staging}
+  [key.not_permitted] environments.yaml:33:5: error: environments.staging.project: project cannot be set per environment: all environments of a file belong to one project (remove the key from the entry) {environment staging}
+  [key.not_permitted] environments.yaml:34:5: error: environments.staging.environments: environments cannot be set per environment: an entry cannot hold or inherit from another (remove the key from the entry) {environment staging}
+  [value.invalid] environments.yaml:38:40: error: environments.production.servers.web-2.port: the value is not accepted; required is an integer from 1 to 65535 {environment production}
+  [key.unknown] environments.yaml:40:7: error: environments.production.deploy.keep_release: unknown key (did you mean "keep_releases"?) {environment production}
+  [value.type] environments.yaml:42:14: error: environments.qa.confirm: the value is no boolean: use true or false; required is true or false {environment qa}

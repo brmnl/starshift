@@ -33,16 +33,19 @@ type Effective struct {
 //   - Step 6: the variable references in the scalar values of the result
 //     are replaced. A value that the entry replaced or removed, and a value
 //     of another environment, is not substituted, so a variable that is
-//     referred to only there need not be set.
+//     referred to only there need not be set. Each scalar that the
+//     substitution changed is then checked against the index of keys: the
+//     type of its key, and the allowed values, the range or the pattern.
+//     The structure of everything else was checked when the file was
+//     loaded.
 //
 // The value of an entry of the environment therefore takes precedence over
 // that of the base configuration, and a substituted value has the rank of
 // the place where its reference is written. What follows in the order of
-// evaluation is added here: the type of each substituted value by its key
-// (step 6), the server_environment entries (step 7), the built-in defaults
-// (step 8), the recognised environment variables and the command-line
-// options (step 9), and the required keys and the relationships of the
-// effective configuration (step 10).
+// evaluation is added here: the server_environment entries (step 7), the
+// built-in defaults (step 8), the recognised environment variables and the
+// command-line options (step 9), and the required keys and the
+// relationships of the effective configuration (step 10).
 //
 // environment is a declared environment, or DefaultEnvironment for a
 // configuration that declares none; Select gives the one that a command
@@ -79,9 +82,20 @@ func (c *Config) Resolve(environment string, lookup func(name string) (value str
 		removed = m.removed
 	}
 
-	// Step 6.
+	// Step 6. The variable references are replaced, and each scalar that
+	// the substitution changed is checked against the type, the allowed
+	// values, the range and the pattern of its key.
 	s := &substitution{report: r, lookup: lookup}
 	document = s.apply(top(document))
+	index := c.index
+	if index == nil {
+		index = newSchema()
+	}
+	(&structure{report: r, schema: index}).document(top(document))
+
+	// Step 10. Semantic validation of the effective configuration follows
+	// here: the required keys, the references between keys and the
+	// combinations of settings (CFG-032).
 
 	r.diags.sortByPosition()
 	if r.diags.HasErrors() {

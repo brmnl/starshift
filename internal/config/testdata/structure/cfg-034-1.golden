@@ -1,0 +1,3 @@
+file
+  [key.unknown] cfg-034-1.yaml:14:5: error: services.web.helth: unknown key (did you mean "health"?)
+  [value.type] cfg-034-1.yaml:22:17: error: services.worker.health.interval: the value is no duration: the number 30 has no unit; write 30s, for example; required is a duration from 100ms to 10m

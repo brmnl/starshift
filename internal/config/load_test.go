@@ -50,6 +50,8 @@ type expected struct {
 	path     string
 	line     int
 	contains []string
+	// hint is a part of the hint. An empty hint is not checked.
+	hint string
 }
 
 // compare checks the diagnostics of a file against what is expected, in
@@ -72,6 +74,9 @@ func compare(t *testing.T, got Diagnostics, want []expected) {
 			if !strings.Contains(d.Message, part) {
 				t.Errorf("diagnostic %d: got message %q, want it to contain %q", i, d.Message, part)
 			}
+		}
+		if w.hint != "" && !strings.Contains(d.Hint, w.hint) {
+			t.Errorf("diagnostic %d: got hint %q, want it to contain %q", i, d.Hint, w.hint)
 		}
 	}
 }
@@ -426,18 +431,18 @@ func TestLoad_HeaderValuesAreTypedByTheirKeys(t *testing.T) {
 func TestLoad_ExtensionKeys(t *testing.T) {
 	t.Run("content_is_not_validated_and_is_left_out", func(t *testing.T) {
 		// What the extension key holds would be an error in every other
-		// place: a null value, a boolean word without quotes, a variable
-		// reference in a key that takes none.
-		text := "x-defaults: &defaults\n" +
+		// place: an unknown key, a null value, a boolean word without
+		// quotes, a variable reference in a key that takes none.
+		text := "x-defaults:\n" +
 			"  anything:\n" +
 			"  flag: yes\n" +
 			"  project: ${NAME}\n" +
 			"  nested: {x-more: [1, ~]}\n" +
-			"  command: [\"bin/worker\"]\n" +
+			"  command: &command [\"bin/worker\"]\n" +
 			"x-: text\n" +
 			"x-list: [a, b]\n" +
 			minimal +
-			"tasks:\n  cleanup: *defaults\n"
+			"tasks:\n  cleanup: {service: web, command: *command}\n"
 		cfg, diags := decodeText(t, text, "1.4.0")
 		if cfg == nil || len(diags) != 0 {
 			t.Fatalf("decode: got configuration %t and diagnostics %v, want a configuration and no diagnostics", cfg != nil, diags)
@@ -448,8 +453,8 @@ func TestLoad_ExtensionKeys(t *testing.T) {
 			}
 		}
 		// The anchor of an extension key stays usable.
-		want := `{anything: , flag: yes, project: ${NAME}, nested: {x-more: [1, ~]}, command: ["bin/worker"]}`
-		if got := dump(lookup(t, cfg.Document, "tasks", "cleanup")); got != want {
+		want := `["bin/worker"]`
+		if got := dump(lookup(t, cfg.Document, "tasks", "cleanup", "command")); got != want {
 			t.Errorf("value of the alias:\n got %s\nwant %s", got, want)
 		}
 		if got, want := len(cfg.Document.Entries), 5; got != want {
@@ -466,15 +471,11 @@ func TestLoad_ExtensionKeys(t *testing.T) {
 		}
 	})
 	t.Run("key_that_only_holds_the_prefix_elsewhere_is_no_extension_key", func(t *testing.T) {
-		cfg, _ := decodeText(t, minimal+"ax-b: 1\nX-c: 2\n", "1.4.0")
-		if cfg == nil {
-			t.Fatalf("decode: got no configuration, want one")
-		}
-		for _, key := range []string{"ax-b", "X-c"} {
-			if _, ok := cfg.Document.Entry(key); !ok {
-				t.Errorf("document: got no key %q, want it kept", key)
-			}
-		}
+		_, diags := decodeText(t, minimal+"ax-b: 1\nX-c: 2\n", "1.4.0")
+		compare(t, diags, []expected{
+			{severity: SeverityError, code: codeKeyUnknown, path: "ax-b", line: 8, contains: []string{"unknown key"}},
+			{severity: SeverityError, code: codeKeyUnknown, path: "X-c", line: 9, contains: []string{"unknown key"}},
+		})
 	})
 
 	// The content of an extension key follows the accepted subset and the
@@ -716,8 +717,10 @@ func TestPackage_ImportsNothingThatActs(t *testing.T) {
 				if err != nil {
 					t.Fatalf("import path %s: %v", spec.Path.Value, err)
 				}
-				// Loading starts no process and opens no connection.
+				// Loading starts no process and opens no connection. The
+				// package net/netip only reads the text of an address.
 				switch {
+				case path == "net/netip":
 				case path == "os/exec", path == "os/signal", path == "syscall", path == "plugin", path == "net", strings.HasPrefix(path, "net/"):
 					t.Errorf("import: got %q, want no package that starts a process or opens a connection", path)
 				}
@@ -742,10 +745,29 @@ func TestLoad_EndsWhenTheContextIsDone(t *testing.T) {
 	}
 }
 
+// wellFormed checks that every diagnostic names the file and carries a
+// severity, a code and a message, and that the diagnostics stand in the
+// order of their positions.
+func wellFormed(t *testing.T, diags Diagnostics) {
+	t.Helper()
+	for i, d := range diags {
+		if d.File != testFile || d.Code == "" || d.Message == "" || (d.Severity != SeverityError && d.Severity != SeverityWarning) {
+			t.Fatalf("diagnostic: got %+v, want file, severity, code and message", d)
+		}
+		if i > 0 && (d.Line < diags[i-1].Line || (d.Line == diags[i-1].Line && d.Column < diags[i-1].Column)) {
+			t.Fatalf("diagnostics: got %v before %v, want the order of their positions", diags[i-1], d)
+		}
+	}
+}
+
 // FuzzDecode checks the whole way from the text of a file to a
 // configuration: it never panics, it returns a configuration or an
 // *InvalidError with at least one diagnostic of the severity error, and a
-// configuration that it returns is within the limits.
+// configuration that it returns is within the limits. The structural
+// validation runs on every input: on the file as a whole, and on the
+// effective configuration of each environment after the substitution. A
+// configuration that is returned has a valid structure, and no diagnostic
+// holds the value of a variable.
 func FuzzDecode(f *testing.F) {
 	seeds := []string{
 		"",
@@ -770,10 +792,24 @@ func FuzzDecode(f *testing.F) {
 		minimal + "environments:\n  staging: {confirm: true, services: {web: {port: 80}, api: null}, servers: null}\n  production: {}\n",
 		minimal + "x-s: &s {a: {b: 1}}\nlabels: *s\nenvironments:\n  a: {labels: {a: {c: [~]}, <<: *s}}\n  b: *s\n",
 		minimal + "environments: {Prod_1: {project: other}, default: , x: [a]}\n",
+		minimal + "helth: 1\nservices_: {}\nx-a: {b: ~}\ndeploy: {keep_releases: 0, readiness_timeout: \"${T}\", stop_timeout: 5$$}\n",
+		service("port: ${PORT}", "tls: off", "routes: [{hosts: [a.example.com], tls: {mode: files, key: {secret: k}}}]", "volumes: [\"a:/b:ro\", {source: a}]"),
+		"name: shop\nservices: {web: {ports: [\"80:80\"], x-note: 1}}\nnetworks: {}\nvolumes: {}\n",
 	}
 	for _, seed := range seeds {
 		f.Add([]byte(seed))
 	}
+	// The configurations of the golden tests use every key of the index.
+	folder, names := fixtures(f)
+	for _, name := range names {
+		text, err := fs.ReadFile(folder, name)
+		if err != nil {
+			f.Fatalf("read %s: got error %v, want none", name, err)
+		}
+		f.Add(text)
+	}
+	// The value that every variable has. No diagnostic may hold it.
+	const variableValue = "a: [b]\n- value of "
 	f.Fuzz(func(t *testing.T, data []byte) {
 		cfg, err := decode(Source{Name: testFile}, data, "1.4.0")
 		if err != nil {
@@ -784,8 +820,10 @@ func FuzzDecode(f *testing.F) {
 			if invalid.Error() == "" {
 				t.Fatalf("Error(): got an empty text")
 			}
+			wellFormed(t, invalid.Diagnostics)
 			return
 		}
+		wellFormed(t, cfg.Warnings)
 		if cfg == nil || cfg.Document == nil {
 			t.Fatalf("decode: got neither a configuration with its document nor an error")
 		}
@@ -803,6 +841,14 @@ func FuzzDecode(f *testing.F) {
 			t.Fatalf("document: got %d values and %d levels, want at most %d and %d", values, depth, maxValues, maxDepth)
 		}
 
+		// A configuration that is returned has a valid structure: the
+		// validation of its document finds nothing.
+		again := &structure{report: &report{file: testFile}, schema: newSchema()}
+		again.file(top(cfg.Document))
+		if again.report.diags.HasErrors() {
+			t.Fatalf("structure of a configuration that was returned: got %v, want no error", again.report.diags)
+		}
+
 		// Every environment has an effective configuration or diagnostics.
 		// Without an entry, the effective configuration has the structure
 		// of the document, whatever the variables hold.
@@ -811,14 +857,21 @@ func FuzzDecode(f *testing.F) {
 			names = []string{DefaultEnvironment}
 		}
 		for _, name := range names {
-			effective, err := cfg.Resolve(name, func(name string) (string, bool) { return "a: [b]\n- " + name, len(name)%2 == 0 })
+			effective, err := cfg.Resolve(name, func(name string) (string, bool) { return variableValue + name, len(name)%2 == 0 })
 			if err != nil {
 				var invalid *InvalidError
 				if effective != nil || !errors.As(err, &invalid) || !invalid.Diagnostics.HasErrors() {
 					t.Fatalf("Resolve(%q): got configuration %t and error %v, want only an *InvalidError with an error", name, effective != nil, err)
 				}
+				wellFormed(t, invalid.Diagnostics)
+				for _, d := range invalid.Diagnostics {
+					if strings.Contains(d.String(), variableValue) {
+						t.Fatalf("Resolve(%q): got the diagnostic %q, want it without the value of a variable", name, d.String())
+					}
+				}
 				continue
 			}
+			wellFormed(t, effective.Warnings)
 			if effective == nil || effective.Document == nil || effective.Warnings.HasErrors() {
 				t.Fatalf("Resolve(%q): got neither an effective configuration without errors nor an error", name)
 			}

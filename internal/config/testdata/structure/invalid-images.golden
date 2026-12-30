@@ -1,0 +1,40 @@
+file
+  [value.invalid] invalid-images.yaml:5:8: error: image: the value is not accepted; required is a repository in lower case, without a tag, a digest and a scheme, such as registry.example/team/app
+  [value.invalid] invalid-images.yaml:9:11: error: registry.server: the value is not accepted; required is a DNS name or an IP address with an optional port, without a scheme and without a path
+  [value.invalid] invalid-images.yaml:10:13: error: registry.username: the value is not accepted; required is a string that is not empty, or a secret reference of the form { secret: <name> }
+  [value.type] invalid-images.yaml:11:13: error: registry.password: a scalar is not accepted; required is a secret reference of the form { secret: <name> } (refer to a declared secret: { secret: <name> })
+  [value.type] invalid-images.yaml:13:15: error: registry.pull.username: a list is not accepted; required is a string that is not empty, or a secret reference of the form { secret: <name> }
+  [value.invalid] invalid-images.yaml:14:25: error: registry.pull.password.secret: the value is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit
+  [key.invalid] invalid-images.yaml:16:5: error: registry.additional.ghcr.io/owner: the key is not valid; required is a DNS name or an IP address with an optional port, without a scheme and without a path
+  [value.type] invalid-images.yaml:18:17: error: registry.additional.ghcr.io/owner.password: the map is no secret reference; required is a secret reference of the form { secret: <name> } (refer to a declared secret: { secret: <name> })
+  [key.unknown] invalid-images.yaml:19:7: error: registry.additional.ghcr.io/owner.token: unknown key
+  [value.invalid] invalid-images.yaml:21:11: error: registry.transfer.port: the value is not accepted; required is an integer from 1024 to 65535
+  [value.invalid] invalid-images.yaml:22:12: error: registry.transfer.image: the value is not accepted; required is an image reference with a digest, such as registry.example/team/app@sha256:<digest>
+  [value.invalid] invalid-images.yaml:24:10: error: registry.verify.key: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] invalid-images.yaml:25:27: error: registry.verify.certificate_identity: the value is not accepted; required is a string that is not empty
+  [key.unknown] invalid-images.yaml:26:5: error: registry.verify.unknown: unknown key
+  [value.invalid] invalid-images.yaml:28:11: error: build.source: the value is not accepted; required is one of commit and working_tree
+  [value.type] invalid-images.yaml:29:16: error: build.allow_dirty: the value is no boolean: use true or false; required is true or false
+  [value.invalid] invalid-images.yaml:30:12: error: build.context: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] invalid-images.yaml:31:11: error: build.target: the value is not accepted; required is a string that is not empty
+  [value.type] invalid-images.yaml:33:12: error: build.args.TOKEN: a map is not accepted; required is a string
+  [key.invalid] invalid-images.yaml:34:5: error: build.args.: the key is not valid; required is a string that is not empty
+  [value.type] invalid-images.yaml:36:12: error: build.labels.title: a list is not accepted; required is a string
+  [value.invalid] invalid-images.yaml:37:13: error: build.secrets[0]: the value is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit
+  [value.invalid] invalid-images.yaml:38:8: error: build.ssh: the list has 2 entries; required is a list of at most 1 entry
+  [value.invalid] invalid-images.yaml:38:18: error: build.ssh[1]: the value is not accepted; required is default
+  [value.invalid] invalid-images.yaml:39:12: error: build.builder: the value is not accepted; required is a string that is not empty
+  [value.invalid] invalid-images.yaml:40:15: error: build.platforms[0]: the value is not accepted; required is one of linux/amd64 and linux/arm64
+  [value.invalid] invalid-images.yaml:41:16: error: build.cache_from[0]: the value is not accepted; required is a cache entry in the syntax of Buildx of the type registry, local or gha, such as type=registry,ref=registry.example/app:cache
+  [value.invalid] invalid-images.yaml:42:14: error: build.cache_to[0]: the value is not accepted; required is a cache entry in the syntax of Buildx of the type registry, local or gha, such as type=registry,ref=registry.example/app:cache
+  [value.invalid] invalid-images.yaml:43:15: error: build.provenance: the value is not accepted; required is true or false, or one of min and max
+  [value.type] invalid-images.yaml:44:9: error: build.sbom: the value is no boolean: use true or false; required is true or false
+  [key.unknown] invalid-images.yaml:45:3: error: build.no_cache: unknown key
+  [value.invalid] invalid-images.yaml:48:12: error: services.web.image: the value is not accepted; required is an image reference such as registry.example/team/app:1.4, with or without a digest
+  [key.not_permitted] invalid-images.yaml:50:7: error: services.web.build.source: the key is not permitted here: the key exists in the top-level key build only
+  [key.not_permitted] invalid-images.yaml:51:7: error: services.web.build.allow_dirty: the key is not permitted here: the key exists in the top-level key build only
+  [key.not_permitted] invalid-images.yaml:52:7: error: services.web.build.builder: the key is not permitted here: the key exists in the top-level key build only
+  [value.invalid] invalid-images.yaml:54:18: error: services.web.build.platforms: the list has 0 entries; required is a list of 1 to 2 entries
+  [value.invalid] invalid-images.yaml:56:12: error: services.worker.image: the value is not accepted; required is an image reference such as registry.example/team/app:1.4, with or without a digest
+  [value.invalid] invalid-images.yaml:57:12: error: services.worker.build: the value is not accepted; required is false, or a map
+  [value.invalid] invalid-images.yaml:61:10: error: ingress.image: the value is not accepted; required is an image reference with a digest, such as registry.example/team/app@sha256:<digest>

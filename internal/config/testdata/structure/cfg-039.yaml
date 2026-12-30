@@ -1,0 +1,44 @@
+# CFG-039: a path on a server or inside a container is absolute and holds
+# no .. component (CFG-039-1, CFG-039-2). No key changes the state
+# directory (CFG-039-3). The target of a secret file may be a bare file
+# name.
+version: 1
+project: myapp
+state_dir: /srv/starshift
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    working_dir: data/uploads
+    volumes:
+      - uploads:/data/../etc
+      - /srv/../etc:/etc/host
+      - source: uploads
+        target: data/uploads
+      - source: ./data
+        target: /data
+    tmpfs:
+      - /
+      - tmp
+      - path: /var/../tmp
+    assets:
+      path: /app/./public
+    files:
+      - content: hello
+        target: etc/app.conf
+      - content: hello
+        target: /etc/app/
+    secrets:
+      - source: token
+        target: token.txt
+      - source: token
+        target: /etc/app/token
+      - source: token
+        target: etc/token
+      - source: token
+        target: /etc/../token
+  worker:
+    working_dir: /data/../etc
+    assets: /
+secrets:
+  token: { environment: TOKEN }

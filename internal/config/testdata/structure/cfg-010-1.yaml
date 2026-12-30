@@ -1,0 +1,18 @@
+# CFG-010-1: a top-level extension key holds an anchored map with arbitrary
+# keys. Validation reports nothing for it.
+version: 1
+project: myapp
+x-defaults: &defaults
+  anything: [1, { deep: ~ }]
+  flag: yes
+  project: ${NAME}
+  restart: unless-stopped
+  environment: &environment
+    LOG_LEVEL: info
+x-: text
+x-list: [a, b]
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    environment: *environment

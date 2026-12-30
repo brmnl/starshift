@@ -1,0 +1,60 @@
+# Settings of the shared ingress and of the rollout with values outside the
+# allowed values of their keys (ING-010, ING-013, TLS-004 to TLS-031,
+# REL-009, REL-010).
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+services:
+  web: {}
+ingress:
+  image: caddy:2.11
+  publish: "no"
+  bind: []
+  http_port: 0
+  https_port: 65536
+  http3: on
+  mem_limit: 32MiB
+  health_host: "health.example.com:80"
+  log_level: trace
+  global_options: [admin off]
+  snippets:
+    My-Snippet: |
+      respond 404
+    filter: [respond 404]
+  acme:
+    email: ops
+    ca: http://acme.example.com/directory
+    ca_root: /etc/ssl/root.pem
+    dns:
+      provider: Example-DNS
+      arguments: ["a{b}", [nested], { secret: dns-token }]
+      options:
+        API-Token: x
+        zone: "exa\"mple"
+  trusted_proxies: ["0.0.0.0/0", "::/0", "proxy.example.com"]
+  max_header_size: 2MiB
+  access_log: { enabled: true }
+  log_max_size: 512KiB
+  log_max_files: 0
+  metrics:
+    enabled: 1
+    port: 0
+    bind: ["203.0.113.5", "0.0.0.0", "::"]
+    allow: ["metrics.example.com"]
+  admin: true
+deploy:
+  keep_releases: 0
+  batch_size: 0
+  parallel_services: "true"
+  max_parallel: 2
+environments:
+  staging:
+    ingress:
+      global_options: |
+        order example_filter first
+        admin off
+      metrics:
+        bind: public
+    deploy:
+      batch_size: 150%

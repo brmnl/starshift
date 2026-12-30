@@ -1,0 +1,61 @@
+# Routes and published ports with values outside the allowed values of
+# their keys (ING-020 to ING-022, TLS-001 to TLS-029, NET-017, NET-018).
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    routes:
+      - hosts: []
+        paths: []
+        strip_prefix: "true"
+        port: 0
+        snippets: [My-Snippet]
+      - hosts: ["example.com:8443", "https://example.com", "example.com/", "example.com.", "*.example.com", "-a.example.com", "[2001:db8::1]"]
+        paths: [api, /, /api/, "/a b", "/a//b"]
+        tls: files
+      - hosts: [example.com, 192.0.2.1, "2001:db8::1"]
+        tls: strict
+      - hosts: [a.example.com]
+        tls: true
+      - hosts: [b.example.com]
+        tls: off
+      - hosts: [c.example.com]
+        tls:
+          mode: manual
+          certificate: shop_cert
+          key: { secret: shop-key }
+          ca: certs/ca.pem
+        redirect_to_https: 0
+        basic_auth:
+          - user: "ad:min"
+            password_hash: "$2b$10$abcdefghijklmnopqrstuv"
+          - user: ""
+            password_hash: { secret: 1hash }
+        allow_ips: ["192.0.2.300", "example.com", "10.0.0.0/33"]
+        max_body_size: 512B
+        buffering:
+          request: 1
+          response: 0KiB
+          mode: full
+        access_log:
+          enabled: "yes"
+          request_headers: [Cookie, authorization, "X Header"]
+          response_headers: [Set-Cookie]
+          fields: [time]
+      - hosts: [d.example.com]
+        basic_auth: []
+        allow_ips: []
+        access_log: [time]
+        timeouts: 5s
+    publish:
+      - published: 0
+        target: 70000
+        protocol: sctp
+        exposure: private
+      - published: 53
+        exposure: []
+      - published: 54
+        exposure: ["224.0.0.1", "255.255.255.255", "[::1]", "192.0.2.1:53", "fe80::1%eth0", "10.0.0.0/8"]
+      - "8080:80"

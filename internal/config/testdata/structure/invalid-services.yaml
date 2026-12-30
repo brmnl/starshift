@@ -1,0 +1,91 @@
+# Keys of a service with values outside the allowed values (08-services.md
+# and the keys that other documents own), keys that are known under another
+# name (SVC-003) and network settings that are refused (NET-025).
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+services:
+  Web_App: {}
+  all-services-with-a-name-that-is-too-long: {}
+  web:
+    command: ""
+    entrypoint: ""
+    working_dir: app
+    environment:
+      1ST: x
+      LOG LEVEL: info
+      TOKEN: { secret: db-password }
+      OTHER: { secret: token, default: x }
+    port: 70000
+    servers: [Web]
+    hostname: Main_Node
+    labels:
+      "": empty
+    replacement: rolling
+    stop_signal: SIGKILL
+    stop_timeout: 1500ms
+    restart: on-failure:0
+    needs: [Worker]
+    mem_limit: 1MiB
+    cpus: 0
+    pids_limit: 0
+    cap_drop: [all]
+    cap_add: [SYS_ADMIN]
+    user: "app:"
+    stateful: "yes"
+    runtime_options: --privileged
+    options: { cap-add: SYS_ADMIN }
+    stop_grace_period: 30s
+    healthcheck: { test: [CMD, true] }
+    depends_on: [db]
+    mem_reservation: 64MiB
+    deploy: { replicas: 2 }
+    security_opt: [no-new-privileges]
+    ports: ["8080:80"]
+    networks: [front]
+    links: [db]
+    network_mode: host
+    expose: [80]
+    dns: [192.0.2.53]
+    extra_hosts: ["a:192.0.2.1"]
+    network: { driver: macvlan }
+  worker:
+    command: []
+    entrypoint: []
+    cpus: 1.555
+    pids_limit: none
+    restart: false
+    user: "app user"
+    stop_signal: TERM
+    logging:
+      driver: syslog
+      options:
+        max-size: 20
+        max-file: 0
+        compress: "yes"
+        tag: ""
+        syslog-address: udp://192.0.2.1
+    exceptions: [root]
+    pid: container
+    privileged: "true"
+    read_only: 1
+    assets:
+      path: public
+      keep_releases: 101
+    network:
+      aliases: [Shop]
+      external: [bridge, starshift-edge, monitoring]
+  db:
+    cpus: -1
+    health:
+      path: up
+      port: 0
+      method: POST
+      headers:
+        X-Probe: { secret: token }
+      status: [99, "200-", "500-200", ok]
+      passes: 11
+      retries: 0
+      command: []
+      disable: "no"

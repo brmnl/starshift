@@ -1,0 +1,20 @@
+file
+  [key.invalid] invalid-servers.yaml:7:3: error: servers.Web_1: the key is not valid; required is 1 to 63 characters: lower-case letters, digits and hyphens; the name starts and ends with a letter or a digit
+  [value.invalid] invalid-servers.yaml:9:11: error: servers.web-1.host: the value is not accepted; required is a host name or an IP address without brackets: 1 to 253 characters from letters, digits, ., -, _ and :, the first not -
+  [value.invalid] invalid-servers.yaml:10:11: error: servers.web-1.user: the value is not accepted; required is the name of an account: 1 to 32 characters from letters, digits, _, . and -, the first a letter, a digit or _
+  [value.invalid] invalid-servers.yaml:11:11: error: servers.web-1.port: the value is not accepted; required is an integer from 1 to 65535
+  [value.invalid] invalid-servers.yaml:12:11: error: servers.web-1.jump: the value is not accepted; required is a jump server of the form [user@]host[:port], with an IPv6 address in square brackets and a port from 1 to 65535, or a list of 1 to 4 entries
+  [value.invalid] invalid-servers.yaml:13:14: error: servers.web-1.groups[0]: the value is not accepted; required is 1 to 63 characters: lower-case letters, digits and hyphens; the name starts and ends with a letter or a digit
+  [value.invalid] invalid-servers.yaml:14:15: error: servers.web-1.platform: the value is not accepted; required is one of linux/amd64 and linux/arm64
+  [value.type] invalid-servers.yaml:15:31: error: servers.web-1.allow_unmanaged_firewall: the value is no boolean: use true or false; required is true or false
+  [key.unknown] invalid-servers.yaml:16:5: error: servers.web-1.proxy_command: unknown key
+  [key.unknown] invalid-servers.yaml:17:5: error: servers.web-1.forward_agent: unknown key
+  [value.invalid] invalid-servers.yaml:19:11: error: servers.web-2.host: the value is not accepted; required is a host name or an IP address without brackets: 1 to 253 characters from letters, digits, ., -, _ and :, the first not -
+  [value.invalid] invalid-servers.yaml:20:11: error: servers.web-2.jump: the list has 5 entries; required is a list of 1 to 4 entries
+  [value.invalid] invalid-servers.yaml:22:13: error: servers.web-2.identity.file: the value is not accepted; required is an absolute path or a path that starts with ~/, without control characters
+  [value.invalid] invalid-servers.yaml:23:15: error: servers.web-2.identity.secret: the value is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit
+  [value.invalid] invalid-servers.yaml:24:27: error: servers.web-2.identity.certificate_secret: the value is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit
+  [key.unknown] invalid-servers.yaml:25:7: error: servers.web-2.identity.passphrase: unknown key
+  [value.invalid] invalid-servers.yaml:26:10: error: servers.web-3: the value is not accepted; required is a host name or an IP address without brackets: 1 to 253 characters from letters, digits, ., -, _ and :, the first not -, or a map
+  [value.invalid] invalid-servers.yaml:29:11: error: servers.web-4.jump: the list has 0 entries; required is a list of 1 to 4 entries
+  [key.unknown] invalid-servers.yaml:30:5: error: servers.web-4.hosts: unknown key (did you mean "host"?)

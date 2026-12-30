@@ -1,0 +1,60 @@
+# CFG-037-2: timing settings. A negative timeout, a timeout outside the
+# range of its key and a timeout that is no duration are errors that name
+# the key and the line.
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+deploy:
+  readiness_timeout: -5s
+  drain_timeout: 2h
+  stop_timeout: 1500ms
+  batch_pause: 25h
+services:
+  web:
+    stop_timeout: 0s
+    drain_timeout: 61m
+    health:
+      interval: 50ms
+      timeout: 2m
+      start_period: 2h
+      start_interval: 500ms
+      stable_period: 11m
+      readiness_timeout: 30
+    routes:
+      - hosts: [example.com]
+        timeouts:
+          connect: 50ms
+          response_header: 25h
+secrets:
+  token:
+    command: get-token
+    timeout: 11m
+tasks:
+  migrate:
+    service: web
+    command: [bin/migrate]
+    timeout: 25h
+  console:
+    service: web
+    command: [bin/console]
+    timeout: 0s
+hooks:
+  pre-deploy:
+    - run: bin/check
+      timeout: 25h
+  on-failure:
+    - run: bin/notify
+      timeout: 10m
+  finally:
+    - run: bin/cleanup
+      timeout: 5m
+ingress:
+  stop_timeout: 11m
+  stream_close_delay: 0s
+  timeouts:
+    read_header: 2h
+    idle: 5 minutes
+registry:
+  verify:
+    timeout: 0s

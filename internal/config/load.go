@@ -42,6 +42,10 @@ type Config struct {
 	// Warnings holds the warnings in the order of the file. A command
 	// prints them once, on standard error.
 	Warnings Diagnostics
+
+	// index is the index of keys that the structure of the file was
+	// checked against. Resolve checks the substituted values against it.
+	index *schema
 }
 
 // Load finds, reads and checks the configuration file. It returns the
@@ -117,11 +121,15 @@ func decode(source Source, data []byte, tool string) (*Config, error) {
 	cfg.Version = formatVersion
 
 	// Step 4. The structure of the whole file is checked, the entry of
-	// every environment included: here the project name and the
-	// declaration of the environments. Structural validation of every key
-	// of the index belongs to this step.
+	// every environment included: the project name, the declaration of
+	// the environments, and every key and value against the index of
+	// keys. The extension keys take part, so that the index accepts them
+	// at the top level and nowhere else. A scalar that the substitution
+	// changes is checked in step 6, in the selected environment only.
 	cfg.Project = h.project()
 	cfg.Environments = r.environments(h.root)
+	cfg.index = newSchema()
+	(&structure{report: r, schema: cfg.index}).file(top(root))
 
 	diags = append(diags, r.diags...)
 	diags.sortByPosition()

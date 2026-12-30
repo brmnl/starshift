@@ -1,0 +1,53 @@
+# Values of the wrong type, one for each type and for each kind of value
+# (CFG-007): a boolean word in a string field, another word in a boolean
+# field, forms of integers that are not accepted, a duration and a size
+# without a unit, a scalar where a map or list is required and the
+# reverse, and null values in the base configuration.
+version: 1
+project: myapp
+image: no
+servers:
+  web-1:
+    host: 192.0.2.10
+    port: 0x16
+    allow_unmanaged_firewall: yes
+    groups: web
+  web-2:
+  web-3: [192.0.2.12]
+services:
+  web:
+    enabled: True
+    port: 0777
+    init: 1
+    cpus: 1e3
+    mem_limit: 512
+    stop_timeout: 30
+    hostname: ~
+    labels: [a, b]
+    environment:
+      DEBUG: true
+      EMPTY:
+      LIST: [a]
+      NESTED: { a: b }
+    command: { run: bin/server }
+    needs: db
+    health: /up
+    routes:
+      hosts: [example.com]
+    secrets:
+      - [token]
+      -
+    pids_limit: 1_000
+    restart: no
+  worker:
+deploy: 5
+hooks: []
+tasks:
+secrets: token
+registry:
+  transfer:
+    port: 15050.0
+ingress:
+  http_port: +80
+  log_max_files: 1e1
+  mem_limit: 256 MiB

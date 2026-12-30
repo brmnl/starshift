@@ -254,6 +254,7 @@ func (s *substitution) scalar(v value) *Node {
 	replaced := clone(v.node)
 	replaced.Text = result.text
 	replaced.Variables = result.variables
+	replaced.substituted = true
 	return replaced
 }
 

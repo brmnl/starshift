@@ -1,0 +1,9 @@
+file
+  [value.invalid] cfg-038.yaml:8:12: error: build.context: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] cfg-038.yaml:9:15: error: build.dockerfile: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] cfg-038.yaml:14:13: error: servers.web-1.identity.file: the value is not accepted; required is an absolute path or a path that starts with ~/, without control characters
+  [value.invalid] cfg-038.yaml:27:19: error: secrets.broken.file: the value is not accepted; required is a path with / as the separator, without a NUL character and a line break
+  [value.invalid] cfg-038.yaml:30:10: error: registry.verify.key: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] cfg-038.yaml:35:17: error: services.web.files[0].source: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] cfg-038.yaml:42:15: error: services.web.routes[0].client_certificates.ca: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] cfg-038.yaml:46:14: error: ingress.acme.ca_root: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break

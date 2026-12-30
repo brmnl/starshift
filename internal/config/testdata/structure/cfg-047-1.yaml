@@ -1,0 +1,11 @@
+# CFG-047-1: the top-level key networks and the key replicas of a service
+# are not in the index. Both are reported as unknown keys.
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+networks:
+  front: {}
+services:
+  web:
+    replicas: 3

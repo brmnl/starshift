@@ -11,12 +11,13 @@
 //	      limits, expand aliases and merge keys, leave out
 //	      the extension keys
 //	3     Check minimum_tool_version and version               Load
-//	4     Validate the structure of the whole file, every      Load
-//	      environment entry included
+//	4     Validate the structure of the whole file, every      Load: structure
+//	      environment entry included, against the index of
+//	      keys
 //	5     Merge the entry of the selected environment over     Resolve
 //	      the base configuration
-//	6     Substitute variables; interpret each substituted     Resolve
-//	      value by the type of its key
+//	6     Substitute variables; check each substituted value   Resolve: structure
+//	      against the type and the allowed values of its key
 //	7     Apply the server_environment entries of a service    later
 //	8     Fill in the built-in defaults                        later
 //	9     Apply recognised environment variables and           later
@@ -26,15 +27,29 @@
 //
 // Some steps are not complete yet, and each has its place:
 //
-//   - Step 4: Load checks the project name, the declaration of the
-//     environments and the keys that an entry cannot set. Structural
-//     validation of every key of the index is added to this step, in
-//     decode.
-//   - Step 6: Resolve substitutes. The check of each substituted value
-//     against the type of its key is added after the substitution.
 //   - Steps 7 to 9 follow the substitution in Resolve.
 //   - Step 10: Resolve reports a removal of a key that the base does not
-//     hold. Semantic validation is added at the end of Resolve.
+//     hold. Semantic validation is added at the end of Resolve: the
+//     required keys other than version and project, the references between
+//     keys and the combinations of settings.
+//
+// The index of keys in the file index.go is the closed set of keys of the
+// configuration: one row for each key with its path, its owning
+// requirement, its tier and its form, which is the type of its value
+// with the allowed values, the range or the pattern that the owning
+// requirement states for the value alone. The structural validation walks
+// a document along the index. It reports a key that is not in the index,
+// with the closest key of that place as a suggestion, a key that is not
+// permitted where it stands, a value of the wrong type and a value outside
+// the allowed values, the range or the pattern. An extension key, whose
+// name starts with "x-", is accepted at the top level and nowhere else.
+//
+// The structure of the whole file is checked in step 4, so that an error
+// in the entry of an environment that is not selected also ends the
+// loading. A scalar that the substitution changes, because it holds a
+// variable reference or a "$$", is the exception: its text in the file is
+// not the text that its key receives. It is checked in step 6, in the
+// effective configuration of the selected environment only.
 //
 // The order gives the precedence: a value of the entry of the selected
 // environment replaces that of the base configuration, and a substituted

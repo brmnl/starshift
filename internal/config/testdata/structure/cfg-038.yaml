@@ -1,0 +1,46 @@
+# CFG-038: paths on the operator machine. An absolute path is accepted only
+# for a key whose definition permits one, and a NUL character or a line
+# break is an error. A leading ~/ is accepted for the identity file of a
+# server and the file of a secret.
+version: 1
+project: myapp
+build:
+  context: /srv/app
+  dockerfile: "docker/Dockerfile\nprod"
+servers:
+  web-1:
+    host: 192.0.2.10
+    identity:
+      file: keys/deploy
+  web-2:
+    host: 192.0.2.11
+    identity:
+      file: ~/.ssh/deploy
+  web-3:
+    host: 192.0.2.12
+    identity:
+      file: /home/deploy/.ssh/id_ed25519
+secrets:
+  relative: { file: secrets/token }
+  absolute: { file: /run/secrets/token }
+  home: { file: ~/.config/app/token }
+  broken: { file: "secrets/to\0ken" }
+registry:
+  verify:
+    key: /etc/keys/cosign.pub
+    trusted_root: keys/root.json
+services:
+  web:
+    files:
+      - source: /etc/app.conf
+        target: /etc/app/app.conf
+      - source: ~/app.conf
+        target: /etc/app/home.conf
+    routes:
+      - hosts: [example.com]
+        client_certificates:
+          ca: /etc/ssl/clients.pem
+ingress:
+  acme:
+    ca: https://acme.example.com/directory
+    ca_root: /etc/ssl/acme-root.pem

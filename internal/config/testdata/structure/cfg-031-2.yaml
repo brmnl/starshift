@@ -1,0 +1,20 @@
+# CFG-031-2: a structural error inside the entry of production. The file
+# is not loaded, whichever environment a command selects.
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    port: 8080
+environments:
+  staging:
+    services:
+      web:
+        port: 8081
+  production:
+    services:
+      web:
+        port: eighty
+        stop_timeout: 90
+        replicas: 3
