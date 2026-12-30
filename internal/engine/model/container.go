@@ -77,10 +77,10 @@ func (s *Server) lookup(id string) (*container, bool) {
 	return c, ok
 }
 
-// unknown returns the answer of a request that names a container which
-// does not exist, for the requests of which no fact states the answer.
-func unknown(request string) error {
-	return &NotModelledError{Request: request, Case: "the container does not exist"}
+// missing returns the answer of a request that names a container which
+// does not exist: 404 with the identifier that the request gave.
+func missing(id string) error {
+	return &engine.NotFoundError{Kind: engine.KindContainer, ID: id}
 }
 
 // ContainerList returns the containers in every state that carry the
@@ -119,9 +119,10 @@ func (s *Server) ContainerInspect(ctx context.Context, id string) (engine.Contai
 		return engine.Container{}, err
 	}
 	defer s.mu.Unlock()
+	// An unknown container answers 404 (F-740).
 	c, ok := s.lookup(id)
 	if !ok {
-		return engine.Container{}, unknown("ContainerInspect")
+		return engine.Container{}, missing(id)
 	}
 	inspected := engine.Container{
 		ID:            c.id,
@@ -380,9 +381,10 @@ func (s *Server) ContainerUpdate(ctx context.Context, id string, policy engine.R
 		return err
 	}
 	defer s.mu.Unlock()
+	// An unknown container answers 404 (F-741).
 	c, ok := s.lookup(id)
 	if !ok {
-		return unknown(request)
+		return missing(id)
 	}
 	// A policy with an empty name is not applied (F-087).
 	if policy == "" {
@@ -404,9 +406,10 @@ func (s *Server) ContainerWait(ctx context.Context, id string) (int, error) {
 	}
 	defer s.mu.Unlock()
 	for {
+		// An unknown container answers 404 at once (F-742).
 		c, ok := s.lookup(id)
 		if !ok {
-			return 0, unknown(request)
+			return 0, missing(id)
 		}
 		switch c.state {
 		case engine.StateRunning:
@@ -497,9 +500,10 @@ func (s *Server) ContainerLogs(ctx context.Context, id string, tail int) ([]byte
 		return nil, err
 	}
 	defer s.mu.Unlock()
+	// An unknown container answers 404 (F-743).
 	c, ok := s.lookup(id)
 	if !ok {
-		return nil, unknown(request)
+		return nil, missing(id)
 	}
 	// A logging driver that does not support reading answers 501
 	// (F-674).
@@ -526,9 +530,10 @@ func (s *Server) ContainerStatPath(ctx context.Context, id, path string) (engine
 		return engine.PathStat{}, err
 	}
 	defer s.mu.Unlock()
+	// An unknown container answers 404 (F-744).
 	c, ok := s.lookup(id)
 	if !ok {
-		return engine.PathStat{}, unknown(request)
+		return engine.PathStat{}, missing(id)
 	}
 	stat, ok := c.paths[path]
 	if !ok {
@@ -547,9 +552,10 @@ func (s *Server) ContainerUpload(ctx context.Context, id, path string, archive i
 		return err
 	}
 	defer s.mu.Unlock()
+	// An unknown container answers 404 (F-745).
 	c, ok := s.lookup(id)
 	if !ok {
-		return unknown(request)
+		return missing(id)
 	}
 	stat, ok := c.paths[path]
 	if !ok {

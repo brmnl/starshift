@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // mustNamespace returns the namespace of the project "shop" and the
@@ -71,6 +72,12 @@ func TestLayout(t *testing.T) {
 			want: "projects/shop/production/hooks/20261229-143015-3f9a1c2b.json",
 		},
 		{name: "logs", got: n.LogsDir(), want: "projects/shop/production/logs"},
+		{
+			name: "log_tail",
+			got: file(n.LogFile(time.Date(2026, time.December, 29, 15, 30, 15, 900, time.FixedZone("CET", 3600)), "worker",
+				"3f9a1c2b5d6e7f8091a2b3c4d5e6f7083f9a1c2b5d6e7f8091a2b3c4d5e6f708")),
+			want: "projects/shop/production/logs/20261229T143015Z-worker-3f9a1c2b5d6e.log",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,6 +100,50 @@ func TestLayout(t *testing.T) {
 			t.Errorf("Dirs: got %q, want %q", got, want)
 		}
 	})
+}
+
+// Spec: STA-001
+func TestParseLogFile(t *testing.T) {
+	n := mustNamespace(t)
+	at := time.Date(2026, time.December, 29, 14, 30, 15, 0, time.UTC)
+	const container = "3f9a1c2b5d6e7f8091a2b3c4d5e6f7083f9a1c2b5d6e7f8091a2b3c4d5e6f708"
+	for _, service := range []string{"worker", "a", "job-runner-2"} {
+		t.Run("name_of_"+service, func(t *testing.T) {
+			file, err := n.LogFile(at, service, container)
+			if err != nil {
+				t.Fatalf("LogFile: got %v, want no error", err)
+			}
+			name := strings.TrimPrefix(file, n.LogsDir()+"/")
+			gotAt, gotService, gotContainer, ok := ParseLogFile(name)
+			if !ok || !gotAt.Equal(at) || gotService != service || gotContainer != container[:12] {
+				t.Errorf("ParseLogFile(%q): got %s, %q, %q and %t, want %s, %q and %q", name, gotAt, gotService, gotContainer, ok, at, service, container[:12])
+			}
+		})
+	}
+	refused := map[string]string{
+		"empty":                       "",
+		"no_suffix":                   "20261229T143015Z-worker-3f9a1c2b5d6e",
+		"other_suffix":                "20261229T143015Z-worker-3f9a1c2b5d6e.json",
+		"no_time":                     "worker-3f9a1c2b5d6e.log",
+		"time_without_its_form":       "2026-12-29T14:30:15Z-worker-3f9a1c2b5d6e.log",
+		"time_that_does_not_exist":    "20261340T143015Z-worker-3f9a1c2b5d6e.log",
+		"no_service":                  "20261229T143015Z-3f9a1c2b5d6e.log",
+		"service_that_is_not_valid":   "20261229T143015Z-Worker-3f9a1c2b5d6e.log",
+		"short_identifier":            "20261229T143015Z-worker-3f9a.log",
+		"long_identifier":             "20261229T143015Z-worker-3f9a1c2b5d6e7f.log",
+		"identifier_in_upper_case":    "20261229T143015Z-worker-3F9A1C2B5D6E.log",
+		"temporary_file":              ".20261229T143015Z-worker-3f9a1c2b5d6e.log.tmp",
+		"path_in_another_directory":   "../20261229T143015Z-worker-3f9a1c2b5d6e.log",
+		"only_time_and_a_hyphen":      "20261229T143015Z-.log",
+		"separator_that_is_no_hyphen": "20261229T143015Z_worker-3f9a1c2b5d6e.log",
+	}
+	for name, value := range refused {
+		t.Run(name, func(t *testing.T) {
+			if _, service, container, ok := ParseLogFile(value); ok {
+				t.Errorf("ParseLogFile(%q): got the service %q and the container %q, want the name refused", value, service, container)
+			}
+		})
+	}
 }
 
 // hostileNames are values that must never become a component of a path.
@@ -160,6 +211,7 @@ func TestNamespace_RefusesInvalidNames(t *testing.T) {
 				"UpdateGateFile":  func() (string, error) { return n.UpdateGateFile(value) },
 				"ReleaseGateFile": func() (string, error) { return n.ReleaseGateFile(value) },
 				"ReleaseFile":     func() (string, error) { return n.ReleaseFile(1, value) },
+				"LogFile":         func() (string, error) { return n.LogFile(time.Time{}, value, "3f9a1c2b5d6e") },
 			}
 			for function, build := range paths {
 				var refused *NameError
@@ -169,6 +221,14 @@ func TestNamespace_RefusesInvalidNames(t *testing.T) {
 			}
 		})
 	}
+	t.Run("container_identifier", func(t *testing.T) {
+		for _, value := range []string{"", "3f9a1c2b5d6", "3F9A1C2B5D6E", "3f9a1c2b5d6g", "../../../etc", "3f9a1c2b5d6e/x"} {
+			var refused *NameError
+			if got, err := n.LogFile(time.Time{}, "worker", value); !errors.As(err, &refused) || got != "" {
+				t.Errorf("LogFile(worker, %q): got %q and %v, want no path and a NameError", value, got, err)
+			}
+		}
+	})
 	t.Run("sequence_number_zero", func(t *testing.T) {
 		if got, err := n.ReleaseFile(0, release); err == nil {
 			t.Errorf("ReleaseFile(0): got %q, want an error", got)

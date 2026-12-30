@@ -12,13 +12,21 @@ type Code string
 const (
 	ConfigInvalid                   Code = "config.invalid"
 	ConfigUnsupportedVersion        Code = "config.unsupported_version"
+	ContainerNotRemoved             Code = "container.not_removed"
+	ContainerNotStopped             Code = "container.not_stopped"
+	EngineRequestFailed             Code = "engine.request_failed"
 	InternalUnexpected              Code = "internal.unexpected"
 	LockChangeInProgress            Code = "lock.change_in_progress"
 	LockFrozen                      Code = "lock.frozen"
 	LockHeld                        Code = "lock.held"
 	LockSessionFailed               Code = "lock.session_failed"
+	MountInUse                      Code = "mount.in_use"
+	NameCollision                   Code = "name.collision"
+	RolloutCreateFailed             Code = "rollout.create_failed"
+	RolloutNotReady                 Code = "rollout.not_ready"
 	RuntimeDirectory                Code = "runtime.directory"
 	ServiceDisabled                 Code = "service.disabled"
+	ServiceNotDeployed              Code = "service.not_deployed"
 	SSHAuthentication               Code = "ssh.authentication"
 	SSHClientMissing                Code = "ssh.client_missing"
 	SSHClientUnsupported            Code = "ssh.client_unsupported"
@@ -83,6 +91,24 @@ func Codes() []CodeDeclaration {
 			Next:    "Use a version of `starshift` that reads the format version",
 		},
 		{
+			Code:    ContainerNotRemoved,
+			Classes: []Class{Failed, Partial, LiveWithFailures},
+			Meaning: "The removal of a container was not confirmed after three attempts. The class is 1 for a leftover, before anything else was changed for its service, 5 where the service is left without its container, and 6 for the former container of a service whose new container is current",
+			Next:    "Run the command again: it removes the container first. `starshift status` shows the container until then",
+		},
+		{
+			Code:    ContainerNotStopped,
+			Classes: []Class{Failed},
+			Meaning: "The container of a service that is stopped on purpose could not be stopped. The service stays recorded as stopped",
+			Next:    "Run `starshift service stop` again; `starshift status` shows the service as running while stopped until then",
+		},
+		{
+			Code:    EngineRequestFailed,
+			Classes: []Class{Failed, Refused},
+			Meaning: "Docker Engine answered a request that observes a server with an error. The class is 4 when nothing was changed on the server before",
+			Next:    "Check the server with `starshift server check`, then run the command again",
+		},
+		{
 			Code:    InternalUnexpected,
 			Classes: []Class{Failed, Partial},
 			Meaning: "An internal error occurred. The class is 1 when no server was changed before it",
@@ -113,6 +139,30 @@ func Codes() []CodeDeclaration {
 			Next:    "Check the server with `starshift server check`",
 		},
 		{
+			Code:    MountInUse,
+			Classes: []Class{Failed},
+			Meaning: "A container other than the current container of a service has a volume or a bind mount of that service mounted for writing, and the mount is not declared as shared. Nothing was changed for the service",
+			Next:    "Stop the other container, or declare the mount as shared where the application allows it",
+		},
+		{
+			Code:    NameCollision,
+			Classes: []Class{Failed, Partial},
+			Meaning: "An object without the labels of the project and environment holds a name that `starshift` needs. The class is 5 when a stop-first replacement had retired the container that was serving",
+			Next:    "Remove or rename the named object, then run the command again",
+		},
+		{
+			Code:    RolloutCreateFailed,
+			Classes: []Class{Failed, Partial},
+			Meaning: "The new container of a service could not be created or started. The class is 5 when a stop-first replacement leaves a service without a container that was serving before",
+			Next:    "Correct the cause that the error names and deploy again",
+		},
+		{
+			Code:    RolloutNotReady,
+			Classes: []Class{Failed, Partial},
+			Meaning: "The new container of a service did not become ready: it exited, Docker restarted it, or the readiness timeout passed. The class is 5 when a stop-first replacement leaves a service without a container that was serving before",
+			Next:    "Read the kept log tail with `starshift logs <service> --kept`, correct the cause and deploy again",
+		},
+		{
 			Code:    RuntimeDirectory,
 			Classes: []Class{Refused},
 			Meaning: "The private directory of the invocation on the operator machine could not be created or used, or the folder of `starshift` that holds it grants access to the group or to others",
@@ -123,6 +173,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A command names a service as its target that is disabled in the selected environment",
 			Next:    "Select another service, or enable the service in the environment",
+		},
+		{
+			Code:    ServiceNotDeployed,
+			Classes: []Class{Refused},
+			Meaning: "A command for one service found no record of the service on a server: the service was never deployed there",
+			Next:    "Deploy the service with `starshift deploy`",
 		},
 		{
 			Code:    SSHAuthentication,

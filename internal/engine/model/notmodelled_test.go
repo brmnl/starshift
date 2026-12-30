@@ -166,28 +166,6 @@ func TestNotModelled(t *testing.T) {
 		name    string
 		request func(ctx context.Context, s *Server, container, network string) error
 	}{
-		{"inspect_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.ContainerInspect(ctx, missing)
-			return err
-		}},
-		{"update_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
-			return s.ContainerUpdate(ctx, missing, engine.RestartNo)
-		}},
-		{"wait_for_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.ContainerWait(ctx, missing)
-			return err
-		}},
-		{"logs_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.ContainerLogs(ctx, missing, 200)
-			return err
-		}},
-		{"path_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.ContainerStatPath(ctx, missing, "/run")
-			return err
-		}},
-		{"upload_to_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
-			return s.ContainerUpload(ctx, missing, "/run", bytes.NewReader(nil))
-		}},
 		{"start_of_a_container_that_runs", func(ctx context.Context, s *Server, container, _ string) error {
 			return s.ContainerStart(ctx, container)
 		}},
@@ -205,11 +183,11 @@ func TestNotModelled(t *testing.T) {
 			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "blog-data", Target: "/data"}}})
 			return err
 		}},
-		{"connect_to_an_unknown_network", func(ctx context.Context, s *Server, container, _ string) error {
+		{"connect_of_a_container_that_does_not_run_to_an_unknown_network", func(ctx context.Context, s *Server, container, _ string) error {
+			if err := s.ContainerKill(ctx, container, "SIGKILL"); err != nil {
+				return err
+			}
 			return s.NetworkConnect(ctx, missing, container)
-		}},
-		{"connect_of_an_unknown_container", func(ctx context.Context, s *Server, _, network string) error {
-			return s.NetworkConnect(ctx, network, missing)
 		}},
 		{"inspect_of_an_unknown_volume", func(ctx context.Context, s *Server, _, _ string) error {
 			_, err := s.VolumeInspect(ctx, "blog-data")

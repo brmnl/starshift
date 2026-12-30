@@ -67,7 +67,13 @@ type Options struct {
 //     still exists, and no anonymous volume is left without a container.
 //   - Invariant 9. Every state file can be parsed: none is half written.
 //     That a change is durable cannot be observed without a power
-//     failure; the fixed scripts are tested for it in package script.
+//     failure; the fixed scripts are tested for it in package script. A
+//     kept log tail is plain text, so its name is what is checked: it
+//     has the form of the layout, and a tail that the run added names a
+//     service of its project and environment of which the run knows a
+//     record or a container. The number of tails has no bound here: the
+//     design removes the tails beyond its limit in the finalise phase of
+//     a command, not in a procedure (design, sections 3.3 and 7.1).
 //
 // Invariant 1 is checked by the Injector, for the interruption LockLost.
 //
@@ -102,8 +108,13 @@ type Monitor struct {
 	promoted map[serviceKey]bool
 	// volumes holds the named volumes, and orphans the anonymous volumes
 	// without a container, that existed when the run began.
-	volumes    []string
-	orphans    map[string]bool
+	volumes []string
+	orphans map[string]bool
+	// services holds every service of which the run knows a record or a
+	// container, and tails the kept log tails that existed when the run
+	// began.
+	services   map[serviceKey]bool
+	tails      map[string]bool
 	violations []Violation
 }
 
@@ -129,10 +140,19 @@ func NewMonitor(ctx context.Context, server string, eng engine.Engine, files Fil
 		records:   o.records,
 		promoted:  map[serviceKey]bool{},
 		orphans:   map[string]bool{},
+		services:  map[serviceKey]bool{},
+		tails:     map[string]bool{},
 	}
 	for _, c := range o.containers {
 		m.labels[c.ID] = c.Labels
 		m.images[c.ID] = c.Image
+		m.know(c.Labels)
+	}
+	for key := range o.records {
+		m.services[key] = true
+	}
+	for file := range o.tails {
+		m.tails[file] = true
 	}
 	for _, c := range o.leftovers() {
 		key, _ := keyOf(c.Labels)
@@ -177,6 +197,16 @@ func volumes(ctx context.Context, eng engine.Engine, containers []engine.Contain
 		}
 	}
 	return named, orphans, nil
+}
+
+// know notes the service that the labels of a container name, also for a
+// task container: a task keeps a log tail under the name of its service.
+// The caller holds the lock, or the monitor is not shared yet.
+func (m *Monitor) know(labels map[string]string) {
+	key := serviceKey{labels[labelProject], labels[labelEnvironment], labels[labelService]}
+	if key.project != "" && key.environment != "" && key.service != "" {
+		m.services[key] = true
+	}
 }
 
 // Violations returns what the monitor found so far.
@@ -298,6 +328,7 @@ func (m *Monitor) After(ctx context.Context, call Call) {
 		m.created[call.Created] = true
 		m.labels[call.Created] = call.Labels
 		m.images[call.Created] = call.Image
+		m.know(call.Labels)
 	case call.Op == "ContainerRemove" && (call.Err == nil || errors.As(call.Err, &missing)):
 		// The answer 204 means that the container is gone, and 404
 		// counts as removed (rule R2, step 3).
@@ -330,6 +361,7 @@ func (m *Monitor) recordChanged(ctx context.Context, call Call) {
 		return
 	}
 	key := serviceKey{parts[1], parts[2], strings.TrimSuffix(parts[4], ".json")}
+	m.services[key] = true
 	before, existed := m.records[key]
 	var after record
 	data, err := m.files.ReadFile(ctx, call.Path)
@@ -401,6 +433,13 @@ func (m *Monitor) Check(ctx context.Context) error {
 	if err == nil {
 		if _, err := state.DecodeVersion(state.VersionFile, version); err != nil {
 			m.violate(9, rest, "%v", err)
+		}
+	}
+	// Invariant 9: a kept log tail that the run added belongs to a service
+	// of which the run knows a record or a container.
+	for file, key := range o.tails {
+		if !m.tails[file] && !m.services[key] {
+			m.violate(9, rest, "the kept log tail %s names the service %s, of which the run knows no record and no container", file, key)
 		}
 	}
 	// Invariant 8: a volume is deleted only by "volume remove", and an

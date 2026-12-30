@@ -401,6 +401,17 @@ func notYetReachable() map[exit.Code]string {
 		exit.ServiceDisabled:     "#26",
 		exit.UsageEmptySelection: "#26",
 		exit.UsageUnknownTarget:  "#26",
+		// internal/deploy reports these codes for the procedures of one
+		// service on one server. The first command that changes a service
+		// reaches them.
+		exit.ContainerNotRemoved: "#64",
+		exit.ContainerNotStopped: "#64",
+		exit.EngineRequestFailed: "#64",
+		exit.MountInUse:          "#64",
+		exit.NameCollision:       "#64",
+		exit.RolloutCreateFailed: "#64",
+		exit.RolloutNotReady:     "#64",
+		exit.ServiceNotDeployed:  "#64",
 	}
 }
 

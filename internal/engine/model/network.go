@@ -79,13 +79,22 @@ func (s *Server) NetworkConnect(ctx context.Context, networkID, containerID stri
 		return err
 	}
 	defer s.mu.Unlock()
-	n, ok := s.networks[networkID]
-	if !ok {
-		return &NotModelledError{Request: request, Case: "the network does not exist"}
-	}
+	// The container is looked up first: an unknown container answers 404
+	// whether or not the network exists (F-746).
 	c, ok := s.lookup(containerID)
 	if !ok {
-		return unknown(request)
+		return missing(containerID)
+	}
+	n, ok := s.networks[networkID]
+	if !ok {
+		// An unknown network answers 404 when the container runs (F-747).
+		if c.state == engine.StateRunning {
+			return &engine.NotFoundError{Kind: engine.KindNetwork, ID: networkID}
+		}
+		// When the container does not run, the answer is 200 and the
+		// container keeps an entry for the network (F-748). No fact states
+		// what a start of such a container does.
+		return &NotModelledError{Request: request, Case: "the network does not exist and the container does not run"}
 	}
 	if _, attached := c.networks[n.id]; attached {
 		// A container that runs and is attached already answers 403 and

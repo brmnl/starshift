@@ -134,7 +134,8 @@ func (r *Result) fail(interruption Interruption, run int, format string, argumen
 //  4. Where the process survived, Outcome checks its result.
 //  5. The command runs again without an interruption. The invariants are
 //     checked, nothing may be left open, and the final state must equal
-//     that of step 1.
+//     that of step 1. The kept log tails are new by design and are not
+//     part of that state; no fewer of them may be left than in step 1.
 //
 // A request that is carried out late takes effect while the second run
 // is under way. The second run must keep the invariants. Where it could
@@ -296,32 +297,49 @@ func engineAnswer(err error) bool {
 		errors.As(err, &conflict) || errors.As(err, &response) || errors.As(err, &noAnswer)
 }
 
+// end is the final state of the servers of a stage: their snapshot, each
+// line with the name of its server, and the number of kept log tails of
+// every project and environment, by the server and the directory of the
+// tails.
+type end struct {
+	snapshot []string
+	tails    map[string]int
+}
+
 // final returns what is left open on the servers of a stage and their
-// snapshot, each line with the name of its server.
-func final(ctx context.Context, stage Stage) (open, snapshot []string, err error) {
+// final state.
+func final(ctx context.Context, stage Stage) (open []string, state end, err error) {
+	state.tails = map[string]int{}
 	for _, target := range stage.Targets {
 		left, err := Settled(ctx, target.Engine, target.Files)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", target.Name, err)
+			return nil, end{}, fmt.Errorf("%s: %w", target.Name, err)
 		}
 		lines, err := Snapshot(ctx, target.Engine, target.Files)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", target.Name, err)
+			return nil, end{}, fmt.Errorf("%s: %w", target.Name, err)
+		}
+		o, err := observe(ctx, target.Engine, target.Files)
+		if err != nil {
+			return nil, end{}, fmt.Errorf("%s: %w", target.Name, err)
 		}
 		for _, line := range left {
 			open = append(open, target.Name+": "+line)
 		}
 		for _, line := range lines {
-			snapshot = append(snapshot, target.Name+": "+line)
+			state.snapshot = append(state.snapshot, target.Name+": "+line)
+		}
+		for directory, count := range o.tailCounts() {
+			state.tails[target.Name+": "+directory] = count
 		}
 	}
-	return open, snapshot, nil
+	return open, state, nil
 }
 
 // reference makes step 1: the run without an interruption. It returns
 // its calls and findings and the final state, and false when the scenario
 // fails without any interruption.
-func (s Scenario) reference(ctx context.Context, tb testing.TB) (Result, []string, bool) {
+func (s Scenario) reference(ctx context.Context, tb testing.TB) (Result, end, bool) {
 	tb.Helper()
 	var result Result
 	none := Interruption{}
@@ -334,24 +352,24 @@ func (s Scenario) reference(ctx context.Context, tb testing.TB) (Result, []strin
 		result.fail(none, 1, "the command fails without an interruption: %v", a.err)
 	}
 	if !observed {
-		return result, nil, false
+		return result, end{}, false
 	}
-	open, snapshot, err := final(ctx, stage)
+	open, state, err := final(ctx, stage)
 	if err != nil {
 		result.fail(none, 1, "observe the final state: %v", err)
-		return result, nil, false
+		return result, end{}, false
 	}
 	for _, line := range open {
 		result.fail(none, 1, "the command leaves something open: %s", line)
 	}
-	return result, snapshot, len(result.Failures) == 0
+	return result, state, len(result.Failures) == 0
 }
 
 // interrupted makes steps 2 to 5 for one interruption. A request that is
 // carried out late takes effect after the first boundary of the second
 // run and, with LateEverywhere, after each further boundary in a case of
 // its own.
-func (s Scenario) interrupted(ctx context.Context, tb testing.TB, interruption Interruption, reference []string) Result {
+func (s Scenario) interrupted(ctx context.Context, tb testing.TB, interruption Interruption, reference end) Result {
 	tb.Helper()
 	var result Result
 	landing := 0
@@ -371,7 +389,7 @@ func (s Scenario) interrupted(ctx context.Context, tb testing.TB, interruption I
 // kind Late the request takes effect after the boundary landing of the
 // second run, or after that run when it has fewer boundaries. It returns
 // the number of boundaries of the second run.
-func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, interruption Interruption, landing int, reference []string) int {
+func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, interruption Interruption, landing int, reference end) int {
 	tb.Helper()
 	result.Cases++
 	stage := s.Setup(tb)
@@ -453,16 +471,32 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 
 // converged compares the state of a stage with the final state of the run
 // without an interruption. It returns what is left open and what differs.
-func converged(ctx context.Context, stage Stage, reference []string) ([]string, error) {
-	open, snapshot, err := final(ctx, stage)
+func converged(ctx context.Context, stage Stage, reference end) ([]string, error) {
+	open, state, err := final(ctx, stage)
 	if err != nil {
 		return nil, err
 	}
 	problems := slices.Clone(open)
-	for _, line := range Diff(reference, snapshot) {
+	for _, line := range Diff(reference.snapshot, state.snapshot) {
 		problems = append(problems, "the final state differs: "+line)
 	}
-	return problems, nil
+	return append(problems, fewerTails(reference.tails, state.tails)...), nil
+}
+
+// fewerTails returns one line for every directory of kept log tails that
+// holds fewer tails than after the run without an interruption. A run
+// after an interruption clears what the interruption left and keeps its
+// log tail, so it may leave more tails; a tail that the run without an
+// interruption keeps is kept by every other run as well.
+func fewerTails(reference, got map[string]int) []string {
+	var problems []string
+	for directory, want := range reference {
+		if got[directory] < want {
+			problems = append(problems, fmt.Sprintf("the final state differs: %s holds %d kept log tails, want %d or more", directory, got[directory], want))
+		}
+	}
+	slices.Sort(problems)
+	return problems
 }
 
 // closeStage releases what a stage holds.

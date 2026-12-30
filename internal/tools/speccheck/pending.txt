@@ -89,9 +89,9 @@ DAT-024
 DAT-025
 DAT-026 partial
 DAT-027
-DAT-028
-DAT-029
-DAT-039
+DAT-028 partial
+DAT-029 partial
+DAT-039 partial
 DST-001
 DST-002
 DST-003
@@ -304,7 +304,7 @@ OPR-021
 OPR-023
 OPR-024
 OPR-027
-OPR-028
+OPR-028 partial
 OPR-029
 OPR-030
 OPR-031
@@ -321,31 +321,31 @@ REL-003
 REL-004
 REL-005
 REL-006
-REL-007
+REL-007 partial
 REL-008
 REL-009 partial
 REL-011
 REL-012
 REL-013
 REL-014
-REL-015
-REL-016
+REL-015 partial
+REL-016 partial
 REL-017
-REL-019
-REL-020
+REL-019 partial
+REL-020 partial
 REL-021
 REL-023
 REL-024
 REL-025
 REL-029
-REL-030
-REL-031
-REL-032
+REL-030 partial
+REL-031 partial
+REL-032 partial
 REL-033
 REL-034
 REL-035
 REL-036
-REL-037
+REL-037 partial
 REL-038
 REL-039
 REL-040
@@ -424,8 +424,8 @@ STA-013 partial
 STA-014
 STA-015 partial
 STA-016
-STA-020
-STA-021
+STA-020 partial
+STA-021 partial
 STA-022
 STA-023
 STA-024
@@ -442,20 +442,20 @@ SVC-008 partial
 SVC-009 partial
 SVC-010 partial
 SVC-011
-SVC-012
+SVC-012 partial
 SVC-013 partial
 SVC-014 partial
 SVC-015 partial
 SVC-016 partial
-SVC-017
+SVC-017 partial
 SVC-018 partial
 SVC-019 partial
-SVC-020
+SVC-020 partial
 SVC-021
 SVC-022
 SVC-023 partial
 SVC-024 partial
-SVC-025
+SVC-025 partial
 SVC-026 partial
 SVC-027
 SVC-028 partial

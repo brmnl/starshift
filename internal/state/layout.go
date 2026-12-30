@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The files and directories of the state directory that have a fixed name.
@@ -197,6 +198,53 @@ func (n Namespace) HooksDir() string { return n.Dir() + "/hooks" }
 
 // LogsDir returns the directory of the kept log tails.
 func (n Namespace) LogsDir() string { return n.Dir() + "/logs" }
+
+// logTime is the form of the time in the name of a kept log tail: the
+// date and the time in UTC, in whole seconds.
+const logTime = "20060102T150405Z"
+
+// logContainer is the number of characters of the identifier of a
+// container that the name of a kept log tail holds.
+const logContainer = 12
+
+// LogFile returns the file of the kept log tail of a container of a
+// service: the time at which the tail was kept, the service and the first
+// 12 characters of the identifier of the container. The identifier is the
+// one that Docker Engine gave: lower-case hexadecimal characters.
+func (n Namespace) LogFile(at time.Time, service, container string) (string, error) {
+	if !ValidName(service) {
+		return "", &NameError{Kind: "service name", Value: service}
+	}
+	if len(container) < logContainer || !isHex(container) {
+		return "", &NameError{Kind: "container identifier", Value: container}
+	}
+	return n.LogsDir() + "/" + at.UTC().Format(logTime) + "-" + service + "-" + container[:logContainer] + ".log", nil
+}
+
+// ParseLogFile returns the time, the service and the first characters of
+// the identifier of the container that the name of a file in the
+// directory of the kept log tails states. It reports false for a name that
+// LogFile does not produce.
+func ParseLogFile(name string) (at time.Time, service, container string, ok bool) {
+	base, found := strings.CutSuffix(name, ".log")
+	if !found || len(base) < len(logTime)+1 || base[len(logTime)] != '-' {
+		return time.Time{}, "", "", false
+	}
+	at, err := time.Parse(logTime, base[:len(logTime)])
+	if err != nil {
+		return time.Time{}, "", "", false
+	}
+	rest := base[len(logTime)+1:]
+	cut := strings.LastIndexByte(rest, '-')
+	if cut < 0 {
+		return time.Time{}, "", "", false
+	}
+	service, container = rest[:cut], rest[cut+1:]
+	if !ValidName(service) || len(container) != logContainer || !isHex(container) {
+		return time.Time{}, "", "", false
+	}
+	return at.UTC(), service, container, true
+}
 
 // Dirs returns every directory of the state of the project and
 // environment, each parent before its children.

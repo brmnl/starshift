@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +37,12 @@ const (
 	// faultKeepVolumes removes a container without its anonymous
 	// volumes.
 	faultKeepVolumes = "keep_volumes"
+	// faultTailService keeps the log tail of a leftover under the name
+	// of a service that the server does not have.
+	faultTailService = "tail_service"
+	// faultTailName keeps the log tail of a leftover under a name
+	// without the time and the container.
+	faultTailName = "tail_name"
 )
 
 // The times of the procedure of the proof.
@@ -43,6 +50,7 @@ const (
 	readyTimeout = 30 * time.Second
 	readyPause   = time.Second
 	removals     = 3
+	tailLines    = 200
 )
 
 // errLockLost is the error of the procedure when it finds its lock lost
@@ -180,6 +188,7 @@ func (r *replacement) startAndWait(ctx context.Context, id string) error {
 
 // clear removes a container with force. A container that runs gets its
 // stop signal and its stop timeout first; nothing is relied on from that.
+// The log tail is kept before the removal (rule R2, step 2).
 func (r *replacement) clear(ctx context.Context, id string, observed engine.State) error {
 	if observed == engine.StateRunning {
 		gone, err := r.stop(ctx, id)
@@ -187,7 +196,33 @@ func (r *replacement) clear(ctx context.Context, id string, observed engine.Stat
 			return err
 		}
 	}
+	r.keep(ctx, id)
 	return r.remove(ctx, id)
+}
+
+// keep stores the last lines of the log of a container in the state
+// directory. A log that cannot be read, an empty log and a file that is
+// not written do not delay the removal.
+func (r *replacement) keep(ctx context.Context, id string) {
+	w := r.world
+	tail, err := r.engine.ContainerLogs(ctx, id, tailLines)
+	if err != nil || len(tail) == 0 {
+		return
+	}
+	service := "web"
+	if r.fault == faultTailService {
+		service = "api"
+	}
+	file, err := w.namespace.LogFile(w.clock.Now(), service, id)
+	if err != nil {
+		return
+	}
+	if r.fault == faultTailName {
+		file = w.namespace.LogsDir() + "/web.log"
+	}
+	// The removal follows whatever the script answers: a lost lock is
+	// found by the check before it.
+	_ = r.directory.WriteFile(ctx, file, tail)
 }
 
 // retire retires a container that is no longer current: the restart
@@ -369,6 +404,14 @@ func TestScenario_FindsFaults(t *testing.T) {
 		{faultKeepVolumes, nil, true, []string{
 			"invariant 8 on web1 after the run: the anonymous volume",
 		}},
+		{faultTailService, []Kind{DeathAfter, LockLost}, false, []string{
+			"invariant 9 on web1 after the run: the kept log tail projects/shop/production/logs/",
+			"names the service shop/production/api, of which the run knows no record and no container",
+		}},
+		{faultTailName, []Kind{DeathAfter, LockLost}, false, []string{
+			"invariant 9 on web1 after the run: projects/shop/production/logs/web.log: the name is not that of a kept log tail",
+			"the command did not converge: web1: unreadable: projects/shop/production/logs/web.log: the name is not that of a kept log tail",
+		}},
 	}
 	for _, test := range tests {
 		t.Run(test.fault, func(t *testing.T) {
@@ -403,10 +446,9 @@ func TestScenario_FindsFaults(t *testing.T) {
 }
 
 // A late request takes effect after each boundary of the second run in
-// turn. The only findings are requests for a container that the late
-// request has removed in the meantime, for which the model has no answer:
-// the facts do not state what the engine answers to an update or a wait
-// that names an unknown container.
+// turn, and the procedure of the proof passes in every case: a request
+// for a container that the late request has removed in the meantime is
+// answered with 404 (F-740 to F-743).
 func TestScenario_LateEverywhere(t *testing.T) {
 	requireTools(t)
 	t.Parallel()
@@ -415,15 +457,85 @@ func TestScenario_LateEverywhere(t *testing.T) {
 	scenario.LateEverywhere = true
 	result := Explore(t.Context(), t, scenario)
 	for _, failure := range result.Failures {
-		if !strings.Contains(failure.Message, "no answer of the engine: model: not modelled: ") ||
-			!strings.Contains(failure.Message, "the container does not exist") {
-			t.Errorf("scenario: got %s, want no finding but a request that the model does not answer", failure)
-		}
-		t.Logf("not modelled: %s", failure)
+		t.Errorf("scenario: got %s, want no finding", failure)
 	}
 	if result.Cases <= 5 {
 		t.Errorf("interrupted runs: got %d, want more than the 5 late requests, one for each boundary of the second run", result.Cases)
 	}
-	t.Logf("boundaries: %d, interrupted runs: %d, runs of the command: %d, third runs: %d, requests without an answer of the model: %d",
-		result.Boundaries, result.Cases, result.Runs, result.ThirdRuns, len(result.Failures))
+	t.Logf("boundaries: %d, interrupted runs: %d, runs of the command: %d, third runs: %d",
+		result.Boundaries, result.Cases, result.Runs, result.ThirdRuns)
+}
+
+// The kept log tails are compared in one direction only: a state with
+// fewer tails than the run without an interruption left is a finding, and
+// one with more is none.
+func TestFewerTails(t *testing.T) {
+	const logs = "web1: projects/shop/production/logs"
+	const other = "web1: projects/blog/staging/logs"
+	tests := []struct {
+		name      string
+		reference map[string]int
+		got       map[string]int
+		want      []string
+	}{
+		{name: "none_on_either_side"},
+		{name: "same_number", reference: map[string]int{logs: 2}, got: map[string]int{logs: 2}},
+		{name: "more", reference: map[string]int{logs: 1}, got: map[string]int{logs: 3}},
+		{name: "more_where_the_reference_has_none", got: map[string]int{logs: 1}},
+		{name: "fewer", reference: map[string]int{logs: 2}, got: map[string]int{logs: 1}, want: []string{
+			"the final state differs: " + logs + " holds 1 kept log tails, want 2 or more",
+		}},
+		{name: "none_left", reference: map[string]int{logs: 1}, want: []string{
+			"the final state differs: " + logs + " holds 0 kept log tails, want 1 or more",
+		}},
+		{name: "fewer_in_one_of_two_directories", reference: map[string]int{logs: 1, other: 2}, got: map[string]int{logs: 4, other: 1}, want: []string{
+			"the final state differs: " + other + " holds 1 kept log tails, want 2 or more",
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := fewerTails(test.reference, test.got); !slices.Equal(got, test.want) {
+				t.Errorf("fewerTails: got %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// The comparison of the final states finds a server that holds fewer kept
+// log tails than the run without an interruption left, and accepts one
+// that holds more.
+func TestConverged_KeptLogTails(t *testing.T) {
+	ctx := context.Background()
+	stage := func(tails int) Stage {
+		w := newWorld(t)
+		for index := range tails {
+			w.put(fmt.Sprintf("%s/20261229T14301%dZ-web-4f1c2b3a5d6e.log", w.namespace.LogsDir(), index), []byte("line\n"))
+		}
+		return Stage{Targets: []Target{w.target()}}
+	}
+	_, reference, err := final(ctx, stage(2))
+	if err != nil {
+		t.Fatalf("final: got %v, want no error", err)
+	}
+	tests := []struct {
+		name  string
+		tails int
+		want  []string
+	}{
+		{name: "same_number", tails: 2},
+		{name: "more", tails: 3},
+		{name: "fewer", tails: 1, want: []string{"the final state differs: web1: projects/shop/production/logs holds 1 kept log tails, want 2 or more"}},
+		{name: "none", tails: 0, want: []string{"the final state differs: web1: projects/shop/production/logs holds 0 kept log tails, want 2 or more"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := converged(ctx, stage(test.tails), reference)
+			if err != nil {
+				t.Fatalf("converged: got %v, want no error", err)
+			}
+			if !slices.Equal(got, test.want) {
+				t.Errorf("converged: got %q, want %q", got, test.want)
+			}
+		})
+	}
 }
