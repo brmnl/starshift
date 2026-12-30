@@ -116,7 +116,7 @@ func claim(parent *os.Root, folder, name string) (*RuntimeDir, bool, error) {
 			_ = lock.Close()
 		}
 	}()
-	free, err := lockDirectory(lock)
+	free, err := lockExclusive(lock)
 	if err != nil || !free {
 		return nil, false, err
 	}
@@ -293,7 +293,7 @@ func removeIfStale(parent *os.Root, name string) error {
 	if err != nil {
 		return err
 	}
-	free, err := lockDirectory(lock)
+	free, err := lockExclusive(lock)
 	if err == nil && free {
 		var same bool
 		if same, err = sameDirectory(parent, name, lock); err == nil && same {
@@ -405,11 +405,11 @@ func ownedByUser(info fs.FileInfo) bool {
 	return ok && int(status.Uid) == os.Getuid()
 }
 
-// lockDirectory takes the exclusive lock of an open directory without
-// waiting. It reports false when another open file holds the lock. The
-// lock ends when the file is closed and when its process ends.
-func lockDirectory(directory *os.File) (bool, error) {
-	connection, err := directory.SyscallConn()
+// lockExclusive takes the exclusive lock of an open file or directory
+// without waiting. It reports false when another open file holds the
+// lock. The lock ends when the file is closed and when its process ends.
+func lockExclusive(file *os.File) (bool, error) {
+	connection, err := file.SyscallConn()
 	if err != nil {
 		return false, err
 	}

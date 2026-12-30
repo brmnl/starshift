@@ -65,6 +65,11 @@ type world struct {
 type site struct {
 	t      *testing.T
 	dialer *Dialer
+	// project is the trust record of the project of the test, root the
+	// project root and home the home directory that the client is given.
+	project *ProjectTrust
+	root    string
+	home    string
 	// retries holds the retries that the dialer reported.
 	mu      sync.Mutex
 	retries []Retry
@@ -91,33 +96,70 @@ type address struct {
 	port int
 }
 
-// newSite creates a dialer for the given addresses. The known hosts file
-// of the test holds the host key of the test server for each address,
-// unless the test gives the content of the file. Host key checking is
-// never switched off. The dialer is closed with the test, and the test
-// fails when a master that it started still runs afterwards or the
-// runtime directory still exists.
+// surroundings states what a site is created from.
+type surroundings struct {
+	settings  Settings
+	addresses []address
+	// knownHosts is the content of the project file. Without it the file
+	// holds the host key of the test server for each address.
+	knownHosts *string
+	// noProjectFile leaves the project without its folder .starshift.
+	noProjectFile bool
+	// variable is the value of the variable STARSHIFT_KNOWN_HOSTS.
+	variable string
+	// identity is the identity file. Without it the key of the account of
+	// the test server is used.
+	identity string
+}
+
+// newSite creates a dialer for the given addresses. The project file of
+// the test holds the host key of the test server for each address, unless
+// the test gives the content of the file. Host key checking is never
+// switched off. The dialer is closed with the test, and the test fails
+// when a master that it started still runs afterwards or the runtime
+// directory still exists.
 func (w *world) newSite(t *testing.T, settings Settings, addresses []address, knownHosts *string, identity string) *site {
 	t.Helper()
+	return w.build(t, surroundings{settings: settings, addresses: addresses, knownHosts: knownHosts, identity: identity})
+}
+
+// build creates a site. Every site has the isolated profile unless its
+// settings name another: no test reads a file of the account that runs
+// the tests.
+func (w *world) build(t *testing.T, around surroundings) *site {
+	t.Helper()
 	env := clientEnvironment(t)
+	settings, identity := around.settings, around.identity
 	if identity == "" {
 		identity = w.server.IdentityFile
 	}
-	servers := make([]Server, 0, len(addresses))
+	servers := make([]Server, 0, len(around.addresses))
 	var trusted strings.Builder
-	for _, a := range addresses {
+	for _, a := range around.addresses {
 		servers = append(servers, Server{Name: a.name, Host: a.host, User: w.server.Account, Port: a.port, IdentityFile: identity})
 		trusted.WriteString("[" + a.host + "]:" + strconv.Itoa(a.port) + " " + w.server.HostKey + "\n")
 	}
 	content := trusted.String()
-	if knownHosts != nil {
-		content = *knownHosts
+	if around.knownHosts != nil {
+		content = *around.knownHosts
 	}
-	// The name holds characters that the client would interpret if
-	// they were not written literally.
-	file := filepath.Join(t.TempDir(), "known hosts 100%")
-	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-		t.Fatalf("writing the known hosts file: %v", err)
+	// The name of the project root holds characters that the client would
+	// interpret if they were not written literally.
+	root := filepath.Join(t.TempDir(), "my project 100% ${HOME}")
+	if err := os.Mkdir(root, 0o750); err != nil {
+		t.Fatalf("creating the project root: %v", err)
+	}
+	if !around.noProjectFile {
+		if err := os.Mkdir(filepath.Join(root, ".starshift"), 0o750); err != nil {
+			t.Fatalf("creating the folder of the project: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(root, ".starshift", "known_hosts"), []byte(content), 0o600); err != nil {
+			t.Fatalf("writing the project file: %v", err)
+		}
+	}
+	project, err := NewProjectTrust(root)
+	if err != nil {
+		t.Fatalf("NewProjectTrust: got the error %v, want none", err)
 	}
 	if settings.Profile == 0 {
 		settings.Profile = ProfileIsolated
@@ -134,14 +176,18 @@ func (w *world) newSite(t *testing.T, settings Settings, addresses []address, kn
 	if err != nil {
 		t.Fatalf("Write: got the error %v, want none", err)
 	}
-	s := &site{t: t}
+	trust, err := NewTrust(project, around.variable, runtime)
+	if err != nil {
+		t.Fatalf("NewTrust: got the error %v, want none", err)
+	}
+	s := &site{t: t, project: project, root: root, home: env.Home}
 	dialer, err := NewDialer(DialerOptions{
-		Client:          w.client,
-		Environment:     env,
-		Configuration:   configuration,
-		File:            generated,
-		RuntimeDir:      runtime,
-		KnownHostsFiles: []string{file},
+		Client:        w.client,
+		Environment:   env,
+		Configuration: configuration,
+		File:          generated,
+		RuntimeDir:    runtime,
+		Trust:         trust,
 		OnRetry: func(r Retry) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -425,6 +471,15 @@ func TestIntegration(t *testing.T) {
 		t.Run("ipv6", w.testIPv6)
 		t.Run("idle_connection", w.testIdleConnection)
 		t.Run("killed_invocation", w.testKilledInvocation)
+		t.Run("recorded_host_key", w.testRecordedHostKey)
+		t.Run("unknown_host_key", w.testUnknownHostKey)
+		t.Run("unknown_host_key_at_a_terminal", w.testUnknownHostKeyAtATerminal)
+		t.Run("changed_host_key", w.testChangedHostKey)
+		t.Run("revoked_host_key", w.testRevokedHostKey)
+		t.Run("host_key_fetched_and_recorded", w.testFetchAndRecord)
+		t.Run("isolated_profile_and_the_files_of_the_operator", w.testIsolatedProfile)
+		t.Run("known_hosts_variable", w.testKnownHostsVariable)
+		t.Run("known_hosts_variable_with_another_key", w.testKnownHostsVariableWithAnotherKey)
 	})
 }
 

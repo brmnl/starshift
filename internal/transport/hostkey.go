@@ -1,0 +1,553 @@
+package transport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/brmnl/starshift/internal/exit"
+)
+
+// The lines of the client that state the host key of a server and what
+// the client found for it.
+const (
+	// debugServerKey begins the debug line with the type and the
+	// fingerprint of the key that a server presented. The client writes
+	// it before it checks the key.
+	debugServerKey = "Server host key: "
+	// debugAuthenticating begins the debug line with the address, the
+	// port and the account of a connection.
+	debugAuthenticating = "Authenticating to "
+	// debugFoundKey begins the debug line with the file and the line of
+	// the key that the client accepted.
+	debugFoundKey = "Found key in "
+	// debugKeyCommand lies in the debug line with which the client states
+	// how it would start the program of the option KnownHostsCommand for
+	// the key that a server presented, and debugKeyCommandEnd ends the
+	// arguments of that program.
+	debugKeyCommand    = `KnownHostsCommand-HOSTNAME command "`
+	debugKeyCommandEnd = `" running as `
+
+	textVerificationFailed = "Host key verification failed."
+	textNoKeyType          = "no matching host key type found"
+	textChangedStart       = "Host key for "
+	textChangedEnd         = " has changed and you have requested strict checking."
+	textOffendingStart     = "Offending "
+	textOffendingKey       = " key in "
+	textAddKeyStart        = "Add correct host key in "
+	textAddKeyEnd          = " to get rid of this message."
+
+	// fetchLogLevel is the log level of a client that fetches a host key:
+	// the level at which the client states the key itself.
+	fetchLogLevel = "DEBUG3"
+	// absentProgram is the name in the runtime directory under which no
+	// file exists. A client that fetches a host key is told to start it
+	// for known host keys, states the key in its log and starts nothing.
+	absentProgram = "no-program"
+
+	observedHostKey = "the connection was ended before authentication and was not tried again; no server was changed"
+)
+
+// keyAlgorithms returns the groups of host key algorithms for which the
+// host key of a server is fetched, one connection for each group: a
+// server presents one host key in a connection.
+func keyAlgorithms() []string {
+	return []string{
+		"ssh-ed25519",
+		"ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521",
+		"rsa-sha2-512,rsa-sha2-256",
+	}
+}
+
+// PresentedKey describes the host key that a server presented: its type
+// and its SHA-256 fingerprint. It is what the network presented and
+// proves nothing by itself.
+type PresentedKey struct {
+	Type        string
+	Fingerprint string
+}
+
+// VerifiedKey describes the host key that the client accepted for a
+// connection, and the trust source that holds it.
+type VerifiedKey struct {
+	PresentedKey
+	// Source names the trust source: the project file, the variable
+	// STARSHIFT_KNOWN_HOSTS or a known hosts file by its path. It is empty
+	// when the client did not name the place of the key.
+	Source string
+	// Line is the number of the line in the source, from 1.
+	Line int
+}
+
+// HostKeyError reports that the host key of a server was not accepted: no
+// trust source holds it, it differs from every recorded key, or a trust
+// source revokes it. The connection ended before authentication and is
+// never tried again. The error wraps the structured error that a user
+// sees.
+type HostKeyError struct {
+	// Code is ssh.host_key_unknown, ssh.host_key_changed or
+	// ssh.host_key_revoked.
+	Code exit.Code
+	// Server is the name of the server. It is also the hop: the server is
+	// reached directly.
+	Server string
+	// Presented is the key that the server presented. Its fields are empty
+	// when the client did not report the key.
+	Presented PresentedKey
+	// Recorded holds the keys that the trust sources hold for the server,
+	// for a changed key.
+	Recorded []RecordedKey
+
+	structured *exit.StructuredError
+}
+
+// Error returns the message and the code of the structured error.
+func (e *HostKeyError) Error() string {
+	return e.structured.Error()
+}
+
+// Unwrap returns the structured error.
+func (e *HostKeyError) Unwrap() error {
+	return e.structured
+}
+
+// hostKeyReport holds what a client stated about a host key that it did
+// not accept, and what the trust sources hold for the server.
+type hostKeyReport struct {
+	profile Profile
+	// host and port are the address and the port of the connection, as the
+	// client stated them. The host is empty when the client stated none.
+	host string
+	port string
+	// presented is the key that the server presented.
+	presented PresentedKey
+	recorded  []RecordedKey
+	// consulted names the trust sources of the profile.
+	consulted []string
+}
+
+// reportHostKey collects the report for a failure of the host key check
+// from the text of the client and from the trust sources.
+func (d *Dialer) reportHostKey(text clientText, code exit.Code) *hostKeyReport {
+	profile := d.configuration.settings.Profile
+	report := &hostKeyReport{profile: profile, consulted: d.trust.consulted(profile)}
+	report.host, report.port = text.endpoint()
+	report.presented, _ = text.presentedKey()
+	if code != exit.SSHHostKeyChanged {
+		return report
+	}
+	offending, files := text.offending()
+	if name, ok := text.changedName(); ok {
+		report.recorded = d.trust.recorded(name, files)
+	}
+	if len(report.recorded) == 0 {
+		// The lines that the client named, when the names of the files
+		// could not be compared with the name of the server.
+		for _, named := range offending {
+			if key, ok := d.trust.lineKey(named.file, named.line); ok {
+				report.recorded = append(report.recorded, key)
+			}
+		}
+	}
+	return report
+}
+
+// presentedKey returns the type and the fingerprint of the key that the
+// server presented, from the debug line of the client.
+func (t clientText) presentedKey() (PresentedKey, bool) {
+	for _, line := range t.debug {
+		rest, ok := strings.CutPrefix(line, debugServerKey)
+		if !ok {
+			continue
+		}
+		keyType, fingerprint, found := strings.Cut(rest, " ")
+		if _, valid := ParseFingerprint(fingerprint); !found || !valid || !validKeyType(keyType) {
+			continue
+		}
+		return PresentedKey{Type: keyType, Fingerprint: fingerprint}, true
+	}
+	return PresentedKey{}, false
+}
+
+// endpoint returns the address and the port of the connection, from the
+// debug line "Authenticating to <address>:<port> as '<account>'". Both
+// are empty when the client wrote no such line in that form.
+func (t clientText) endpoint() (host, port string) {
+	for _, line := range t.debug {
+		rest, ok := strings.CutPrefix(line, debugAuthenticating)
+		if !ok {
+			continue
+		}
+		address, _, found := strings.Cut(rest, " as '")
+		separator := strings.LastIndexByte(address, ':')
+		if !found || separator < 1 {
+			continue
+		}
+		host, port = address[:separator], address[separator+1:]
+		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > maxPort || !validHost(host) {
+			continue
+		}
+		return host, port
+	}
+	return "", ""
+}
+
+// changedName returns the lookup name of a changed host key, from the
+// message "Host key for <name> has changed and you have requested strict
+// checking."
+func (t clientText) changedName() (string, bool) {
+	for _, message := range t.messages {
+		rest, ok := strings.CutPrefix(message, textChangedStart)
+		if !ok {
+			continue
+		}
+		if name, found := strings.CutSuffix(rest, textChangedEnd); found && validLookupName(name) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// place is a line of a known hosts file.
+type place struct {
+	file string
+	line int
+}
+
+// offending returns the lines that the client named for a changed host
+// key, "Offending <type> key in <file>:<line>", and the known hosts files
+// that its messages name.
+func (t clientText) offending() (places []place, files []string) {
+	add := func(file string) {
+		if filepath.IsAbs(file) && !slices.Contains(files, file) {
+			files = append(files, file)
+		}
+	}
+	for _, message := range t.messages {
+		if rest, ok := strings.CutPrefix(message, textAddKeyStart); ok {
+			if file, found := strings.CutSuffix(rest, textAddKeyEnd); found {
+				add(loggedPath(file))
+			}
+			continue
+		}
+		rest, ok := strings.CutPrefix(message, textOffendingStart)
+		if !ok {
+			continue
+		}
+		_, rest, found := strings.Cut(rest, textOffendingKey)
+		separator := strings.LastIndexByte(rest, ':')
+		if !found || separator < 1 {
+			continue
+		}
+		number, err := strconv.Atoi(rest[separator+1:])
+		if err != nil || number < 1 {
+			continue
+		}
+		file := loggedPath(rest[:separator])
+		if !filepath.IsAbs(file) {
+			continue
+		}
+		add(file)
+		places = append(places, place{file: file, line: number})
+	}
+	return places, files
+}
+
+// verifiedKey returns the key that the client accepted and the place
+// where it found the key, from its debug lines.
+func (t clientText) verifiedKey() (PresentedKey, place, bool) {
+	presented, ok := t.presentedKey()
+	if !ok {
+		return PresentedKey{}, place{}, false
+	}
+	for _, line := range t.debug {
+		rest, found := strings.CutPrefix(line, debugFoundKey)
+		separator := strings.LastIndexByte(rest, ':')
+		if !found || separator < 1 {
+			continue
+		}
+		if number, err := strconv.Atoi(rest[separator+1:]); err == nil && number > 0 {
+			return presented, place{file: loggedPath(rest[:separator]), line: number}, true
+		}
+	}
+	return presented, place{}, true
+}
+
+// loggedPath returns a path as the client holds it, from the form in
+// which the client writes it to its log: with a backslash doubled.
+func loggedPath(path string) string {
+	return strings.ReplaceAll(path, `\\`, `\`)
+}
+
+// place states where the server is, for a message.
+func (r *hostKeyReport) place(server string) string {
+	if r == nil || r.host == "" {
+		return fmt.Sprintf("the server %s, reached directly,", server)
+	}
+	return fmt.Sprintf("the server %s, reached directly at %s port %s,", server, r.host, r.port)
+}
+
+// key states the presented key, for a message.
+func (r *hostKeyReport) key() string {
+	if r == nil || r.presented.Fingerprint == "" {
+		return "a host key whose fingerprint the OpenSSH client did not report"
+	}
+	return fmt.Sprintf("the %s host key with the SHA-256 fingerprint %s", r.presented.Type, r.presented.Fingerprint)
+}
+
+// sources states the trust sources that were consulted, for a message.
+func (r *hostKeyReport) sources() string {
+	if r == nil {
+		return "no trust source holds it"
+	}
+	if len(r.consulted) == 0 {
+		return fmt.Sprintf("the %s profile has no trust source: the invocation has no project file %s, and the variable %s is not set", r.profile, projectKnownHostsPath, variableKnownHosts)
+	}
+	return fmt.Sprintf("none of the trust sources of the %s profile holds it: %s", r.profile, strings.Join(r.consulted, "; "))
+}
+
+// records states the recorded keys with their places, for a message.
+func (r *hostKeyReport) records() string {
+	if r == nil || len(r.recorded) == 0 {
+		return "which differs from every key recorded for it"
+	}
+	listed := make([]string, 0, len(r.recorded))
+	for _, key := range r.recorded {
+		listed = append(listed, fmt.Sprintf("the %s key with the fingerprint %s in %s, line %d", key.Type, key.Fingerprint, key.Source, key.Line))
+	}
+	return "which differs from every key recorded for it: " + strings.Join(listed, "; ")
+}
+
+// hostKeyForm returns the error of a failure of the host key check with
+// its message, its cause and its next actions.
+func hostKeyForm(code exit.Code, server string, report *hostKeyReport) *exit.StructuredError {
+	switch code {
+	case exit.SSHHostKeyRevoked:
+		return &exit.StructuredError{
+			Code:     exit.SSHHostKeyRevoked,
+			Message:  fmt.Sprintf("the host key of the server %s is revoked", server),
+			Cause:    fmt.Sprintf("%s presented %s, which a trust source marks as revoked", report.place(server), report.key()),
+			Observed: observedHostKey,
+			Next:     []exit.Action{{Action: "replace the host key of the server, or correct the line that revokes it"}},
+		}
+	case exit.SSHHostKeyChanged:
+		next := []exit.Action{{
+			Action:  "obtain the fingerprint of the new key through a trusted channel and compare it with the one shown, which is only what the network presented; then record the key in the project file",
+			Command: commandTrust + server + " --replace",
+		}}
+		if report != nil && slices.ContainsFunc(report.recorded, func(key RecordedKey) bool { return key.Source != sourceProject }) {
+			next = append(next, exit.Action{Action: "remove the stale key from every other trust source by hand: starshift changes the project file only"})
+		}
+		return &exit.StructuredError{
+			Code:     exit.SSHHostKeyChanged,
+			Message:  fmt.Sprintf("the host key of the server %s has changed", server),
+			Cause:    fmt.Sprintf("%s presented %s, %s; either the server was replaced or reinstalled, or the connection is intercepted", report.place(server), report.key(), report.records()),
+			Observed: observedHostKey,
+			Next:     next,
+		}
+	default:
+		return &exit.StructuredError{
+			Code:     exit.SSHHostKeyUnknown,
+			Message:  fmt.Sprintf("the host key of the server %s is not known", server),
+			Cause:    fmt.Sprintf("%s presented %s, and %s", report.place(server), report.key(), report.sources()),
+			Observed: observedHostKey,
+			Next: []exit.Action{{
+				Action:  "obtain the fingerprint of the host key through a trusted channel and compare it with the one shown, which is only what the network presented; then record the key",
+				Command: commandTrust + server,
+			}},
+		}
+	}
+}
+
+// HostKeyOffer is what a server offered when its host keys were fetched.
+// Nothing of it is trusted: the keys are what the network presented.
+type HostKeyOffer struct {
+	// Server is the name of the server.
+	Server string
+	// Name is the lookup name under which the client looks the host key of
+	// the server up, and under which a key is recorded: the address, or
+	// "[address]:port" for a port other than 22.
+	Name string
+	// Keys holds the host keys that the server presented, one for each
+	// key type that it has and that the client accepts.
+	Keys []HostKey
+}
+
+// FetchHostKeys reads the host keys that a server presents, without
+// trusting one and without authenticating: for each group of key types
+// it starts a client that is given no trust source, so that the client
+// ends the connection when it has received the host key, before it sends
+// a credential. Host key checking is in force as for every connection.
+//
+// A failure to reach the server is reported as for Connect, and a
+// transient failure is tried again in the same way.
+func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer, error) {
+	entry, known := d.configuration.servers[server]
+	if !known {
+		return HostKeyOffer{}, errors.New("transport: the server has no section in the generated configuration")
+	}
+	if err := d.enter(); err != nil {
+		return HostKeyOffer{}, err
+	}
+	defer d.connecting.Done()
+	ctx, release := d.whileOpen(ctx)
+	defer release()
+
+	offer := HostKeyOffer{Server: entry.Name}
+	for _, algorithms := range keyAlgorithms() {
+		var fetched *fetchedKey
+		_, err := d.retry(ctx, entry, func(ctx context.Context) *failure {
+			var failed *failure
+			fetched, failed = d.fetch(ctx, entry, algorithms)
+			return failed
+		})
+		if err != nil {
+			return HostKeyOffer{}, err
+		}
+		if fetched == nil {
+			// The server has no key of this group.
+			continue
+		}
+		if offer.Name != "" && offer.Name != fetched.name {
+			return HostKeyOffer{}, fetchFailure(entry.Name, "the OpenSSH client looked the host key up under two names in two connections")
+		}
+		offer.Name = fetched.name
+		if !slices.Contains(offer.Keys, fetched.key) {
+			offer.Keys = append(offer.Keys, fetched.key)
+		}
+	}
+	if len(offer.Keys) == 0 {
+		return HostKeyOffer{}, fetchFailure(entry.Name, "the server presented no host key of a type that the OpenSSH client accepts: ED25519, ECDSA or RSA")
+	}
+	return offer, nil
+}
+
+// fetchedKey is the host key that a server presented in one connection,
+// with the lookup name of the client.
+type fetchedKey struct {
+	name string
+	key  HostKey
+}
+
+// fetchArguments returns the argument list of a client that fetches the
+// host key of a server. The client is given no known hosts file, so it
+// accepts no key. It is told to start a program that does not exist for
+// known host keys: it then states the lookup name, the type and the key
+// in its log, and it starts nothing.
+func (d *Dialer) fetchArguments(server Server, name, algorithms string) []string {
+	arguments := d.configuration.enforced(d.file)
+	return append(arguments,
+		"-o", "LogLevel="+fetchLogLevel,
+		"-E", name+logSuffix,
+		"-o", "UserKnownHostsFile=none",
+		"-o", "GlobalKnownHostsFile=none",
+		"-o", "NoHostAuthenticationForLocalhost=no",
+		"-o", "KnownHostsCommand="+quoteArgument(filepath.Join(d.runtime.Path(), absentProgram))+" %H %t %K",
+		"-o", "HostKeyAlgorithms="+algorithms,
+		"-o", "IdentityAgent=none",
+		"-N", "--", server.destination(),
+	)
+}
+
+// fetch makes one attempt to read the host key that a server presents for
+// one group of key types. It returns no key and no failure when the
+// server has no key of the group.
+func (d *Dialer) fetch(ctx context.Context, server Server, algorithms string) (*fetchedKey, *failure) {
+	name := d.next()
+	directory := d.runtime.Path()
+	if d.runtime.has(absentProgram) || !utf8.ValidString(directory) || strings.ContainsFunc(directory, unicode.IsControl) {
+		return nil, &failure{code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the runtime directory cannot be named to the OpenSSH client, or it holds a file under a name that is kept free"}
+	}
+	log, err := d.runtime.createFile(name + logSuffix)
+	if err != nil {
+		return nil, &failure{code: exit.SSHUnclassified, reason: "client not run", cause: "the log of the OpenSSH client could not be created: " + visible(err.Error())}
+	}
+	ctx, cancel := context.WithTimeoutCause(ctx, d.establishment(), errEstablishmentDeadline)
+	defer cancel()
+	cmd := command(ctx, d.client.Path, d.fetchArguments(server, name, algorithms), d.environment.Client(false, false))
+	cmd.Dir = directory
+	cmd.Stderr = log
+	err = cmd.Run()
+	closeErr := log.Close()
+	content, readErr := d.runtime.readFile(name+logSuffix, clientTextLimit)
+	// A file that cannot be removed goes with the runtime directory.
+	_ = d.runtime.removeFile(name + logSuffix)
+	text := parseClientText(content)
+
+	switch {
+	case err == nil:
+		// A client without a trust source cannot complete a connection.
+		return nil, &failure{code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the OpenSSH client completed a connection although it was given no trust source"}
+	case errors.Is(context.Cause(ctx), errEstablishmentDeadline):
+		return nil, &failure{
+			code:   exit.SSHTimeout,
+			reason: "establishment timed out",
+			cause:  fmt.Sprintf("the host key was not received within %s, the time limit of --connect-timeout and the time limit of the authentication together", spell(d.establishment())),
+		}
+	case !errors.As(err, new(*exec.ExitError)) || readErr != nil || closeErr != nil:
+		return nil, &failure{code: exit.SSHUnclassified, reason: "client not run", cause: "the OpenSSH client could not be run: " + visible(errors.Join(err, readErr, closeErr).Error())}
+	case text.says(textNoKeyType):
+		return nil, nil
+	}
+	if fetched, ok := text.fetchedKey(); ok {
+		return fetched, nil
+	}
+	failed := diagnose(text, d.configuration.settings)
+	if failed.code == exit.SSHHostKeyUnknown {
+		// The client reached the check of the host key and did not state
+		// the key in the form that is read here.
+		failed = failure{code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the OpenSSH client did not state the host key that the server presented: " + text.shown()}
+	}
+	return nil, &failed
+}
+
+// fetchedKey returns the key that the client stated for the program of
+// the option KnownHostsCommand: the last three arguments of that program
+// are the lookup name, the key type and the key. The key is accepted only
+// when its fingerprint is the one that the client states for the key of
+// the server.
+func (t clientText) fetchedKey() (*fetchedKey, bool) {
+	presented, ok := t.presentedKey()
+	if !ok {
+		return nil, false
+	}
+	for _, line := range t.debug {
+		_, rest, found := strings.Cut(line, debugKeyCommand)
+		if !found {
+			continue
+		}
+		arguments, _, found := strings.Cut(rest, debugKeyCommandEnd)
+		fields := strings.Fields(arguments)
+		if !found || len(fields) < 4 {
+			continue
+		}
+		name, keyType, encoded := fields[len(fields)-3], fields[len(fields)-2], fields[len(fields)-1]
+		key, err := ParseHostKey(keyType, encoded)
+		if err != nil || !validLookupName(name) || key.keyType != presented.Type || key.fingerprint != presented.Fingerprint {
+			continue
+		}
+		return &fetchedKey{name: name, key: key}, true
+	}
+	return nil, false
+}
+
+// fetchFailure reports that the host keys of a server could not be read
+// although the server was reached.
+func fetchFailure(server, cause string) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.SSHUnclassified,
+		Message:  fmt.Sprintf("the host keys of the server %s could not be read", server),
+		Scope:    exit.Scope{Server: server},
+		Cause:    cause,
+		Observed: "no key was recorded and no server was changed",
+		Next:     []exit.Action{{Action: "check the SSH service of the server and the version of the OpenSSH client, then run the command again"}},
+	}
+}

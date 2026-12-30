@@ -13,16 +13,25 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 )
 
-// placeholder is written in the golden files in place of the runtime
-// directory of a test, which has another name in every run.
-const placeholder = "<runtime directory>"
+// The placeholders are written in the golden files in place of the
+// runtime directory and of the project root of a test, which have other
+// names in every run.
+const (
+	placeholder        = "<runtime directory>"
+	projectPlaceholder = "<project root>"
+)
 
-// goldenArguments compares an argument list with a golden file.
-func goldenArguments(t *testing.T, name, runtime string, arguments []string) {
+// goldenArguments compares an argument list of a client of the fake with
+// a golden file.
+func goldenArguments(t *testing.T, name string, f *fake, arguments []string) {
 	t.Helper()
 	lines := make([]string, 0, len(arguments))
 	for _, argument := range arguments {
-		lines = append(lines, strings.ReplaceAll(argument, runtime, placeholder))
+		argument = strings.ReplaceAll(argument, f.runtime.Path(), placeholder)
+		if f.project != "" {
+			argument = strings.ReplaceAll(argument, f.project, projectPlaceholder)
+		}
+		lines = append(lines, argument)
 	}
 	golden(t, "arguments/"+name+".golden", []byte(strings.Join(lines, "\n")+"\n"))
 }
@@ -42,19 +51,19 @@ func forwardings(arguments []string) []string {
 	return found
 }
 
-// Spec: HST-011, HST-012, HST-016, HST-017, HST-018
+// Spec: HST-011, HST-012, HST-016, HST-017, HST-018, HST-023
 func TestConnect_Arguments(t *testing.T) {
 	servers := []Server{
 		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: "/home/operator/.ssh/deploy"},
 		{Name: "db1", Host: "2001:db8::20", User: "admin"},
 	}
 	tests := []struct {
-		name       string
-		settings   Settings
-		server     string
-		agent      bool
-		knownHosts []string
-		wantEnv    []string
+		name     string
+		settings Settings
+		server   string
+		agent    bool
+		trusted  sources
+		wantEnv  []string
 	}{
 		{
 			name:     "master_without_terminal",
@@ -74,15 +83,27 @@ func TestConnect_Arguments(t *testing.T) {
 			server:   "db1",
 		},
 		{
-			name:       "master_with_known_hosts_files",
-			settings:   Settings{Profile: ProfileIsolated},
-			server:     "web1",
-			knownHosts: []string{"/project/.starshift/known_hosts", "/srv/my project/100%/known hosts"},
+			name:     "master_with_known_hosts_files",
+			settings: Settings{Profile: ProfileIsolated},
+			server:   "web1",
+			trusted:  sources{knownHosts: exampleLine(t, "web1.example.com", 1) + "\n"},
+		},
+		{
+			name:     "master_of_the_operator_with_known_hosts_files",
+			settings: Settings{Profile: ProfileOperator},
+			server:   "web1",
+			trusted:  sources{knownHosts: exampleLine(t, "web1.example.com", 1) + "\n"},
+		},
+		{
+			name:     "master_without_trust_sources",
+			settings: Settings{Profile: ProfileIsolated},
+			server:   "web1",
+			trusted:  sources{noProject: true},
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			f := newFake(t, behaviour{}, test.settings, servers, test.knownHosts...)
+			f := newFake(t, behaviour{}, test.settings, servers, test.trusted)
 			connection, err := f.dialer.Connect(context.Background(), Target{Server: test.server, Agent: test.agent})
 			if err != nil {
 				t.Fatalf("Connect: got the error %v, want none", err)
@@ -93,7 +114,7 @@ func TestConnect_Arguments(t *testing.T) {
 				t.Fatalf("starts of the client that open a connection: got %d, want 1", len(opened))
 			}
 			got := opened[0]
-			goldenArguments(t, test.name, f.runtime.Path(), got.Args)
+			goldenArguments(t, test.name, f, got.Args)
 
 			// The generated file, the enforced options and the destination.
 			interactive := test.settings.Interactive

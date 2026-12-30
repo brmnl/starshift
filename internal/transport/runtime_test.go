@@ -492,7 +492,7 @@ func TestClaim_DirectoryTaken(t *testing.T) {
 			take: func(t *testing.T, parent *os.Root) {
 				t.Helper()
 				other := openDirectory(t, parent, name)
-				if free, err := lockDirectory(other); err != nil || !free {
+				if free, err := lockExclusive(other); err != nil || !free {
 					t.Fatalf("locking the directory: got %t and the error %v, want the lock", free, err)
 				}
 			},

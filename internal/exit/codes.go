@@ -36,6 +36,8 @@ const (
 	SSHUnreachable                  Code = "ssh.unreachable"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
 	TimeoutInvocation               Code = "timeout.invocation"
+	TrustFile                       Code = "trust.file"
+	TrustLock                       Code = "trust.lock"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
@@ -217,6 +219,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial, LiveWithFailures},
 			Meaning: "The limit of `--timeout` for the work of the invocation was reached. The class follows from what was changed before",
 			Next:    "Run the command again with a longer `--timeout`, after `starshift status` where servers were changed",
+		},
+		{
+			Code:    TrustFile,
+			Classes: []Class{Refused},
+			Meaning: "The file `.starshift/known_hosts` of the project, its folder or its lock file cannot be read or written, or is not a regular file below the project root",
+			Next:    "Make sure that the folder `.starshift` of the project can be written to and that `known_hosts` and `trust.lock` in it are regular files",
+		},
+		{
+			Code:    TrustLock,
+			Classes: []Class{Refused},
+			Meaning: "The lock on `.starshift/trust.lock` was not obtained within 30s, because another invocation was recording trust in the same project. Nothing was recorded",
+			Next:    "Run the command again when the other invocation has ended",
 		},
 		{
 			Code:    UsageConflictingOptions,
