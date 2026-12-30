@@ -99,8 +99,12 @@ type observation struct {
 	// pending.
 	pending []string
 	// unreadable are the state files that cannot be parsed, each with
-	// what is wrong.
+	// what is wrong. A file in the directory of the kept log tails whose
+	// name is not that of a tail is one of them.
 	unreadable []string
+	// tails holds the service of every kept log tail, by the path of its
+	// file.
+	tails map[string]serviceKey
 }
 
 // observe reads the containers and the state files of a server. It makes
@@ -111,7 +115,7 @@ func observe(ctx context.Context, eng engine.Engine, files Files) (observation, 
 	if err != nil {
 		return observation{}, fmt.Errorf("list the containers: %w", err)
 	}
-	o := observation{containers: containers, records: map[serviceKey]record{}}
+	o := observation{containers: containers, records: map[serviceKey]record{}, tails: map[string]serviceKey{}}
 	err = eachNamespace(ctx, files, func(namespace state.Namespace) error {
 		return o.readNamespace(ctx, files, namespace)
 	})
@@ -189,7 +193,33 @@ func (o *observation) readNamespace(ctx context.Context, files Files, namespace 
 			}
 		}
 	}
+	// A kept log tail is plain text, so only its name has a form: the
+	// time, the service and the container (design, section 3.1). It
+	// belongs to the project and environment of its directory.
+	names, err := readDir(ctx, files, namespace.LogsDir())
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		file := namespace.LogsDir() + "/" + name
+		_, service, _, ok := state.ParseLogFile(name)
+		if !ok {
+			o.unreadable = append(o.unreadable, file+": the name is not that of a kept log tail")
+			continue
+		}
+		o.tails[file] = serviceKey{namespace.Project(), namespace.Environment(), service}
+	}
 	return nil
+}
+
+// tailCounts returns the number of kept log tails of every project and
+// environment that has one, by the directory of the tails.
+func (o observation) tailCounts() map[string]int {
+	counts := map[string]int{}
+	for file := range o.tails {
+		counts[file[:strings.LastIndexByte(file, '/')]]++
+	}
+	return counts
 }
 
 // readFile decodes one state file and keeps what the checks need of it.
@@ -311,6 +341,16 @@ func Settled(ctx context.Context, eng engine.Engine, files Files) ([]string, err
 // its name and labels; a state file by its content. Lock files, holder
 // files and the audit log are not described. The files of the ingress
 // configuration are added with milestone M6.
+//
+// The kept log tails are not described either. A run that clears a
+// leftover keeps its log tail (design, rule R2, step 2), so the tails of
+// a run after an interruption are new by design, and the plan does not
+// list them among what must be equal (plan 0002, "The test of one
+// scenario", step 5). They are checked in other ways: the name of every
+// tail has its form (Settled, and Monitor.Check for invariant 9), a new
+// tail names a service that the run knows (Monitor.Check), and a run
+// leaves no fewer tails than the run without an interruption (the test of
+// a scenario).
 func Snapshot(ctx context.Context, eng engine.Engine, files Files) ([]string, error) {
 	o, err := observe(ctx, eng, files)
 	if err != nil {
@@ -415,15 +455,6 @@ func describeFiles(ctx context.Context, files Files) ([]string, error) {
 					return err
 				}
 			}
-		}
-		// The name of a kept log tail holds a time and the identifier of
-		// a container, which are new in every run: the tails are counted.
-		tails, err := readDir(ctx, files, namespace.LogsDir())
-		if err != nil {
-			return err
-		}
-		if len(tails) > 0 {
-			lines = append(lines, fmt.Sprintf("files in %s: %d", namespace.LogsDir(), len(tails)))
 		}
 		return nil
 	})

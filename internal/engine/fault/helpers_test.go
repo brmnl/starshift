@@ -59,8 +59,8 @@ type world struct {
 
 // newWorld returns a server that holds the two images of the tests and
 // the directories of the project and environment. The process of a
-// container of these images passes its health check after two seconds and
-// ends one second after SIGTERM. Each image declares a volume path, so
+// container of these images writes one line, passes its health check
+// after two seconds and ends one second after SIGTERM. Each image declares a volume path, so
 // that each container has an anonymous volume.
 func newWorld(tb testing.TB) *world {
 	tb.Helper()
@@ -74,6 +74,7 @@ func newWorld(tb testing.TB) *world {
 		Health:      engine.HealthHealthy,
 		HealthAfter: 2 * time.Second,
 		Signals:     map[string]model.Reaction{engine.SignalTerminate: {After: time.Second}},
+		Output:      []string{"web listens"},
 	}
 	definition := model.Image{Volumes: []string{"/cache"}, Process: process}
 	w.server.AddImage(definition, oldImage)
@@ -188,6 +189,16 @@ func encode(tb testing.TB, record encoder) []byte {
 		tb.Fatalf("encode the record: got %v, want no error", err)
 	}
 	return content
+}
+
+// tail returns the path of a kept log tail of a container of a service.
+func (w *world) tail(service, container string) string {
+	w.tb.Helper()
+	file, err := w.namespace.LogFile(w.clock.Now(), service, container)
+	if err != nil {
+		w.tb.Fatalf("LogFile: got %v, want no error", err)
+	}
+	return file
 }
 
 // serviceFile returns the path of the record of an application service.

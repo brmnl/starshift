@@ -145,9 +145,11 @@ func TestSnapshot_Differences(t *testing.T) {
 			}
 			w.put(file, encode(t, release(2, oldRelease, state.StatusFailed, 1)))
 		}, []string{"+ file projects/shop/production/releases/2-"}},
+		// A kept log tail is new by design: a run that clears a leftover
+		// keeps one, and the run without an interruption does not.
 		{"a_kept_log_tail", func(_ *testing.T, w *world) {
-			w.put(w.namespace.LogsDir()+"/20261229T143015Z-web-4f1c.log", []byte("line\n"))
-		}, []string{"+ files in projects/shop/production/logs: 1"}},
+			w.put(w.namespace.LogsDir()+"/20261229T143015Z-web-4f1c2b3a5d6e.log", []byte("line\n"))
+		}, nil},
 		{"a_freeze", func(_ *testing.T, w *world) {
 			w.put(w.namespace.Lock().FreezeFile, []byte(`{"format": 1, "reason": "migration", "time": "2026-12-29T09:00:00Z"}`))
 		}, []string{`+ file projects/shop/production/freeze: {"format":1,"reason":"migration","time":"new in every run"}`}},
@@ -243,6 +245,18 @@ func TestSettled(t *testing.T) {
 				t.Fatalf("ContainerCreate: got %v, want no error", err)
 			}
 		}, nil},
+		{"kept_log_tail", func(_ *testing.T, w *world) {
+			w.put(w.namespace.LogsDir()+"/20261229T143015Z-web-4f1c2b3a5d6e.log", []byte("line\n"))
+		}, nil},
+		{"kept_log_tail_with_a_short_identifier", func(_ *testing.T, w *world) {
+			w.put(w.namespace.LogsDir()+"/20261229T143015Z-web-4f1c.log", []byte("line\n"))
+		}, []string{"unreadable: projects/shop/production/logs/20261229T143015Z-web-4f1c.log: the name is not that of a kept log tail"}},
+		{"kept_log_tail_without_a_time", func(_ *testing.T, w *world) {
+			w.put(w.namespace.LogsDir()+"/web-4f1c2b3a5d6e.log", []byte("line\n"))
+		}, []string{"unreadable: projects/shop/production/logs/web-4f1c2b3a5d6e.log: the name is not that of a kept log tail"}},
+		{"file_that_is_no_kept_log_tail", func(_ *testing.T, w *world) {
+			w.put(w.namespace.LogsDir()+"/notes.txt", []byte("notes\n"))
+		}, []string{"unreadable: projects/shop/production/logs/notes.txt: the name is not that of a kept log tail"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

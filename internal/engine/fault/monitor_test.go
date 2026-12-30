@@ -312,6 +312,34 @@ func TestMonitor(t *testing.T) {
 		{name: "temporary_file_of_an_interrupted_script", setup: running(state.WantedRunning), run: func(_ context.Context, b *bench) {
 			b.w.put(b.w.namespace.ServicesDir()+"/.web.json.tmp", []byte(`{"format": 1, "service": "we`))
 		}},
+
+		{name: "kept_log_tail_of_a_leftover", setup: withLeftover, run: func(ctx context.Context, b *bench) {
+			b.must(b.directory.WriteFile(ctx, b.w.tail("web", b.leftover), []byte("line\n")))
+			b.must(b.eng.ContainerRemove(ctx, b.leftover, force))
+		}},
+		{name: "kept_log_tail_of_a_container_that_the_run_created", setup: running(state.WantedRunning), run: func(ctx context.Context, b *bench) {
+			id, _ := b.create(ctx, "worker", newImage, newHash)
+			b.must(b.directory.WriteFile(ctx, b.w.tail("worker", id), []byte("line\n")))
+			b.must(b.eng.ContainerRemove(ctx, id, force))
+		}},
+		{name: "kept_log_tail_of_a_service_that_the_run_removed", setup: running(state.WantedRunning), run: func(ctx context.Context, b *bench) {
+			b.write(ctx, b.w.serviceFile("web"), webRecord(state.WantedRemoved, oldRelease, "", "", false, 1))
+			b.must(b.directory.WriteFile(ctx, b.w.tail("web", b.current), []byte("line\n")))
+			b.must(b.eng.ContainerRemove(ctx, b.current, force))
+			b.must(b.directory.RemoveFile(ctx, b.w.serviceFile("web")))
+		}},
+		{name: "kept_log_tail_under_the_name_of_another_service", setup: withLeftover, want: []int{9}, run: func(ctx context.Context, b *bench) {
+			b.must(b.directory.WriteFile(ctx, b.w.tail("api", b.leftover), []byte("line\n")))
+			b.must(b.eng.ContainerRemove(ctx, b.leftover, force))
+		}},
+		{name: "kept_log_tail_of_another_service_from_before_the_run", setup: func(ctx context.Context, b *bench) {
+			running(state.WantedRunning)(ctx, b)
+			b.w.put(b.w.tail("api", b.current), []byte("line\n"))
+		}, run: func(context.Context, *bench) {}},
+		{name: "kept_log_tail_under_a_name_without_its_form", setup: withLeftover, want: []int{9}, run: func(ctx context.Context, b *bench) {
+			b.must(b.directory.WriteFile(ctx, b.w.namespace.LogsDir()+"/web.log", []byte("line\n")))
+			b.must(b.eng.ContainerRemove(ctx, b.leftover, force))
+		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
