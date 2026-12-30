@@ -1,0 +1,74 @@
+version: "2"
+
+run:
+  # Integration tests are checked as well.
+  build-tags:
+    - integration
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - depguard
+    - errname
+    - errorlint
+    - forbidigo
+    - gochecknoglobals
+    - gochecknoinits
+    - gosec
+    - nilerr
+    - noctx
+    - nolintlint
+    - revive
+    - thelper
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        # The allow-list of direct dependencies. At most eight direct runtime
+        # dependencies are allowed, and each needs a decision record in
+        # docs/decisions.
+        dependencies:
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/brmnl/starshift/
+            # docs/decisions/0001-cobra-for-the-command-line.md
+            - github.com/spf13/cobra$
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.Exit$
+          msg: A command ends through the error type that carries the exit class. Only the main function ends the process.
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: Results go to the standard output of the invocation and diagnostics to its standard error.
+        - pattern: ^print(ln)?$
+          msg: Results go to the standard output of the invocation and diagnostics to its standard error.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: strict
+    rules:
+      # The main function is the one place that ends the process.
+      - path: ^cmd/starshift/main\.go$
+        linters:
+          - forbidigo
+      # Development tools are programs of their own.
+      - path: ^internal/tools/
+        linters:
+          - forbidigo
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/brmnl/starshift

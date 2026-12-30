@@ -1,0 +1,399 @@
+# 17. Distribution and compatibility
+
+This document defines the release artefacts of `starshift` and their verification, installation and upgrades, what an operation needs on the operator machine, the supported platforms and versions, the versioned interfaces and their compatibility promises, the licence, and the documentation that ships. Server checks are in [02-servers-and-ssh.md](02-servers-and-ssh.md), image publishing in [03-build-and-images.md](03-build-and-images.md), exit classes and output in [15-cli-and-output.md](15-cli-and-output.md), the pinning of managed components in [16-security.md](16-security.md).
+
+## 1. Release artefacts
+
+The public source repository is `github.com/brmnl/starshift`. `<version>` stands for a version of `starshift` such as `1.4.2`, `<os>` for `linux`, `<arch>` for `amd64` or `arm64`. A release is tagged `v<version>`.
+
+### DST-001 Self-contained binaries
+**Tier:** Core
+`starshift` shall be released as one executable file per platform of the table. A binary needs no language runtime and no further file of its own at run time: the configuration schema and the fixed scripts for servers are contained in it. The binaries shall be statically linked. The release pipeline shall fail when an uncompressed binary exceeds 32 MiB, when `starshift version` takes longer than 50 ms, or when a binary is linked against any other library.
+
+| Operating system | Architectures | Minimum |
+|---|---|---|
+| Linux | amd64, arm64 | Kernel 3.2 |
+
+### DST-002 Artefacts of a release
+**Tier:** Core
+Every release shall consist of the artefacts of the table for the tier reached, published as assets of the release `v<version>` of the repository `brmnl/starshift`.
+
+| Artefact | Content | Tier |
+|---|---|---|
+| `starshift_<version>_linux_amd64.tar.gz`, `starshift_<version>_linux_arm64.tar.gz` | The Linux binary, the licence text and the notices file | Core |
+| `checksums.txt` | SHA-256 checksums (DST-003) | Core |
+| `checksums.txt.sigstore.json` | Signature bundle of `checksums.txt` (DST-004) | Core |
+| `starshift_<version>_amd64.deb`, `starshift_<version>_arm64.deb` | Debian and Ubuntu packages (DST-013) | Release 1 |
+| One `<artefact>.spdx.json` per archive and package | Software bill of materials (DST-005) | Release 1 |
+| Build provenance per archive and package | Attestation (DST-006) | Release 1 |
+| The schema of each supported configuration format version | JSON Schema (DST-036) | Release 1 |
+
+### DST-003 Checksums
+**Tier:** Core
+`checksums.txt` shall contain one line for every archive, package, software bill of materials and schema file of the release, in the format that `sha256sum` writes: the SHA-256 checksum in hexadecimal, two spaces and the file name.
+
+### DST-004 Signature
+**Tier:** Core
+The release pipeline shall sign `checksums.txt` with Sigstore keyless signing and publish the signature, the signing certificate and the proof of entry in the public transparency log together as the bundle `checksums.txt.sigstore.json`. The project shall hold no long-lived signing key.
+
+| Field of the signing certificate | Value |
+|---|---|
+| Identity | `https://github.com/brmnl/starshift/.github/workflows/release.yml@refs/tags/v<version>` |
+| Issuer | `https://token.actions.githubusercontent.com` |
+
+### DST-005 Software bill of materials
+**Tier:** Release 1
+For every archive and package, the release shall contain a software bill of materials in SPDX JSON format. It lists every module that the binary contains, with its version and licence, and the version of the toolchain that built the binary.
+
+### DST-006 Build provenance
+**Tier:** Release 1
+For every archive, package and software bill of materials, the release pipeline shall publish a signed build provenance attestation that states the source repository, the commit, the workflow that built the artefact and the digest of the artefact.
+
+### DST-007 Reproducible-build check
+**Tier:** Release 1
+The content of a binary shall depend only on the source at the tag and on the version of the toolchain: no build time and no path of the build machine is embedded, and the version, commit and commit time that `starshift version` reports are derived from the tag. For every release, a separate job on a different build machine shall build the binaries again from the tag; if the SHA-256 checksum of a binary differs, the release is not published. The documentation shall give the commands that rebuild a released binary from source and state that the result has the checksum of the released binary.
+
+### DST-008 Verification of a download
+**Tier:** Core
+The documentation shall present the steps of the table, in this order, as the standard way to install from a release archive. From the tier at which build provenance exists (DST-006), it may offer the alternative to steps 2 and 3, always with `--signer-workflow` and `--source-ref`, whose values each release publishes (DST-040). It shall present no way to install that downloads a script and passes it to a shell.
+Why: a check against the repository alone accepts an archive of any other release under the expected file name.
+
+| Step | Action | Command |
+|---|---|---|
+| 1 | Download the archive for the platform, `checksums.txt` and `checksums.txt.sigstore.json` from the release `v<version>` | |
+| 2 | Verify the signature of the checksum file | `cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json --certificate-identity https://github.com/brmnl/starshift/.github/workflows/release.yml@refs/tags/v<version> --certificate-oidc-issuer https://token.actions.githubusercontent.com` |
+| 3 | Verify the archive against the checksum file | `sha256sum --check --ignore-missing checksums.txt` |
+| 4 | Unpack the archive and place the binary `starshift` in a folder on the `PATH` | |
+| Alternative to 2 and 3 | Verify the build provenance of the archive | `gh attestation verify starshift_<version>_<os>_<arch>.tar.gz --repo brmnl/starshift --signer-workflow brmnl/starshift/.github/workflows/release.yml --source-ref refs/tags/v<version>` |
+
+### DST-009 Integrity of releases
+**Tier:** Core
+Artefacts shall be produced only by the release pipeline, from a tag of the repository `brmnl/starshift`; none is built or uploaded by hand. A published artefact shall never be replaced: a faulty release is marked as withdrawn in its release notes and followed by a new version. Every released version shall stay available for download, so that a version can be pinned. A version that is not meant for production use carries a pre-release identifier of Semantic Versioning, for example `1.5.0-rc.1`.
+
+## 2. Installation and upgrades
+
+### DST-010 Installation methods
+**Tier:** Core
+The project shall provide the installation methods of the table; the priority is the order in which they are delivered and in which the documentation presents them. Every method shall install the binary of the release unchanged.
+
+| Priority | Method | Platforms | Tier | Defined in |
+|---|---|---|---|---|
+| 1 | Verified download of the release archive | All platforms of DST-001 | Core | DST-008, DST-011 |
+| 2 | Package for Arch Linux in the Arch User Repository | Linux amd64, arm64 | Release 1 | DST-012 |
+| 3 | Debian and Ubuntu packages as release assets | Linux amd64, arm64 | Release 1 | DST-013 |
+| 4 | Container image for use in CI (optional) | Linux amd64, arm64 | Release 1 | DST-014 |
+
+### DST-011 Installation from the release archive
+**Tier:** Core
+Installation from the archive shall need nothing but unpacking and copying one file. The binary works from any folder, has no installation step of its own and needs no elevated privileges when the target folder belongs to the user.
+
+### DST-012 Package for Arch Linux
+**Tier:** Release 1
+The project shall maintain a package named `starshift-bin` in the Arch User Repository, and the release pipeline shall update its definition for every release.
+
+| Property | Value |
+|---|---|
+| Installs | The binary of the release archive for the architecture, the licence text, completion scripts for Bash, Zsh and Fish |
+| Integrity | The definition contains the SHA-256 checksum of each archive; the build fails when a downloaded archive does not match |
+| Dependencies | The OpenSSH client; optional: Git, Docker with Buildx |
+
+### DST-013 Debian and Ubuntu packages
+**Tier:** Release 1
+Every release shall contain packages in the `.deb` format for amd64 and arm64 that install on the Debian and Ubuntu releases of Tier 1 in DST-020. A package shall contain no script that runs at installation or removal, start no service and add no package source. It is listed in `checksums.txt` and verified like an archive (DST-008) before it is installed with the package manager. An upgrade is the installation of the package of a newer release; a package repository is not part of Release 1 ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)).
+
+| Property | Value |
+|---|---|
+| Installs | `/usr/bin/starshift`, completion scripts for Bash, Zsh and Fish, the licence text under `/usr/share/doc/starshift/` |
+| Dependencies | The OpenSSH client; recommended: Git |
+
+### DST-014 Container image for CI
+**Tier:** Release 1
+The project may publish a container image for CI systems that run jobs in containers; a published image shall have the properties of the table. The documentation shall refer to it by digest and give the `cosign verify` command with the identity and issuer of DST-004. It shall state that a build and delivery through the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-032) need access to a Docker Engine from inside the container, and that giving a container the Docker socket of the CI machine gives it root access to that machine.
+
+| Property | Value |
+|---|---|
+| Content | `starshift`, the OpenSSH client, Git and the Docker command line with Buildx; no Docker daemon |
+| Platforms | linux/amd64, linux/arm64 |
+| Tag | The version of `starshift`, never moved; no tag `latest`. A rebuild for security fixes of the base image gets `<version>-<n>`, where `<n>` counts the rebuilds |
+| Signature | Keyless, with the identity of the checksum file (DST-004) |
+
+### DST-015 Explicit upgrades and no resident process
+**Tier:** Core
+`starshift` shall be upgraded only by installing another version by a method of DST-010: it has no command that replaces its own binary, never checks whether a newer version exists and contacts no network for that purpose. `starshift` shall install and start no resident process (daemon, agent or scheduled job) on the operator machine or on a server, and after a command that ran to its end no process that `starshift` started remains on the operator machine. What an interrupted command can leave, and the processes of `exec` and of tasks that keep running on a server, are stated in [00-overview.md](00-overview.md), sections 6.4 and 6.5. The documentation shall recommend that CI pipelines pin an exact version and verify it.
+
+### DST-016 Files on the operator machine
+**Tier:** Core
+Outside the project, `starshift` shall keep its own files only in the folders of the table; their content and modes are in [16-security.md](16-security.md) (SEC-026), the files of the project folder `.starshift/` in [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-023, HST-034), the log files in [15-cli-and-output.md](15-cli-and-output.md) (CLI-034). It shall change no start-up file of a shell and no other file of the home directory, except where a command exists for that purpose. Removing the binary and these folders removes `starshift` from the operator machine completely and has no effect on any server.
+
+| Purpose | Folder | Default |
+|---|---|---|
+| State: operation logs, acceptances of declared commands | `$XDG_STATE_HOME/starshift/` | `~/.local/state/starshift/` |
+| Cache: data that can be recreated | `$XDG_CACHE_HOME/starshift/` | `~/.cache/starshift/` |
+| Run time: sockets and temporary files of a running command | `$XDG_RUNTIME_DIR/starshift/` | A private folder in the temporary directory of the system |
+
+## 3. Prerequisites on the operator machine
+
+### DST-017 Prerequisites per operation
+**Tier:** Core
+`starshift` shall need other programs on the operator machine only for the operations of the table; each row adds to the rows above that apply. Programs that hooks and secret commands call, such as a scanner or the command line of a password manager, are prerequisites of the project, not of `starshift`.
+
+| Operation | Needs |
+|---|---|
+| The static commands ([00-overview.md](00-overview.md), section 9) and the help of every command | Nothing |
+| Every command that contacts a server | The OpenSSH client 8.9 or later ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-009) |
+| `build`, and `deploy` when it builds | The Docker command line with Buildx and a Docker Engine that it reaches, into whose image store the image is built. Git, whenever the source or the version is taken from Git: by default also with a supplied version, but not for a working-tree build with a supplied version outside a Git work tree. Versions and further conditions: [03-build-and-images.md](03-build-and-images.md) (IMG-046) |
+| `deploy` when it builds, without a registry | A Docker Engine on the operator machine that runs the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-033, IMG-046) |
+| `deploy --version` with an existing version, and `rollback`, with or without a registry | The OpenSSH client only: neither Docker nor Git ([03-build-and-images.md](03-build-and-images.md), IMG-028, IMG-039) |
+| An operation that verifies signatures under `registry.verify` ([03-build-and-images.md](03-build-and-images.md), IMG-041), and no other operation; a deployment that builds its image verifies none | cosign, at the minimum version of IMG-046 |
+| An operation that runs a hook entry or a secret command on the operator machine | `/bin/sh` ([13-hooks.md](13-hooks.md), HKS-005; [12-secrets.md](12-secrets.md), SCT-004) |
+
+### DST-018 Checking of prerequisites
+**Tier:** Core
+`starshift` shall check only the prerequisites of the operation that is being run, after the configuration has been validated and before it runs a hook, contacts a server or starts a build. When one is missing or too old, the command shall end with exit class 4 and shall have changed nothing. The message names the program, the minimum version, the version found if any, the part of the operation that needs it and, where a configuration key causes the need, that key. The messages for the prerequisites of images, all reported in one run, are in [03-build-and-images.md](03-build-and-images.md) (IMG-047); `doctor` reports the state of all prerequisites ([14-operations.md](14-operations.md), OPR-024).
+
+## 4. Supported platforms and versions
+
+### DST-019 Server platforms
+**Tier:** Core
+Servers shall be supported in the two tiers of the table. A server belongs to Tier 2 because of what `server check` observes: `starshift` shall not refuse a server because of the name or version of its distribution. Changes to the tiers are announced in the release notes.
+
+| Tier | Platforms | Commitment |
+|---|---|---|
+| Tier 1 | Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS on amd64 and arm64, with Docker Engine from the official package repository of Docker at a supported version (DST-021), not in rootless mode, with cgroup version 2, the systemd cgroup driver and AppArmor enabled | The complete acceptance suite runs on every combination before every release, with dual-stack servers and with servers reachable over IPv6 only. `server setup` installs Docker Engine ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-045). A defect blocks a release |
+| Tier 2 | Any other Linux server on amd64 or arm64 on which `server check` reports no finding of severity `blocking` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-044), a server with a Tier 1 distribution whose engine does not use the systemd cgroup driver or on which AppArmor is not active included. A `warning`, such as the one that the server is outside Tier 1, does not exclude a server | Expected to work, not tested for releases. `server setup` prepares the state directory and provides no installation of Docker Engine ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-045). A defect that can be reproduced on Tier 1 is a defect of `starshift`; any other is documented as a known limitation |
+| Not supported | Rootless Docker, container engines other than Docker Engine, cgroup version 1, 32-bit systems, and operating systems other than Linux, Windows and macOS among them | `server check` and the preflight phase refuse them ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-033, HST-044); [18-deferred-and-excluded.md](18-deferred-and-excluded.md) lists them |
+
+### DST-020 Platforms of the operator machine
+**Tier:** Core
+The operator machine shall be supported on Linux at the levels of the table. Any CI system that can run the Linux binary is supported; `starshift` needs no integration that is specific to one CI system. macOS and Windows are deferred as platforms of the operator machine ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)): no binary for macOS or Windows shall be published.
+
+| Level | Platforms | Commitment |
+|---|---|---|
+| Tier 1 | Linux on amd64 and arm64: Arch Linux and distributions derived from it, Debian 13, Ubuntu 24.04 LTS and 26.04 LTS | The test suite for the operator machine runs on each before every release. A defect blocks a release |
+| Tier 2 | Any other Linux distribution with kernel 3.2 or later and the OpenSSH client 8.9 or later | Expected to work, not tested for releases |
+
+### DST-021 Supported versions of components
+**Tier:** Core
+The components of the table shall be supported from the stated version on; a version below a minimum is refused as the document in the last column states. The statements of this specification about these components were verified for the versions named in [assumptions.md](../design/assumptions.md). The conformance tests of every release shall run against the minimum and against the newest supported version of each component.
+
+| Component | Where | Supported | Stated in |
+|---|---|---|---|
+| Docker Engine | Server | 29.8.2 or later; an older engine is refused, and no version below it is accepted with a warning | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-033) |
+| Ingress image (Caddy) | Server | The minimum and the tested version of the release | [06-ingress.md](06-ingress.md) (ING-002) |
+| Bash; `sync` of GNU coreutils; `flock` of util-linux | Server | Bash 4.0 or later; coreutils 8.24 or later; `flock` present | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-037) |
+| OpenSSH client | Operator machine | 8.9 or later | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-009) |
+| Docker command line and Buildx | Operator machine | The minimum version of Buildx | [03-build-and-images.md](03-build-and-images.md) (IMG-046) |
+
+### DST-022 Compatibility matrix
+**Tier:** Release 1
+The documentation of every release shall contain a compatibility matrix with at least the rows of the table. Its values shall be those that the release enforces.
+
+| Row | Content |
+|---|---|
+| Docker Engine on servers | Minimum version, versions tested |
+| Caddy | Supported version, pinned version and digest |
+| OpenSSH client | Minimum version, versions tested |
+| Docker and Buildx on the operator machine | Minimum versions, versions tested |
+| Bash and core utilities on servers | Minimum versions of Bash and of the package that provides `sync` |
+| Server platforms | Tier 1 distributions and architectures |
+| Platforms of the operator machine | Tier 1 and Tier 2 platforms |
+| Configuration format | Versions accepted |
+| State format | Versions read and written |
+| JSON output | Schema versions produced |
+
+## 5. Versioning
+
+### DST-023 Semantic Versioning
+**Tier:** Core
+Versions of `starshift` shall follow Semantic Versioning 2.0.0, with breaking changes to an interface of DST-024 limited as the table states. Versions are `0.y.z` until all four interfaces are declared stable; `1.0.0` is the first version with that declaration. A patch version contains fixes only.
+
+| Versions | A breaking change happens |
+|---|---|
+| `0.y.z` | Only in a new minor version, never in a patch version, and is listed in the release notes |
+| From `1.0.0` | Only in a new major version |
+
+### DST-024 Versioned interfaces
+**Tier:** Core
+`starshift` shall have the four public interfaces of the table, each versioned and each with a defined meaning of a breaking change. The reserved labels ([00-overview.md](00-overview.md), section 4.4) and the schemes of the manifest hash and of the definition hash ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-001, REL-002) are part of the state format. Text written for people, such as progress lines, tables and messages, is not an interface and may change in any version. There is no programming interface: `starshift` cannot be used as a library.
+
+| Interface | Version marker | Compatible change | Breaking change |
+|---|---|---|---|
+| Commands, options, recognised environment variables ([15-cli-and-output.md](15-cli-and-output.md), CLI-010) and exit classes (CLI-027) | The version of `starshift` | New commands, new options, new values of an option; a new option changes nothing when it is not given | Removing or renaming a command, option or variable, or changing its meaning; changing a default so that the effect on servers differs; changing the meaning of an exit class |
+| Configuration format | The integer `version` in the configuration file ([01-configuration.md](01-configuration.md), CFG-011, CFG-013) | New optional keys whose default keeps the earlier behaviour; new allowed values | Removing or renaming a key; changing the meaning or the default of a key. These need a new format version |
+| JSON output | The schema identifier in every JSON document ([15-cli-and-output.md](15-cli-and-output.md), CLI-024) | New fields; consumers ignore fields they do not know | Removing or renaming a field; changing its type or meaning. These need a new schema version |
+| State format | The integer format version of the state directory and of each record ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-004) | New fields; readers ignore fields they do not know; a final record is never rewritten. Within one major version a newer version reads and writes the state that every older one wrote, without a migration step | Anything an earlier reader would misread. This needs a new format version and an explicit upgrade, which Release 1 does not have |
+
+### DST-025 Deprecation
+**Tier:** Release 1
+Before a command, an option, an environment variable, a key, a value or a format version is removed, it shall be deprecated: the release notes of the version that introduces the deprecation announce it, the help marks the item, and the item keeps working with unchanged behaviour for at least two minor versions and at least six months, and from `1.0.0` until the next major version. From that version on, every use shall produce one warning that names the item, the replacement and the first version without the item, on standard error and in JSON output with the code `deprecated.<element>` ([15-cli-and-output.md](15-cli-and-output.md), CLI-031), without changing the exit class. A version that introduces a new configuration format version shall accept the previous one until the next major version at the earliest, and `starshift` shall never rewrite a configuration file to another format version. A removed name of a hook point, key or command is not kept as a hidden alias: its use is an error that names the replacement.
+
+### DST-026 Stricter validation
+**Tier:** Release 1
+When a version of `starshift` rejects a configuration that an earlier version accepted, or refuses an operation that an earlier version performed, the message shall state the rule, the choices that satisfy it and, where one exists, the command that applies the choice to what is already deployed. The change shall be listed in the release notes as a breaking change and be preceded by a deprecation warning (DST-025), unless it closes a vulnerability: it may then appear in any version, and the security advisory explains it. `starshift` shall never ignore a key that it does not know or no longer supports: apart from the extension keys `x-<name>`, such a key is an error ([01-configuration.md](01-configuration.md), CFG-010, CFG-047). It shall never relax a security check silently to keep an older configuration working.
+
+### DST-027 State format versions that are not supported
+**Tier:** Core
+Before a command changes anything on a server, it shall compare the format version of the state directory ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-004) with the versions it supports and act as the table states. `starshift` shall never drop a field of a record that it does not understand and shall never change the state format as a side effect of another command. After an upgrade that did not change the state format, an older version of the same major version can be used again.
+
+| State format of the server | Commands that only read | Commands that change state |
+|---|---|---|
+| One that this version of `starshift` reads and writes | Work | Work |
+| Newer than this version supports | Show what they can interpret, with a warning that names the minimum version of `starshift` recorded in the state directory | Refused with exit class 4 and the code `state.unsupported_format` ([15-cli-and-output.md](15-cli-and-output.md), CLI-031); the message names that minimum version; nothing is changed |
+| Older than this version writes; this does not arise in Release 1, which has one state format and no upgrade command | Work | Work in the older format if this version still writes it; otherwise refused with exit class 4, naming the versions of `starshift` that write it |
+
+### DST-028 Effect of a new version on servers
+**Tier:** Core
+Installing or running another version of `starshift` shall not, by itself, change what runs on a server: commands that only read change nothing with any version, and no stateful service is updated and no ingress is replaced because the version of `starshift` changed ([16-security.md](16-security.md), SEC-009). A difference between the version that created an object and the version that inspects it is not drift ([14-operations.md](14-operations.md), OPR-010); a definition hash of an earlier scheme version is compared as [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-002) states, so that a new version of `starshift` alone never makes a container count as changed. Operators who work on the same server may use different versions of `starshift` as long as each supports the state format of the server (DST-027).
+
+## 6. Migration guidance
+
+### DST-029 Guide for migration from manual Docker
+**Tier:** Release 1
+The documentation shall contain a guide for moving a service that is run with plain Docker commands to `starshift`, with at least the parts of the table.
+
+| Part | Content |
+|---|---|
+| Mapping table | The common options of `docker run` and their keys: image, command and entry point, environment variables, published ports (`routes` for HTTP, `publish` for other protocols), volumes, restart policy, health check, labels |
+| No setting | What `starshift` chooses itself: container names, networks and the reserved labels |
+| Procedure | The procedure of DST-032 |
+
+### DST-030 Guide for migration from Docker Compose
+**Tier:** Release 1
+The documentation shall contain a guide for moving a project from Docker Compose to `starshift`, with at least the rows of the first table, the settings of the second table, each with its reason and the alternative where one exists, and a worked example that converts a typical file with a web service and a database. `starshift` shall not read Compose files: key names follow Docker Compose where the meaning is identical, with the exceptions that the mapping table lists, and the guide shall state that the shared names are for familiarity and do not make a Compose file valid input. The guide shall state how the replacement of a routed application service differs, with a reference to [00-overview.md](00-overview.md), section 6.1.
+
+| Docker Compose | `starshift` |
+|---|---|
+| `services.<name>` | `services.<name>`; a database or similar service also with `stateful: true` |
+| `image` | `image`, for the project or per service; servers run the image by digest |
+| `build` | `build`; the image is built where `starshift` runs, never on a server |
+| `command`, `entrypoint` | The same keys |
+| `environment` | `environment`; sensitive values through `secrets` |
+| `secrets` | The top-level key `secrets` with a source per secret, delivered as an environment variable or as a file under `/run/secrets/<name>` |
+| `healthcheck` | `health`, with `interval`, `timeout`, `retries` and `start_period` |
+| `ports` for HTTP and HTTPS | `routes`; the ingress publishes the configured HTTP and HTTPS ports, by default 80 and 443 |
+| `ports` for other protocols | `publish` |
+| Named `volumes` | `volumes`; an existing volume through an explicit reference |
+| `restart` | `restart`, by default `unless-stopped` |
+| `stop_grace_period` | `stop_timeout` |
+| `depends_on` | `needs`, which orders replacements and never starts or restarts another service |
+| `cap_add`, `cap_drop` | The same keys, within the permitted set; application services start with all capabilities dropped ([08-services.md](08-services.md), SVC-039) |
+| `privileged`, `pid: host`, a mount of the Docker socket | The same settings, each only together with its named exception ([08-services.md](08-services.md), SVC-042) |
+| `networks` | No setting in the common case; `starshift` creates the networks of a project and environment |
+| `docker compose run` for one-off commands | `tasks` and `starshift run` |
+| Top-level keys with the prefix `x-` | The same: accepted and ignored at the top level, for fragments that anchors refer to; at no other level |
+
+| Setting without an equivalent | Reason |
+|---|---|
+| `develop`, `pull_policy: build` | They serve local development; servers hold no source |
+| Bind mounts with relative paths | A relative path refers to the machine that runs Docker Compose; servers have no project folder |
+| `container_name` | Names are generated, so that two releases can run side by side |
+| `env_file` and automatic reading of a `.env` file | Values come from the environment of the operator machine through `${VAR}`, or from `secrets` |
+| `profiles` | The configuration and the environment determine which services run, not options of a command |
+| `network_mode: host`, `devices` | Not offered: they would give a container the network or the devices of the server |
+| `deploy` and its sub-keys, `scale` | They describe another orchestrator or several replicas per server ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)) |
+| `depends_on` with `restart: true` | `starshift` never restarts a service because another service was replaced |
+| `links`, `extends` | Not part of the configuration format |
+
+### DST-031 Reuse of existing resources through explicit references
+**Tier:** Release 1
+The migration guides shall describe how a project uses the existing resources of the table, each through an explicit reference in the configuration. A resource used through a reference stays outside the management of `starshift`: it is never labelled, changed or deleted, by any command ([16-security.md](16-security.md), SEC-024).
+
+| Existing resource | How it is used |
+|---|---|
+| A Docker volume with data | Declared with `external: true` in the service that mounts it ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-023) |
+| A registry and the images in it | Named under `image` and `registry`; an existing image is deployed with `deploy --version` ([03-build-and-images.md](03-build-and-images.md), IMG-028) |
+| A database or another service operated outside `starshift` | Reached through its address, given as an environment variable or a secret |
+| A Docker network operated outside `starshift` | Named as an external network ([11-networking.md](11-networking.md), NET-024) |
+
+### DST-032 Migration without adoption
+**Tier:** Release 1
+`starshift` shall offer no command that takes over containers, networks or volumes that it did not create, and none that converts a deployment made by other means; an object that has a needed name and was not created by `starshift` refuses the operation with the finding `name.collision` ([16-security.md](16-security.md), SEC-024). Migration is a new deployment beside the existing one, followed by removal of the existing one by its own means. The migration guides shall describe the procedure of the first table and state, as the second table does, when the interruption of step 3 can be avoided.
+
+| Step | Action |
+|---|---|
+| 1 | Check the server with `server check` |
+| 2 | Write the configuration, with explicit references to the resources that are kept (DST-031) |
+| 3 | Free what the new deployment needs exclusively. A container that publishes port 80 or 443 has to stop before the ingress can start ([06-ingress.md](06-ingress.md), ING-005); requests fail from that stop to the first successful deployment. A database container has to stop before the stateful service starts on the same volume, which is refused while another container uses the volume for writing ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-028) |
+| 4 | Deploy with `deploy` |
+| 5 | Remove the earlier containers with the means that created them |
+
+| Deployment | Interruption |
+|---|---|
+| A service without data of its own on the server, or with its data in a service operated outside the server that the old and the new deployment can both use | Avoidable: deploy to a new server first, then move the DNS records. Both servers have to serve until the cached DNS answers of clients have expired |
+| Data in a volume or in a path of the server | Not avoidable in this way: `starshift` moves no data ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-045, [18-deferred-and-excluded.md](18-deferred-and-excluded.md)), and two servers that both accept writes produce diverging data. The guides describe the steps in general terms (stop writes on the old deployment, transfer the data with the tools of the data service, start the stateful service on the new server on the transferred data, move the traffic) and state that writes are interrupted unless the data service itself offers replication |
+
+## 7. Licence and contributions
+
+### DST-033 Licence
+**Tier:** Core
+`starshift` shall be released under the Apache License, Version 2.0 (SPDX identifier `Apache-2.0`), with the licence text in a file named `LICENSE` in the repository. Every archive and package shall contain the licence text and a notices file with the licence texts of the dependencies that the binary contains. Dependencies are limited to the licences listed in [16-security.md](16-security.md) (SEC-030).
+
+### DST-034 Contributions under the Developer Certificate of Origin
+**Tier:** Core
+Contributions shall be accepted under the Developer Certificate of Origin, version 1.1: every commit of a contribution carries a `Signed-off-by` line with the name and e-mail address of the contributor, and an automated check on every proposed change fails when a commit lacks it. No contributor licence agreement is required. The contribution guide of the repository explains the sign-off and asks that a new feature is discussed in an issue before a change is proposed.
+
+## 8. Documentation
+
+### DST-035 Quick start
+**Tier:** Core
+The documentation shall contain a quick start that leads from a fresh Tier 1 server and a sample web application to a deployment served over HTTPS, in the steps of the table, and shall state the exit class that each step is expected to have. It shall explain that class 7 of the two steps on the fresh server is the expected result and not a failure of the quick start. An automated test shall run every command of the quick start against a fresh Tier 1 server before every release and require exactly these classes. From Release 1 on, the quick start may name `server setup --apply` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-048) in place of the printed script.
+
+| Step | Expected exit class |
+|---|---|
+| Verified installation (DST-008) | Every verification succeeds |
+| `starshift init` | 0 |
+| `starshift server trust`, with the fingerprint confirmed | 0 |
+| `starshift server check` on the fresh server | 7, with `blocking` findings for the missing Docker Engine and the missing state directory ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-043, HST-044) |
+| `starshift server setup --grant-docker-access`, which prints the script of the pending steps | 7, because steps are pending (HST-045) |
+| The printed script, run as `root` on the server (HST-047) | Exit status 0 of the script |
+| `starshift server check` after the preparation, which also records the engine identity (HST-034) | 0 |
+| The first `starshift deploy`, without a registry | 0 |
+| `starshift status` | 0 |
+| The second `starshift deploy`, after a change | 0 |
+| `starshift rollback` | 0 |
+
+### DST-036 Reference generated from the source of validation
+**Tier:** Release 1
+The reference of the configuration format, which lists every key with its type, default, allowed values and meaning, and a JSON Schema of each supported configuration format version shall be generated from the definitions that `starshift` uses to validate a configuration; the reference of commands and options from the definitions that produce the help output. The schema is published as a release asset; its content and authority are stated in [01-configuration.md](01-configuration.md) (CFG-046). The release pipeline shall fail when the published reference or schema differs from what the definitions of that version generate. It shall check every configuration example in the documentation with `starshift config validate`.
+
+### DST-037 Guides for common cases
+**Tier:** Release 1
+The documentation shall contain a guide for each of these cases: a routed HTTP service; a background worker without a route; a task that runs before the traffic switch, such as a database migration; a database or cache as a stateful service; deployment of an image built elsewhere; deployment to several servers in batches; a service that publishes a TCP or UDP port; use of a database operated outside `starshift`; use in a CI pipeline; servers reachable over IPv6 only. Each guide shall state the limits that apply to its case, with a reference to [00-overview.md](00-overview.md), section 6.
+
+### DST-038 Troubleshooting and manual recovery with standard tools
+**Tier:** Core
+The documentation shall contain a troubleshooting guide that covers, for each exit class other than 0, what the class means, how to find the cause, and which command continues or reverts. It shall contain a guide for manual recovery that shows how to manage a deployment without `starshift`, with Docker commands and the standard utilities of the server only, and covers at least the subjects of the table. An automated test shall run the steps of the guide for manual recovery before every release, on a server on which `starshift` is not available.
+
+| Subject of the guide for manual recovery |
+|---|
+| Listing everything that belongs to a project and environment through the labels of [00-overview.md](00-overview.md), section 4.4 |
+| Finding the current and the previous release in the state directory ([design.md](../design/design.md), section 3.1) and reading a release record |
+| Reading the log of a container and restarting it |
+| Returning to the previous release by hand, including the change of the ingress configuration and its validation and reload with the commands of Caddy |
+| Reading the ingress configuration and the state of certificates |
+| Finding out which operation holds the lock, and reading the audit log ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-016, STA-025) |
+| Repairing, or removing by hand, a release record that cannot be read, and what is lost when it is removed. While such a record is newer than the newest readable `succeeded` record, the current release of the server is `unknown` and commands that need it are refused ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-006) |
+| What to do when the next command of `starshift` finds the result of manual changes |
+
+### DST-039 Uninstall
+**Tier:** Release 1
+The documentation shall describe how to remove `starshift` from the operator machine and from a server, as the table states. The guide shall list everything that `starshift` creates on a server, state which steps delete certificates or data, and state that Docker Engine is not removed.
+
+| From | Steps |
+|---|---|
+| The operator machine | Removal of the binary or package and of the folders of DST-016. This has no effect on servers |
+| A server | `remove` for each project and environment ([14-operations.md](14-operations.md), OPR-030), `volume remove` for their volumes ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-040), `ingress remove` for the ingress ([06-ingress.md](06-ingress.md), ING-046), `volume remove --ingress` for the volumes of the ingress (DAT-043), then the documented file operation that removes what remains: the state directory with its lock files, which no command of `starshift` removes ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-006) |
+
+### DST-040 Release notes and upgrade notes
+**Tier:** Core
+Every release shall have release notes that state the items of the table. The documentation of every released version shall stay available.
+
+| Item of the release notes |
+|---|
+| New capabilities, fixes and security fixes, the latter with a reference to their advisories |
+| Breaking changes and deprecations, each with the replacement |
+| The pinned version and digest of each managed component ([16-security.md](16-security.md), SEC-019), and whether it changed |
+| The path of the release workflow and the tag reference of the release, which the verification commands of DST-008 need |
+| The configuration format versions, state format versions and JSON schema versions that the release supports, and whether the release changes the state format |
+| The steps to upgrade from the previous minor version, including any explicit state upgrade |
+| Whether a return to the previous version of `starshift` is possible after the upgrade, and how |

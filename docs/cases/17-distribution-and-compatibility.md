@@ -1,0 +1,90 @@
+# 17. Distribution and compatibility: test cases
+
+Test cases for the requirements of [17-distribution-and-compatibility.md](../spec/17-distribution-and-compatibility.md).
+
+| Case | Requirement | Case in one sentence |
+|---|---|---|
+| DST-001-1 | DST-001 | The Linux binary is copied into a minimal container image without shared libraries and without a shell: `starshift version` prints the version and ends with exit class 0. |
+| DST-001-2 | DST-001 | A release candidate has a binary larger than 32 MiB, or `starshift version` takes longer than 50 ms: the release pipeline fails. |
+| DST-001-3 | DST-001 | The release pipeline lists the libraries each binary is linked against: a binary that reports any fails the pipeline. |
+| DST-002-1 | DST-002 | The assets of a published release are listed: every artefact of the table for the tier reached is present, and `checksums.txt` has one line for each of the others except its own signature bundle. |
+| DST-003-1 | DST-003 | With all artefacts of a release in one folder, `sha256sum --check checksums.txt` reports success for every line. |
+| DST-003-2 | DST-003 | One byte of an archive is changed: `sha256sum --check --ignore-missing checksums.txt` reports a failure for that archive and ends with a non-zero status. |
+| DST-004-1 | DST-004 | `cosign verify-blob` with `checksums.txt`, its bundle and the identity and issuer of the table succeeds. |
+| DST-004-2 | DST-004 | `cosign verify-blob` with the identity of another repository or of another tag fails. |
+| DST-004-3 | DST-004 | One checksum in `checksums.txt` is changed: `cosign verify-blob` with the original bundle fails. |
+| DST-005-1 | DST-005 | The bill of materials of the Linux amd64 archive and the list of modules that the binary itself reports name the same modules and versions. |
+| DST-006-1 | DST-006 | For a downloaded archive of the release `v<version>`, the `gh attestation verify` command of DST-008 with the release workflow and `refs/tags/v<version>` succeeds and names the release workflow and the commit of the tag. |
+| DST-006-2 | DST-006 | For an archive that the release pipeline did not build, the same command fails. |
+| DST-006-3 | DST-006 | An archive of another release of the same repository is renamed to the file name of the release `v<version>`: the command with `--source-ref refs/tags/v<version>` fails, although the archive carries a valid attestation of the repository. |
+| DST-007-1 | DST-007 | The release pipeline builds the binaries of a tag on two different build machines: with equal checksums of each pair it continues, with a difference it fails before publication. |
+| DST-007-2 | DST-007 | On a checkout of the tag `v<version>` with the documented toolchain version, the documented build command for Linux amd64 produces a binary with the SHA-256 checksum of the binary in the released archive. |
+| DST-008-1 | DST-008 | On a clean supported workstation with `cosign`, the documented steps for the current release are followed: each verification step succeeds and `starshift version` prints `<version>`. |
+| DST-008-2 | DST-008 | The installation documentation of a release is searched for commands that pass a downloaded script to a shell: none is found. |
+| DST-008-3 | DST-008 | Every `gh attestation verify` command in the installation documentation carries `--signer-workflow` with the release workflow and `--source-ref` with the tag of the version. |
+| DST-009-1 | DST-009 | The archive and `checksums.txt` of a release published 12 months ago are downloaded: both are available and their checksums equal those published at release time. |
+| DST-010-1 | DST-010 | `starshift` is installed by each method available for a platform: the SHA-256 checksum of the installed binary equals that of the binary in the release archive for that platform. |
+| DST-011-1 | DST-011 | A user without the right to elevate privileges places the binary in `~/.local/bin`, which is on the `PATH`: `starshift version` and `starshift config validate` work. |
+| DST-012-1 | DST-012 | On an Arch Linux workstation the package is built and installed with the standard tools of the distribution: `starshift version` prints the version of the package, and completion works in Bash, Zsh and Fish. |
+| DST-012-2 | DST-012 | An archive is altered after download: building the package stops with a checksum error. |
+| DST-013-1 | DST-013 | On a Debian 13 workstation a verified package is installed with `apt install ./starshift_<version>_amd64.deb`: `starshift version` prints `<version>`, and the OpenSSH client is installed as a dependency if it was missing. |
+| DST-013-2 | DST-013 | The installed package is removed with the package manager: its files are gone, and no package source, service or user is left behind. |
+| DST-014-1 | DST-014 | A CI job in the published image, with a deploy key and a configuration that uses a registry, runs `starshift deploy --version <existing version>`: the deployment succeeds without a Docker Engine in the job. |
+| DST-014-2 | DST-014 | `cosign verify` for the published image at a digest from the documentation, with the documented identity and issuer, succeeds. |
+| DST-015-1 | DST-015 | With an installed version older than the latest release, any command runs with all outgoing connections recorded: no connection goes to the release location, and the output contains no notice about a newer version. |
+| DST-015-2 | DST-015 | After any command of `starshift` has run to its end, the process list of the operator machine contains no process started by `starshift`. |
+| DST-015-3 | DST-015 | After `server setup --apply`, `deploy` and `status` have ended, the server has no daemon, agent, service unit or scheduled job installed by `starshift`; only the containers it deployed run. |
+| DST-016-1 | DST-016 | The content of a home directory is recorded before the first use; after `init`, `deploy`, `status` and `logs`, the only new files outside the project are in the three places of the table. |
+| DST-016-2 | DST-016 | The binary and the folders of the table are deleted from the operator machine of a deployed project: the services on the servers keep running and serving requests. |
+| DST-017-1 | DST-017 | On an operator machine with the OpenSSH client and without Docker and Git, `starshift deploy --version <existing version>` for a project that uses a registry succeeds. |
+| DST-017-2 | DST-017 | On an operator machine with Docker and Buildx and without Git, with the default `build.source: commit`, `starshift build --version 1.2.3` ends with exit class 4 before any hook runs and before a build starts; the message says that the source is taken from Git. |
+| DST-017-3 | DST-017 | On the same machine, for a project outside a Git work tree with `build.source: working_tree`, `starshift build --version 1.2.3` neither checks nor reports the absence of Git, and the build proceeds. |
+| DST-017-4 | DST-017 | On an operator machine without cosign, `starshift deploy --version <existing version>` ends with exit class 4 and names cosign and the key `registry.verify` when the project sets `registry.verify`; without that key the absence of cosign is neither checked nor reported. |
+| DST-017-5 | DST-017 | On an operator machine without the OpenSSH client, Docker and Git, `starshift config validate` and `starshift version` end with exit class 0. |
+| DST-017-6 | DST-017 | On an operator machine with the Docker command line and Buildx but no reachable Docker Engine, `starshift build` for a project that uses a registry ends with exit class 4 before any hook runs; the message says that the build needs a Docker Engine. |
+| DST-017-7 | DST-017 | A project sets `registry.verify` and the operator machine has no cosign: `starshift deploy` that builds its image neither checks nor reports the absence of cosign. |
+| DST-018-1 | DST-018 | On an operator machine without Docker, `starshift deploy` for a project without a registry ends with exit class 4 before any server is contacted; the message says that delivery through the local registry needs Docker with Buildx on the operator machine. |
+| DST-018-2 | DST-018 | With an OpenSSH client of version 8.4, `starshift status` ends with exit class 4 and names the version found and the minimum version 8.9. |
+| DST-018-3 | DST-018 | On an operator machine without Git, `starshift status` neither checks nor reports the absence of Git. |
+| DST-019-1 | DST-019 | The release pipeline publishes nothing before the acceptance suite has passed on Debian 13, Ubuntu 24.04 and Ubuntu 26.04, each on amd64 and arm64. |
+| DST-019-2 | DST-019 | On a server with a Linux distribution not named in Tier 1 and a Docker Engine that meets every requirement, `starshift server check` reports no `blocking` finding caused by the distribution and a warning that the platform is not tested, and `starshift deploy` works. |
+| DST-019-3 | DST-019 | On a server that uses cgroup version 1, `starshift server check` reports a finding of severity `blocking` for it and ends with exit class 7. |
+| DST-020-1 | DST-020 | The release pipeline publishes nothing before the test suite for the operator machine has passed on every Tier 1 platform. |
+| DST-020-2 | DST-020 | The assets of a published release are listed: no artefact for macOS or Windows is among them. |
+| DST-021-1 | DST-021 | The release pipeline publishes nothing before the conformance tests have passed against the minimum and against the newest supported version of each component, among them Docker Engine 29.8.2, the OpenSSH client 8.9, Bash 4.0 and coreutils 8.24. |
+| DST-021-2 | DST-021 | On a server with Docker Engine 29.8.1, `starshift deploy` is refused with exit class 4 before any change and names the minimum 29.8.2; no version below the minimum is accepted with a warning. |
+| DST-022-1 | DST-022 | The compatibility matrix of a release names the minimum Docker Engine 29.8.2: `starshift server check` of that release on a server with Docker Engine 29.8.1 reports the version as a `blocking` finding, names the same minimum and ends with exit class 7. |
+| DST-022-2 | DST-022 | Two consecutive releases pin different Caddy digests: the matrix of each shows the digest that its release pins. |
+| DST-023-1 | DST-023 | Two versions differ only in the patch number: the same valid configuration and the same commands are accepted by both, and exit classes and JSON documents have the same meaning. |
+| DST-024-1 | DST-024 | A consumer reads a JSON document of `starshift status` and ignores unknown fields; after an upgrade to a later minor version it still finds every field it used, with the same type and meaning. |
+| DST-024-2 | DST-024 | A configuration that is valid for a version of `starshift` is validated by a later minor version from `1.0.0` on: it is valid and renders to the same definition, apart from changes that DST-026 allows. |
+| DST-024-3 | DST-024 | Servers were deployed to with release 1.2.0: `starshift status` and `starshift deploy` of release 1.5.0 work without a migration step. |
+| DST-024-4 | DST-024 | The help output of release 1.0.0 and of a later release 1.x are compared: every command and option of the older release exists in the newer. |
+| DST-025-1 | DST-025 | A configuration uses a deprecated key: `starshift config validate` ends with exit class 0 and prints a warning that names the key, its replacement and the version that removes it. |
+| DST-025-2 | DST-025 | In a version in which the key has been removed, `starshift config validate` on the same configuration ends with exit class 3, and the message names the replacement. |
+| DST-025-3 | DST-025 | An option was deprecated in release 1.4.0: in release 1.6.0, six months later or more, a command that uses it behaves as before, writes one warning that names the option, its replacement and the version that removes it, keeps its exit class, and the help marks the option as deprecated. |
+| DST-025-4 | DST-025 | With `--output json` and a deprecated option, the `warnings` list of the document contains one entry whose code starts with `deprecated.`. |
+| DST-026-1 | DST-026 | A rule becomes mandatory in a new version and a configuration does not satisfy it: `starshift config validate` ends with exit class 3, and the message states the rule, each valid choice and the command that applies the choice to a running service. |
+| DST-026-2 | DST-026 | A configuration contains a key that a later version has removed: `starshift deploy` with that version ends with exit class 3 and deploys nothing. |
+| DST-027-1 | DST-027 | The state directory of a server has a format version newer than the installed `starshift` supports: `starshift deploy` ends with exit class 4 and the code `state.unsupported_format` in the preflight phase and names the minimum version of `starshift`; no container, record or file has changed. |
+| DST-027-2 | DST-027 | On the same server, `starshift status` shows the state it can interpret together with the warning and changes nothing. |
+| DST-028-1 | DST-028 | A project was deployed with one version of `starshift`: `starshift status` with the next minor version creates, stops or replaces no container and reports no drift caused by the difference in versions; a following `starshift deploy` of the same release with that version, also one with a newer hashing scheme, replaces no container. |
+| DST-028-2 | DST-028 | A project with a stateful service was deployed with one version: `starshift deploy` with the next minor version and an unchanged definition of the stateful service leaves it running in the same container. |
+| DST-029-1 | DST-029 | A web service and a database run on a server through two `docker run` commands with a named volume; following the guide gives a valid configuration, the database runs as a stateful service on the existing volume, and the web service is reachable through the ingress. |
+| DST-030-1 | DST-030 | Five publicly available Compose files of typical web projects are converted by hand with the guide alone: every key of every file is covered by the mapping table or by the list of settings without an equivalent. |
+| DST-031-1 | DST-031 | An existing volume `pgdata` holds the data of a database and the configuration names it as an existing volume of a stateful service: after the deployment the database runs with the existing data, and the volume carries no label of `starshift`. |
+| DST-031-2 | DST-031 | For the same project, `starshift remove` runs with any combination of its options: the volume `pgdata` still exists. |
+| DST-032-1 | DST-032 | A server holds containers of a Compose project; after its ports were freed, `starshift deploy` succeeds for a project of the same name: every container of the Compose project still exists unchanged, and `starshift status` does not list them as part of the project. |
+| DST-032-2 | DST-032 | The migration guides of a release limit the advice on avoiding the interruption through a new server and a change of DNS records to services without data on the server and to deployments that share a data service outside the server, and describe the data transfer and the interruption of writes for a deployment with a stateful service. |
+| DST-033-1 | DST-033 | A release archive is unpacked: it contains the binary, `LICENSE` and the notices file, and the notices file has an entry for every module in the software bill of materials. |
+| DST-034-1 | DST-034 | A proposed change has one commit without a `Signed-off-by` line: the sign-off check fails and names the commit. |
+| DST-035-1 | DST-035 | The automated test runs the commands of the quick start in order against a fresh Debian 13 server with a DNS name that points to it: each step ends with exactly the exit class of the table (7 for `server check` and `server setup` on the fresh server; the printed script, run as `root` on the server, exits with status 0; 0 for the following `server check`, which records the engine identity, and for every later step), the application answers over HTTPS under the DNS name, and any other class fails the test. |
+| DST-036-1 | DST-036 | A change adds a key to the validator without updating the generated reference and schema: the checks of the change fail and name the stale files. |
+| DST-036-2 | DST-036 | Every configuration example in the documentation of a release, the worked examples of the migration guides included, is passed to `starshift config validate` of that release: each ends with exit class 0, except examples marked as invalid, which end with exit class 3. |
+| DST-037-1 | DST-037 | The documentation of a release contains a guide for each of the ten cases, and the configuration of each guide passes `starshift config validate` with exit class 0. |
+| DST-038-1 | DST-038 | On a server with two successful releases of a routed service and no access to `starshift`, the automated test follows the guide to return to the previous release: requests are served by the previous release. |
+| DST-038-2 | DST-038 | On the same server after that manual change, `starshift status` reports the difference between the recorded and the observed state as drift and changes nothing. |
+| DST-038-3 | DST-038 | The newest release record of a server is damaged, so that `starshift rollback` is refused with exit class 4; after the automated test has followed the guide to remove the record, `starshift status` reports a current release again and `starshift rollback` is no longer refused for that reason. |
+| DST-039-1 | DST-039 | Two projects were deployed on a server and the guide for removal from a server is followed to the end: no container, network or volume with a label in the `dev.starshift.` namespace exists, `/var/lib/starshift` does not exist, and Docker Engine still runs. |
+| DST-040-1 | DST-040 | A release pins a new Caddy digest: its release notes name the old and the new version and digest and the command `starshift ingress upgrade`. |
+| DST-040-2 | DST-040 | A release introduces a new state format version: its release notes describe the explicit upgrade and state whether the previous version of `starshift` can operate on an upgraded server. |

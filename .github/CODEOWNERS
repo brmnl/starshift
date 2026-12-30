@@ -1,0 +1,6 @@
+# Review is requested from the maintainer for every change.
+* @brmnl
+
+# Changes to workflows and release configuration always need the maintainer.
+/.github/ @brmnl
+/.goreleaser.yaml @brmnl
