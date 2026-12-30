@@ -8,11 +8,12 @@
 // the classification of the requests, which needs no external component.
 // The harness itself needs Docker and carries the build tag "integration":
 //
-//	go test -tags integration -run TestTrafficSwitch ./internal/ingress/switchtest/ -v
+//	STARSHIFT_SWITCHTEST_FORM=short go test -tags integration -run TestTrafficSwitch ./internal/ingress/switchtest/ -v
 //
-// The short form of the test makes 10 switches, one every 15s. The
-// environment variable STARSHIFT_SWITCHTEST_FORM=full selects the 100
-// switches of ING-036, one every 45s, which need -timeout 2h. The file
+// The measurement runs on request: without the environment variable
+// STARSHIFT_SWITCHTEST_FORM the test is skipped. The value "short" makes 10
+// switches, one every 15s. The value "full" selects the 100 switches of
+// ING-036, one every 45s, which need -timeout 2h. The file
 // switch_test.go names the other variables. The race detector slows the
 // clients, which raises the number of requests that fail before they
 // reach an upstream: a measured value is taken without it.

@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	// envForm selects the form of the test: "short", the default, or
-	// "full", the 100 switches of ING-036.
+	// envForm selects the form of the test: "short", 10 switches, or
+	// "full", the 100 switches of ING-036. Without it the test is skipped:
+	// the measurement lasts minutes, loads the machine and runs on request.
 	envForm = "STARSHIFT_SWITCHTEST_FORM"
 	// envFamily selects the address family between the clients and the
 	// ingress: "ipv4", the default, or "ipv6".
@@ -71,7 +72,9 @@ func readForm(t *testing.T) form {
 	t.Helper()
 	f := form{name: "short", switches: 10, interval: 15 * time.Second, latency: 20 * time.Millisecond}
 	switch value := os.Getenv(envForm); value {
-	case "", "short":
+	case "":
+		t.Skipf("the measurement runs on request: set %s to \"short\" or \"full\"", envForm)
+	case "short":
 	case "full":
 		f = form{name: "full", switches: 100, interval: 45 * time.Second, latency: f.latency}
 	default:
