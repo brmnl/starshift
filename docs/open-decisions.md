@@ -10,6 +10,10 @@ Each entry has a number, the options and a recommendation. An answer names the n
 
 Where the recommendation is the reading that the code already holds, a yes is enough. The answer "all as recommended" settles every entry at once.
 
+## Start here
+
+These entries are real choices and deserve attention first: D-008, D-010 to D-014 and D-037 to D-043. The entries under "Readings to confirm" need only a yes.
+
 ## Questions on the specification
 
 | No. | Requirement | Question | Options | Recommendation | Reading in the code |
@@ -69,3 +73,59 @@ They were found while the decision records were written. Each needs a correction
 | D-034 | CLI-010 lists `STARSHIFT_SSH_LOG_LEVEL` in a Core requirement, while its owner HST-053 is Release 1 |
 | D-035 | CLI-010 says that the variables of its two tables are read "and no others", and its own text gives `STARSHIFT_HOOK` with `STARSHIFT_OPERATION_ID` an effect. Neither is in a table |
 | D-036 | CLI-009 names "a duration of zero or less" a usage error. Under CFG-008 a duration below zero cannot be written |
+
+## Further choices
+
+| No. | Subject | Question | Options | Recommendation | Reading in the code |
+|---|---|---|---|---|---|
+| D-037 | CI workflow | Shall the integration tests run on every pull request? They start the test server as a privileged container on the hosted runner, download its base image and packages, and address only containers inside the runner. The change is ready on the branch `ci/integration-job` and is not merged, because a change of a CI workflow is asked for first | a: yes. b: no; the integration tests run only on development machines | a | Not merged |
+| D-038 | HST-011, HST-004, HST-024 | Two servers with the same `host` and different ports cannot be told apart in one generated configuration file of the SSH client, because a section is selected by host name only. HST-004 accepts such an inventory | a: one generated file for each server. b: the command line of each connection carries port, user and identity. c: such an inventory is invalid | a | Such a set of servers is refused, with the code `ssh.shared_address` |
+| D-039 | CFG-001 to CFG-003, CLI-031 | Which error code has a configuration file that cannot be found, is ambiguous or cannot be read? CLI-031 has only `config.invalid`, "the configuration is not valid" | a: new codes `config.not_found` and `config.ambiguous` in CLI-031. b: `config.invalid` for all | a | b is intended; no command loads the configuration yet |
+| D-040 | CFG-006 | The bound of `1s` for loading cannot be guaranteed for every text of 1 MiB: the YAML library reads the whole text before a limit on the number of values can apply. One adversarial text took 0.8 s to 1.2 s on a development machine | a: the bound stays, and it is measured on the supported platforms before the first release. b: a scan before the library rejects such texts early. c: a deadline ends the loading | b | No deadline; texts within the limits load in about 0.2 s |
+| D-041 | CLI-031, CFG-034, SEC-026 | The work needed codes that the specification does not name: `ssh.shared_address`, `runtime.directory`, and the codes of configuration diagnostics (`yaml.*`, `limit.*`, `key.missing`, `value.type`, `value.invalid`, `tool.too_old`, `tool.development_build`) | a: they stand, and the published list holds them. b: the names are reviewed in one session | a | a |
+| D-042 | Rule 3 of `CONTRIBUTING.md` | "All Docker access goes through one interface" has no exception. The test server starts the `docker` program as a fixture, and the build and the local registry use Docker on the operator machine (IMG-016, IMG-033) | a: the rule names its scope: Docker Engine on servers. Fixtures of tests and the build on the operator machine are named as the other places. b: everything goes through `internal/engine` | a | The test server starts `docker` directly |
+| D-043 | HST-013, HST-010, HST-020 | When a server has `identity.file`, is the SSH agent of the operator also passed to the client? | a: no agent with `identity.file`. b: the agent is passed whenever one exists | a | Not decided; needed with issue #23 |
+
+## Readings to confirm
+
+The code holds each reading. A yes confirms it; another answer changes the code.
+
+| No. | Requirement | Question | Reading in the code |
+|---|---|---|---|
+| D-044 | CLI-006, CLI-021 | `--verbose` given more than twice | The debug level, as for twice |
+| D-045 | CLI-018, case CLI-018-1 | Do notices, warnings and errors carry a timestamp in plain line output? The requirement speaks of progress, the case of every line | None yet; decided with the progress output of M5 |
+| D-046 | CLI-021, CLI-014 | Are a confirmation question and the printed impact shown with `--quiet`? | A question is shown at every level; the impact is not decided |
+| D-047 | CLI-017, CLI-018, CLI-022 | `TERM` unset or empty on a terminal | Live progress and colour are used |
+| D-048 | CLI-010, CLI-018, CLI-022 | Letter case of the values of `CI` and `TERM` | Compared as written: `CI=FALSE` selects plain lines, `TERM=DUMB` is not `dumb` |
+| D-049 | CLI-022 | Colour with `--output json` | A JSON document is never styled; `--no-color` turns off colour only, not live progress |
+| D-050 | CFG-005, CFG-034 | Is a problem outside the YAML subset reported alone or with the others? | With the others where the document stays usable (duplicate key, explicit tag, invalid merge key); alone for encoding, syntax, a second document and every limit |
+| D-051 | CFG-006 | What counts as a level and as a value | The top-level map is level 1; a key is no value |
+| D-052 | CFG-009 | Merge keys and anchors | Merged entries stand after the written ones; an alias refers to the latest anchor of its name; a quoted `"<<"` is no merge key |
+| D-053 | CFG-034 | How a diagnostic names a list item and a file | `key[index]` from 0; the file relative to the working directory, also with `..` |
+| D-054 | CFG-001, CFG-003 | The hint for a file in a parent directory, and what counts as a candidate | The nearest parent directory with a candidate, at any distance; a candidate name counts also when it is a directory or a dangling link |
+| D-055 | CFG-002, CFG-038 | A configuration file that is a link to a file outside its directory, or no regular file | Not read |
+| D-056 | CFG-007, CFG-011 | `version: "1"` in quotes; a format version below 1 | Accepted; an error, and validation continues |
+| D-057 | CFG-011, CFG-012, CFG-029 | Which message when the tool is too old and the format version is newer too | That of `minimum_tool_version`, which is checked first |
+| D-058 | CFG-012 | `1.04`, and an invalid form in a development build | Not accepted; an error also in a development build |
+| D-059 | CFG-011, CFG-014 | Position of the diagnostic for a missing required key | That of the top-level map |
+| D-060 | CFG-007 | A plain `null`, `Null`, `NULL` or `~` for a string key. The requirement lists it under two rows with two suggestions | A null value, for the keys checked so far |
+| D-061 | HST-009 | `ssh -V` cannot be started or does not answer | `ssh.client_unsupported`, after `10s` |
+| D-062 | HST-013, SEC-014 | The `PATH` that the SSH client receives | Its absolute entries only |
+| D-063 | HST-012, HST-038 | `--connect-timeout 1500ms`, while OpenSSH takes whole seconds | Rounded up |
+| D-064 | HST-020 | A path of an identity file that contains `${`, invalid UTF-8 or a control character | Invalid, because OpenSSH would expand `${NAME}` |
+| D-065 | HST-011, HST-020 | The identity settings in the generated file | With `identity.file`: that file and `IdentitiesOnly yes`. Isolated profile without one: `IdentityFile none` |
+| D-066 | HST-011 | Which files the operator profile includes | `/etc/ssh/ssh_config` always; `~/.ssh/config` of the home directory of the account when it exists |
+| D-067 | HST-012, HST-017 | The connection sharing options in the generated file | Off in the file; the shared connection sets them on its command line |
+| D-068 | HST-010 | The isolated profile without `user` | `config.invalid`, exit class 3 |
+| D-069 | SEC-026 | When `XDG_RUNTIME_DIR` is usable, and when a runtime directory is stale | Usable: absolute, a directory, owned by the user, private; otherwise the temporary directory. Stale: its lock is free |
+| D-070 | HST-014, CFG-034 | Errors of the SSH configuration | They name the key and the rule and never repeat the value |
+
+## Further differences found in the documents
+
+| No. | Difference |
+|---|---|
+| D-071 | Case CFG-006-3, "a list nested 33 levels deep", does not say whether the top-level map counts as a level |
+| D-072 | `design/design.md`, section 2, lists five options that are enforced on the command line; HST-012 marks eight. The same section lists `SSH_AUTH_SOCK` and `TERM` without the conditions of HST-013. The code follows the specification |
+| D-073 | `design/assumptions.md` holds no fact for what the generated SSH configuration relies on: the quoting of arguments, the expansion of `%%` and `${NAME}`, the matching of `Host`, the value `none`, and the text of `ssh -V`. They were observed on OpenSSH 10.2 only and need entries and a check on 8.9 |
+| D-074 | By DST-019 the test server is a Tier 2 server: its engine uses the `cgroupfs` driver and no AppArmor. The integration tests therefore see the Tier 2 warnings of `server check` |
+| D-075 | `CONTRIBUTING.md` says that `make check` runs everything CI runs except the integration tests. CI also runs the checks of the workflow files and the dependency review |
