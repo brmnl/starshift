@@ -1,0 +1,269 @@
+package model
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brmnl/starshift/internal/engine"
+)
+
+// requests returns every request of the interface, each with arguments
+// that name objects of the server: a container that runs, an exec in it,
+// a network, a volume and an image.
+func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
+	t.Helper()
+	ctx := context.Background()
+	s.AddImage(Image{
+		Process: Process{Exec: scripted},
+		Paths:   map[string]engine.PathStat{"/run": {Name: "run", Mode: 1 << 31}},
+	}, webImage)
+	s.Publish(Image{}, otherImage)
+	container := run(ctx, t, s, engine.ContainerSpec{Name: "web-a", Image: webImage}, Process{})
+	execID, err := s.ExecCreate(ctx, container, engine.ExecSpec{Command: []string{"cat"}})
+	if err != nil {
+		t.Fatalf("ExecCreate: got %v, want no error", err)
+	}
+	network, err := s.NetworkCreate(ctx, engine.NetworkSpec{Name: "shop-production-default"})
+	if err != nil {
+		t.Fatalf("NetworkCreate: got %v, want no error", err)
+	}
+	if _, err := s.VolumeCreate(ctx, engine.VolumeSpec{Name: "shop-production-data"}); err != nil {
+		t.Fatalf("VolumeCreate: got %v, want no error", err)
+	}
+	return map[string]func(context.Context) error{
+		"Info":          func(ctx context.Context) error { _, err := s.Info(ctx); return err },
+		"ContainerList": func(ctx context.Context) error { _, err := s.ContainerList(ctx, nil); return err },
+		"ContainerInspect": func(ctx context.Context) error {
+			_, err := s.ContainerInspect(ctx, container)
+			return err
+		},
+		"ContainerCreate": func(ctx context.Context) error {
+			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage})
+			return err
+		},
+		"ContainerStart":  func(ctx context.Context) error { return s.ContainerStart(ctx, container) },
+		"ContainerKill":   func(ctx context.Context) error { return s.ContainerKill(ctx, container, "SIGTERM") },
+		"ContainerUpdate": func(ctx context.Context) error { return s.ContainerUpdate(ctx, container, engine.RestartNo) },
+		"ContainerWait":   func(ctx context.Context) error { _, err := s.ContainerWait(ctx, container); return err },
+		"ContainerRemove": func(ctx context.Context) error {
+			return s.ContainerRemove(ctx, container, engine.RemoveOptions{Force: true})
+		},
+		"ContainerLogs": func(ctx context.Context) error { _, err := s.ContainerLogs(ctx, container, 200); return err },
+		"ContainerStatPath": func(ctx context.Context) error {
+			_, err := s.ContainerStatPath(ctx, container, "/run")
+			return err
+		},
+		"ContainerUpload": func(ctx context.Context) error {
+			return s.ContainerUpload(ctx, container, "/run", bytes.NewReader(nil))
+		},
+		"ExecCreate": func(ctx context.Context) error {
+			_, err := s.ExecCreate(ctx, container, engine.ExecSpec{Command: []string{"cat"}})
+			return err
+		},
+		"ExecStart": func(ctx context.Context) error {
+			return s.ExecStart(ctx, execID, engine.Streams{Stdin: strings.NewReader("input")})
+		},
+		"ExecInspect": func(ctx context.Context) error { _, err := s.ExecInspect(ctx, execID); return err },
+		"NetworkCreate": func(ctx context.Context) error {
+			_, err := s.NetworkCreate(ctx, engine.NetworkSpec{Name: "shop-production-ingress"})
+			return err
+		},
+		"NetworkList":       func(ctx context.Context) error { _, err := s.NetworkList(ctx, nil); return err },
+		"NetworkConnect":    func(ctx context.Context) error { return s.NetworkConnect(ctx, network, container) },
+		"NetworkDisconnect": func(ctx context.Context) error { return s.NetworkDisconnect(ctx, network, container) },
+		"NetworkRemove":     func(ctx context.Context) error { return s.NetworkRemove(ctx, network) },
+		"VolumeCreate": func(ctx context.Context) error {
+			_, err := s.VolumeCreate(ctx, engine.VolumeSpec{Name: "shop-production-cache"})
+			return err
+		},
+		"VolumeInspect": func(ctx context.Context) error {
+			_, err := s.VolumeInspect(ctx, "shop-production-data")
+			return err
+		},
+		"VolumeList":   func(ctx context.Context) error { _, err := s.VolumeList(ctx, nil); return err },
+		"VolumeRemove": func(ctx context.Context) error { return s.VolumeRemove(ctx, "shop-production-data") },
+		"ImagePull":    func(ctx context.Context) error { return s.ImagePull(ctx, otherImage) },
+		"ImageInspect": func(ctx context.Context) error { _, err := s.ImageInspect(ctx, webImage); return err },
+		"ImageRemove":  func(ctx context.Context) error { return s.ImageRemove(ctx, otherImage) },
+	}
+}
+
+// A request whose context has ended does not reach the server: it ends
+// without an answer and changes nothing.
+func TestRequests_EndedContext(t *testing.T) {
+	s := newServer(t)
+	all := requests(t, s)
+	if len(all) != 27 {
+		t.Fatalf("requests of the test: got %d, want the 27 of the interface", len(all))
+	}
+	before := snapshot(t, s)
+	ended, cancel := s.Clock().WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	s.Clock().Advance(time.Second)
+	for name, request := range all {
+		t.Run(name, func(t *testing.T) {
+			err := request(ended)
+			expect(t, name, err, wantNoAnswer)
+			var noAnswer *engine.NoAnswerError
+			if errors.As(err, &noAnswer) && noAnswer.Request != name {
+				t.Errorf("request that the error names: got %q, want %q", noAnswer.Request, name)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("cause: got %v, want an error that wraps context.DeadlineExceeded", err)
+			}
+		})
+	}
+	if after := snapshot(t, s); after != before {
+		t.Errorf("server after the requests: got %q, want %q as before", after, before)
+	}
+}
+
+// snapshot describes the objects of a server in one line.
+func snapshot(t *testing.T, s *Server) string {
+	t.Helper()
+	ctx := context.Background()
+	var parts []string
+	containers, err := s.ContainerList(ctx, nil)
+	if err != nil {
+		t.Fatalf("ContainerList: got %v, want no error", err)
+	}
+	for _, c := range containers {
+		parts = append(parts, "container "+c.Name+" "+string(c.State))
+	}
+	networks, err := s.NetworkList(ctx, nil)
+	if err != nil {
+		t.Fatalf("NetworkList: got %v, want no error", err)
+	}
+	for _, n := range networks {
+		parts = append(parts, "network "+n.Name)
+	}
+	volumes, err := s.VolumeList(ctx, nil)
+	if err != nil {
+		t.Fatalf("VolumeList: got %v, want no error", err)
+	}
+	for _, v := range volumes {
+		parts = append(parts, "volume "+v.Name)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for reference := range s.images {
+		parts = append(parts, "image "+reference)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// The cases for which no fact states what the engine does. Each returns a
+// NotModelledError and changes nothing, until a fact is added and the
+// model answers the case.
+func TestNotModelled(t *testing.T) {
+	ctx := context.Background()
+	const missing = "0000000000000000000000000000000000000000000000000000000000000000"
+	tests := []struct {
+		name    string
+		request func(ctx context.Context, s *Server, container, network string) error
+	}{
+		{"inspect_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ContainerInspect(ctx, missing)
+			return err
+		}},
+		{"update_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
+			return s.ContainerUpdate(ctx, missing, engine.RestartNo)
+		}},
+		{"wait_for_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ContainerWait(ctx, missing)
+			return err
+		}},
+		{"logs_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ContainerLogs(ctx, missing, 200)
+			return err
+		}},
+		{"path_of_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ContainerStatPath(ctx, missing, "/run")
+			return err
+		}},
+		{"upload_to_an_unknown_container", func(ctx context.Context, s *Server, _, _ string) error {
+			return s.ContainerUpload(ctx, missing, "/run", bytes.NewReader(nil))
+		}},
+		{"start_of_a_container_that_runs", func(ctx context.Context, s *Server, container, _ string) error {
+			return s.ContainerStart(ctx, container)
+		}},
+		{"start_of_a_container_that_has_exited", func(ctx context.Context, s *Server, container, _ string) error {
+			if err := s.ContainerKill(ctx, container, "SIGKILL"); err != nil {
+				return err
+			}
+			return s.ContainerStart(ctx, container)
+		}},
+		{"create_with_an_unknown_network", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Networks: []engine.Attachment{{Network: "blog-default"}}})
+			return err
+		}},
+		{"create_with_an_unknown_volume", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "blog-data", Target: "/data"}}})
+			return err
+		}},
+		{"connect_to_an_unknown_network", func(ctx context.Context, s *Server, container, _ string) error {
+			return s.NetworkConnect(ctx, missing, container)
+		}},
+		{"connect_of_an_unknown_container", func(ctx context.Context, s *Server, _, network string) error {
+			return s.NetworkConnect(ctx, network, missing)
+		}},
+		{"inspect_of_an_unknown_volume", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.VolumeInspect(ctx, "blog-data")
+			return err
+		}},
+		{"removal_of_an_unknown_volume", func(ctx context.Context, s *Server, _, _ string) error {
+			return s.VolumeRemove(ctx, "blog-data")
+		}},
+		{"inspect_of_an_unknown_image", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.ImageInspect(ctx, otherImage)
+			return err
+		}},
+		{"removal_of_an_unknown_image", func(ctx context.Context, s *Server, _, _ string) error {
+			return s.ImageRemove(ctx, otherImage)
+		}},
+		{"pull_of_an_image_that_no_registry_holds", func(ctx context.Context, s *Server, _, _ string) error {
+			return s.ImagePull(ctx, otherImage)
+		}},
+		{"pull_by_a_tag", func(ctx context.Context, s *Server, _, _ string) error {
+			return s.ImagePull(ctx, "registry.example.com/shop/web:1.4.0")
+		}},
+		{"exec_without_a_script", func(ctx context.Context, s *Server, container, _ string) error {
+			id, err := s.ExecCreate(ctx, container, engine.ExecSpec{Command: []string{"true"}})
+			if err != nil {
+				return err
+			}
+			return s.ExecStart(ctx, id, engine.Streams{})
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := newServer(t)
+			s.AddImage(Image{}, webImage)
+			container := run(ctx, t, s, engine.ContainerSpec{Name: "web-a", Image: webImage}, Process{})
+			network, err := s.NetworkCreate(ctx, engine.NetworkSpec{Name: "shop-production-default"})
+			if err != nil {
+				t.Fatalf("NetworkCreate: got %v, want no error", err)
+			}
+			err = test.request(ctx, s, container, network)
+			expect(t, "request", err, wantNotModelled)
+			if err != nil && !strings.HasPrefix(err.Error(), "model: not modelled: ") {
+				t.Errorf("message: got %q, want one that starts with %q", err.Error(), "model: not modelled: ")
+			}
+		})
+	}
+	t.Run("removal_of_an_image_from_the_classic_image_store", func(t *testing.T) {
+		s := New(t, NewClock(), Options{ClassicImageStore: true})
+		s.AddImage(Image{}, webImage)
+		expect(t, "ImageRemove", s.ImageRemove(ctx, webImage), wantNotModelled)
+	})
+	t.Run("wait_for_a_container_that_restarts", func(t *testing.T) {
+		s := newServer(t)
+		id := run(ctx, t, s, engine.ContainerSpec{Name: "web-a", RestartPolicy: engine.RestartAlways}, Process{Exit: &Exit{After: time.Second, Code: 1}})
+		_, err := s.ContainerWait(ctx, id)
+		expect(t, "ContainerWait", err, wantNotModelled)
+	})
+}
