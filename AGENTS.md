@@ -19,7 +19,7 @@ Read the relevant file before changing that area.
 - `docs/README.md`: what the documents are and how they are changed.
 - `docs/spec/00-overview.md`: concepts, names, lifecycle, exit classes. Then the file for the area.
 - `docs/cases/`: the test cases of each requirement, in the file with the same name as its specification document.
-- `docs/design/`: how the engine works (`design.md`, `locking.md`, `ingress.md`) and the facts about external components (`assumptions.md`).
+- `docs/design/`: how the engine works (`design.md`, `locking.md`, `ingress.md`), the threat model and the security design (`threat-model.md`), and the facts about external components (`assumptions.md`).
 - `CONTRIBUTING.md`: engineering rules, testing rules, commit format.
 - `docs/decisions/`: why things are the way they are.
 - `docs/plans/`: work in progress that spans several pull requests.

@@ -8,7 +8,7 @@ This folder holds what is to be built and how.
 |---|---|---|
 | [spec/](spec/) | The specification: what a user can observe. 684 requirements in 17 documents, an overview, and the list of what is deferred or excluded | Know what a command, a configuration key or a guarantee is |
 | [cases/](cases/) | Test cases, one line each, keyed to the requirements. One file per specification document | Write or check the tests of a requirement |
-| [design/](design/) | How the engine achieves the specified behaviour, and the facts about external components that the documents rely on | Implement or change the engine |
+| [design/](design/) | How the engine achieves the specified behaviour, the threat model and the security design, and the facts about external components that the documents rely on | Implement or change the engine |
 | [known-issues.md](known-issues.md) | Behaviour of external components that affects a guarantee and is checked again before each release | Know what to recheck before a release |
 | [open-decisions.md](open-decisions.md) | Questions that wait for an answer of the maintainer, each with its options and a recommendation | Answer them, or see which reading the code holds meanwhile |
 | [decisions/](decisions/README.md) | Decision records: one page per significant technical decision, with its context and consequences | Know why something is the way it is |
@@ -20,6 +20,7 @@ This folder holds what is to be built and how.
 1. [spec/00-overview.md](spec/00-overview.md): principles, concepts, names, the lifecycle of a deployment, guarantees and limits, exit classes. It contains no requirements and links to the owner of every rule it summarises.
 2. The specification document of the subject at hand. The overview lists the documents with their subjects.
 3. [design/design.md](design/design.md) before work on the engine, then [design/locking.md](design/locking.md) and [design/ingress.md](design/ingress.md).
+4. [design/threat-model.md](design/threat-model.md) before work on anything that crosses a trust boundary: what is protected, against whom, what is not, and where the code enforces each security property.
 
 ## Specification
 
