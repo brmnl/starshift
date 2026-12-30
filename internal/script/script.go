@@ -112,7 +112,7 @@ func (s Script) Input(values []byte) io.Reader {
 
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
-	return append(changeScripts(), LockSession(), AuditAppend(), AuditRead())
+	return append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
 }
 
 // changeScripts returns the scripts that change a file of the state
