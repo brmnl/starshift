@@ -1,8 +1,23 @@
-// Package transport prepares the OpenSSH client of the operator machine,
-// the only way by which starshift reaches a server. It finds the client
-// and checks its version, creates the runtime directory of an invocation,
-// generates the configuration file that every ssh process receives with
-// -F, and builds the argument list and the environment of an ssh process.
+// Package transport reaches servers through the OpenSSH client of the
+// operator machine, the only way by which starshift reaches a server. It
+// finds the client and checks its version, creates the runtime directory
+// of an invocation, generates the configuration file that every ssh
+// process receives with -F, and builds the argument list and the
+// environment of an ssh process.
+//
+// A Dialer opens one shared connection per server: a process of the
+// client that authenticates once and stays as the master of the
+// connection, with its control socket in the runtime directory. A
+// Connection carries sessions, at most eight at the same time. A Session
+// runs one remote command, a constant text, with its values on standard
+// input. The dialer keeps the limits and the deadlines of an invocation,
+// tries again after a transient failure, and reports one result for
+// every server.
+//
+// The client is started in the runtime directory and names its control
+// socket and its log relative to it. The path that the client uses for
+// the socket is therefore short, whatever the path of the runtime
+// directory is.
 //
 // Every program is started with an argument list, never through a shell.
 // Every value that enters the generated file or an argument list is

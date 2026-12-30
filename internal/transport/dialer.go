@@ -1,0 +1,469 @@
+package transport
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"math/big"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/brmnl/starshift/internal/exit"
+)
+
+const (
+	// maxRetries is the number of times the establishment of a connection
+	// is tried again after a transient failure.
+	maxRetries = 3
+	// retryBase is the wait before the first retry, before the random
+	// factor. Each further retry waits twice as long.
+	retryBase = 2 * time.Second
+
+	// The time limits for the authentication on one hop, counted from the
+	// moment the client reports the connection to the hop as established.
+	authenticationTimeout         = 30 * time.Second
+	authenticationTimeoutTerminal = 120 * time.Second
+
+	// controlTimeout limits one control command to the master of a shared
+	// connection, which answers on a socket of the operator machine.
+	controlTimeout = 5 * time.Second
+	// checkInterval is the time between two checks of the master of a
+	// shared connection. Each check renews the time that the master stays
+	// without a session, so the interval lies well below controlPersist.
+	checkInterval = 15 * time.Second
+	// closeGrace is the time the master of a shared connection has to end
+	// after each request to do so.
+	closeGrace = 2 * time.Second
+	// watchInterval is the time between two readings of the log of a
+	// client that is establishing a connection.
+	watchInterval = 50 * time.Millisecond
+	// masterLogLimit is the size beyond which the log of the master of a
+	// shared connection is emptied.
+	masterLogLimit = 256 * 1024
+)
+
+// ErrDialerClosed reports the use of a dialer after Close.
+var ErrDialerClosed = errors.New("transport: the dialer is closed")
+
+// Target names one server to connect to and what the caller decides for
+// its connection.
+type Target struct {
+	// Server is the name of a server of the configuration.
+	Server string
+	// Agent states that the client that opens the connection receives the
+	// variable SSH_AUTH_SOCK, so that it can use the SSH agent of the
+	// operator. Sessions and control commands never receive it.
+	Agent bool
+}
+
+// Retry describes one retry of the establishment of a connection, for the
+// log of the invocation.
+type Retry struct {
+	// Server is the name of the server.
+	Server string
+	// Hop is the hop that failed: the server itself.
+	Hop string
+	// Attempt is the number of the retry, from 1.
+	Attempt int
+	// Code is the diagnostic of the attempt that failed.
+	Code exit.Code
+	// Reason states the failure in a few words.
+	Reason string
+	// Wait is the time before the retry starts.
+	Wait time.Duration
+}
+
+// DialerOptions holds what a dialer is created from.
+type DialerOptions struct {
+	// Client is the OpenSSH client, as FindClient returned it.
+	Client Client
+	// Environment holds the variables that the client receives.
+	Environment Environment
+	// Configuration is the generated configuration of the invocation.
+	Configuration *Configuration
+	// File is the path of the generated file, as Configuration.Write
+	// returned it.
+	File string
+	// RuntimeDir is the runtime directory that holds the generated file.
+	// The dialer keeps its control sockets in it and removes it with
+	// Close.
+	RuntimeDir *RuntimeDir
+	// KnownHostsFiles names the known hosts files against which the
+	// client verifies host keys, as absolute paths. With one or more
+	// files, the client reads no other known hosts file. Without one, the
+	// client reads the files that its configuration names. Host key
+	// checking is in force in both cases.
+	KnownHostsFiles []string
+	// OnRetry is called before each retry of the establishment of a
+	// connection, from the goroutine that connects. It may be nil.
+	OnRetry func(Retry)
+}
+
+// Dialer opens the shared connections of one invocation: one connection
+// per server, established within the limits and the deadlines of the
+// invocation, and retried after a transient failure.
+type Dialer struct {
+	client        Client
+	environment   Environment
+	configuration *Configuration
+	file          string
+	runtime       *RuntimeDir
+	knownHosts    []string
+	onRetry       func(Retry)
+
+	// establishing holds one entry for each connection that is being
+	// established.
+	establishing chan struct{}
+
+	// The waits and the limits that tests shorten.
+	authentication time.Duration
+	controlLimit   time.Duration
+	check          time.Duration
+	grace          time.Duration
+	watch          time.Duration
+	sessions       int
+	sleep          func(ctx context.Context, wait time.Duration) error
+	factor         func() float64
+
+	// closing is closed when Close has been called, and connecting counts
+	// the connections that are being established.
+	closing    chan struct{}
+	connecting sync.WaitGroup
+	closeOnce  sync.Once
+	closeErr   error
+
+	mu       sync.Mutex
+	closed   bool
+	sequence int
+	// servers holds the servers that have a connection or are being
+	// connected to; the value is nil while a connection is established.
+	servers map[string]*Connection
+}
+
+// NewDialer returns a dialer for the servers of the configuration. From
+// here on the dialer owns the runtime directory: Close ends every
+// connection and removes the directory.
+func NewDialer(options DialerOptions) (*Dialer, error) {
+	switch {
+	case !filepath.IsAbs(options.Client.Path):
+		return nil, errors.New("transport: the dialer has no OpenSSH client")
+	case options.Configuration == nil:
+		return nil, errors.New("transport: the dialer has no generated configuration")
+	case options.RuntimeDir == nil:
+		return nil, errors.New("transport: the dialer has no runtime directory")
+	case options.File != filepath.Join(options.RuntimeDir.Path(), configurationName):
+		return nil, errors.New("transport: the generated configuration file does not lie in the runtime directory")
+	}
+	for _, file := range options.KnownHostsFiles {
+		if !usablePath(file) {
+			return nil, errors.New("transport: a known hosts file is not named by an absolute path without control characters and without the characters '${'")
+		}
+	}
+	settings := options.Configuration.settings
+	authentication := authenticationTimeout
+	if settings.Interactive {
+		authentication = authenticationTimeoutTerminal
+	}
+	return &Dialer{
+		client:         options.Client,
+		environment:    options.Environment,
+		configuration:  options.Configuration,
+		file:           options.File,
+		runtime:        options.RuntimeDir,
+		knownHosts:     append([]string(nil), options.KnownHostsFiles...),
+		onRetry:        options.OnRetry,
+		establishing:   make(chan struct{}, settings.connectParallel()),
+		authentication: authentication,
+		controlLimit:   controlTimeout,
+		check:          checkInterval,
+		grace:          closeGrace,
+		watch:          watchInterval,
+		sessions:       MaxSessions,
+		sleep:          sleep,
+		factor:         randomFactor,
+		closing:        make(chan struct{}),
+		servers:        map[string]*Connection{},
+	}, nil
+}
+
+// usablePath reports whether a path can be written as the argument of an
+// option of the client: absolute, valid UTF-8, without control characters
+// and without "${", which the client would replace with the value of an
+// environment variable.
+func usablePath(path string) bool {
+	return filepath.IsAbs(path) && utf8.ValidString(path) &&
+		!strings.ContainsFunc(path, unicode.IsControl) && !strings.Contains(path, "${")
+}
+
+// ConnectResult is the result of ConnectAll for one server.
+type ConnectResult struct {
+	// Server is the name of the server.
+	Server string
+	// Connection is the shared connection to the server. It is nil when
+	// none was opened.
+	Connection *Connection
+	// Err states why no connection was opened. It is the diagnostic of the
+	// last attempt, or the reason why no attempt was made.
+	Err error
+	// Attempts is the number of attempts that were started. With zero
+	// attempts, nothing was started for the server.
+	Attempts int
+}
+
+// ConnectAll connects to the servers at the same time, within the limit
+// for connections that are being established, and returns one result for
+// every target, in the order of the targets. A failure for one server
+// does not stop the others, and the call returns when the work for every
+// server has ended.
+//
+// When ctx ends, no new attempt starts: a server for which none was
+// started has zero attempts and the reason in its error. The connections
+// that were opened stay open; the caller closes them with Close.
+func (d *Dialer) ConnectAll(ctx context.Context, targets []Target) []ConnectResult {
+	results := make([]ConnectResult, len(targets))
+	var group sync.WaitGroup
+	for i, target := range targets {
+		group.Go(func() {
+			connection, attempts, err := d.connect(ctx, target)
+			results[i] = ConnectResult{Server: target.Server, Connection: connection, Err: err, Attempts: attempts}
+		})
+	}
+	group.Wait()
+	return results
+}
+
+// Connect opens the shared connection to one server. It waits for a free
+// place among the connections that are being established, and it tries
+// again after a failure that is transient: at most three times, after a
+// wait that doubles with every retry. Every other failure ends the call
+// at once.
+//
+// The context limits the establishment only. The connection lives until
+// Close. When the invocation is killed, the connection ends by itself
+// within 60 seconds of the end of its last session.
+//
+// An error is a structured error with the diagnostic of the last attempt,
+// or an error that wraps the error of ctx when the caller ended the call.
+// When ctx ends at the limit of the option --timeout, the error has the
+// code timeout.invocation.
+func (d *Dialer) Connect(ctx context.Context, target Target) (*Connection, error) {
+	connection, _, err := d.connect(ctx, target)
+	return connection, err
+}
+
+func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, error) {
+	server, known := d.configuration.servers[target.Server]
+	if !known {
+		return nil, 0, errors.New("transport: the server has no section in the generated configuration")
+	}
+	if err := d.reserve(ctx, server.Name); err != nil {
+		return nil, 0, err
+	}
+	defer d.connecting.Done()
+
+	// The work ends when the dialer is closed.
+	ctx, cancel := context.WithCancelCause(ctx)
+	var watcher sync.WaitGroup
+	defer watcher.Wait()
+	defer cancel(nil)
+	watcher.Go(func() {
+		select {
+		case <-d.closing:
+			cancel(ErrDialerClosed)
+		case <-ctx.Done():
+		}
+	})
+	connection, attempts, err := d.attempts(ctx, target, server)
+	if !d.settle(server.Name, connection) && connection != nil {
+		// The dialer was closed at the moment the connection was opened.
+		return nil, attempts, errors.Join(ErrDialerClosed, connection.Close(ctx))
+	}
+	return connection, attempts, err
+}
+
+// attempts makes the attempts for one server: the first and the retries.
+func (d *Dialer) attempts(ctx context.Context, target Target, server Server) (*Connection, int, error) {
+	for attempt := 1; ; attempt++ {
+		select {
+		case d.establishing <- struct{}{}:
+		case <-ctx.Done():
+			return nil, attempt - 1, d.ended(ctx, server.Name)
+		}
+		connection, failed := d.establish(ctx, target, server)
+		<-d.establishing
+		if failed == nil {
+			return connection, attempt, nil
+		}
+		if ctx.Err() != nil {
+			return nil, attempt, d.ended(ctx, server.Name)
+		}
+		if !failed.transient || attempt > maxRetries {
+			return nil, attempt, failed.structured(server.Name, attempt)
+		}
+		wait := retryWait(attempt, d.factor())
+		if d.onRetry != nil {
+			d.onRetry(Retry{Server: server.Name, Hop: server.Name, Attempt: attempt, Code: failed.code, Reason: failed.reason, Wait: wait})
+		}
+		if err := d.sleep(ctx, wait); err != nil {
+			return nil, attempt, d.ended(ctx, server.Name)
+		}
+	}
+}
+
+// reserve notes that a connection to the server is being established. A
+// server has one shared connection; a connection that was lost is closed
+// first, so that it can be restored. After a call without an error, the
+// caller reports the end of the establishment to d.connecting.
+func (d *Dialer) reserve(ctx context.Context, server string) error {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return ErrDialerClosed
+	}
+	existing, present := d.servers[server]
+	if !present {
+		d.servers[server] = nil
+		d.connecting.Add(1)
+		d.mu.Unlock()
+		return nil
+	}
+	d.mu.Unlock()
+	if existing == nil || !existing.isLost() {
+		return fmt.Errorf("transport: the server %s already has its shared connection", server)
+	}
+	if err := existing.Close(ctx); err != nil {
+		return err
+	}
+	return d.reserve(ctx, server)
+}
+
+// settle records the outcome of the establishment for a server. It
+// reports false when the dialer was closed meanwhile, so that it keeps no
+// connection.
+func (d *Dialer) settle(server string, connection *Connection) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if connection == nil || d.closed {
+		delete(d.servers, server)
+		return !d.closed
+	}
+	d.servers[server] = connection
+	return true
+}
+
+// forget removes a closed connection from the servers of the dialer.
+func (d *Dialer) forget(connection *Connection) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.servers[connection.server] == connection {
+		delete(d.servers, connection.server)
+	}
+}
+
+// next returns a name for the files of one client process in the runtime
+// directory. The name is a number of the invocation and is not derived
+// from a server.
+func (d *Dialer) next() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.sequence++
+	return "c" + strconv.Itoa(d.sequence)
+}
+
+// ended returns the error for work that the context of the caller or the
+// closing of the dialer ended. At the limit of the option --timeout it is
+// the error timeout.invocation; otherwise it wraps ErrDialerClosed or the
+// error of the context.
+func (d *Dialer) ended(ctx context.Context, server string) error {
+	if errors.Is(context.Cause(ctx), ErrDialerClosed) {
+		return fmt.Errorf("connecting to the server %s: %w", server, ErrDialerClosed)
+	}
+	limit := d.configuration.settings.Timeout
+	if limit > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return &exit.StructuredError{
+			Class:    exit.Failed,
+			Code:     exit.TimeoutInvocation,
+			Message:  fmt.Sprintf("the time limit of the invocation was reached: --timeout %s", spell(limit)),
+			Scope:    exit.Scope{Server: server},
+			Cause:    fmt.Sprintf("the limit of %s that --timeout sets for the work of the invocation ended it while the connection to the server %s was being established", spell(limit), server),
+			Observed: notStarted,
+			Next:     []exit.Action{{Action: "run the command again with a longer --timeout, or without the option"}},
+		}
+	}
+	return fmt.Errorf("connecting to the server %s: %w", server, ctx.Err())
+}
+
+// Close ends every connection of the dialer in an orderly way and removes
+// the runtime directory. A connection that is being established is given
+// up first, and its call returns ErrDialerClosed. Close does this also
+// when ctx has ended, so that a signal leaves no process and no file
+// behind; the values of ctx are kept. A second call waits for the first
+// and returns its result.
+func (d *Dialer) Close(ctx context.Context) error {
+	d.closeOnce.Do(func() { d.closeErr = d.close(ctx) })
+	return d.closeErr
+}
+
+func (d *Dialer) close(ctx context.Context) error {
+	d.mu.Lock()
+	d.closed = true
+	close(d.closing)
+	d.mu.Unlock()
+	d.connecting.Wait()
+
+	d.mu.Lock()
+	connections := make([]*Connection, 0, len(d.servers))
+	for _, connection := range d.servers {
+		if connection != nil {
+			connections = append(connections, connection)
+		}
+	}
+	d.mu.Unlock()
+
+	problems := make([]error, len(connections))
+	var group sync.WaitGroup
+	for i, connection := range connections {
+		group.Go(func() {
+			problems[i] = connection.Close(ctx)
+		})
+	}
+	group.Wait()
+	return errors.Join(append(problems, d.runtime.Remove())...)
+}
+
+// retryWait returns the wait before the retry with the given number: two
+// seconds, doubled for every earlier retry, multiplied by the factor.
+func retryWait(retry int, factor float64) time.Duration {
+	base := retryBase << (retry - 1)
+	return time.Duration(float64(base) * factor)
+}
+
+// randomFactor returns a factor between 0.5 and 1.5 from the random
+// source of the system.
+func randomFactor() float64 {
+	const steps = 1000
+	n, err := rand.Int(rand.Reader, big.NewInt(steps+1))
+	if err != nil {
+		// Without a random number the wait has its base length.
+		return 1
+	}
+	return 0.5 + float64(n.Int64())/steps
+}
+
+// sleep waits for the duration, or until ctx ends, which is an error.
+func sleep(ctx context.Context, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}

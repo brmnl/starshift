@@ -6,10 +6,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,28 +49,88 @@ type behaviour struct {
 	Output string `json:"output"`
 	// Hang makes the stand-in stay until it is killed.
 	Hang bool `json:"hang"`
+
+	// Attempts scripts the starts that open a connection to one
+	// destination, in their order. The last entry holds for every later
+	// start. Without an entry, a start opens a connection.
+	Attempts []attempt `json:"attempts"`
+	// Unreachable names the destinations that refuse every connection.
+	Unreachable []string `json:"unreachable"`
+	// Hold is the time in milliseconds that a start which opens a
+	// connection takes.
+	Hold int `json:"hold"`
+	// IgnoreExit makes a master answer the request to exit and stay.
+	IgnoreExit bool `json:"ignore_exit"`
+	// SessionStatus is the exit status of a session.
+	SessionStatus int `json:"session_status"`
+	// SessionLog is what the client of a session writes to its log.
+	SessionLog string `json:"session_log"`
+	// SessionHang makes a session stay until it is killed.
+	SessionHang bool `json:"session_hang"`
+}
+
+// attempt is what one start that opens a connection does.
+type attempt struct {
+	// Log is what the client writes to its log.
+	Log string `json:"log"`
+	// Status is the exit status. With zero a connection is opened: a
+	// master runs in the background.
+	Status int `json:"status"`
+	// Hang makes the client stay until it is killed.
+	Hang bool `json:"hang"`
 }
 
 // record is how a stand-in was started.
 type record struct {
 	Args []string `json:"args"`
 	Env  []string `json:"env"`
+	Dir  string   `json:"dir"`
 }
 
+const (
+	// startsFile holds one record for every start of a stand-in.
+	startsFile = "starts.jsonl"
+	// activeFolder holds one file for each start that is opening a
+	// connection, and activeFile the number of them at each start.
+	activeFolder = "active"
+	activeFile   = "active.log"
+	// masterArgument starts the stand-in as the master that a client
+	// leaves in the background.
+	masterArgument = "--stand-in-master"
+	// masterLife limits the life of a master of the stand-in, so that a
+	// test that fails leaves no process behind for long.
+	masterLife = 2 * time.Minute
+
+	// refusedLog is what the client writes when a server refuses the
+	// connection.
+	refusedLog = "ssh: connect to host 203.0.113.10 port 22: Connection refused\r\n"
+)
+
 // standIn records its arguments and its environment in its own directory
-// and then behaves as the file beside it says.
+// and then behaves as the file beside it says. It never opens a
+// connection: a master of the stand-in is a process that waits, and its
+// control socket is a file that holds the process identifier.
 func standIn() {
+	if len(os.Args) > 1 && os.Args[1] == masterArgument {
+		time.Sleep(masterLife)
+		syscall.Exit(0)
+	}
 	directory, err := os.OpenRoot(filepath.Dir(os.Args[0]))
 	if err != nil {
 		panic(err)
 	}
-	started, err := json.Marshal(record{Args: os.Args[1:], Env: os.Environ()})
+	dir, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	started, err := json.Marshal(record{Args: os.Args[1:], Env: os.Environ(), Dir: dir})
 	if err != nil {
 		panic(err)
 	}
 	if err := directory.WriteFile(recordFile, started, 0o600); err != nil {
 		panic(err)
 	}
+	appendTo(directory, startsFile, append(started, '\n'))
 	data, err := directory.ReadFile(behaviourFile)
 	if err != nil {
 		panic(err)
@@ -75,16 +139,236 @@ func standIn() {
 	if err := json.Unmarshal(data, &b); err != nil {
 		panic(err)
 	}
-	if _, err := fmt.Fprint(os.Stderr, b.Output); err != nil {
-		panic(err)
-	}
-	if b.Hang {
-		time.Sleep(time.Minute)
+	arguments := os.Args[1:]
+	socket := argumentAfter(arguments, "-S")
+	status := 0
+	switch {
+	case slices.Contains(arguments, "-O"):
+		status = standInControl(b, argumentAfter(arguments, "-O"), socket)
+	case slices.Contains(arguments, "-N"):
+		status = standInMaster(directory, b, arguments, socket)
+	case socket != "":
+		status = standInSession(b, arguments, socket)
+	default:
+		if _, err := fmt.Fprint(os.Stderr, b.Output); err != nil {
+			panic(err)
+		}
+		if b.Hang {
+			time.Sleep(time.Minute)
+		}
 	}
 	// The stand-in is a process of its own. It ends here, without the
 	// pause of one second that the race detector adds to the orderly end
 	// of a process.
-	syscall.Exit(0)
+	syscall.Exit(status)
+}
+
+// standInMaster acts as a client that opens a shared connection.
+func standInMaster(directory *os.Root, b behaviour, arguments []string, socket string) int {
+	destination := arguments[len(arguments)-1]
+	// The number of the starts for this destination so far.
+	counter := "attempts-" + strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, destination)
+	index := 0
+	if info, err := directory.Stat(counter); err == nil {
+		index = int(info.Size())
+	}
+	appendTo(directory, counter, []byte{'.'})
+
+	// The number of starts that are opening a connection at this moment.
+	if err := directory.MkdirAll(activeFolder, 0o700); err != nil {
+		panic(err)
+	}
+	own := filepath.Join(activeFolder, strconv.Itoa(os.Getpid()))
+	if err := directory.WriteFile(own, nil, 0o600); err != nil {
+		panic(err)
+	}
+	folder, err := directory.Open(activeFolder)
+	if err != nil {
+		panic(err)
+	}
+	names, err := folder.Readdirnames(-1)
+	if err != nil {
+		panic(err)
+	}
+	appendTo(directory, activeFile, []byte(strconv.Itoa(len(names))+"\n"))
+
+	step := attempt{}
+	if len(b.Attempts) > 0 {
+		step = b.Attempts[min(index, len(b.Attempts)-1)]
+	}
+	if slices.Contains(b.Unreachable, destination) {
+		step = attempt{Log: refusedLog, Status: 255}
+	}
+	if log := argumentAfter(arguments, "-E"); log != "" && step.Log != "" {
+		appendToFile(log, step.Log)
+	}
+	time.Sleep(time.Duration(b.Hold) * time.Millisecond)
+	if step.Hang {
+		time.Sleep(time.Minute)
+	}
+	if err := directory.Remove(own); err != nil {
+		panic(err)
+	}
+	if step.Status != 0 {
+		return step.Status
+	}
+	master := exec.Command(os.Args[0], masterArgument) //nolint:gosec,noctx // The stand-in starts itself as a master that outlives it, as the client does.
+	master.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := master.Start(); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(socket, []byte(strconv.Itoa(master.Process.Pid)), 0o600); err != nil { //nolint:gosec // The name is an argument that the transport built, relative to the runtime directory of the test.
+		// Without its socket the master is of no use, as for the client.
+		if killErr := master.Process.Kill(); killErr != nil {
+			panic(killErr)
+		}
+		return 255
+	}
+	return 0
+}
+
+// standInControl acts as a control command to a master.
+func standInControl(b behaviour, operation, socket string) int {
+	pid, running := standInMasterOf(socket)
+	if !running {
+		if _, err := fmt.Fprintf(os.Stderr, "Control socket connect(%s): No such file or directory\r\n", socket); err != nil {
+			panic(err)
+		}
+		return 255
+	}
+	switch operation {
+	case "check":
+		if _, err := fmt.Fprintf(os.Stderr, "Master running (pid=%d)\r\n", pid); err != nil {
+			panic(err)
+		}
+	case "exit":
+		if !b.IgnoreExit {
+			if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+				panic(err)
+			}
+			if err := os.Remove(socket); err != nil { //nolint:gosec // The name is an argument that the transport built, relative to the runtime directory of the test.
+				panic(err)
+			}
+		}
+		if _, err := fmt.Fprint(os.Stderr, "Exit request sent.\r\n"); err != nil {
+			panic(err)
+		}
+	}
+	return 0
+}
+
+// standInSession acts as a client that runs a remote command through a
+// master: it passes its standard input to its standard output.
+func standInSession(b behaviour, arguments []string, socket string) int {
+	log := argumentAfter(arguments, "-E")
+	if _, running := standInMasterOf(socket); !running {
+		appendToFile(log, "Host key verification failed.\r\n")
+		return 255
+	}
+	if b.SessionLog != "" {
+		appendToFile(log, b.SessionLog)
+	}
+	if b.SessionHang {
+		time.Sleep(time.Minute)
+	}
+	if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+		panic(err)
+	}
+	return b.SessionStatus
+}
+
+// standInMasterOf returns the process of the master whose control socket
+// has the given name, and false when no such master runs.
+func standInMasterOf(socket string) (int, bool) {
+	data, err := os.ReadFile(socket) //nolint:gosec // The name is an argument that the transport built, relative to the runtime directory of the test.
+	if err != nil {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(string(data))
+	if err != nil || syscall.Kill(pid, 0) != nil {
+		return 0, false
+	}
+	return pid, true
+}
+
+// argumentAfter returns the argument that follows the given option, or
+// the empty string.
+func argumentAfter(arguments []string, option string) string {
+	if i := slices.Index(arguments, option); i >= 0 && i+1 < len(arguments) {
+		return arguments[i+1]
+	}
+	return ""
+}
+
+// appendTo adds data to a file in the directory of the stand-in.
+func appendTo(directory *os.Root, name string, data []byte) {
+	file, err := directory.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	if _, err := file.Write(data); err != nil {
+		panic(err)
+	}
+	if err := file.Close(); err != nil {
+		panic(err)
+	}
+}
+
+// appendToFile adds text to a log of a client, which the transport names
+// relative to the runtime directory of the test.
+func appendToFile(name, text string) {
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // The name is an argument that the transport built.
+	if err != nil {
+		panic(err)
+	}
+	if _, err := file.WriteString(text); err != nil {
+		panic(err)
+	}
+	if err := file.Close(); err != nil {
+		panic(err)
+	}
+}
+
+// starts returns how the stand-in in the directory was started, in the
+// order of its starts.
+func starts(t *testing.T, directory string) []record {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS(directory), startsFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("reading the records of the stand-in: %v", err)
+	}
+	var records []record
+	for line := range strings.Lines(string(data)) {
+		var r record
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("decoding a record of the stand-in: %v", err)
+		}
+		records = append(records, r)
+	}
+	return records
+}
+
+// processGone reports whether no process has the identifier any more. A
+// process that has ended may take a moment to leave the process table.
+func processGone(pid int) bool {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // installStandIn places a stand-in for the OpenSSH client in a new

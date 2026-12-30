@@ -260,10 +260,25 @@ func notYetReachable() map[exit.Code]string {
 		exit.ConfigInvalid: "#16",
 		// internal/transport reports these codes. The first command that
 		// contacts a server reaches them.
-		exit.RuntimeDirectory:     "#23",
-		exit.SSHClientMissing:     "#23",
-		exit.SSHClientUnsupported: "#23",
-		exit.SSHSharedAddress:     "#23",
+		exit.RuntimeDirectory:     "#25",
+		exit.SSHAuthentication:    "#25",
+		exit.SSHClientMissing:     "#25",
+		exit.SSHClientUnsupported: "#25",
+		exit.SSHClosedEarly:       "#25",
+		exit.SSHConnectionLost:    "#25",
+		exit.SSHControlSocket:     "#25",
+		exit.SSHHostKeyChanged:    "#25",
+		exit.SSHHostKeyRevoked:    "#25",
+		exit.SSHHostKeyUnknown:    "#25",
+		exit.SSHNameTemporary:     "#25",
+		exit.SSHNameUnresolved:    "#25",
+		exit.SSHRefused:           "#25",
+		exit.SSHSessionLimit:      "#25",
+		exit.SSHSharedAddress:     "#25",
+		exit.SSHTimeout:           "#25",
+		exit.SSHUnclassified:      "#25",
+		exit.SSHUnreachable:       "#25",
+		exit.TimeoutInvocation:    "#25",
 		// internal/state reports the code for a state directory of a
 		// later format. The first command that reads the state directory
 		// reaches it.

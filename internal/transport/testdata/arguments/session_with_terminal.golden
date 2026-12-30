@@ -1,0 +1,35 @@
+-F
+<runtime directory>/ssh_config
+-o
+StrictHostKeyChecking=yes
+-o
+UpdateHostKeys=no
+-o
+CheckHostIP=no
+-o
+PreferredAuthentications=publickey
+-o
+PubkeyAuthentication=yes
+-o
+ClearAllForwardings=yes
+-o
+PermitLocalCommand=no
+-o
+LogLevel=INFO
+-E
+c1.s1.log
+-S
+c1
+-o
+UserKnownHostsFile=none
+-o
+GlobalKnownHostsFile=none
+-o
+KnownHostsCommand=none
+-o
+NoHostAuthenticationForLocalhost=no
+-o
+ConnectTimeout=1
+--
+203.0.113.10
+bash -c 'read -r line; echo "$line"'

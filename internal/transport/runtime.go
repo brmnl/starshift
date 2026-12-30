@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -168,6 +169,67 @@ func (d *RuntimeDir) WriteFile(name string, content []byte) (string, error) {
 		return "", runtimeFailure(d.path, err)
 	}
 	return filepath.Join(d.path, name), nil
+}
+
+// createFile creates an empty file with the mode 0600 in the runtime
+// directory and returns it, open for appending. A name that exists is an
+// error. The caller closes the file.
+func (d *RuntimeDir) createFile(name string) (*os.File, error) {
+	file, err := d.root.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, privateFileMode)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Chmod(privateFileMode); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
+}
+
+// readFile returns the first bytes of a file of the runtime directory, at
+// most limit of them. A file that does not exist has no content.
+func (d *RuntimeDir) readFile(name string, limit int64) ([]byte, error) {
+	file, err := d.root.Open(name)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	content, err := io.ReadAll(io.LimitReader(file, limit))
+	return content, errors.Join(err, file.Close())
+}
+
+// removeFile deletes a file of the runtime directory. A file that does
+// not exist is no error.
+func (d *RuntimeDir) removeFile(name string) error {
+	if err := d.root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// has reports whether the runtime directory holds something under name.
+func (d *RuntimeDir) has(name string) bool {
+	_, err := d.root.Lstat(name)
+	return err == nil
+}
+
+// trimFile empties a file of the runtime directory that has grown beyond
+// limit bytes. A process that appends to the file continues at its new
+// end.
+func (d *RuntimeDir) trimFile(name string, limit int64) error {
+	info, err := d.root.Lstat(name)
+	if err != nil || info.Size() <= limit {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	file, err := d.root.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	return file.Close()
 }
 
 // Remove deletes the runtime directory with everything in it and gives

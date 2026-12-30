@@ -235,3 +235,114 @@ func FuzzParseProfile(f *testing.F) {
 		}
 	})
 }
+
+// FuzzDiagnose gives arbitrary text as the log of a client that failed.
+// The classification ends without a failure, gives a declared code, and
+// marks as transient only the four failures that are retried. A text
+// without a message of the client is never classified.
+//
+// Spec: HST-040
+func FuzzDiagnose(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		refusedLog,
+		deniedLog,
+		establishedLog + "Connection closed by 203.0.113.10 port 22\r\n",
+		"ssh: Could not resolve hostname web1.example.com: Temporary failure in name resolution\r\n",
+		"ssh: Could not resolve hostname web1.example.com: Name or service not known\r\n",
+		"ssh: connect to host 2001:db8::20 port 22: Network is unreachable\r\n",
+		"Connection timed out during banner exchange\r\nConnection to 203.0.113.10 port 22 timed out\r\n",
+		"No ED25519 host key is known for [203.0.113.10]:2222 and you have requested strict checking.\r\nHost key verification failed.\r\n",
+		"Host key for 203.0.113.10 has changed and you have requested strict checking.\r\n",
+		"ED25519 host key for 203.0.113.10 was revoked and you have requested strict checking.\r\n",
+		"ControlSocket c1 already exists, disabling multiplexing\r\n",
+		"debug1: Connecting to db1 [not an address] port 22.\r\ndebug1: connect to address  port 22: x\r\n",
+		"debug1: \r\ndebug2:\r\ndebug9: x\r\n\r\r\n",
+		"debug1: Connection refused\r\n",
+		"\x00\xff\x1b[31m",
+	} {
+		f.Add(seed)
+	}
+	retried := []exit.Code{exit.SSHNameTemporary, exit.SSHRefused, exit.SSHTimeout, exit.SSHClosedEarly}
+	f.Fuzz(func(t *testing.T, log string) {
+		text := parseClientText([]byte(log))
+		got := diagnose(text, Settings{Profile: ProfileIsolated})
+		if _, declared := exit.LookupCode(got.code); !declared {
+			t.Fatalf("diagnose(%q): got the code %q, want a declared code", log, got.code)
+		}
+		if got.transient != slices.Contains(retried, got.code) {
+			t.Fatalf("diagnose(%q): got the code %s and transient %t, want only the four retried failures as transient", log, got.code, got.transient)
+		}
+		if len(text.messages) == 0 && got.code != exit.SSHUnclassified {
+			t.Fatalf("diagnose(%q): got the code %s for a text without a message, want %s", log, got.code, exit.SSHUnclassified)
+		}
+		if got.reason == "" || got.cause == "" {
+			t.Fatalf("diagnose(%q): got the reason %q and the cause %q, want both", log, got.reason, got.cause)
+		}
+		e := got.structured("web1", 4)
+		if e.Code != got.code || e.Class != exit.Refused || e.Message == "" || len(e.Next) == 0 {
+			t.Fatalf("diagnose(%q): got the error %+v, want the code %s with a message and a next action", log, e, got.code)
+		}
+		if shown := text.shown(); strings.ContainsFunc(shown, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+			t.Fatalf("shown text of %q: got %q, want no control character", log, shown)
+		}
+		if address, ok := text.address(); ok && !address.IsValid() {
+			t.Fatalf("address of %q: got an address that is not valid", log)
+		}
+	})
+}
+
+// FuzzParseMasterPID gives arbitrary text as the answer of a master to a
+// check. A process identifier that is read stands in the text and is
+// that of a process other than the first.
+func FuzzParseMasterPID(f *testing.F) {
+	for _, seed := range []string{
+		"Master running (pid=1368931)\r\n",
+		"Master running (pid=1)\r\n",
+		"Master running (pid=-5)\r\n",
+		"Master running (pid=99999999999999999999)\r\n",
+		"Master running (pid=",
+		"Control socket connect(c1): No such file or directory\r\n",
+		"",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, output string) {
+		pid, ok := parseMasterPID(output)
+		if !ok {
+			if pid != 0 {
+				t.Fatalf("parseMasterPID(%q): got %d without success, want 0", output, pid)
+			}
+			return
+		}
+		if pid < 2 || !strings.Contains(output, masterRunning) || !strings.Contains(output, strconv.Itoa(pid)+")") {
+			t.Fatalf("parseMasterPID(%q): got %d, want a process identifier above 1 that the text holds", output, pid)
+		}
+	})
+}
+
+// FuzzNewCommand gives arbitrary text as a remote command. An accepted
+// text is kept unchanged and holds only printable ASCII characters, so
+// that it is one argument of the client and one line for the server.
+//
+// Spec: HST-036
+func FuzzNewCommand(f *testing.F) {
+	for _, seed := range []string{"bash -s", exampleCommand, "", " ", "a\nb", "a\x00b", "-V", "café", strings.Repeat("a", 4097)} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		command, err := NewCommand(constantText(text))
+		if err != nil {
+			if command.String() != "" {
+				t.Fatalf("NewCommand(%q): got %q with an error, want no command", text, command)
+			}
+			return
+		}
+		if command.String() != text || text == "" || len(text) > 4096 {
+			t.Fatalf("NewCommand(%q): got %q, want the text unchanged and 1 to 4096 characters", text, command)
+		}
+		if strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' }) {
+			t.Fatalf("NewCommand(%q): got it accepted, want only printable ASCII characters", text)
+		}
+	})
+}
