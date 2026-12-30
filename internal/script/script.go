@@ -69,6 +69,13 @@ func Shell() []string {
 	return []string{"bash", "--noprofile", "--norc", "-s"}
 }
 
+// RemoteCommand is the remote command that starts the shell of a fixed
+// script on a server: the words of Shell, joined by single spaces as the
+// OpenSSH client joins the words of a remote command. It is a constant,
+// because the transport accepts no other text; a test compares it with
+// Shell.
+const RemoteCommand = "bash --noprofile --norc -s"
+
 // Script is a fixed script: a stable name and a constant text.
 type Script struct {
 	name string

@@ -15,15 +15,15 @@ import (
 	"github.com/brmnl/starshift/internal/transport"
 )
 
-// The remote command is a constant of this package, and the shell of the
-// fixed scripts is a function of package script. The two cannot drift
+// The remote command is a constant of package script, and the shell of
+// the fixed scripts is a function of that package. The two cannot drift
 // apart without this test failing.
 //
 // Spec: HST-036, SEC-015
 func TestShell(t *testing.T) {
 	words := script.Shell()
-	if got := strings.Join(words, " "); got != shell {
-		t.Errorf("remote command: got %q from script.Shell, want the constant %q", got, shell)
+	if got := strings.Join(words, " "); got != script.RemoteCommand {
+		t.Errorf("remote command: got %q from script.Shell, want the constant %q", got, script.RemoteCommand)
 	}
 	// The login shell of the account splits the text into words again. It
 	// gives back the words of script.Shell only when no word holds a
@@ -38,12 +38,12 @@ func TestShell(t *testing.T) {
 			}
 		}
 	}
-	command, err := transport.NewCommand(shell)
+	command, err := transport.NewCommand(script.RemoteCommand)
 	if err != nil {
 		t.Fatalf("NewCommand: got %v, want the constant accepted", err)
 	}
-	if got := command.String(); got != shell {
-		t.Errorf("text of the command: got %q, want %q", got, shell)
+	if got := command.String(); got != script.RemoteCommand {
+		t.Errorf("text of the command: got %q, want %q", got, script.RemoteCommand)
 	}
 }
 

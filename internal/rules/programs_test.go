@@ -668,18 +668,9 @@ func shellPlaces() []place {
 
 // shellPhrases returns the texts outside the three places that the check
 // reports and that stay, each with its reason: a text that names a shell
-// and starts none, or a finding that waits for its fix.
+// and starts none, or a finding that waits for its fix. There is none.
 func shellPhrases() []phrase {
-	return []phrase{
-		{
-			pkg:   "internal/remote",
-			start: "bash --noprofile --norc -s",
-			reason: "to be fixed: the remote command that starts the shell of the fixed scripts on a server is a constant of internal/remote, " +
-				"because the transport takes a constant only. It repeats the words of script.Shell, and a test of internal/remote compares the two. " +
-				"Rule 2 keeps each use of a shell in one package: either internal/script declares this constant and internal/remote takes it from there, " +
-				"or the rule names internal/remote as a part of the place of the fixed scripts",
-		},
-	}
+	return nil
 }
 
 func shellRule() rule {
