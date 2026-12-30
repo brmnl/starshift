@@ -708,8 +708,8 @@ func TestResolve_OnlyTheEffectiveConfigurationIsSubstituted(t *testing.T) {
 	}
 	want := `{version: 1, project: myapp, image: registry.example/web-staging, servers: {web-1: {host: "192.0.2.10"}}, ` +
 		`services: {web: {environment: {TOKEN_URL: https://staging.example, REGION: eu}, command: [bin/server]}}}`
-	if got := dump(effective.Document); got != want {
-		t.Errorf("effective configuration:\n got %s\nwant %s", got, want)
+	if got := dump(written(effective.Document)); got != want {
+		t.Errorf("effective configuration without its defaults:\n got %s\nwant %s", got, want)
 	}
 	slices.Sort(read)
 	if want := []string{"BASE_HOST", "REGION", "STAGING_IMAGE", "STAGING_URL"}; !slices.Equal(read, want) {

@@ -1,0 +1,77 @@
+# Application services of each shape: with routes, with a command check,
+# with storage and a build of its own, and with published ports.
+version: 1
+project: shop
+image: registry.example.com/shop/web
+servers:
+  web1:
+    host: 203.0.113.10
+    groups: [web]
+  web2: 203.0.113.11
+secrets:
+  tsig:
+    environment: SHOP_TSIG
+  tsig_backup:
+    command: secret-store get shop/tsig
+services:
+  # A service with routes. The second and the third route share a host
+  # name, and only the second sets the settings of that host name.
+  web:
+    servers: [web]
+    port: 8080
+    routes:
+      - hosts: [shop.example.com]
+      - hosts: [static.example.com]
+        tls: "off"
+        access_log:
+          enabled: false
+        timeouts:
+          connect: 1s
+      - hosts: [static.example.com]
+        paths: [/assets]
+  # A service without a route and with a command check.
+  worker:
+    servers: [web2]
+    command: [bin/worker]
+    health:
+      command: [bin/healthy]
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+  # A service without a route and without a command check, with a build of
+  # its own, an asset folder and storage that it writes.
+  cron:
+    servers: [web1]
+    build:
+      context: cron
+    assets:
+      path: /app/public
+    volumes:
+      - spool:/var/spool/cron
+      - type: volume
+        source: shared-data
+        target: /data
+        shared: true
+  # A service of an external image with published ports, secret files, a
+  # provisioned file and temporary file systems.
+  dns:
+    servers: [web2]
+    image: example/dns:1.4
+    publish:
+      - published: 53
+        protocol: udp
+        exposure: public
+      - published: 8053
+        target: 53
+        exposure: loopback
+    secrets:
+      - source: tsig
+        mode: "0440"
+      - tsig_backup
+    files:
+      - content: hello
+        target: /etc/dns/motd
+    tmpfs:
+      - /tmp
+      - path: /run/dns

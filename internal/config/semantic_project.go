@@ -34,9 +34,10 @@ func (s *semantics) secretSources() {
 		default:
 			s.fault(codeKeyConflict, definition, "the secret names more than one source: "+list(sources)+"; required is exactly one")
 		}
-		format := definition.wordAt("format")
-		if format == "" && !definition.unusable("format") {
-			format = "text"
+		// A format that is not valid is no format, and no rule goes by it.
+		format := ""
+		if !definition.unusable("format") {
+			format = s.word(definition, "format")
 		}
 		hasCommand, hasVariable := definition.has(keyCommand), definition.has(keyEnvironment)
 		if c, found := definition.child("format"); found && format == formatBinary && hasVariable {
@@ -341,14 +342,11 @@ func (s *semantics) projectRegistry() string {
 	return registryOf(s.top.wordAt(keyImage))
 }
 
-// projectRepository returns the repository of the project image: image,
-// or the project name, below registry.server where image has no registry
+// projectRepository returns the repository of the project image: the
+// effective value of image, below registry.server where it has no registry
 // address.
 func (s *semantics) projectRepository() string {
-	repository := s.top.wordAt(keyImage)
-	if repository == "" {
-		repository = s.project
-	}
+	repository := s.defaults.scalar(keyImage)
 	registry, _ := s.top.child("registry")
 	if server := registry.wordAt("server"); server != "" && registryOf(repository) == "" {
 		repository = server + "/" + repository
@@ -555,7 +553,7 @@ func (s *semantics) repositoryOf(definition value) string {
 		}
 		return repository
 	}
-	return s.projectRepository() + "-" + definition.name()
+	return versionedRepository(s.projectRepository(), definition.name())
 }
 
 // unique reports each item of a list of scalars that the list holds

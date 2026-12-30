@@ -135,7 +135,7 @@ func (s *semantics) sharedStorage() {
 	}
 	tasks, _ := s.top.child(keyTasks)
 	for _, task := range tasks.children() {
-		for _, m := range mountsOf(task) {
+		for _, m := range mountsOf(s.defaults, task) {
 			if m.source != "" {
 				uses = append(uses, storageUse{m: m})
 			}
@@ -291,7 +291,7 @@ func (s *semantics) hostSettings(uses []hostUse) {
 	}
 	var plain, certificates, host value
 	for _, use := range uses {
-		if redirect, found := use.read.v.child("redirect_to_https"); found && !use.read.v.truth("redirect_to_https", true) {
+		if redirect, found := use.read.v.child("redirect_to_https"); found && use.read.v.wordAt("redirect_to_https") == wordFalse {
 			plain, host = redirect, use.host
 		}
 		if required, found := use.read.v.child("client_certificates"); found {
@@ -311,9 +311,9 @@ func hostSetting(key string, setting value) string {
 	switch {
 	case key == "tls" && isScalar && text == wordFalse:
 		return "s" + tlsOff
-	case key == "tls" && setting.isMap() && len(setting.node.Entries) == 1 && setting.has("mode"):
+	case key == "tls" && setting.isMap() && setting.written() == 1 && setting.has("mode"):
 		return "s" + setting.wordAt("mode")
-	case key == "access_log" && setting.isMap() && len(setting.node.Entries) == 1 && setting.has("enabled"):
+	case key == "access_log" && setting.isMap() && setting.written() == 1 && setting.has("enabled"):
 		return "s" + setting.wordAt("enabled")
 	}
 	return dumpNode(setting.node)
@@ -401,7 +401,7 @@ func (s *semantics) hooks() {
 			}
 			names[text] = true
 		}
-		inContainer := v.wordAt("in") == inRelease
+		inContainer := s.word(v, "in") == inRelease
 		base, hasBase := v.child(keyService)
 		passed, hasPassed := v.child("pass_environment")
 		switch {
@@ -536,35 +536,24 @@ func splitWords(text string) ([]string, bool) {
 	return words, quote == 0
 }
 
-// The default ports of the shared ingress.
-const (
-	defaultHTTPPort    = "80"
-	defaultHTTPSPort   = "443"
-	defaultMetricsPort = "9180"
-)
-
 // ingress checks the settings of the shared ingress (ING-010, TLS-004,
-// TLS-031).
+// TLS-031). A configuration without the key ingress expresses no settings,
+// and nothing is checked for it.
 func (s *semantics) ingress() {
 	ingress, found := s.top.child("ingress")
 	if !found || !ingress.isMap() {
 		return
 	}
-	if publish, has := ingress.child("publish"); has && !ingress.truth("publish", true) {
+	// Only a key that the file sets is refused with publish: false.
+	if publish, has := ingress.child("publish"); has && ingress.wordAt("publish") == wordFalse {
 		for _, key := range []string{"bind", "http_port", "https_port", "http3"} {
 			setting, set := ingress.child(key)
-			if set && (key != "http3" || ingress.truth("http3", false)) {
+			if set && (key != "http3" || ingress.wordAt("http3") == wordTrue) {
 				s.faultKey(codeKeyConflict, setting, "the key has no effect with publish: false on line "+strconv.Itoa(publish.node.Pos.Line)+", which publishes no port of the ingress")
 			}
 		}
 	}
-	port := func(holder value, key, otherwise string) string {
-		if text := holder.wordAt(key); text != "" {
-			return text
-		}
-		return otherwise
-	}
-	http, https := port(ingress, "http_port", defaultHTTPPort), port(ingress, "https_port", defaultHTTPSPort)
+	http, https := s.word(ingress, "http_port"), s.word(ingress, "https_port")
 	if http == https {
 		at, set := ingress.child("https_port")
 		if !set {
@@ -573,7 +562,7 @@ func (s *semantics) ingress() {
 		s.fault(codeKeyConflict, at, "http_port and https_port are the same port")
 	}
 	if metrics, has := ingress.child("metrics"); has && metrics.isMap() {
-		if number := port(metrics, keyPort, defaultMetricsPort); number == http || number == https {
+		if number := s.word(metrics, keyPort); number == http || number == https {
 			at, set := metrics.child(keyPort)
 			if !set {
 				at = metrics
@@ -608,11 +597,8 @@ type binding struct {
 
 // addressesOf returns the addresses of an exposure: those of public and
 // loopback, or the listed ones.
-func addressesOf(exposure value, otherwise string) []netip.Addr {
+func addressesOf(exposure value) []netip.Addr {
 	text, isWord := exposure.word()
-	if exposure.node == nil {
-		text, isWord = otherwise, true
-	}
 	switch {
 	case isWord && text == "public":
 		return []netip.Addr{netip.IPv4Unspecified(), netip.IPv6Unspecified()}
@@ -649,46 +635,29 @@ func (s *semantics) collisions() {
 			if number == "" || exposure.node == nil {
 				continue
 			}
-			protocol := mapping.wordAt("protocol")
-			if protocol == "" {
-				protocol = "tcp"
-			}
 			bindings = append(bindings, binding{
-				v: mapping, what: "a mapping of the service " + svc.name, protocol: protocol, port: number,
-				addresses: addressesOf(exposure, ""), servers: svc.placed,
+				v: mapping, what: "a mapping of the service " + svc.name, protocol: s.word(mapping, "protocol"), port: number,
+				addresses: addressesOf(exposure), servers: svc.placed,
 			})
 		}
 	}
 	// The ports of the ingress are compared where the configuration states
-	// them: with the key ingress.
+	// them: with the key ingress, each unset key with its default.
 	if ingress, found := s.top.child("ingress"); found && ingress.isMap() {
 		servers := routedOn
 		own := func(protocol, port string, addresses []netip.Addr) binding {
 			return binding{v: ingress, what: theIngress, protocol: protocol, port: port, addresses: addresses, servers: servers}
 		}
-		if ingress.truth("publish", true) {
-			bind, _ := ingress.child("bind")
-			addresses := addressesOf(bind, "public")
-			http := ingress.wordAt("http_port")
-			if http == "" {
-				http = defaultHTTPPort
-			}
-			https := ingress.wordAt("https_port")
-			if https == "" {
-				https = defaultHTTPSPort
-			}
-			bindings = append(bindings, own("tcp", http, addresses), own("tcp", https, addresses))
-			if ingress.truth("http3", true) {
+		if s.flag(ingress, "publish") {
+			addresses := addressesOf(s.at(ingress, "bind"))
+			https := s.word(ingress, "https_port")
+			bindings = append(bindings, own("tcp", s.word(ingress, "http_port"), addresses), own("tcp", https, addresses))
+			if s.flag(ingress, "http3") {
 				bindings = append(bindings, own("udp", https, addresses))
 			}
 		}
-		if metrics, has := ingress.child("metrics"); has && metrics.truth("enabled", false) {
-			number := metrics.wordAt(keyPort)
-			if number == "" {
-				number = defaultMetricsPort
-			}
-			bind, _ := metrics.child("bind")
-			bindings = append(bindings, own("tcp", number, addressesOf(bind, "loopback")))
+		if metrics, has := ingress.child("metrics"); has && s.flag(metrics, "enabled") {
+			bindings = append(bindings, own("tcp", s.word(metrics, keyPort), addressesOf(s.at(metrics, "bind"))))
 		}
 	}
 	// Only bindings of the same port and protocol are compared, and they

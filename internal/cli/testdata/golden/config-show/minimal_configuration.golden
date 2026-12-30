@@ -9,6 +9,76 @@ project: myapp
 servers:
   web-1:
     host: "192.0.2.10"
+    groups: []
+    platform: linux/amd64
+    allow_unmanaged_firewall: false
 services:
-  web: {}
+  web:
+    enabled: true
+    hostname: web
+    labels: {}
+    health:
+      disable: false
+      stable_period: 10s
+      readiness_timeout: 30s
+    replacement: overlap
+    stop_timeout: 30s
+    init: false
+    restart: unless-stopped
+    needs: []
+    logging:
+      driver: local
+      options:
+        max-size: 20m
+        max-file: 5
+        compress: true
+    no_new_privileges: true
+    pids_limit: 4096
+    cap_drop:
+      - ALL
+    cap_add: []
+    read_only: false
+    tmpfs: []
+    exceptions: []
+    privileged: false
+    stateful: false
+    network:
+      aliases: []
+      external: []
+image: myapp
+registry:
+  additional: {}
+  transfer:
+    port: 15050
+build:
+  source: commit
+  allow_dirty: false
+  context: .
+  dockerfile: Dockerfile
+  args: {}
+  labels: {}
+  secrets: []
+  ssh: []
+  cache_from: []
+  cache_to: []
+  sbom: false
+hooks:
+  pre-build: []
+  post-build: []
+  pre-deploy: []
+  pre-switch: []
+  pre-batch: []
+  post-batch: []
+  post-deploy: []
+  on-failure: []
+  finally: []
+aliases: {}
+deploy:
+  readiness_timeout: 30s
+  drain_timeout: 30s
+  stop_timeout: 30s
+  keep_releases: 5
+  batch_size: "100%"
+  batch_pause: 0s
+  parallel_services: false
 --- standard error ---

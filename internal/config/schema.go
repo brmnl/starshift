@@ -12,6 +12,11 @@ type schema struct {
 	keys []key
 	// top is the form of the top-level map of a file.
 	top *form
+	// paths holds the key path of the index for every form that has one:
+	// that of a row, and that of a map or list which its keys imply. A
+	// key that has the form of another key shares the forms below it, so
+	// such a form has the path below the other key.
+	paths map[*form]string
 	// faults states what is wrong with the index itself, such as a key
 	// below a key that takes no map. It is empty, which a test checks.
 	faults []string
@@ -67,6 +72,10 @@ func newSchema() *schema {
 		a.refusals(&s.keys[i])
 	}
 	describe(s.top, map[*form]bool{})
+	s.paths = make(map[*form]string, len(a.forms))
+	for path, f := range a.forms {
+		s.paths[f] = path
+	}
 	return s
 }
 

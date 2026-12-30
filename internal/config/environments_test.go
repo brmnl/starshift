@@ -299,9 +299,10 @@ func TestResolve_Environments(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Resolve: got error %v, want none", err)
 		}
-		// The environment default equals the base configuration.
-		if effective.Environment != "default" || dump(effective.Document) != dump(cfg.Document) || len(effective.Removed) != 0 {
-			t.Errorf("effective configuration of %q:\n got %s\nwant %s", effective.Environment, dump(effective.Document), dump(cfg.Document))
+		// The environment default equals the base configuration: what the
+		// file holds of it is the document of the file.
+		if got := dump(written(effective.Document)); effective.Environment != "default" || got != dump(cfg.Document) || len(effective.Removed) != 0 {
+			t.Errorf("effective configuration of %q:\n got %s\nwant %s", effective.Environment, got, dump(cfg.Document))
 		}
 	})
 

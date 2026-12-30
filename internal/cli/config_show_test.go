@@ -128,16 +128,20 @@ func TestConfigShow(t *testing.T) {
 	golden := goldenFolder(t, "config-show")
 	tests := []configCase{
 		{
-			// Case CFG-023-1 and the part of case CFG-043-1 that needs no
-			// built-in default.
+			// Case CFG-023-1, and the cases CFG-043-1 and CFG-015-2: the
+			// values of the file are followed by the built-in defaults.
 			name:  "minimal_configuration",
 			files: map[string]string{"starshift.yaml": minimalConfiguration},
 			args:  []string{"config", "show"},
 			wantStdout: []string{
 				"# Project: myapp\n# Environment: default\n# Configuration file: starshift.yaml\nversion: 1\nproject: myapp\n",
-				"servers:\n  web-1:\n    host: \"192.0.2.10\"\n",
-				"services:\n  web: {}\n",
+				"servers:\n  web-1:\n    host: \"192.0.2.10\"\n    groups: []\n    platform: linux/amd64\n",
+				"services:\n  web:\n    enabled: true\n",
+				"    stop_timeout: 30s\n",
+				"    restart: unless-stopped\n",
+				"deploy:\n  readiness_timeout: 30s\n  drain_timeout: 30s\n  stop_timeout: 30s\n  keep_releases: 5\n",
 			},
+			notWanted: []string{"routes", "publish", "ingress", "environments:"},
 		},
 		{
 			name:  "every_type_and_every_rule_of_redaction",
@@ -434,16 +438,24 @@ func TestConfigShow_Values(t *testing.T) {
 		// Case CFG-045-5, for a plain file.
 		{path: "services.web.environment.UPSTREAM_AUTH", want: "\"[redacted]\"\n"},
 		// Case CFG-043-4 and case CFG-036-3: a secret is shown by its name
-		// with the kind of its source.
-		{path: "secrets", want: "db_password:\n  command: \"printf '%s' \\\"${TOKEN}\\\"\"\napi_key:\n  environment: API_KEY_SOURCE\n"},
+		// with the kind of its source, and the keys that it does not set
+		// with their defaults.
+		{path: "secrets", want: "db_password:\n  command: \"printf '%s' \\\"${TOKEN}\\\"\"\n  format: text\n  timeout: 30s\n  pass_environment: []\n" +
+			"api_key:\n  environment: API_KEY_SOURCE\n  format: text\n"},
 		{path: "services.web.enabled", want: "true\n"},
 		{path: "services.web.command", want: "bin/server --port 8080\n"},
 		{path: "services.web.environment.MOTTO", want: "\"say \\\"hi\\\": now\"\n"},
 		{path: "services.web.environment.CACHE", want: "\"on\"\n"},
+		// A server in its short form stays as it is written.
 		{path: "servers.web-1", want: "\"192.0.2.10\"\n"},
-		{path: "servers.web-2", want: "host: web2.example.com\nport: 2222\ngroups:\n  - web\n"},
+		{path: "servers.web-2", want: "host: web2.example.com\nport: 2222\ngroups:\n  - web\nplatform: linux/amd64\nallow_unmanaged_firewall: false\n"},
 		{path: "servers.web-2.groups", want: "- web\n"},
-		{path: "hooks", want: "pre-deploy:\n  - \"echo ${HOME} $$\"\n  - name: notify\n    run: scripts/notify.sh started\n    timeout: 1m\n"},
+		// An entry in its short form stays as it is written, the entry
+		// that is a map has the defaults of its keys, and every hook
+		// point has its list.
+		{path: "hooks.pre-deploy", want: "- \"echo ${HOME} $$\"\n- name: notify\n  run: scripts/notify.sh started\n  timeout: 1m\n" +
+			"  in: local\n  secrets: []\n  pass_environment: []\n  required: false\n"},
+		{path: "hooks.finally", want: "[]\n"},
 	})
 }
 
@@ -465,7 +477,7 @@ func TestConfigShow_Environments(t *testing.T) {
 		{path: "services.web.environment", environment: "staging", want: "LOG_LEVEL: debug\nCACHE: \"on\"\nFEATURE_BETA: \"1\"\n"},
 		// Case CFG-028-1.
 		{path: "services.demo.enabled", environment: "staging", want: "true\n"},
-		{path: "servers", environment: "staging", want: "web-1:\n  host: \"192.0.2.10\"\n"},
+		{path: "servers", environment: "staging", want: "web-1:\n  host: \"192.0.2.10\"\n  groups: []\n  platform: linux/amd64\n  allow_unmanaged_firewall: false\n"},
 	})
 	showParts(t, map[string]string{"PROD_DOMAIN": "shop.example.com"}, []part{
 		{path: "services.web.environment.LOG_LEVEL", environment: "production", want: "info\n"},
@@ -473,10 +485,106 @@ func TestConfigShow_Environments(t *testing.T) {
 		{path: "services.web.environment", environment: "production", want: "LOG_LEVEL: info\nCACHE: \"on\"\nPUBLIC_URL: https://shop.example.com/\n"},
 		// Case CFG-028-1.
 		{path: "services.demo.enabled", environment: "production", want: "false\n"},
-		{path: "services.demo", environment: "production", want: "servers:\n  - web-1\nenabled: false\n"},
+		{path: "services.demo.servers", environment: "production", want: "- web-1\n"},
 		// Case CFG-026-3.
-		{path: "servers", environment: "production", want: "web-1:\n  host: \"192.0.2.10\"\nweb-2:\n  host: \"192.0.2.11\"\n"},
+		{path: "servers.web-1.host", environment: "production", want: "\"192.0.2.10\"\n"},
+		{path: "servers.web-2.host", environment: "production", want: "\"192.0.2.11\"\n"},
 		{path: "services.web.command", environment: "production", want: "- bin/server\n"},
+	})
+}
+
+// timedConfiguration is a valid configuration with a service that has a
+// route, a service without one that sets a timeout of its own, and a
+// readiness timeout of the project.
+const timedConfiguration = `version: 1
+project: myapp
+servers:
+  web-1:
+    host: 192.0.2.10
+deploy:
+  readiness_timeout: 2m
+services:
+  web:
+    port: 8080
+    routes:
+      - hosts: [shop.example.com]
+  worker:
+    stop_timeout: 45s
+    health:
+      command: [bin/healthy]
+`
+
+// Spec: CFG-015
+// Spec: CFG-037
+// Spec: CFG-043
+func TestConfigShow_Defaults(t *testing.T) {
+	// Case CFG-043-1: for the minimal configuration, the environment is
+	// default, and the service is shown with its default timeouts and the
+	// restart policy unless-stopped.
+	t.Run("minimal_configuration", func(t *testing.T) {
+		enter(t, map[string]string{"starshift.yaml": minimalConfiguration})
+		got := run(t, nil, "config", "show")
+		if got.class != exit.Success || got.stderr != "" {
+			t.Fatalf("result: got the exit class %d and the standard error %q, want 0 and none", got.class, got.stderr)
+		}
+		if !strings.Contains(got.stdout, "# Environment: default\n") {
+			t.Errorf("standard output:\n got %q\nwant it to name the environment default", got.stdout)
+		}
+		// Case CFG-015-2: no route and no published port is inferred, and
+		// the readiness, drain and stop timeouts are 30s.
+		for _, inferred := range []string{"routes", "publish", "path:", "port: 80\n"} {
+			if strings.Contains(got.stdout, inferred) {
+				t.Errorf("standard output:\n got %q\nwant it without %q: nothing of it is inferred", got.stdout, inferred)
+			}
+		}
+		showParts(t, nil, []part{
+			{path: "services.web.health.readiness_timeout", want: "30s\n"},
+			{path: "services.web.stop_timeout", want: "30s\n"},
+			{path: "services.web.restart", want: "unless-stopped\n"},
+			{path: "deploy.readiness_timeout", want: "30s\n"},
+			{path: "deploy.drain_timeout", want: "30s\n"},
+			{path: "deploy.stop_timeout", want: "30s\n"},
+			// The service has no route, so nothing is drained: the drain
+			// timeout is a key of a service with a route only.
+			{path: "services.web.health", want: "disable: false\nstable_period: 10s\nreadiness_timeout: 30s\n"},
+		})
+	})
+	// Case CFG-037-3: the readiness, drain and stop timeout of each service
+	// are shown with their effective values, whether the service, the
+	// project or a built-in default gives them.
+	t.Run("timeouts_of_each_service", func(t *testing.T) {
+		enter(t, map[string]string{"starshift.yaml": timedConfiguration})
+		showParts(t, nil, []part{
+			{path: "services.web.health.readiness_timeout", want: "2m\n"},
+			{path: "services.web.drain_timeout", want: "30s\n"},
+			{path: "services.web.stop_timeout", want: "30s\n"},
+			{path: "services.web.health.timeout", want: "5s\n"},
+			{path: "services.web.routes[0].timeouts", want: "connect: 3s\nresponse_header: 0s\n"},
+			{path: "services.worker.health.readiness_timeout", want: "2m\n"},
+			{path: "services.worker.health.start_period", want: "2m\n"},
+			{path: "services.worker.stop_timeout", want: "45s\n"},
+			{path: "deploy", want: "readiness_timeout: 2m\ndrain_timeout: 30s\nstop_timeout: 30s\nkeep_releases: 5\nbatch_size: \"100%\"\nbatch_pause: 0s\nparallel_services: false\n"},
+		})
+		// A service without a route takes no drain timeout; that of the
+		// project is shown under deploy.
+		if got := run(t, nil, "config", "show", "services.worker.drain_timeout"); got.class != exit.Usage || got.stdout != "" {
+			t.Errorf("drain timeout of a service without a route: got the exit class %d and the standard output %q, want 2 and none", got.class, got.stdout)
+		}
+	})
+	// A default is typed like a value of the file in the JSON document.
+	t.Run("json", func(t *testing.T) {
+		enter(t, map[string]string{"starshift.yaml": minimalConfiguration})
+		got := run(t, nil, "config", "show", "deploy", "--output", "json")
+		if got.class != exit.Success {
+			t.Fatalf("exit class: got %d, want 0\nstandard error: %s", got.class, got.stderr)
+		}
+		want := map[string]any{
+			"readiness_timeout": "30s", "drain_timeout": "30s", "stop_timeout": "30s", "keep_releases": 5,
+			"batch_size": "100%", "batch_pause": "0s", "parallel_services": false,
+		}
+		if gotJSON, wantJSON := mustJSON(t, decode(t, got.stdout)["config"]), mustJSON(t, want); gotJSON != wantJSON {
+			t.Errorf("member config: got %s, want %s", gotJSON, wantJSON)
+		}
 	})
 }
 
@@ -508,20 +616,6 @@ func TestConfigShow_Document(t *testing.T) {
 		{member: "log_file", want: nil},
 		{member: "file", want: "starshift.yaml"},
 		{member: "template", want: false},
-		{member: "config", want: map[string]any{
-			"version": 1,
-			"project": "myapp",
-			"image":   "registry.example.com/myapp/web",
-			"servers": map[string]any{"web-1": map[string]any{"host": "192.0.2.10"}},
-			"services": map[string]any{
-				"web": map[string]any{
-					"servers":     []any{"web-1"},
-					"command":     []any{"bin/server", "--verbose"},
-					"environment": map[string]any{"LOG_LEVEL": "debug", "CACHE": "on", "FEATURE_BETA": "1"},
-				},
-				"demo": map[string]any{"servers": []any{"web-1"}, "enabled": true},
-			},
-		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.member, func(t *testing.T) {
@@ -534,9 +628,60 @@ func TestConfigShow_Document(t *testing.T) {
 			}
 		})
 	}
-	if len(doc) != len(tests) {
-		t.Errorf("number of members: got %d, want %d", len(doc), len(tests))
+	if len(doc) != len(tests)+1 {
+		t.Errorf("number of members: got %d, want %d", len(doc), len(tests)+1)
 	}
+	// The member config holds the values of the file and, beside them, the
+	// built-in defaults, each with the type of its key.
+	t.Run("config", func(t *testing.T) {
+		config, isObject := doc["config"].(map[string]any)
+		if !isObject {
+			t.Fatalf("member config: got %v, want an object", doc["config"])
+		}
+		parts := []struct {
+			path string
+			want any
+		}{
+			{path: "version", want: 1},
+			{path: "project", want: "myapp"},
+			{path: "image", want: "registry.example.com/myapp/web"},
+			{path: "servers.web-1.host", want: "192.0.2.10"},
+			{path: "services.web.servers", want: []any{"web-1"}},
+			{path: "services.web.command", want: []any{"bin/server", "--verbose"}},
+			{path: "services.web.environment", want: map[string]any{"LOG_LEVEL": "debug", "CACHE": "on", "FEATURE_BETA": "1"}},
+			{path: "services.demo.servers", want: []any{"web-1"}},
+			{path: "services.demo.enabled", want: true},
+			// Defaults.
+			{path: "servers.web-1.groups", want: []any{}},
+			{path: "servers.web-1.allow_unmanaged_firewall", want: false},
+			{path: "services.web.enabled", want: true},
+			{path: "services.web.restart", want: "unless-stopped"},
+			{path: "services.web.stop_timeout", want: "30s"},
+			{path: "services.web.pids_limit", want: 4096},
+			{path: "services.web.cap_drop", want: []any{"ALL"}},
+			{path: "services.web.labels", want: map[string]any{}},
+			{path: "deploy.keep_releases", want: 5},
+			{path: "deploy.batch_size", want: "100%"},
+			{path: "registry.transfer.port", want: 15050},
+		}
+		for _, p := range parts {
+			var at any = config
+			for key := range strings.SplitSeq(p.path, ".") {
+				object, isObject := at.(map[string]any)
+				if at = object[key]; !isObject || at == nil {
+					break
+				}
+			}
+			if gotJSON, wantJSON := mustJSON(t, at), mustJSON(t, p.want); gotJSON != wantJSON {
+				t.Errorf("member config.%s: got %s, want %s", p.path, gotJSON, wantJSON)
+			}
+		}
+		for _, absent := range []string{"environments", "ingress"} {
+			if value, present := config[absent]; present {
+				t.Errorf("member config.%s: got %v, want none", absent, value)
+			}
+		}
+	})
 	// The members of an object stand in the order of the configuration.
 	t.Run("order_of_the_configuration", func(t *testing.T) {
 		_, written, _ := strings.Cut(got.stdout, `"config": {`)

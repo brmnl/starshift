@@ -1,0 +1,9 @@
+# The minimal configuration of CFG-015: a version, a project, one server
+# and one service that sets no key.
+version: 1
+project: myapp
+servers:
+  web-1:
+    host: 192.0.2.10
+services:
+  web: {}

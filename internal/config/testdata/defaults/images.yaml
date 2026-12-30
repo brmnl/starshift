@@ -1,0 +1,30 @@
+# The images of services: the project image, a versioned image that is
+# built, one that is never built, and an external image. With several
+# build platforms every server states its platform.
+version: 1
+project: shop
+registry:
+  server: registry.example.com
+build:
+  platforms: [linux/amd64, linux/arm64]
+servers:
+  a:
+    host: 192.0.2.1
+    platform: linux/amd64
+  b:
+    host: 192.0.2.2
+    platform: linux/arm64
+services:
+  web:
+    servers: [a, b]
+  worker:
+    servers: [a]
+    build:
+      dockerfile: Dockerfile.worker
+  proxy:
+    servers: [b]
+    build: false
+    image: shop/proxy
+  sidecar:
+    servers: [a]
+    image: ghcr.io/example/sidecar:1.2

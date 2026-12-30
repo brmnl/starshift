@@ -39,8 +39,18 @@ func dumpShown(s Shown) string {
 }
 
 // display loads a text, resolves one environment with the given variables
-// and returns the effective configuration as output shows it.
+// and returns the effective configuration as output shows it, with the
+// built-in defaults.
 func display(t *testing.T, text, environment string, set map[string]string) Shown {
+	t.Helper()
+	shown, _ := displayBoth(t, text, environment, set)
+	return shown
+}
+
+// displayBoth does the same and returns, beside it, what output shows of
+// the values that the file holds: the effective configuration without the
+// entries that a built-in default supplied.
+func displayBoth(t *testing.T, text, environment string, set map[string]string) (whole, held Shown) {
 	t.Helper()
 	cfg, diags := decodeText(t, text, "1.4.0")
 	if cfg == nil {
@@ -51,11 +61,11 @@ func display(t *testing.T, text, environment string, set map[string]string) Show
 		t.Fatalf("Resolve(%q): got error %v, want none", environment, err)
 	}
 	before := dump(effective.Document)
-	shown := cfg.Display(effective)
+	whole = cfg.Display(effective)
 	if after := dump(effective.Document); after != before {
 		t.Errorf("effective configuration after Display:\n got %s\nwant %s", after, before)
 	}
-	return shown
+	return whole, cfg.Display(&Effective{Environment: environment, Document: written(effective.Document)})
 }
 
 // part returns the part of a shown value at a key path as a compact text.
@@ -94,7 +104,8 @@ func TestDisplay_Types(t *testing.T) {
 		{path: "build.args", want: `{RUBY_VERSION: "1.10", LEVEL: "3", ENABLED: "true"}`},
 		// The short form of a server stays as it is written.
 		{path: "servers.web-1", want: `"192.0.2.10"`},
-		{path: "servers.web-2", want: `{host: "web2.example.com", port: integer(2222), groups: ["web"]}`},
+		// The keys that the entry does not set follow with their defaults.
+		{path: "servers.web-2", want: `{host: "web2.example.com", port: integer(2222), groups: ["web"], platform: "linux/amd64", allow_unmanaged_firewall: boolean(false)}`},
 		{path: "servers.web-2.groups[0]", want: `"web"`},
 		{path: "services.web.port", want: `integer(8080)`},
 		{path: "services.web.enabled", want: `boolean(true)`},
@@ -107,6 +118,17 @@ func TestDisplay_Types(t *testing.T) {
 		{path: "services.web.command[2]", want: `"8080"`},
 		{path: "services.worker.command", want: `"bin/worker --queue default"`},
 		{path: "services.web.environment", want: `{LOG_LEVEL: "info", WORKERS: "4", EMPTY: ""}`},
+		// A default has the type of its key, like a value of the file.
+		{path: "services.web.restart", want: `"unless-stopped"`},
+		{path: "services.web.no_new_privileges", want: `boolean(true)`},
+		{path: "services.web.pids_limit", want: `integer(4096)`},
+		{path: "services.web.cap_drop", want: `["ALL"]`},
+		{path: "services.web.health", want: `{disable: boolean(false), stable_period: "10s", readiness_timeout: "30s"}`},
+		{path: "services.web.logging.options", want: `{max-size: "20m", max-file: integer(5), compress: boolean(true)}`},
+		{path: "registry.transfer.port", want: `integer(15050)`},
+		{path: "deploy.batch_size", want: `"100%"`},
+		{path: "deploy.keep_releases", want: `integer(5)`},
+		{path: "hooks.finally", want: `[]`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
@@ -127,7 +149,9 @@ func TestDisplay_Types(t *testing.T) {
 		for _, e := range shown.Entries {
 			keys = append(keys, e.Key)
 		}
-		if got, want := strings.Join(keys, " "), "version project image build servers services"; got != want {
+		// The keys that only a default gives follow those of the file, in
+		// the order of the index of keys.
+		if got, want := strings.Join(keys, " "), "version project image build servers services registry hooks aliases deploy"; got != want {
 			t.Errorf("top-level keys: got %q, want %q", got, want)
 		}
 	})
@@ -170,9 +194,14 @@ func TestDisplay_Environment(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			shown := display(t, text, tt.environment, map[string]string{"PORT": "8080"})
-			if got := dumpShown(shown); got != tt.want {
-				t.Errorf("Display:\n got %s\nwant %s", got, tt.want)
+			// The merge is that of the values of the file; the defaults
+			// stand beside them.
+			whole, held := displayBoth(t, text, tt.environment, map[string]string{"PORT": "8080"})
+			if got := dumpShown(held); got != tt.want {
+				t.Errorf("Display without the defaults:\n got %s\nwant %s", got, tt.want)
+			}
+			if got, want := part(t, whole, "services.web.stop_timeout"), `"30s"`; got != want {
+				t.Errorf("part services.web.stop_timeout: got %s, want the default %s", got, want)
 			}
 		})
 	}
@@ -220,10 +249,10 @@ func TestDisplay_Redaction(t *testing.T) {
 		// A secret is a reference by its name and the kind of its source.
 		{path: "services.web.environment.FROM_SECRET", want: `{secret: "db_password"}`},
 		{path: "registry.password", want: `{secret: "registry_password"}`},
-		{path: "services.web.secrets", want: `["api_token", {source: "db_password", target: "database"}]`},
-		{path: "secrets.registry_password", want: `{environment: "REGISTRY_PASSWORD"}`},
-		{path: "secrets.db_password", want: `{command: "secret-store get shop/db"}`},
-		{path: "secrets.api_token", want: `{file: "secrets/api-token"}`},
+		{path: "services.web.secrets", want: `["api_token", {source: "db_password", target: "database", mode: "0400"}]`},
+		{path: "secrets.registry_password", want: `{environment: "REGISTRY_PASSWORD", format: "text"}`},
+		{path: "secrets.db_password", want: `{command: "secret-store get shop/db", format: "text", timeout: "30s", pass_environment: []}`},
+		{path: "secrets.api_token", want: `{file: "secrets/api-token", format: "text"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

@@ -11,6 +11,16 @@ build:
   args:
     RUBY_VERSION: "1.10"
     NPM_TOKEN: "[redacted]"
+  source: commit
+  allow_dirty: false
+  context: .
+  dockerfile: Dockerfile
+  labels: {}
+  secrets: []
+  ssh: []
+  cache_from: []
+  cache_to: []
+  sbom: false
 servers:
   web-1: "192.0.2.10"
   web-2:
@@ -18,11 +28,17 @@ servers:
     port: 2222
     groups:
       - web
+    platform: linux/amd64
+    allow_unmanaged_firewall: false
 secrets:
   db_password:
     command: "printf '%s' \"${TOKEN}\""
+    format: text
+    timeout: 30s
+    pass_environment: []
   api_key:
     environment: API_KEY_SOURCE
+    format: text
 services:
   web:
     servers:
@@ -46,6 +62,35 @@ services:
       MOTTO: "say \"hi\": now"
       LINES: "a: b\nc: d"
       CACHE: "on"
+    hostname: web
+    labels: {}
+    health:
+      disable: false
+      stable_period: 10s
+      readiness_timeout: 30s
+    replacement: overlap
+    init: false
+    restart: unless-stopped
+    needs: []
+    logging:
+      driver: local
+      options:
+        max-size: 20m
+        max-file: 5
+        compress: true
+    no_new_privileges: true
+    pids_limit: 4096
+    cap_drop:
+      - ALL
+    cap_add: []
+    read_only: false
+    tmpfs: []
+    exceptions: []
+    privileged: false
+    stateful: false
+    network:
+      aliases: []
+      external: []
   mailer:
     servers:
       - web-2
@@ -54,14 +99,68 @@ services:
     enabled: false
     command:
       - bin/worker
+    hostname: mailer
+    labels: {}
+    health:
+      disable: false
+      stable_period: 10s
+      readiness_timeout: 30s
+    replacement: overlap
+    stop_timeout: 30s
+    init: false
+    restart: unless-stopped
+    needs: []
+    logging:
+      driver: local
+      options:
+        max-size: 20m
+        max-file: 5
+        compress: true
+    no_new_privileges: true
+    pids_limit: 4096
+    cap_drop:
+      - ALL
+    cap_add: []
+    read_only: false
+    tmpfs: []
+    exceptions: []
+    privileged: false
+    stateful: false
+    network:
+      aliases: []
+      external: []
 hooks:
   pre-deploy:
     - "echo ${HOME} $$"
     - name: notify
       run: scripts/notify.sh started
       timeout: 1m
+      in: local
+      secrets: []
+      pass_environment: []
+      required: false
+  pre-build: []
+  post-build: []
+  pre-switch: []
+  pre-batch: []
+  post-batch: []
+  post-deploy: []
+  on-failure: []
+  finally: []
 aliases:
   tail: "logs --services ${SVC}"
+registry:
+  additional: {}
+  transfer:
+    port: 15050
+deploy:
+  readiness_timeout: 30s
+  drain_timeout: 30s
+  stop_timeout: 30s
+  keep_releases: 5
+  batch_size: "100%"
+  batch_pause: 0s
+  parallel_services: false
 --- standard error ---
 starshift.yaml:10:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)
 starshift.yaml:38:22: warning: services.web.environment.UPSTREAM_AUTH: the variable API_TOKEN has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)

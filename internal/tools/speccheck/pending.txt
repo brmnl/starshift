@@ -16,7 +16,6 @@ CFG-009 partial
 CFG-011 partial
 CFG-012 partial
 CFG-014 partial
-CFG-015 partial
 CFG-016 partial
 CFG-017 partial
 CFG-018 partial

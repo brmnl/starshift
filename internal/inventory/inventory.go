@@ -14,10 +14,6 @@ import (
 // configuration.
 var ErrNotValid = errors.New("inventory: the effective configuration is not valid")
 
-// The platform of a server that states none while the configuration sets
-// no build.platforms.
-const defaultPlatform = "linux/amd64"
-
 // maxPort is the highest port.
 const maxPort = 65535
 
@@ -27,8 +23,9 @@ const (
 	wordFalse = "false"
 )
 
-// Server is one server of the inventory: the keys of its entry, with the
-// default of each key that the entry does not set.
+// Server is one server of the inventory: the keys of its entry as the
+// effective configuration holds them, each with its built-in default where
+// the entry does not set it and the key has one.
 type Server struct {
 	// Name is the name of the server.
 	Name string
@@ -160,7 +157,6 @@ func New(effective *config.Effective) (*Inventory, error) {
 	if entries == nil || len(entries.Entries) != len(placement.Servers) {
 		return nil, fmt.Errorf("%w: the key servers does not hold the %d servers of the placement", ErrNotValid, len(placement.Servers))
 	}
-	platform, single := buildPlatform(effective.Document)
 	for place, entry := range entries.Entries {
 		if entry.Key != placement.Servers[place] {
 			return nil, fmt.Errorf("%w: the server at place %d is %s in the document and %s in the placement", ErrNotValid, place, entry.Key, placement.Servers[place])
@@ -170,10 +166,14 @@ func New(effective *config.Effective) (*Inventory, error) {
 			return nil, err
 		}
 		if server.Platform == "" {
-			if !single {
-				return nil, fmt.Errorf("%w: the server %s states no platform, and build.platforms has several entries", ErrNotValid, server.Name)
+			// An entry in the short form holds no keys, so the effective
+			// configuration has no place for the default of its platform.
+			platform, found := effective.Default("servers", server.Name, "platform")
+			if !found || platform.Kind != config.KindScalar {
+				return nil, fmt.Errorf("%w: the server %s states no platform, and the key has no default: build.platforms does not have exactly one entry",
+					ErrNotValid, server.Name)
 			}
-			server.Platform = platform
+			server.Platform = platform.Text
 		}
 		inv.serverPlaces[server.Name] = place
 		inv.Servers = append(inv.Servers, server)
@@ -251,21 +251,6 @@ func child(n *config.Node, key string) *config.Node {
 	return nil
 }
 
-// buildPlatform returns the platform of a server whose entry states none,
-// by the top-level key build.platforms: its single entry, or linux/amd64
-// when the key is not set. It reports false when the key has several
-// entries; every server then states its platform.
-func buildPlatform(document *config.Node) (string, bool) {
-	platforms := child(child(document, "build"), "platforms")
-	if platforms == nil || platforms.Kind != config.KindList {
-		return defaultPlatform, true
-	}
-	if len(platforms.Items) == 1 && platforms.Items[0].Kind == config.KindScalar {
-		return platforms.Items[0].Text, true
-	}
-	return "", false
-}
-
 // readServer reads one entry of the key servers: a map with the keys of a
 // server, or a string, the short form that holds the host only.
 func readServer(name string, entry *config.Node) (Server, error) {
@@ -322,7 +307,10 @@ func readServer(name string, entry *config.Node) (Server, error) {
 			if !ok || value.Kind != config.KindList {
 				return invalid(e.Key, "is no list of strings")
 			}
-			server.Groups = groups
+			// The default of the key is the empty list: no group.
+			if len(groups) > 0 {
+				server.Groups = groups
+			}
 		case "identity":
 			identity, ok := readIdentity(value)
 			if !ok {

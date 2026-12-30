@@ -18,16 +18,46 @@
 //	      the base configuration
 //	6     Substitute variables; check each substituted value   Resolve: structure
 //	      against the type and the allowed values of its key
-//	7     Apply the server_environment entries of a service    later
-//	8     Fill in the built-in defaults                        later
-//	9     Apply recognised environment variables and           later
-//	      command-line options
+//	7     Apply the server_environment entries of a service    Effective.OnServer
+//	      where the environment of a container on one server
+//	      is needed
+//	8     Fill in the built-in default of every key that has   Resolve: defaulter
+//	      no value
+//	9     Apply recognised environment variables, then         Resolve: Setting
+//	      command-line options, for the settings that have
+//	      them
 //	10    Check the required keys and the relationships of     Resolve: semantics
 //	      the effective configuration
 //
-// The steps 7 to 9 are not built yet. They follow the substitution in
-// Resolve, and until then the rules of step 10 read the default of a key
-// that has no value.
+// The table of built-in defaults in the file defaults.go has one row for
+// every key of the index: its default, or the reason why it has none. A
+// default is written there and nowhere else. Step 8 fills the table into
+// the effective configuration: every key that the file gives no value gets
+// its default where the owning requirement says that one applies. Most
+// defaults are the same everywhere; others follow another key, such as the
+// timeouts of a service those of the project, or depend on the kind of a
+// service or on the place of the key. A map that the index implies exists
+// where a key below it has a default; the settings of the shared ingress,
+// a signature policy and the settings of DNS validation are filled only
+// where the file holds their key. A value that is written in a short form,
+// such as a server that is a string, stays as it is written, and
+// Effective.Default gives the defaults of the keys that it does not hold.
+//
+// An entry that step 8 added is marked as a default and has no place in
+// the file, and so has an entry that a setting of step 9 supplied. The
+// rules of step 10 tell the two kinds apart: where a requirement concerns
+// a value that is written, such as a key that is not permitted on a
+// service without a route, a rule reads what the file holds, and where it
+// needs what a key has, it reads the effective value. No rule holds a
+// default of its own, and no diagnostic is located at a value that the
+// file does not hold.
+//
+// Step 7 concerns one server, and step 9 one invocation. Effective.OnServer
+// returns the configuration as it applies to a server, with the matching
+// server_environment entries merged into the environment of each service
+// that runs there. Resolve takes the settings of the invocation; only a
+// setting for which its owning document states a recognised environment
+// variable or a command-line option has one.
 //
 // The index of keys in the file index.go is the closed set of keys of the
 // configuration: one row for each key with its path, its owning
@@ -53,8 +83,10 @@
 // names are unique and not reserved, and no settings are combined that a
 // requirement declares invalid. These rules concern one environment: an
 // error in the effective configuration of another environment does not
-// stop a command. A rule looks only at parts whose structure is valid, and
-// it never falls back on a default for a value that is not valid.
+// stop a command. A rule looks only at parts whose structure is valid: a
+// rule about a value that is not valid is left out, because the value was
+// reported. Where a rule about one key needs the value of another key that
+// is not valid, it reads the default of that key.
 //
 // All of this is the static stage of validation. It uses the file, the
 // variables that the file refers to, and of the project files that the
@@ -73,10 +105,12 @@
 // warning, which does not: a configuration with warnings only is loaded
 // and resolved, and its warnings are returned with it.
 //
-// The order gives the precedence: a value of the entry of the selected
-// environment replaces that of the base configuration, and a substituted
-// value has the rank of the place where its reference is written. A
-// template file is rendered in step 1 from Release 1 on.
+// The order gives the precedence, lowest first: a built-in default, the
+// base configuration, the entry of the selected environment, a
+// server_environment entry of a service, a recognised environment
+// variable, a command-line option. A substituted value has the rank of
+// the place where its reference is written. A template file is rendered in
+// step 1 from Release 1 on.
 //
 // Load returns a Config, or an error for which a command ends with the
 // exit class 3: a *SourceError when the file cannot be found or read, and
