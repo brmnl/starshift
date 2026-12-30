@@ -1,0 +1,61 @@
+# Images, registries and build settings with values outside the allowed
+# values of their keys (IMG-001 to IMG-040).
+version: 1
+project: myapp
+image: Registry.example/Shop/App:1.4
+servers:
+  web-1: 192.0.2.10
+registry:
+  server: https://registry.example.com/v2
+  username: ""
+  password: hunter2
+  pull:
+    username: [deploy]
+    password: { secret: 1x }
+  additional:
+    "ghcr.io/owner":
+      username: deploy
+      password: { secret: ghcr, other: 1 }
+      token: abc
+  transfer:
+    port: 80
+    image: registry:3
+  verify:
+    key: ""
+    certificate_identity: ""
+    unknown: true
+build:
+  source: tree
+  allow_dirty: maybe
+  context: ""
+  target: ""
+  args:
+    TOKEN: { secret: token }
+    "": empty
+  labels:
+    title: [shop]
+  secrets: [bundle-token]
+  ssh: [default, other]
+  builder: ""
+  platforms: [linux/riscv64]
+  cache_from: ["type=inline"]
+  cache_to: ["type=s3,region=eu"]
+  provenance: full
+  sbom: "yes"
+  no_cache: true
+services:
+  web:
+    image: "https://registry.example.com/shop/web"
+    build:
+      source: working_tree
+      allow_dirty: true
+      builder: remote
+      context: services/web
+      platforms: []
+  worker:
+    image: shop/worker:latest@sha256:abc
+    build: true
+  agent:
+    build: false
+ingress:
+  image: caddy:2.11

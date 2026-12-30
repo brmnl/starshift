@@ -1,0 +1,11 @@
+# CFG-031-1: a service with the keys helth and comand. Both are reported in
+# one run, with the suggestions health and command.
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    helth:
+      path: /up
+    comand: [bin/server]

@@ -1,0 +1,23 @@
+file
+  [value.type] cfg-037-2.yaml:9:22: error: deploy.readiness_timeout: the value is no duration: the character "-" is not allowed; a duration holds whole numbers and the units h, m, s and ms, without spaces; required is a duration from 1s to 1h
+  [value.invalid] cfg-037-2.yaml:10:18: error: deploy.drain_timeout: the duration is outside the range of its key; accepted is 0s to 1h
+  [value.invalid] cfg-037-2.yaml:11:17: error: deploy.stop_timeout: the value is not accepted; required is a duration from 1s to 1h, in whole seconds
+  [value.invalid] cfg-037-2.yaml:12:16: error: deploy.batch_pause: the duration is outside the range of its key; accepted is 0s to 24h
+  [value.invalid] cfg-037-2.yaml:15:19: error: services.web.stop_timeout: the duration is outside the range of its key; accepted is 1s to 1h
+  [value.invalid] cfg-037-2.yaml:16:20: error: services.web.drain_timeout: the duration is outside the range of its key; accepted is 0s to 1h
+  [value.invalid] cfg-037-2.yaml:18:17: error: services.web.health.interval: the duration is outside the range of its key; accepted is 100ms to 10m
+  [value.invalid] cfg-037-2.yaml:19:16: error: services.web.health.timeout: the duration is outside the range of its key; accepted is 100ms to 1m
+  [value.invalid] cfg-037-2.yaml:20:21: error: services.web.health.start_period: the duration is outside the range of its key; accepted is 0s to 1h
+  [value.invalid] cfg-037-2.yaml:21:23: error: services.web.health.start_interval: the duration is outside the range of its key; accepted is 1s to 1m
+  [value.invalid] cfg-037-2.yaml:22:22: error: services.web.health.stable_period: the duration is outside the range of its key; accepted is 1s to 10m
+  [value.type] cfg-037-2.yaml:23:26: error: services.web.health.readiness_timeout: the value is no duration: the number 30 has no unit; write 30s, for example; required is a duration from 1s to 1h
+  [value.invalid] cfg-037-2.yaml:27:20: error: services.web.routes[0].timeouts.connect: the duration is outside the range of its key; accepted is 100ms to 1m
+  [value.invalid] cfg-037-2.yaml:28:28: error: services.web.routes[0].timeouts.response_header: the duration is outside the range of its key; accepted is 0s to 24h
+  [value.invalid] cfg-037-2.yaml:32:14: error: secrets.token.timeout: the duration is outside the range of its key; accepted is 1s to 10m
+  [value.invalid] cfg-037-2.yaml:37:14: error: tasks.migrate.timeout: the duration is outside the range of its key; accepted is 1s to 24h, or 0s
+  [value.invalid] cfg-037-2.yaml:45:16: error: hooks.pre-deploy[0].timeout: the duration is outside the range of its key; accepted is 1s to 24h
+  [value.invalid] cfg-037-2.yaml:48:16: error: hooks.on-failure[0].timeout: the duration is outside the range of its key; accepted is 1s to 5m
+  [value.invalid] cfg-037-2.yaml:53:17: error: ingress.stop_timeout: the duration is outside the range of its key; accepted is 1s to 10m
+  [value.invalid] cfg-037-2.yaml:56:18: error: ingress.timeouts.read_header: the duration is outside the range of its key; accepted is 0s to 1h
+  [value.type] cfg-037-2.yaml:57:11: error: ingress.timeouts.idle: the value is no duration: the character " " is not allowed; a duration holds whole numbers and the units h, m, s and ms, without spaces; required is a duration from 0s to 1h
+  [value.invalid] cfg-037-2.yaml:60:14: error: registry.verify.timeout: the duration is outside the range of its key; accepted is 1s to 10m

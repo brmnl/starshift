@@ -156,6 +156,13 @@ func (v value) effectivePath() []segment {
 	return segments
 }
 
+// isEntry reports whether the value is the entry of an environment in the
+// document of a file: the value of environments.<name>.
+func (v value) isEntry() bool {
+	return v.path != nil && !v.path.isIndex && v.path.parent != nil && v.path.parent.parent == nil &&
+		v.path.parent.segment == segment{key: keyEnvironments}
+}
+
 // inList reports whether the value is an item of a list.
 func (v value) inList() bool {
 	return v.path != nil && v.path.isIndex

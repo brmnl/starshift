@@ -388,27 +388,27 @@ func TestResolve_MergeRules(t *testing.T) {
 	}{
 		{
 			name:  "map_and_map_are_merged_by_key",
-			base:  []string{"labels: {a: \"1\", b: \"2\"}"},
-			entry: []string{"labels: {b: two, c: three}"},
-			want:  `labels: {a: "1", b: two, c: three}`,
+			base:  []string{"build: {args: {a: \"1\", b: \"2\"}}"},
+			entry: []string{"build: {args: {b: two, c: three}}"},
+			want:  `build: {args: {a: "1", b: two, c: three}}`,
 		},
 		{
 			name:  "order_is_that_of_the_base_followed_by_added_keys_in_the_order_of_the_entry",
-			base:  []string{"labels: {m: 1, a: 2, z: 3}"},
-			entry: []string{"labels: {y: 4, z: 5, b: 6, m: 7}"},
-			want:  `labels: {m: 7, a: 2, z: 5, y: 4, b: 6}`,
+			base:  []string{"build: {args: {m: 1, a: 2, z: 3}}"},
+			entry: []string{"build: {args: {y: 4, z: 5, b: 6, m: 7}}"},
+			want:  `build: {args: {m: 7, a: 2, z: 5, y: 4, b: 6}}`,
 		},
 		{
 			name:  "maps_are_merged_at_every_level",
-			base:  []string{"deploy: {a: {b: {c: {keep: 1, change: 2}, other: 3}}}"},
-			entry: []string{"deploy: {a: {b: {c: {change: two, add: 4}}}}"},
-			want:  `deploy: {a: {b: {c: {keep: 1, change: two, add: 4}, other: 3}}}`,
+			base:  []string{"ingress: {acme: {dns: {options: {keep: 1, change: 2}, provider: example}}}"},
+			entry: []string{"ingress: {acme: {dns: {options: {change: two, add: 4}}}}"},
+			want:  `ingress: {acme: {dns: {options: {keep: 1, change: two, add: 4}, provider: example}}}`,
 		},
 		{
 			name:  "list_is_replaced_as_a_whole",
 			base:  []string{"build: {platforms: [linux/amd64, linux/arm64]}"},
-			entry: []string{"build: {platforms: [linux/riscv64]}"},
-			want:  `build: {platforms: [linux/riscv64]}`,
+			entry: []string{"build: {platforms: [linux/arm64]}"},
+			want:  `build: {platforms: [linux/arm64]}`,
 		},
 		{
 			name:  "list_is_never_appended_to_or_merged_by_position",
@@ -418,9 +418,9 @@ func TestResolve_MergeRules(t *testing.T) {
 		},
 		{
 			name:  "empty_list_replaces_a_list",
-			base:  []string{"build: {platforms: [linux/amd64]}"},
-			entry: []string{"build: {platforms: []}"},
-			want:  `build: {platforms: []}`,
+			base:  []string{"build: {secrets: [npm_token]}"},
+			entry: []string{"build: {secrets: []}"},
+			want:  `build: {secrets: []}`,
 		},
 		{
 			name:  "scalar_replaces_a_scalar",
@@ -430,27 +430,29 @@ func TestResolve_MergeRules(t *testing.T) {
 		},
 		{
 			name:  "map_replaces_a_scalar",
-			base:  []string{"build: ."},
+			base:  []string{"build: false"},
 			entry: []string{"build: {context: app}"},
 			want:  `build: {context: app}`,
 		},
 		{
 			name:  "scalar_replaces_a_map",
 			base:  []string{"build: {context: app, target: release}"},
-			entry: []string{"build: ."},
-			want:  `build: .`,
+			entry: []string{"build: false"},
+			want:  `build: false`,
 		},
 		{
-			name:  "list_replaces_a_map_and_a_map_a_list",
-			base:  []string{"deploy: {a: {k: v}, b: [1, 2]}"},
-			entry: []string{"deploy: {a: [1], b: {k: v}}"},
-			want:  `deploy: {a: [1], b: {k: v}}`,
+			// No key takes both a list and a map. The kinds that a key
+			// permits together are a scalar with a list or with a map.
+			name:  "list_replaces_a_scalar_and_a_scalar_a_list",
+			base:  []string{"ingress: {bind: loopback, metrics: {bind: [\"127.0.0.1\", \"::1\"]}}"},
+			entry: []string{"ingress: {bind: [\"192.0.2.1\"], metrics: {bind: loopback}}"},
+			want:  `ingress: {bind: ["192.0.2.1"], metrics: {bind: loopback}}`,
 		},
 		{
 			name:  "empty_map_changes_nothing",
-			base:  []string{"labels: {a: \"1\"}"},
-			entry: []string{"labels: {}"},
-			want:  `labels: {a: "1"}`,
+			base:  []string{"build: {args: {a: \"1\"}}"},
+			entry: []string{"build: {args: {}}"},
+			want:  `build: {args: {a: "1"}}`,
 		},
 		{
 			name:  "absent_key_is_added",
@@ -480,7 +482,7 @@ func TestResolve_MergeRules(t *testing.T) {
 	const start = `{version: 1, project: myapp, servers: {web-1: {host: 192.0.2.10}}, services: {web: {}}, `
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			text := minimal + strings.Join(tt.base, "\n") + "\nenvironments:\n  production: {image: never/used, labels: {never: used}}\n  staging:"
+			text := minimal + strings.Join(tt.base, "\n") + "\nenvironments:\n  production: {image: never/used, build: {args: {never: used}}}\n  staging:"
 			if len(tt.entry) == 0 {
 				text += " {}"
 			}
@@ -555,7 +557,7 @@ const removalBase = "version: 1\n" + // line 1
 	"    health: {path: /up, interval: 5s}\n" + // line 10
 	"    command: [bin/server, --verbose]\n" + // line 11
 	"  worker:\n" + // line 12
-	"    command: [bin/worker]\n" + // line 13
+	"    {command: [bin/worker], assets: /public}\n" + // line 13
 	"secrets:\n" + // line 14
 	"  token: {command: get-token, timeout: 10s}\n" + // line 15
 	"deploy:\n" + // line 16
@@ -738,10 +740,10 @@ func TestResolve_NothingToRemove(t *testing.T) {
 		},
 		{
 			name:  "key_below_a_value_that_replaces_a_scalar",
-			entry: []string{"image: {name: example/web, tag: null}"},
+			entry: []string{"services: {worker: {assets: {path: /public, keep_releases: null}}}"},
 			want: []expected{{
-				severity: SeverityError, code: codeNothingToRemove, path: "environments.production.image.tag", line: 20,
-				contains: []string{"sets image as a whole"},
+				severity: SeverityError, code: codeNothingToRemove, path: "environments.production.services.worker.assets.keep_releases", line: 20,
+				contains: []string{"sets services.worker.assets as a whole"},
 			}},
 		},
 		{
@@ -868,14 +870,14 @@ func TestResolve_ServiceDisabledInAnEnvironment(t *testing.T) {
 const placesText = "version: 1\n" + // line 1
 	"project: myapp\n" + // line 2
 	"x-health: &health\n" + // line 3
-	"  interval: 5\n" + // line 4
+	"  interval: 5s\n" + // line 4
 	"  path: /up\n" + // line 5
 	"servers:\n" + // line 6
 	"  web-1: {host: 192.0.2.10}\n" + // line 7
 	"services:\n" + // line 8
 	"  web:\n" + // line 9
-	"    port: 080\n" + // line 10
-	"    stop_timeout: 30\n" + // line 11
+	"    port: 8080\n" + // line 10
+	"    stop_timeout: 30s\n" + // line 11
 	"    health: *health\n" + // line 12
 	"    environment:\n" + // line 13
 	"      REGION: ${REGION}\n" + // line 14
@@ -883,13 +885,13 @@ const placesText = "version: 1\n" + // line 1
 	"  staging:\n" + // line 16
 	"    services:\n" + // line 17
 	"      web:\n" + // line 18
-	"        stop_timeout: 45\n" + // line 19
+	"        stop_timeout: 45s\n" + // line 19
 	"        health:\n" + // line 20
 	"          path: /ready\n" + // line 21
 	"        environment:\n" + // line 22
 	"          ZONE: ${ZONE}\n" + // line 23
 	"      api:\n" + // line 24
-	"        drain_timeout: 10\n" + // line 25
+	"        drain_timeout: 10s\n" + // line 25
 	"        health: *health\n" + // line 26
 	"  production: {}\n" // line 27
 
@@ -899,6 +901,8 @@ func TestResolve_DiagnosticNamesWhereAMergedValueIsWritten(t *testing.T) {
 	if effective == nil || len(diags) != 0 {
 		t.Fatalf("Resolve: got diagnostics %v, want an effective configuration without any", diags)
 	}
+	// The file is valid, so each value is read with the reader of a type
+	// that it does not have, which gives a diagnostic about it.
 	tests := []struct {
 		name string
 		// path leads to the value in the effective configuration.
@@ -911,32 +915,32 @@ func TestResolve_DiagnosticNamesWhereAMergedValueIsWritten(t *testing.T) {
 		{
 			name: "value_of_the_base",
 			path: []string{"services", "web", "port"},
-			read: func(r *report, v value) { r.integer(v, "") },
+			read: func(r *report, v value) { r.boolean(v, "") },
 			want: Diagnostic{Line: 10, Column: 11, Path: "services.web.port"},
 		},
 		{
 			name: "value_that_the_entry_replaced",
 			path: []string{"services", "web", "stop_timeout"},
-			read: func(r *report, v value) { r.duration(v, defaultSpan(), "") },
+			read: func(r *report, v value) { r.integer(v, "") },
 			want: Diagnostic{Line: 19, Column: 23, Path: "environments.staging.services.web.stop_timeout", Environment: "staging"},
 		},
 		{
 			name: "value_below_a_service_that_the_entry_added",
 			path: []string{"services", "api", "drain_timeout"},
-			read: func(r *report, v value) { r.duration(v, defaultSpan(), "") },
+			read: func(r *report, v value) { r.integer(v, "") },
 			want: Diagnostic{Line: 25, Column: 24, Path: "environments.staging.services.api.drain_timeout", Environment: "staging"},
 		},
 		{
 			name:   "value_of_the_base_that_came_from_an_anchor_and_was_merged_with_the_entry",
 			path:   []string{"services", "web", "health", "interval"},
-			read:   func(r *report, v value) { r.duration(v, defaultSpan(), "") },
+			read:   func(r *report, v value) { r.integer(v, "") },
 			want:   Diagnostic{Line: 12, Column: 13, Path: "services.web.health.interval"},
 			origin: "; the alias on line 12 refers to the anchor on line 3, and the value is written on line 4",
 		},
 		{
 			name:   "value_of_the_entry_that_came_from_an_anchor",
 			path:   []string{"services", "api", "health", "interval"},
-			read:   func(r *report, v value) { r.duration(v, defaultSpan(), "") },
+			read:   func(r *report, v value) { r.integer(v, "") },
 			want:   Diagnostic{Line: 26, Column: 17, Path: "environments.staging.services.api.health.interval", Environment: "staging"},
 			origin: "; the alias on line 26 refers to the anchor on line 3, and the value is written on line 4",
 		},
@@ -975,7 +979,7 @@ func TestResolve_DiagnosticNamesWhereAMergedValueIsWritten(t *testing.T) {
 	}
 
 	t.Run("merged_map_holds_the_keys_of_both", func(t *testing.T) {
-		if got, want := dump(lookup(t, effective.Document, "services", "web", "health")), `{interval: 5, path: /ready}`; got != want {
+		if got, want := dump(lookup(t, effective.Document, "services", "web", "health")), `{interval: 5s, path: /ready}`; got != want {
 			t.Errorf("health of web: got %s, want %s", got, want)
 		}
 	})
@@ -1015,7 +1019,7 @@ func TestResolve_OrderOfEvaluation(t *testing.T) {
 		"    services:\n" +
 		"      web:\n" +
 		"        stop_timeout: 45s\n" +
-		"        hostname: \"${EMPTY}\"\n" +
+		"        environment: {EMPTY: \"${EMPTY}\"}\n" +
 		"        labels: {note: \"${NOTE}\"}\n" +
 		"      mailer:\n" +
 		"        environment: {QUEUE: \"${QUEUE}\"}\n" +
@@ -1039,7 +1043,7 @@ func TestResolve_OrderOfEvaluation(t *testing.T) {
 		// so the variable TIER need not be set.
 		{name: "replaced_value_is_not_substituted", path: []string{"services", "mailer", "labels"}, want: `{tier: batch}`},
 		// What a substitution gives is a value and never a removal.
-		{name: "substituted_empty_text_is_a_value", path: []string{"services", "web", "hostname"}, want: `""`},
+		{name: "substituted_empty_text_is_a_value", path: []string{"services", "web", "environment", "EMPTY"}, want: `""`},
 		{name: "substituted_null_is_a_value", path: []string{"services", "web", "labels", "note"}, want: `"null"`},
 		// The entry of the selected environment takes precedence over the
 		// base configuration.
@@ -1133,7 +1137,7 @@ func TestResolve_EntryThatAnAliasStandsFor(t *testing.T) {
 		"x-shared: &shared\n" + // line 3
 		"  services:\n" + // line 4
 		"    web:\n" + // line 5
-		"      stop_timeout: 45\n" + // line 6
+		"      stop_timeout: 45s\n" + // line 6
 		"servers:\n" + // line 7
 		"  web-1: {host: 192.0.2.10}\n" + // line 8
 		"services:\n" + // line 9
@@ -1156,14 +1160,16 @@ func TestResolve_EntryThatAnAliasStandsFor(t *testing.T) {
 			if effective == nil || len(diags) != 0 {
 				t.Fatalf("Resolve: got diagnostics %v, want an effective configuration without any", diags)
 			}
-			if got, want := dump(lookup(t, effective.Document, "services", "web")), `{image: example/web, stop_timeout: 45}`; got != want {
+			if got, want := dump(lookup(t, effective.Document, "services", "web")), `{image: example/web, stop_timeout: 45s}`; got != want {
 				t.Errorf("service web: got %s, want %s", got, want)
 			}
+			// The value is valid, so it is read as an integer, which it
+			// is not, to get a diagnostic about it.
 			r := &report{file: testFile}
-			if _, ok := r.duration(valueAt(t, effective.Document, "services", "web", "stop_timeout"), defaultSpan(), ""); ok {
-				t.Fatalf("duration: got ok, want an error")
+			if _, ok := r.integer(valueAt(t, effective.Document, "services", "web", "stop_timeout"), ""); ok {
+				t.Fatalf("integer: got ok, want an error")
 			}
-			wantFault(t, r, codeValueType, "the number 45 has no unit",
+			wantFault(t, r, codeValueType, "the value is no integer",
 				"the alias on line "+strconv.Itoa(tt.line)+" refers to the anchor on line 3, and the value is written on line 6")
 			d := r.diags[0]
 			if d.Line != tt.line || d.Path != "environments."+tt.environment+".services.web.stop_timeout" || d.Environment != tt.environment {

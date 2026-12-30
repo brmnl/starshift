@@ -1,0 +1,40 @@
+# Volumes, provisioned files and secret files with values outside the
+# allowed values of their keys (DAT-021, DAT-031, SCT-017, SVC-040).
+version: 1
+project: myapp
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    volumes:
+      - ./data:/data
+      - /data
+      - cache:/cache:nocopy
+      - uploads:data
+      - type: tmpfs
+        source: Uploads!
+        target: /
+        read_only: "yes"
+        external: 1
+        shared: maybe
+        nocopy: true
+    files:
+      - source: config/app.conf
+        target: /etc/app/app.conf
+        mode: "644x"
+      - content: [a, b]
+        target: /etc/app/../app.conf
+        mode: "0888"
+        owner: root
+      - app.conf
+    secrets:
+      - source: api-key
+        target: ""
+        mode: "0600"
+        uid: 0
+      - source: api_key
+        mode: 0400
+    tmpfs:
+      - path: /tmp
+        size: big
+        mode: 1777

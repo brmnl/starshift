@@ -1,0 +1,7 @@
+# CFG-011-2: a file without version and with the unknown key servces. Both
+# problems are reported in one run.
+project: myapp
+servers:
+  web-1: 192.0.2.10
+servces:
+  web: {}

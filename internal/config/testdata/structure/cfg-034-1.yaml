@@ -1,0 +1,40 @@
+# CFG-034-1: an unknown key on line 14, a bad duration on line 22 and a
+# reference to a secret that is not declared on line 40. They are reported
+# in one run, in the order of their positions. The reference is a matter of
+# semantic validation.
+version: 1
+project: myapp
+servers:
+  web-1:
+    host: 192.0.2.10
+    user: deploy
+services:
+  web:
+    port: 8080
+    helth:
+      path: /up
+    command: [bin/server]
+    environment:
+      LOG_LEVEL: info
+  worker:
+    command: [bin/worker]
+    health:
+      interval: 30
+      command: [bin/worker, --check]
+    restart: always
+  db:
+    image: postgres:17.2
+    stateful: true
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+secrets:
+  db_password:
+    environment: DB_PASSWORD
+tasks:
+  migrate:
+    service: web
+    command: [bin/migrate]
+hooks:
+  pre-deploy:
+    - run: bin/check
+      secrets: [chat_webhook]

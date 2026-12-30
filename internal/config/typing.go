@@ -152,7 +152,7 @@ func (r *report) duration(v value, limits span, accepted string) (time.Duration,
 		return 0, true
 	}
 	if d < limits.min || d > limits.max {
-		message := "the duration is outside the range of its key; accepted is " +
+		message := subject(v, "duration") + " is outside the range of its key; accepted is " +
 			duration.Format(limits.min) + " to " + duration.Format(limits.max)
 		if limits.zero {
 			message += ", or 0s"
@@ -270,19 +270,25 @@ func (r *report) noValue(v value, accepted, empty string) {
 // what names the type and fault states what is wrong with the text. For a
 // scalar that held a variable reference the message names the variables.
 func (r *report) mistyped(v value, what, fault, accepted string) {
-	subject := "the value"
-	switch names := v.node.Variables; len(names) {
-	case 0:
-	case 1:
-		subject = "the value that the reference to the variable " + names[0] + " gives"
-	default:
-		subject = "the value that the references to the variables " + list(names) + " give"
-	}
-	message := subject + " is no " + what + ": " + fault
+	message := subject(v, "value") + " is no " + what + ": " + fault
 	if accepted != "" {
 		message += "; required is " + accepted
 	}
 	r.fault(codeValueType, v, message, "")
+}
+
+// subject names a scalar at the start of a message: "the value", or for a
+// scalar that held a variable reference the value that the reference
+// gives, with the names of the variables and without the value.
+func subject(v value, what string) string {
+	switch names := v.node.Variables; len(names) {
+	case 0:
+		return "the " + what
+	case 1:
+		return "the " + what + " that the reference to the variable " + names[0] + " gives"
+	default:
+		return "the " + what + " that the references to the variables " + list(names) + " give"
+	}
 }
 
 // orType returns what the caller states as required, or the name of the

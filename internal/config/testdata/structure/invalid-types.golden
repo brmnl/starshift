@@ -1,0 +1,36 @@
+file
+  [value.type] invalid-types.yaml:8:8: error: image: quote this value: without quotes, no is not taken as a string; required is a repository in lower case, without a tag, a digest and a scheme, such as registry.example/team/app (write "no")
+  [value.type] invalid-types.yaml:12:11: error: servers.web-1.port: the value is no integer: hexadecimal forms are not supported; required is an integer from 1 to 65535
+  [value.type] invalid-types.yaml:13:31: error: servers.web-1.allow_unmanaged_firewall: the value is no boolean: use true or false; required is true or false
+  [value.type] invalid-types.yaml:14:13: error: servers.web-1.groups: a scalar is not accepted; required is a list
+  [value.type] invalid-types.yaml:15:9: error: servers.web-2: the key has no value; required is a host name or an IP address without brackets: 1 to 253 characters from letters, digits, ., -, _ and :, the first not -, or a map (remove the key, or write "web-2: {}")
+  [value.type] invalid-types.yaml:16:10: error: servers.web-3: a list is not accepted; required is a host name or an IP address without brackets: 1 to 253 characters from letters, digits, ., -, _ and :, the first not -, or a map
+  [value.type] invalid-types.yaml:19:14: error: services.web.enabled: the value is no boolean: use true or false; required is true or false
+  [value.type] invalid-types.yaml:20:11: error: services.web.port: the value is no integer: a leading zero is not accepted, and octal forms are not supported; required is an integer from 1 to 65535
+  [value.type] invalid-types.yaml:21:11: error: services.web.init: the value is no boolean: use true or false; required is true or false
+  [value.type] invalid-types.yaml:22:11: error: services.web.cpus: the value is no decimal number: exponents are not accepted; required is a decimal number greater than 0 with at most two decimal places, such as 1.5
+  [value.type] invalid-types.yaml:23:16: error: services.web.mem_limit: the value is no size: the number 512 has no unit; write 512MiB, for example; required is a size of 6MiB or more
+  [value.type] invalid-types.yaml:24:19: error: services.web.stop_timeout: the value is no duration: the number 30 has no unit; write 30s, for example; required is a duration from 1s to 1h, in whole seconds
+  [value.type] invalid-types.yaml:25:15: error: services.web.hostname: the key has no value; required is 1 to 63 characters: lower-case letters, digits and hyphens, starting and ending with a letter or a digit (remove the key, or give it a value)
+  [value.type] invalid-types.yaml:26:13: error: services.web.labels: a list is not accepted; required is a map
+  [value.type] invalid-types.yaml:28:14: error: services.web.environment.DEBUG: quote this value: without quotes, true is not taken as a string; required is a string, or a secret reference of the form { secret: <name> } (write "true")
+  [value.type] invalid-types.yaml:29:13: error: services.web.environment.EMPTY: the key has no value; required is a string, or a secret reference of the form { secret: <name> } (remove the key, or give it a value)
+  [value.type] invalid-types.yaml:30:13: error: services.web.environment.LIST: a list is not accepted; required is a string, or a secret reference of the form { secret: <name> }
+  [value.type] invalid-types.yaml:31:15: error: services.web.environment.NESTED: the map is no secret reference; required is a string, or a secret reference of the form { secret: <name> }
+  [value.type] invalid-types.yaml:32:14: error: services.web.command: a map is not accepted; required is a string that is not empty, or a list of at least 1 entry
+  [value.type] invalid-types.yaml:33:12: error: services.web.needs: a scalar is not accepted; required is a list
+  [value.type] invalid-types.yaml:34:13: error: services.web.health: a scalar is not accepted; required is a map
+  [value.type] invalid-types.yaml:36:7: error: services.web.routes: a map is not accepted; required is a list of 1 to 64 entries
+  [value.type] invalid-types.yaml:38:9: error: services.web.secrets[0]: a list is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit, or a map
+  [value.type] invalid-types.yaml:39:8: error: services.web.secrets[1]: the list entry has no value; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit, or a map (remove the entry, or write {})
+  [value.type] invalid-types.yaml:40:17: error: services.web.pids_limit: the value is no integer: digit separators are not accepted; required is an integer from 1 to 4194304, or unlimited
+  [value.type] invalid-types.yaml:41:14: error: services.web.restart: quote this value: without quotes, no is not taken as a string; required is one of "no", always, unless-stopped, on-failure and on-failure:<n> with <n> from 1 to 100 (write "no")
+  [value.type] invalid-types.yaml:42:10: error: services.worker: the key has no value; required is a map (remove the key, or write "worker: {}")
+  [value.type] invalid-types.yaml:43:9: error: deploy: a scalar is not accepted; required is a map
+  [value.type] invalid-types.yaml:44:8: error: hooks: a list is not accepted; required is a map
+  [value.type] invalid-types.yaml:45:7: error: tasks: the key has no value; required is a map (remove the key, or write "tasks: {}")
+  [value.type] invalid-types.yaml:46:10: error: secrets: a scalar is not accepted; required is a map
+  [value.type] invalid-types.yaml:49:11: error: registry.transfer.port: the value is no integer: fractions are not accepted; required is an integer from 1024 to 65535
+  [value.type] invalid-types.yaml:51:14: error: ingress.http_port: the value is no integer: a leading + is not accepted; required is an integer from 1 to 65535
+  [value.type] invalid-types.yaml:52:18: error: ingress.log_max_files: the value is no integer: exponents are not accepted; required is an integer from 1 to 100
+  [value.type] invalid-types.yaml:53:14: error: ingress.mem_limit: the value is no size: the character " " is not allowed; a size is a whole number and one of the units B, KiB, MiB, GiB and TiB, and in short b, k, kb, m, mb, g and gb, without spaces; required is a size of 64MiB or more

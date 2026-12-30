@@ -1,0 +1,75 @@
+file
+  [key.invalid] invalid-services.yaml:9:3: error: services.Web_App: the key is not valid; required is 1 to 32 characters: lower-case letters a to z, digits and hyphens; the name starts with a letter and ends with a letter or a digit
+  [key.invalid] invalid-services.yaml:10:3: error: services.all-services-with-a-name-that-is-too-long: the key is not valid; required is 1 to 32 characters: lower-case letters a to z, digits and hyphens; the name starts with a letter and ends with a letter or a digit
+  [value.invalid] invalid-services.yaml:12:14: error: services.web.command: the value is not accepted; required is a string that is not empty, or a list of at least 1 entry
+  [value.invalid] invalid-services.yaml:13:17: error: services.web.entrypoint: the value is not accepted; required is a string that is not empty, or a list
+  [value.invalid] invalid-services.yaml:14:18: error: services.web.working_dir: the value is not accepted; required is an absolute path without a .. component, a NUL character and a line break
+  [key.invalid] invalid-services.yaml:16:7: error: services.web.environment.1ST: the key is not valid; required is the name of a variable: letters, digits and underscores, the first no digit
+  [key.invalid] invalid-services.yaml:17:7: error: services.web.environment.LOG LEVEL: the key is not valid; required is the name of a variable: letters, digits and underscores, the first no digit
+  [value.invalid] invalid-services.yaml:18:24: error: services.web.environment.TOKEN.secret: the value is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit
+  [value.type] invalid-services.yaml:19:14: error: services.web.environment.OTHER: the map is no secret reference; required is a string, or a secret reference of the form { secret: <name> }
+  [value.invalid] invalid-services.yaml:20:11: error: services.web.port: the value is not accepted; required is an integer from 1 to 65535
+  [value.invalid] invalid-services.yaml:21:15: error: services.web.servers[0]: the value is not accepted; required is 1 to 63 characters: lower-case letters, digits and hyphens; the name starts and ends with a letter or a digit
+  [value.invalid] invalid-services.yaml:22:15: error: services.web.hostname: the value is not accepted; required is 1 to 63 characters: lower-case letters, digits and hyphens, starting and ending with a letter or a digit
+  [key.invalid] invalid-services.yaml:24:7: error: services.web.labels.: the key is not valid; required is a label key of 1 to 255 characters
+  [value.invalid] invalid-services.yaml:25:18: error: services.web.replacement: the value is not accepted; required is one of overlap and stop-first
+  [value.invalid] invalid-services.yaml:26:18: error: services.web.stop_signal: the value is not accepted; required is the name of a signal such as SIGTERM, SIGINT or SIGQUIT; SIGKILL and SIGSTOP are not accepted
+  [value.invalid] invalid-services.yaml:27:19: error: services.web.stop_timeout: the value is not accepted; required is a duration from 1s to 1h, in whole seconds
+  [value.invalid] invalid-services.yaml:28:14: error: services.web.restart: the value is not accepted; required is one of "no", always, unless-stopped, on-failure and on-failure:<n> with <n> from 1 to 100
+  [value.invalid] invalid-services.yaml:29:13: error: services.web.needs[0]: the value is not accepted; required is 1 to 32 characters: lower-case letters a to z, digits and hyphens; the name starts with a letter and ends with a letter or a digit
+  [value.invalid] invalid-services.yaml:30:16: error: services.web.mem_limit: the value is not accepted; required is a size of 6MiB or more
+  [value.invalid] invalid-services.yaml:31:11: error: services.web.cpus: the value is not accepted; required is a decimal number greater than 0 with at most two decimal places, such as 1.5
+  [value.invalid] invalid-services.yaml:32:17: error: services.web.pids_limit: the value is not accepted; required is an integer from 1 to 4194304, or unlimited
+  [value.invalid] invalid-services.yaml:33:16: error: services.web.cap_drop[0]: the value is not accepted; required is one of ALL, AUDIT_WRITE, CHOWN, DAC_OVERRIDE, FOWNER, FSETID, KILL, MKNOD, NET_BIND_SERVICE, NET_RAW, SETFCAP, SETGID, SETPCAP, SETUID and SYS_CHROOT
+  [value.invalid] invalid-services.yaml:34:15: error: services.web.cap_add[0]: the value is not accepted; required is one of AUDIT_WRITE, CHOWN, DAC_OVERRIDE, FOWNER, FSETID, KILL, MKNOD, NET_BIND_SERVICE, NET_RAW, SETFCAP, SETGID, SETPCAP, SETUID, SYS_CHROOT, SYS_NICE and IPC_LOCK
+  [value.invalid] invalid-services.yaml:35:11: error: services.web.user: the value is not accepted; required is <user> or <user>:<group>, each part a numeric identifier or a name, without white space
+  [value.type] invalid-services.yaml:36:15: error: services.web.stateful: the value is no boolean: use true or false; required is true or false
+  [key.unknown] invalid-services.yaml:37:5: error: services.web.runtime_options: unknown key
+  [key.unknown] invalid-services.yaml:38:5: error: services.web.options: unknown key
+  [key.unknown] invalid-services.yaml:39:5: error: services.web.stop_grace_period: unknown key (use stop_timeout)
+  [key.unknown] invalid-services.yaml:40:5: error: services.web.healthcheck: unknown key (use health)
+  [key.unknown] invalid-services.yaml:41:5: error: services.web.depends_on: unknown key (use needs)
+  [key.unknown] invalid-services.yaml:42:5: error: services.web.mem_reservation: unknown key (use mem_limit and cpus)
+  [key.unknown] invalid-services.yaml:43:5: error: services.web.deploy: unknown key (use mem_limit and cpus)
+  [key.unknown] invalid-services.yaml:44:5: error: services.web.security_opt: unknown key (use the safety settings no_new_privileges, pids_limit, cap_drop, cap_add, read_only, user and exceptions)
+  [key.unknown] invalid-services.yaml:45:5: error: services.web.ports: unknown key (use publish)
+  [key.unknown] invalid-services.yaml:46:5: error: services.web.networks: unknown key (use network)
+  [key.unknown] invalid-services.yaml:47:5: error: services.web.links: unknown key (services reach each other by service name)
+  [key.unknown] invalid-services.yaml:48:5: error: services.web.network_mode: unknown key (the setting is not offered)
+  [key.unknown] invalid-services.yaml:49:5: error: services.web.expose: unknown key (the setting is not offered)
+  [key.unknown] invalid-services.yaml:50:5: error: services.web.dns: unknown key (the setting is not offered)
+  [key.unknown] invalid-services.yaml:51:5: error: services.web.extra_hosts: unknown key (the setting is not offered)
+  [key.unknown] invalid-services.yaml:52:16: error: services.web.network.driver: unknown key
+  [value.invalid] invalid-services.yaml:54:14: error: services.worker.command: the list has 0 entries; required is a list of at least 1 entry
+  [value.invalid] invalid-services.yaml:56:11: error: services.worker.cpus: the value is not accepted; required is a decimal number greater than 0 with at most two decimal places, such as 1.5
+  [value.invalid] invalid-services.yaml:57:17: error: services.worker.pids_limit: the value is not accepted; required is an integer from 1 to 4194304, or unlimited
+  [value.invalid] invalid-services.yaml:58:14: error: services.worker.restart: the value is not accepted; required is one of "no", always, unless-stopped, on-failure and on-failure:<n> with <n> from 1 to 100
+  [value.invalid] invalid-services.yaml:59:11: error: services.worker.user: the value is not accepted; required is <user> or <user>:<group>, each part a numeric identifier or a name, without white space
+  [value.invalid] invalid-services.yaml:60:18: error: services.worker.stop_signal: the value is not accepted; required is the name of a signal such as SIGTERM, SIGINT or SIGQUIT; SIGKILL and SIGSTOP are not accepted
+  [value.invalid] invalid-services.yaml:62:15: error: services.worker.logging.driver: the value is not accepted; required is one of local, json-file, journald and engine-default
+  [value.invalid] invalid-services.yaml:64:19: error: services.worker.logging.options.max-size: the value is not accepted; required is a positive integer followed by k, m or g, at least 1m, such as 20m
+  [value.invalid] invalid-services.yaml:65:19: error: services.worker.logging.options.max-file: the value is not accepted; required is an integer from 1 to 100
+  [value.type] invalid-services.yaml:66:19: error: services.worker.logging.options.compress: the value is no boolean: use true or false; required is true or false
+  [value.invalid] invalid-services.yaml:67:14: error: services.worker.logging.options.tag: the value is not accepted; required is a string that is not empty
+  [key.unknown] invalid-services.yaml:68:9: error: services.worker.logging.options.syslog-address: unknown key
+  [value.invalid] invalid-services.yaml:69:18: error: services.worker.exceptions[0]: the value is not accepted; required is one of privileged, host_pid and docker_socket
+  [value.invalid] invalid-services.yaml:70:10: error: services.worker.pid: the value is not accepted; required is host
+  [value.type] invalid-services.yaml:72:16: error: services.worker.read_only: the value is no boolean: use true or false; required is true or false
+  [value.invalid] invalid-services.yaml:74:13: error: services.worker.assets.path: the value is not accepted; required is an absolute path other than /, without a . or .. component, a NUL character and a line break
+  [value.invalid] invalid-services.yaml:75:22: error: services.worker.assets.keep_releases: the value is not accepted; required is an integer from 0 to 100
+  [value.invalid] invalid-services.yaml:77:17: error: services.worker.network.aliases[0]: the value is not accepted; required is 1 to 63 characters: lower-case letters, digits and hyphens, starting and ending with a letter or a digit
+  [value.invalid] invalid-services.yaml:78:18: error: services.worker.network.external[0]: the value is not accepted; required is the name of a Docker network; bridge, host, none and starshift-edge are not accepted
+  [value.invalid] invalid-services.yaml:78:26: error: services.worker.network.external[1]: the value is not accepted; required is the name of a Docker network; bridge, host, none and starshift-edge are not accepted
+  [value.invalid] invalid-services.yaml:80:11: error: services.db.cpus: the value is not accepted; required is a decimal number greater than 0 with at most two decimal places, such as 1.5
+  [value.invalid] invalid-services.yaml:82:13: error: services.db.health.path: the value is not accepted; required is a path with an optional query that starts with / and has at most 1024 characters, without white space and control characters
+  [value.invalid] invalid-services.yaml:83:13: error: services.db.health.port: the value is not accepted; required is an integer from 1 to 65535
+  [value.invalid] invalid-services.yaml:84:15: error: services.db.health.method: the value is not accepted; required is one of GET and HEAD
+  [value.type] invalid-services.yaml:86:18: error: services.db.health.headers.X-Probe: a map is not accepted; required is a string without control characters
+  [value.invalid] invalid-services.yaml:87:16: error: services.db.health.status[0]: the value is not accepted; required is a status code from 100 to 599, or a range of two such codes such as "200-399"
+  [value.invalid] invalid-services.yaml:87:20: error: services.db.health.status[1]: the value is not accepted; required is a status code from 100 to 599, or a range of two such codes such as "200-399"
+  [value.invalid] invalid-services.yaml:87:28: error: services.db.health.status[2]: the value is not accepted; required is a status code from 100 to 599, or a range of two such codes such as "200-399"
+  [value.invalid] invalid-services.yaml:87:39: error: services.db.health.status[3]: the value is not accepted; required is a status code from 100 to 599, or a range of two such codes such as "200-399"
+  [value.invalid] invalid-services.yaml:88:15: error: services.db.health.passes: the value is not accepted; required is an integer from 1 to 10
+  [value.invalid] invalid-services.yaml:89:16: error: services.db.health.retries: the value is not accepted; required is an integer from 1 to 20
+  [value.invalid] invalid-services.yaml:90:16: error: services.db.health.command: the list has 0 entries; required is a list of at least 1 entry
+  [value.type] invalid-services.yaml:91:16: error: services.db.health.disable: the value is no boolean: use true or false; required is true or false

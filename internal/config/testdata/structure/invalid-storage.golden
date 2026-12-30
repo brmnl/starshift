@@ -1,0 +1,24 @@
+file
+  [value.invalid] invalid-storage.yaml:10:9: error: services.web.volumes[0]: the value is not accepted: a bind mount needs an absolute path on the server without a .. component; required is SOURCE:TARGET or SOURCE:TARGET:ACCESS: SOURCE is the name of a managed volume or an absolute path on the server, TARGET an absolute, normalised path in the container other than /, and ACCESS ro or rw, or a map
+  [value.invalid] invalid-storage.yaml:11:9: error: services.web.volumes[1]: the value is not accepted: an entry with a target only would create an anonymous volume, which is not supported; required is SOURCE:TARGET or SOURCE:TARGET:ACCESS: SOURCE is the name of a managed volume or an absolute path on the server, TARGET an absolute, normalised path in the container other than /, and ACCESS ro or rw, or a map
+  [value.invalid] invalid-storage.yaml:12:9: error: services.web.volumes[2]: the value is not accepted: the third field "nocopy" is neither ro nor rw; required is SOURCE:TARGET or SOURCE:TARGET:ACCESS: SOURCE is the name of a managed volume or an absolute path on the server, TARGET an absolute, normalised path in the container other than /, and ACCESS ro or rw, or a map
+  [value.invalid] invalid-storage.yaml:13:9: error: services.web.volumes[3]: the value is not accepted: the target is no absolute, normalised path in the container other than /; required is SOURCE:TARGET or SOURCE:TARGET:ACCESS: SOURCE is the name of a managed volume or an absolute path on the server, TARGET an absolute, normalised path in the container other than /, and ACCESS ro or rw, or a map
+  [value.invalid] invalid-storage.yaml:14:15: error: services.web.volumes[4].type: the value is not accepted; required is one of volume and bind
+  [value.invalid] invalid-storage.yaml:15:17: error: services.web.volumes[4].source: the value is not accepted; required is the name of a volume, or an absolute path on the server without a .. component for a bind mount
+  [value.invalid] invalid-storage.yaml:16:17: error: services.web.volumes[4].target: the value is not accepted; required is an absolute, normalised path in the container other than /
+  [value.type] invalid-storage.yaml:17:20: error: services.web.volumes[4].read_only: the value is no boolean: use true or false; required is true or false
+  [value.type] invalid-storage.yaml:18:19: error: services.web.volumes[4].external: the value is no boolean: use true or false; required is true or false
+  [value.type] invalid-storage.yaml:19:17: error: services.web.volumes[4].shared: the value is no boolean: use true or false; required is true or false
+  [key.unknown] invalid-storage.yaml:20:9: error: services.web.volumes[4].nocopy: unknown key
+  [value.invalid] invalid-storage.yaml:24:15: error: services.web.files[0].mode: the value is not accepted; required is three or four octal digits in quotes, such as "0440"
+  [value.type] invalid-storage.yaml:25:18: error: services.web.files[1].content: a list is not accepted; required is a string
+  [value.invalid] invalid-storage.yaml:26:17: error: services.web.files[1].target: the value is not accepted; required is an absolute, normalised path in the container
+  [value.invalid] invalid-storage.yaml:27:15: error: services.web.files[1].mode: the value is not accepted; required is three or four octal digits in quotes, such as "0440"
+  [key.unknown] invalid-storage.yaml:28:9: error: services.web.files[1].owner: unknown key
+  [value.type] invalid-storage.yaml:29:9: error: services.web.files[2]: a scalar is not accepted; required is a map
+  [value.invalid] invalid-storage.yaml:31:17: error: services.web.secrets[0].source: the value is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit
+  [value.invalid] invalid-storage.yaml:32:17: error: services.web.secrets[0].target: the value is not accepted; required is a file name without /, or an absolute path that does not end with /; no component is . or ..
+  [value.invalid] invalid-storage.yaml:33:15: error: services.web.secrets[0].mode: the value is not accepted; required is one of 0400, 0440, 0444 and 0404
+  [key.unknown] invalid-storage.yaml:34:9: error: services.web.secrets[0].uid: unknown key
+  [value.type] invalid-storage.yaml:39:15: error: services.web.tmpfs[0].size: the value is no size: "big" has no number before it; required is a size such as 512MiB
+  [key.unknown] invalid-storage.yaml:40:9: error: services.web.tmpfs[0].mode: unknown key

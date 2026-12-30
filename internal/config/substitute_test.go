@@ -304,6 +304,8 @@ func TestResolve_ValuesThatAreNeverSubstituted(t *testing.T) {
 		"  - backup ${TARGET} $$",
 		"  - run: dump ${TARGET} $$",
 		"    name: dump-${STAGE}",
+		"labels:",
+		"  ${STAGE}: \"${STAGE}\"",
 	) +
 		"secrets:\n" +
 		"  token:\n" +
@@ -315,9 +317,7 @@ func TestResolve_ValuesThatAreNeverSubstituted(t *testing.T) {
 		"    - run: echo ${HOME} $$\n" +
 		"      name: notify-${STAGE}\n" +
 		"aliases:\n" +
-		"  tail: \"logs --services ${SVC} $$\"\n" +
-		"labels:\n" +
-		"  ${STAGE}: \"${STAGE}\"\n"
+		"  tail: \"logs --services ${SVC} $$\"\n"
 
 	var read []string
 	cfg, diags := decodeText(t, text, "1.4.0")
@@ -351,7 +351,7 @@ func TestResolve_ValuesThatAreNeverSubstituted(t *testing.T) {
 		{name: "run_of_a_pre_update_entry", path: []string{"services", "web", "pre_update", "1", "run"}, want: "dump ${TARGET} $$"},
 		{name: "other_key_of_a_pre_update_entry", path: []string{"services", "web", "pre_update", "1", "name"}, want: "dump-prod"},
 		{name: "value_under_aliases", path: []string{"aliases", "tail"}, want: "logs --services ${SVC} $$"},
-		{name: "key", path: []string{"labels", "${STAGE}"}, want: "prod"},
+		{name: "key", path: []string{"services", "web", "labels", "${STAGE}"}, want: "prod"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -480,7 +480,7 @@ func TestResolve_SubstitutedValueIsOneScalar(t *testing.T) {
 	}
 }
 
-// Spec: CFG-017
+// Spec: CFG-017, CFG-031
 func TestResolve_SubstitutedValueHasTheTypeOfItsKey(t *testing.T) {
 	text := service(
 		"port: ${PORT}",
@@ -488,7 +488,8 @@ func TestResolve_SubstitutedValueHasTheTypeOfItsKey(t *testing.T) {
 		"stop_timeout: ${STOP}",
 		"mem_limit: ${MEMORY}",
 		"cpus: \"${CPUS}\"",
-		"hostname: ${HOST}",
+		"environment:",
+		"  HOST: ${HOST}",
 		"image: registry.example/${IMAGE}:${TAG}",
 	)
 	set := map[string]string{
@@ -510,7 +511,7 @@ func TestResolve_SubstitutedValueHasTheTypeOfItsKey(t *testing.T) {
 		cpus, _ := r.decimal(at("cpus"), "")
 		// A substituted value that is empty is the empty string and no
 		// null value.
-		host, isString := r.text(at("hostname"), "")
+		host, isString := r.text(valueAt(t, web.node, "environment", "HOST"), "")
 		image, _ := r.text(at("image"), "")
 		if len(r.diags) != 0 {
 			t.Fatalf("typed readers: got %v, want no diagnostics", r.diags)
@@ -521,55 +522,59 @@ func TestResolve_SubstitutedValueHasTheTypeOfItsKey(t *testing.T) {
 		}
 	})
 
-	// A value that does not fit is reported with the variable and the key
-	// path and without the value.
+	// A value that does not fit is reported after the substitution, with
+	// the variable and the key path and without the value.
 	misfits := []struct {
 		name     string
 		variable string
 		value    string
-		read     func(r *report, web value) bool
 		key      string
+		code     string
 		parts    []string
 	}{
 		{
-			name: "integer", variable: "PORT", value: "eighty", key: "port",
-			read:  func(r *report, v value) bool { _, ok := r.integer(v, ""); return ok },
+			name: "integer", variable: "PORT", value: "eighty", key: "port", code: codeValueType,
 			parts: []string{"the value that the reference to the variable PORT gives is no integer"},
 		},
 		{
-			name: "integer_with_a_leading_zero", variable: "PORT", value: "08080", key: "port",
-			read:  func(r *report, v value) bool { _, ok := r.integer(v, ""); return ok },
+			name: "integer_with_a_leading_zero", variable: "PORT", value: "08080", key: "port", code: codeValueType,
 			parts: []string{"the variable PORT", "a leading zero is not accepted"},
 		},
 		{
-			name: "empty_integer", variable: "PORT", value: "", key: "port",
-			read:  func(r *report, v value) bool { _, ok := r.integer(v, ""); return ok },
+			name: "empty_integer", variable: "PORT", value: "", key: "port", code: codeValueType,
 			parts: []string{"the variable PORT", "is no integer"},
 		},
 		{
-			name: "boolean", variable: "INIT", value: "yes-please", key: "init",
-			read:  func(r *report, v value) bool { _, ok := r.boolean(v, ""); return ok },
+			name: "integer_outside_the_range", variable: "PORT", value: "65536", key: "port", code: codeValueInvalid,
+			parts: []string{"the variable PORT", "is not accepted", "an integer from 1 to 65535"},
+		},
+		{
+			name: "boolean", variable: "INIT", value: "yes-please", key: "init", code: codeValueType,
 			parts: []string{"the variable INIT", "use true or false"},
 		},
 		{
-			name: "duration", variable: "STOP", value: "90seconds", key: "stop_timeout",
-			read:  func(r *report, v value) bool { _, ok := r.duration(v, defaultSpan(), ""); return ok },
+			name: "duration", variable: "STOP", value: "90seconds", key: "stop_timeout", code: codeValueType,
 			parts: []string{"the variable STOP", "is no duration"},
 		},
 		{
-			name: "duration_outside_the_range", variable: "STOP", value: "86401s", key: "stop_timeout",
-			read:  func(r *report, v value) bool { _, ok := r.duration(v, defaultSpan(), ""); return ok },
-			parts: []string{"outside the range", "1s to 24h"},
+			name: "duration_outside_the_range", variable: "STOP", value: "86401s", key: "stop_timeout", code: codeValueInvalid,
+			parts: []string{"the variable STOP", "outside the range", "1s to 1h"},
 		},
 		{
-			name: "size", variable: "MEMORY", value: "512megabytes", key: "mem_limit",
-			read:  func(r *report, v value) bool { _, ok := r.size(v, ""); return ok },
+			name: "size", variable: "MEMORY", value: "512megabytes", key: "mem_limit", code: codeValueType,
 			parts: []string{"the variable MEMORY", "is no size"},
 		},
 		{
-			name: "decimal_number", variable: "CPUS", value: "1,5000", key: "cpus",
-			read:  func(r *report, v value) bool { _, ok := r.decimal(v, ""); return ok },
+			name: "size_outside_the_range", variable: "MEMORY", value: "1024KiB", key: "mem_limit", code: codeValueInvalid,
+			parts: []string{"the variable MEMORY", "is not accepted", "a size of 6MiB or more"},
+		},
+		{
+			name: "decimal_number", variable: "CPUS", value: "1,5000", key: "cpus", code: codeValueType,
 			parts: []string{"the variable CPUS", "is no decimal number"},
+		},
+		{
+			name: "string_outside_the_pattern", variable: "TAG", value: "not a tag", key: "image", code: codeValueInvalid,
+			parts: []string{"the references to the variables IMAGE and TAG give", "is not accepted", "an image reference"},
 		},
 	}
 	for _, tt := range misfits {
@@ -580,46 +585,44 @@ func TestResolve_SubstitutedValueHasTheTypeOfItsKey(t *testing.T) {
 			}
 			changed[tt.variable] = tt.value
 			effective, diags := resolveText(t, text, changed)
-			if effective == nil || len(diags) != 0 {
-				t.Fatalf("Resolve: got diagnostics %v, want an effective configuration without any", diags)
+			if effective != nil {
+				t.Fatalf("Resolve: got an effective configuration, want an error")
 			}
-			r := &report{file: testFile}
-			if tt.read(r, valueAt(t, effective.Document, "services", "web", tt.key)) || len(r.diags) != 1 {
-				t.Fatalf("typed reader: got ok or diagnostics %v, want one error", r.diags)
-			}
-			wantFault(t, r, r.diags[0].Code, tt.parts...)
-			d := r.diags[0]
-			if d.Path != "services.web."+tt.key {
-				t.Errorf("key path: got %q, want services.web.%s", d.Path, tt.key)
-			}
-			if tt.value != "" && strings.Contains(d.String(), tt.value) {
+			compare(t, diags, []expected{{
+				severity: SeverityError, code: tt.code, path: "services.web." + tt.key, line: diags[0].Line, contains: tt.parts,
+			}})
+			if d := diags[0]; tt.value != "" && strings.Contains(d.String(), tt.value) {
 				t.Errorf("diagnostic: got %q, want it without the value %q", d.String(), tt.value)
 			}
 		})
 	}
 
 	t.Run("several_variables_are_named", func(t *testing.T) {
-		effective, _ := resolveText(t, service("port: ${HIGH}${LOW}"), map[string]string{"HIGH": "80", "LOW": "x"})
-		if effective == nil {
-			t.Fatalf("Resolve: got no effective configuration, want one")
-		}
-		r := &report{file: testFile}
-		if _, ok := r.integer(valueAt(t, effective.Document, "services", "web", "port"), ""); ok {
-			t.Fatalf("integer: got ok, want an error")
-		}
-		wantFault(t, r, codeValueType, "the value that the references to the variables HIGH and LOW give is no integer")
+		_, diags := resolveText(t, service("port: ${HIGH}${LOW}"), map[string]string{"HIGH": "80", "LOW": "x"})
+		compare(t, diags, []expected{{
+			severity: SeverityError, code: codeValueType, path: "services.web.port", line: 8,
+			contains: []string{"the value that the references to the variables HIGH and LOW give is no integer"},
+		}})
+	})
+
+	t.Run("scalar_where_the_key_takes_a_map", func(t *testing.T) {
+		_, diags := resolveText(t, service("health: ${HEALTH}"), map[string]string{"HEALTH": "{path: /up}"})
+		compare(t, diags, []expected{{
+			severity: SeverityError, code: codeValueType, path: "services.web.health", line: 8,
+			contains: []string{"the variable HEALTH", "is one scalar", "required is a map"},
+		}})
 	})
 
 	// A string field takes what a substitution gives as it is, also a text
 	// that needs quotes when it is written in the file.
 	for _, word := range []string{"no", "yes", "null", "~", "true", "0777"} {
 		t.Run("string_"+word, func(t *testing.T) {
-			effective, _ := resolveText(t, service("hostname: ${HOST}", "labels:", "  note: ${HOST:-"+word+"}"), map[string]string{"HOST": word})
+			effective, _ := resolveText(t, service("environment:", "  HOST: ${HOST}", "labels:", "  note: ${HOST:-"+word+"}"), map[string]string{"HOST": word})
 			if effective == nil {
 				t.Fatalf("Resolve: got no effective configuration, want one")
 			}
 			r := &report{file: testFile}
-			host, _ := r.text(valueAt(t, effective.Document, "services", "web", "hostname"), "")
+			host, _ := r.text(valueAt(t, effective.Document, "services", "web", "environment", "HOST"), "")
 			note, _ := r.text(valueAt(t, effective.Document, "services", "web", "labels", "note"), "")
 			if host != word || note != word || len(r.diags) != 0 {
 				t.Errorf("text: got %q, %q and diagnostics %v, want %q twice and no diagnostics", host, note, r.diags, word)
@@ -658,7 +661,7 @@ func TestResolve_OnlyTheEffectiveConfigurationIsSubstituted(t *testing.T) {
 		"        environment:\n" +
 		"          TOKEN_URL: ${PROD_TOKEN_URL}\n" +
 		"          BROKEN: \"${\"\n"
-	set := map[string]string{"BASE_HOST": "192.0.2.10", "REGION": "eu", "STAGING_IMAGE": "web:staging", "STAGING_URL": "https://staging.example"}
+	set := map[string]string{"BASE_HOST": "192.0.2.10", "REGION": "eu", "STAGING_IMAGE": "web-staging", "STAGING_URL": "https://staging.example"}
 
 	// The variables of the values that staging replaces or removes, and
 	// those of production, are not set and are never read.
@@ -675,7 +678,7 @@ func TestResolve_OnlyTheEffectiveConfigurationIsSubstituted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: got error %v, want none", err)
 	}
-	want := `{version: 1, project: myapp, image: registry.example/web:staging, servers: {web-1: {host: "192.0.2.10"}}, ` +
+	want := `{version: 1, project: myapp, image: registry.example/web-staging, servers: {web-1: {host: "192.0.2.10"}}, ` +
 		`services: {web: {environment: {TOKEN_URL: https://staging.example, REGION: eu}, command: [bin/server]}}}`
 	if got := dump(effective.Document); got != want {
 		t.Errorf("effective configuration:\n got %s\nwant %s", got, want)

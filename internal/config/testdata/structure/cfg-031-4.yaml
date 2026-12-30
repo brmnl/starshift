@@ -1,0 +1,15 @@
+# CFG-031-4: a base without servers, and two environments that each have
+# their own servers map. The structure of the file is valid: a required key
+# other than version and project is checked on the effective configuration.
+version: 1
+project: myapp
+services:
+  web: {}
+environments:
+  staging:
+    servers:
+      web-1: 192.0.2.10
+  production:
+    servers:
+      web-1: 192.0.2.20
+      web-2: 192.0.2.21

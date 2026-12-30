@@ -1,0 +1,30 @@
+# Server entries with values outside the allowed values of their keys
+# (HST-001, HST-002, HST-015, HST-020), and keys that a server entry does
+# not take (SEC-013).
+version: 1
+project: myapp
+servers:
+  Web_1: 192.0.2.10
+  web-1:
+    host: "-oProxyCommand=id"
+    user: "deploy user"
+    port: 70000
+    jump: "deploy@bastion.example.com:99999"
+    groups: [Web, web]
+    platform: linux/riscv64
+    allow_unmanaged_firewall: yes-please
+    proxy_command: nc %h %p
+    forward_agent: true
+  web-2:
+    host: "web1.example.com; reboot"
+    jump: [a, b, c, d, e]
+    identity:
+      file: relative/key
+      secret: db-password
+      certificate_secret: 1cert
+      passphrase: hunter2
+  web-3: "user@host"
+  web-4:
+    host: 192.0.2.14
+    jump: []
+    hosts: 192.0.2.15

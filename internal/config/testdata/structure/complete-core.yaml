@@ -1,0 +1,271 @@
+# A complete configuration that uses every key of the Core tier.
+# set REGION=eu
+version: 1
+minimum_tool_version: "1.0"
+project: shop
+
+x-environment: &environment
+  LOG_LEVEL: info
+  REGION: ${REGION}
+
+image: registry.example.com/shop/app
+registry:
+  server: registry.example.com
+  username: deploy
+  password: { secret: registry_password }
+  transfer:
+    port: 15050
+    image: registry@sha256:1f1c5b2a0e3d4c5b6a7980716253443526170809a0b1c2d3e4f5061728394a5b
+
+build:
+  source: commit
+  allow_dirty: false
+  context: .
+  dockerfile: Dockerfile
+  target: release
+  args:
+    RUBY_VERSION: "3.4"
+  labels:
+    org.opencontainers.image.title: shop
+  secrets: [bundle_token]
+  builder: default
+  platforms: [linux/amd64, linux/arm64]
+
+servers:
+  web-1:
+    host: 203.0.113.10
+    user: deploy
+    port: 22
+    groups: [web]
+    platform: linux/amd64
+    allow_unmanaged_firewall: false
+    identity:
+      file: ~/.ssh/shop_deploy
+  web-2:
+    host: "2001:db8::20"
+    user: deploy
+    jump: [deploy@bastion.example.com, "deploy@[2001:db8::1]:2222"]
+    groups: [web]
+    platform: linux/arm64
+    identity:
+      secret: deploy_key
+      certificate_secret: deploy_certificate
+  db-1:
+    host: db1.internal.example.com
+    jump: bastion.example.com
+    platform: linux/amd64
+  tools: 198.51.100.7
+
+secrets:
+  registry_password:
+    environment: REGISTRY_PASSWORD
+  bundle_token:
+    file: ~/.config/shop/bundle-token
+  deploy_key:
+    command: secret-store get shop/deploy-key
+    timeout: 20s
+    pass_environment: [SECRET_STORE_TOKEN, "AWS_*"]
+  deploy_certificate:
+    file: .starshift/deploy-cert.pub
+    format: text
+  db_password:
+    command: secret-store get --format json shop/db
+    format: json
+    field: /data/password
+  signing_key:
+    file: certs/signing.b64
+    format: binary
+    decode: base64
+  shop_cert: { file: certs/shop.pem }
+  shop_key: { file: certs/shop.key }
+  chat_webhook: { environment: CHAT_WEBHOOK }
+
+services:
+  web:
+    enabled: true
+    command: [bin/server, --port, "8080"]
+    entrypoint: [/usr/bin/tini, --]
+    working_dir: /app
+    environment:
+      <<: *environment
+      DATABASE_PASSWORD: { secret: db_password }
+      WEB_CONCURRENCY: 4
+      PRICE_FORMAT: "$%.2f"
+    secrets:
+      - signing_key
+      - source: signing_key
+        target: /etc/shop/signing.pem
+        mode: "0440"
+    port: 8080
+    servers: [web]
+    hostname: shop-web
+    labels:
+      com.example.team: storefront
+    routes:
+      - hosts: [shop.example.com, www.shop.example.com]
+        tls: auto
+        redirect_to_https: true
+        timeouts:
+          connect: 3s
+          response_header: 30s
+        access_log:
+          enabled: true
+          request_headers: [User-Agent, Referer]
+          response_headers: [Content-Type]
+          mask_client_address: true
+          redact_query: true
+      - hosts: [api.shop.example.com]
+        paths: [/api, /assets/v2]
+        strip_prefix: true
+        port: 8081
+        snippets: [filter]
+        tls:
+          mode: files
+          certificate: { secret: shop_cert }
+          key: { secret: shop_key }
+        access_log: false
+    health:
+      path: /up?probe=1
+      port: 8080
+      method: GET
+      headers:
+        X-Probe: starshift
+      status: [200, "204-299"]
+      passes: 2
+      interval: 1s
+      timeout: 5s
+      readiness_timeout: 1m
+    replacement: overlap
+    stop_signal: SIGTERM
+    stop_timeout: 45s
+    drain_timeout: 20s
+    init: true
+    restart: unless-stopped
+    needs: [db]
+    mem_limit: 512MiB
+    cpus: 1.5
+    no_new_privileges: true
+    pids_limit: 2048
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    user: "1000:1000"
+  worker:
+    image: registry.example.com/shop/worker:1.4
+    command: bin/worker --queue default
+    servers: [web-1]
+    health:
+      command: [bin/worker, --check]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    replacement: stop-first
+    restart: on-failure:5
+    pids_limit: unlimited
+    user: app
+  cron:
+    command: [bin/cron]
+    servers: [tools]
+    health:
+      disable: true
+      stable_period: 10s
+    restart: "no"
+  db:
+    image: postgres:17.2
+    stateful: true
+    servers: [db-1]
+    port: 5432
+    environment:
+      POSTGRES_PASSWORD: { secret: db_password }
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - /srv/certs/corporate:/etc/ssl/corporate:ro
+      - type: volume
+        source: legacy_reports
+        target: /app/reports
+        read_only: true
+        external: true
+        shared: true
+    cap_drop: []
+
+tasks:
+  migrate:
+    service: web
+    command: [bin/migrate]
+    entrypoint: [/usr/bin/tini, --]
+    environment:
+      MIGRATION_LOCK: "1"
+    secrets: [signing_key]
+    volumes:
+      - uploads:/app/public/uploads
+    files:
+      - content: |
+          verbose = true
+        target: /etc/shop/migrate.conf
+    server: web-1
+    timeout: 20m
+  console:
+    service: web
+    command: bin/console
+    timeout: 0s
+
+hooks:
+  pre-build:
+    - make test
+  post-build:
+    - name: scan
+      run: image-scanner --fail-on critical "$STARSHIFT_IMAGE"
+      timeout: 15m
+      required: true
+      pass_environment: [SCANNER_TOKEN, "SCANNER_*"]
+  pre-switch:
+    - name: migrate
+      run: bin/migrate
+      in: release
+      service: web
+  on-failure:
+    - run: .starshift/hooks/notify.sh failed
+      in: local
+      secrets: [chat_webhook]
+      timeout: 1m
+
+ingress:
+  image: caddy@sha256:9a0b1c2d3e4f5061728394a5b1f1c5b2a0e3d4c5b6a798071625344352617080
+  publish: true
+  bind: ["192.0.2.10", "2001:db8::10"]
+  http_port: 80
+  https_port: 443
+  http3: true
+  stop_timeout: 30s
+  mem_limit: 256MiB
+  stream_close_delay: 0s
+  health_host: health.example.com
+  log_level: info
+  timeouts:
+    read_header: 1m
+    read_body_idle: 1m
+    write_idle: 1m
+    idle: 5m
+  max_header_size: 16KiB
+  access_log: true
+  log_max_size: 20MiB
+  log_max_files: 5
+
+deploy:
+  readiness_timeout: 30s
+  drain_timeout: 30s
+  stop_timeout: 30s
+  keep_releases: 5
+
+environments:
+  staging:
+    image: registry.example.com/shop/app-staging
+    servers:
+      web-2: null
+    services:
+      web:
+        environment:
+          LOG_LEVEL: debug
+        stop_timeout: 30s
+  production: {}

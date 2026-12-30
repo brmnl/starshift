@@ -1,0 +1,9 @@
+file
+  [key.missing] cfg-031-3.yaml:3:1: error: version: the required key is missing (add "version: 1")
+  [key.missing] cfg-031-3.yaml:3:1: error: project: the required key is missing (add "project: <name>")
+  [key.unknown] cfg-031-3.yaml:3:1: error: name: unknown key (the file looks like a Docker Compose file, which is no configuration of starshift; the documentation has a guide for the migration from Docker Compose)
+  [key.unknown] cfg-031-3.yaml:7:5: error: services.web.ports: unknown key (use publish)
+  [key.unknown] cfg-031-3.yaml:8:5: error: services.web.depends_on: unknown key (use needs)
+  [key.unknown] cfg-031-3.yaml:9:5: error: services.web.networks: unknown key (use network)
+  [key.unknown] cfg-031-3.yaml:14:1: error: networks: unknown key
+  [key.unknown] cfg-031-3.yaml:16:1: error: volumes: unknown key

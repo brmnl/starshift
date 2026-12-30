@@ -1,0 +1,197 @@
+# A complete configuration that uses every key of the Release 1 tier,
+# together with the keys of the Core tier that it needs.
+version: 1
+project: shop
+
+image: registry.example.com/shop/app
+registry:
+  server: registry.example.com
+  username: { secret: registry_user }
+  password: { secret: registry_password }
+  pull:
+    username: pull-only
+    password: { secret: registry_pull_password }
+  additional:
+    ghcr.io:
+      username: deploy
+      password: { secret: ghcr_password }
+      pull:
+        username: { secret: registry_user }
+        password: { secret: ghcr_pull_password }
+  verify:
+    key: keys/cosign.pub
+    trusted_root: keys/trusted-root.json
+    timeout: 60s
+
+build:
+  ssh: [default]
+  cache_from: ["type=registry,ref=registry.example.com/shop/cache"]
+  cache_to: ["type=registry,ref=registry.example.com/shop/cache,mode=max", "type=local,dest=.cache"]
+  provenance: min
+  sbom: true
+
+servers:
+  web-1: { host: 203.0.113.10, groups: [web] }
+  web-2: { host: 203.0.113.11, groups: [web] }
+  db-1: 203.0.113.20
+
+secrets:
+  registry_user: { environment: REGISTRY_USER }
+  registry_password: { environment: REGISTRY_PASSWORD }
+  registry_pull_password: { environment: REGISTRY_PULL_PASSWORD }
+  ghcr_password: { environment: GHCR_PASSWORD }
+  ghcr_pull_password: { environment: GHCR_PULL_PASSWORD }
+  admin_hash: { file: secrets/admin.hash }
+  dns_token: { environment: DNS_TOKEN }
+
+services:
+  web:
+    servers: [web]
+    port: 8080
+    build:
+      context: services/web
+      dockerfile: Dockerfile
+      target: release
+      args: { NODE_ENV: production }
+      labels: { org.opencontainers.image.title: web }
+      secrets: []
+      ssh: []
+      platforms: [linux/amd64]
+      cache_from: []
+      cache_to: []
+      provenance: false
+      sbom: false
+    server_environment:
+      web:
+        REGION: eu
+      web-2:
+        REGION: eu-2
+        API_KEY: { secret: dns_token }
+    routes:
+      - hosts: [admin.example.com]
+        basic_auth:
+          - user: admin
+            password_hash: { secret: admin_hash }
+        allow_ips: ["192.0.2.0/24", "2001:db8::/32", "198.51.100.7"]
+        client_certificates:
+          ca: certs/clients-ca.pem
+        max_body_size: 10MiB
+        buffering:
+          request: 1MiB
+          response: 64KiB
+        snippets: [filter]
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: 5
+        compress: "true"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - path: /var/cache/app
+        size: 64MiB
+    assets:
+      path: /app/public/assets
+      keep_releases: 2
+    files:
+      - source: config/app.conf
+        target: /etc/app/app.conf
+      - content: |
+          max_connections = ${MAX_CONNECTIONS:-100}
+        target: /etc/app/conf.d/tuning.conf
+        mode: "0440"
+    network:
+      aliases: [shop, shop-internal]
+      external: [monitoring]
+  worker:
+    servers: [web-1]
+    build: false
+    image: registry.example.com/shop/worker
+    assets: /app/public
+    logging:
+      driver: journald
+      options:
+        tag: shop-worker
+  agent:
+    servers: [web-1]
+    image: registry.example.com/shop/agent:2.0
+    exceptions: [privileged, host_pid, docker_socket]
+    privileged: true
+    pid: host
+    publish:
+      - published: 9100
+        target: 9100
+        protocol: tcp
+        exposure: loopback
+      - { published: 53, target: 5353, protocol: udp, exposure: ["10.0.0.5", "fd00:10::5"] }
+      - { published: 8443, exposure: public }
+  db:
+    image: postgres:17.2
+    stateful: true
+    servers: [db-1]
+    pre_update:
+      - ./scripts/backup-db.sh
+      - name: verify_backup
+        run: ./scripts/verify-backup.sh
+        timeout: 30m
+        secrets: [dns_token]
+        pass_environment: [BACKUP_BUCKET]
+        required: true
+
+aliases:
+  console: exec web -- bin/console
+  web-logs: logs --services web
+
+ingress:
+  global_options: |
+    order example_filter first
+  snippets:
+    filter: |
+      example_filter {
+        mode block
+      }
+  acme:
+    email: ops@example.com
+    ca: https://acme-staging-v02.api.letsencrypt.org/directory
+    ca_root: certs/acme-root.pem
+    dns:
+      provider: example_dns
+      arguments: [eu, { secret: dns_token }]
+      options:
+        api_token: { secret: dns_token }
+        zone: example.com
+  trusted_proxies: ["10.0.0.0/8", "2001:db8:1::/48", "192.0.2.1"]
+  metrics:
+    enabled: true
+    port: 9180
+    bind: ["127.0.0.1", "10.0.0.5", "fd00:10::5", "fe80::1"]
+    allow: ["10.0.0.0/8"]
+
+deploy:
+  batch_size: 50%
+  batch_pause: 30s
+  parallel_services: true
+
+environments:
+  staging:
+    confirm: false
+    registry:
+      verify:
+        key: null
+        certificate_identity: https://github.com/example/shop/.github/workflows/release.yml@refs/heads/main
+        certificate_oidc_issuer: https://token.actions.githubusercontent.com
+    ingress:
+      metrics:
+        bind: loopback
+    deploy:
+      batch_size: 1
+  production:
+    confirm: true
+    registry:
+      verify:
+        key: null
+        certificate_identity_regexp: ^https://github\.com/example/shop/
+        certificate_oidc_issuer_regexp: ^https://token\.actions\.githubusercontent\.com$
+    build:
+      provenance: true

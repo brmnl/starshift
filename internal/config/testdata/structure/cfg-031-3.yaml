@@ -1,0 +1,17 @@
+# CFG-031-3: a Docker Compose file. The unknown keys and the missing keys
+# are reported, and the hint to the migration guide once.
+name: shop
+services:
+  web:
+    image: nginx:1.27
+    ports: ["8080:80"]
+    depends_on: [db]
+    networks: [front]
+  db:
+    image: postgres:17
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+networks:
+  front: {}
+volumes:
+  pgdata: {}

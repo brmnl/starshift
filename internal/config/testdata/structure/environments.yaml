@@ -1,0 +1,43 @@
+# The entries of the environments have the structure of the base
+# configuration. A null value in an entry removes a key and is no error of
+# the structure. A key that an entry cannot set is not permitted there, and
+# a structural error in an entry is reported whichever environment is
+# selected. The key confirm is no part of an effective configuration, so
+# its value is never substituted.
+version: 1
+project: myapp
+image: example/web
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    port: 8080
+    environment:
+      LOG_LEVEL: info
+aliases:
+  console: exec web -- bin/console
+environments:
+  staging:
+    confirm: maybe
+    image: null
+    services:
+      web:
+        port: ~
+        environment:
+          LOG_LEVEL:
+        helth: { path: /up }
+        stop_timeout: 90
+    aliases:
+      console: exec web -- sh
+    version: 1
+    project: other
+    environments: {}
+  production:
+    confirm: true
+    servers:
+      web-2: { host: 192.0.2.11, port: 0 }
+    deploy:
+      keep_release: 3
+  qa:
+    confirm: "${CONFIRM}"
+    image: example/${IMAGE}

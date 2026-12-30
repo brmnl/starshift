@@ -1,0 +1,42 @@
+file
+  [value.invalid] invalid-ingress-deploy.yaml:11:10: error: ingress.image: the value is not accepted; required is an image reference with a digest, such as registry.example/team/app@sha256:<digest>
+  [value.type] invalid-ingress-deploy.yaml:12:12: error: ingress.publish: the value is no boolean: use true or false; required is true or false
+  [value.invalid] invalid-ingress-deploy.yaml:13:9: error: ingress.bind: the list has 0 entries; required is a list of 1 to 16 entries
+  [value.invalid] invalid-ingress-deploy.yaml:14:14: error: ingress.http_port: the value is not accepted; required is an integer from 1 to 65535
+  [value.invalid] invalid-ingress-deploy.yaml:15:15: error: ingress.https_port: the value is not accepted; required is an integer from 1 to 65535
+  [value.type] invalid-ingress-deploy.yaml:16:10: error: ingress.http3: the value is no boolean: use true or false; required is true or false
+  [value.invalid] invalid-ingress-deploy.yaml:17:14: error: ingress.mem_limit: the value is not accepted; required is a size of 64MiB or more
+  [value.invalid] invalid-ingress-deploy.yaml:18:16: error: ingress.health_host: the value is not accepted; required is a DNS name of at most 253 characters, or an IPv4 or IPv6 address without brackets; no port, scheme, path, trailing dot and *
+  [value.invalid] invalid-ingress-deploy.yaml:19:14: error: ingress.log_level: the value is not accepted; required is one of debug, info, warn and error
+  [value.type] invalid-ingress-deploy.yaml:20:19: error: ingress.global_options: a list is not accepted; required is text of at most 16KiB in which no line starts with one of the options admin, persist_config, auto_https, servers, metrics, email, acme_ca, acme_ca_root, acme_dns, default_bind, http_port, https_port, storage, log, debug, grace_period, shutdown_delay and on_demand_tls
+  [key.invalid] invalid-ingress-deploy.yaml:22:5: error: ingress.snippets.My-Snippet: the key is not valid; required is the name of a snippet: 1 to 32 lower-case letters, digits and underscores, the first a letter
+  [value.type] invalid-ingress-deploy.yaml:24:13: error: ingress.snippets.filter: a list is not accepted; required is text of at most 16KiB
+  [value.invalid] invalid-ingress-deploy.yaml:26:12: error: ingress.acme.email: the value is not accepted; required is an email address
+  [value.invalid] invalid-ingress-deploy.yaml:27:9: error: ingress.acme.ca: the value is not accepted; required is the https URL of an ACME directory
+  [value.invalid] invalid-ingress-deploy.yaml:28:14: error: ingress.acme.ca_root: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
+  [value.invalid] invalid-ingress-deploy.yaml:30:17: error: ingress.acme.dns.provider: the value is not accepted; required is the name of a DNS provider: 1 to 64 lower-case letters, digits and underscores
+  [value.invalid] invalid-ingress-deploy.yaml:31:19: error: ingress.acme.dns.arguments[0]: the value is not accepted; required is a string of printable characters without a line break, {, }, a backslash, a double quote and a backquote, or a secret reference of the form { secret: <name> }
+  [value.type] invalid-ingress-deploy.yaml:31:27: error: ingress.acme.dns.arguments[1]: a list is not accepted; required is a string of printable characters without a line break, {, }, a backslash, a double quote and a backquote, or a secret reference of the form { secret: <name> }
+  [value.invalid] invalid-ingress-deploy.yaml:31:47: error: ingress.acme.dns.arguments[2].secret: the value is not accepted; required is the name of a secret: at most 64 letters, digits and underscores, the first no digit
+  [key.invalid] invalid-ingress-deploy.yaml:33:9: error: ingress.acme.dns.options.API-Token: the key is not valid; required is the name of an option: 1 to 64 lower-case letters, digits and underscores, the first a letter
+  [value.invalid] invalid-ingress-deploy.yaml:34:15: error: ingress.acme.dns.options.zone: the value is not accepted; required is a string of printable characters without a line break, {, }, a backslash, a double quote and a backquote, or a secret reference of the form { secret: <name> }
+  [value.invalid] invalid-ingress-deploy.yaml:35:21: error: ingress.trusted_proxies[0]: the value is not accepted; required is an IP address or an address range in prefix notation with a prefix length above 0, such as 192.0.2.0/24
+  [value.invalid] invalid-ingress-deploy.yaml:35:34: error: ingress.trusted_proxies[1]: the value is not accepted; required is an IP address or an address range in prefix notation with a prefix length above 0, such as 192.0.2.0/24
+  [value.invalid] invalid-ingress-deploy.yaml:35:42: error: ingress.trusted_proxies[2]: the value is not accepted; required is an IP address or an address range in prefix notation with a prefix length above 0, such as 192.0.2.0/24
+  [value.invalid] invalid-ingress-deploy.yaml:36:20: error: ingress.max_header_size: the value is not accepted; required is a size from 1KiB to 1MiB
+  [value.type] invalid-ingress-deploy.yaml:37:15: error: ingress.access_log: a map is not accepted; required is true or false
+  [value.invalid] invalid-ingress-deploy.yaml:38:17: error: ingress.log_max_size: the value is not accepted; required is a size from 1MiB to 1GiB
+  [value.invalid] invalid-ingress-deploy.yaml:39:18: error: ingress.log_max_files: the value is not accepted; required is an integer from 1 to 100
+  [value.type] invalid-ingress-deploy.yaml:41:14: error: ingress.metrics.enabled: the value is no boolean: use true or false; required is true or false
+  [value.invalid] invalid-ingress-deploy.yaml:42:11: error: ingress.metrics.port: the value is not accepted; required is an integer from 1 to 65535
+  [value.invalid] invalid-ingress-deploy.yaml:43:12: error: ingress.metrics.bind[0]: the value is not accepted; required is a loopback address, a private IPv4 address, a unique local IPv6 address or a link-local address
+  [value.invalid] invalid-ingress-deploy.yaml:43:27: error: ingress.metrics.bind[1]: the value is not accepted; required is a loopback address, a private IPv4 address, a unique local IPv6 address or a link-local address
+  [value.invalid] invalid-ingress-deploy.yaml:43:38: error: ingress.metrics.bind[2]: the value is not accepted; required is a loopback address, a private IPv4 address, a unique local IPv6 address or a link-local address
+  [value.invalid] invalid-ingress-deploy.yaml:44:13: error: ingress.metrics.allow[0]: the value is not accepted; required is an IP address or an address range in prefix notation, such as 192.0.2.0/24 or 2001:db8::/32
+  [key.unknown] invalid-ingress-deploy.yaml:45:3: error: ingress.admin: unknown key
+  [value.invalid] invalid-ingress-deploy.yaml:47:18: error: deploy.keep_releases: the value is not accepted; required is an integer from 1 to 100
+  [value.invalid] invalid-ingress-deploy.yaml:48:15: error: deploy.batch_size: the value is not accepted; required is an integer of 1 or more, or a percentage from 1% to 100%
+  [key.unknown] invalid-ingress-deploy.yaml:50:3: error: deploy.max_parallel: unknown key
+  [value.invalid] invalid-ingress-deploy.yaml:54:23: error: environments.staging.ingress.global_options: the value is not accepted: the option admin is set by starshift; required is text of at most 16KiB in which no line starts with one of the options admin, persist_config, auto_https, servers, metrics, email, acme_ca, acme_ca_root, acme_dns, default_bind, http_port, https_port, storage, log, debug, grace_period, shutdown_delay and on_demand_tls {environment staging}
+  [value.invalid] invalid-ingress-deploy.yaml:58:15: error: environments.staging.ingress.metrics.bind: the value is not accepted; required is loopback, or a list of 1 to 16 entries {environment staging}
+  [value.type] invalid-ingress-deploy.yaml:60:19: error: environments.staging.deploy.batch_size: the value is no integer: an integer is written in decimal digits, with an optional leading -; required is an integer of 1 or more, or a percentage from 1% to 100% {environment staging}
