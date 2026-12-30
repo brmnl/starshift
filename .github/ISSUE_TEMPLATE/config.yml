@@ -3,6 +3,3 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/brmnl/starshift/security/advisories/new
     about: Report vulnerabilities privately. Do not open a public issue.
-  - name: Ask a question
-    url: https://github.com/brmnl/starshift/discussions/categories/q-a
-    about: Questions about using the tool belong in Discussions.
