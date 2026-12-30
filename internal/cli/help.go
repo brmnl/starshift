@@ -3,9 +3,15 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strings"
 )
 
 const rootSynopsis = "starshift [global options] <command> [options] [arguments]"
+
+// groupSynopsis returns the synopsis of a command that has subcommands.
+func groupSynopsis(group string) string {
+	return "starshift [global options] " + group + " <subcommand> [options] [arguments]"
+}
 
 // printer writes formatted text and keeps the first error of its writer.
 type printer struct {
@@ -45,6 +51,27 @@ func writeOverview(w io.Writer, commands []command) error {
 	p.printf("\nGlobal options:\n")
 	writeOptions(p, []option{globalOption(optionHelp)})
 	p.printf("\nRun \"starshift <command> --help\" for the help of a command.\n")
+	return p.err
+}
+
+// writeGroupHelp writes the help of a command that has subcommands: its
+// purpose, its synopsis and one line for each subcommand.
+func writeGroupHelp(w io.Writer, group, purpose string, commands []command) error {
+	p := &printer{w: w}
+	p.printf("%s\n\n", purpose)
+	p.printf("Usage:\n  %s\n", groupSynopsis(group))
+	members := subcommands(commands, group)
+	width := 0
+	for _, cmd := range members {
+		width = max(width, len(cmd.name)-len(group)-1)
+	}
+	p.printf("\nSubcommands:\n")
+	for _, cmd := range members {
+		p.printf("  %-*s  %s\n", width, strings.TrimPrefix(cmd.name, group+" "), cmd.purpose)
+	}
+	p.printf("\nGlobal options:\n")
+	writeOptions(p, []option{globalOption(optionHelp)})
+	p.printf("\nRun \"starshift %s <subcommand> --help\" for the help of a subcommand.\n", group)
 	return p.err
 }
 
@@ -90,10 +117,22 @@ func globalOption(name string) option {
 	return option{}
 }
 
-// usageLine returns the synopsis that a usage error shows.
-func usageLine(cmd *command) string {
-	if cmd == nil {
+// usageLine returns the synopsis that a usage error shows: that of the
+// command, otherwise that of the command with subcommands that the command
+// line names, otherwise that of starshift.
+func usageLine(cmd *command, group string) string {
+	switch {
+	case cmd != nil:
+		return cmd.synopsis
+	case group != "":
+		return groupSynopsis(group)
+	default:
 		return rootSynopsis
 	}
-	return cmd.synopsis
+}
+
+// synopsis returns the synopsis that a usage error of the command line
+// shows.
+func (ln line) synopsis() string {
+	return usageLine(ln.command, ln.group)
 }

@@ -229,7 +229,11 @@ func isDigits(value string) bool {
 type line struct {
 	help    bool
 	command *command
-	// word is the first word when it names no command.
+	// group is the first word when it names a command that has
+	// subcommands.
+	group string
+	// word is the first word that names no command: the first word of the
+	// command line, or the word after a command that has subcommands.
 	word string
 	// given holds the values of each option in the order typed, with an
 	// empty value for an option that takes none.
@@ -293,9 +297,19 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 				ln.given[opt.name] = append(ln.given[opt.name], "")
 			}
 		case ln.command == nil && ln.word == "":
-			if cmd, ok := findCommand(commands, arg); ok {
+			words := []string{arg}
+			if ln.group != "" {
+				words = []string{ln.group, arg}
+			}
+			switch cmd, ok := findWords(commands, words); {
+			case ok:
 				ln.command = &cmd
-			} else {
+			case ln.group != "":
+				ln.word = arg
+				fail(unknownSubcommand(ln.group, arg, commands))
+			case len(subcommands(commands, arg)) > 0:
+				ln.group = arg
+			default:
 				ln.word = arg
 				fail(unknownCommand(arg, commands))
 			}
@@ -308,10 +322,14 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 	if first != nil {
 		return ln, first
 	}
-	if ln.command == nil {
+	switch {
+	case ln.command != nil:
+		return ln, check(ln)
+	case ln.group != "":
+		return ln, noSubcommand(ln.group, commands)
+	default:
 		return ln, noCommand()
 	}
-	return ln, check(ln)
 }
 
 // check applies the rules that need the whole command line.
@@ -350,10 +368,24 @@ func check(ln line) *exit.StructuredError {
 			}
 		}
 	}
-	if len(ln.arguments) > 0 && !cmd.arguments {
+	switch given := len(ln.arguments); {
+	case given > 0 && cmd.maxArguments == 0:
 		return invalidValue(cmd, fmt.Sprintf("%s takes no argument", cmd.name), "the command line holds the argument "+quote(ln.arguments[0]))
+	case given > cmd.maxArguments:
+		return invalidValue(cmd,
+			fmt.Sprintf("%s takes at most %s", cmd.name, counted(cmd.maxArguments, "argument")),
+			fmt.Sprintf("the command line holds %d arguments; the first that is not taken is %s", given, quote(ln.arguments[cmd.maxArguments])))
 	}
 	return nil
+}
+
+// counted returns a number with its unit, in the plural for a number other
+// than one.
+func counted(number int, unit string) string {
+	if number == 1 {
+		return "1 " + unit
+	}
+	return strconv.Itoa(number) + " " + unit + "s"
 }
 
 // splitAtEndOfOptions separates the arguments before the first "--" from
@@ -409,13 +441,56 @@ func noCommand() *exit.StructuredError {
 	}
 }
 
-func unknownCommand(word string, commands []command) *exit.StructuredError {
-	names := make([]string, 0, len(commands))
-	for _, cmd := range commands {
-		names = append(names, cmd.name)
+// noSubcommand returns the error of a command line that names a command
+// with subcommands and none of them.
+func noSubcommand(group string, commands []command) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     exit.UsageUnknownCommand,
+		Message:  group + " needs a subcommand",
+		Cause:    fmt.Sprintf("the command %s has the %s, and the command line names none", group, subcommandList(group, commands)),
+		Observed: nothingDone,
+		Next:     helpOfGroup(group),
 	}
-	message := quote(word) + " is not a command"
+}
+
+// unknownSubcommand returns the error of a word after a command with
+// subcommands that is none of them.
+func unknownSubcommand(group, word string, commands []command) *exit.StructuredError {
+	var names []string
+	for _, cmd := range subcommands(commands, group) {
+		names = append(names, strings.TrimPrefix(cmd.name, group+" "))
+	}
+	message := fmt.Sprintf("%s is not a subcommand of %s", quote(word), group)
 	if closest, ok := closestName(word, names); ok {
+		message += "; the closest subcommand is " + quote(closest)
+	}
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     exit.UsageUnknownCommand,
+		Message:  message,
+		Cause:    fmt.Sprintf("the command %s has the %s; subcommands are not abbreviated", group, subcommandList(group, commands)),
+		Observed: nothingDone,
+		Next:     helpOfGroup(group),
+	}
+}
+
+// subcommandList names the subcommands of a command for a sentence, such
+// as "subcommands validate and show".
+func subcommandList(group string, commands []command) string {
+	var names []string
+	for _, cmd := range subcommands(commands, group) {
+		names = append(names, strings.TrimPrefix(cmd.name, group+" "))
+	}
+	if len(names) == 1 {
+		return "subcommand " + names[0]
+	}
+	return "subcommands " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func unknownCommand(word string, commands []command) *exit.StructuredError {
+	message := quote(word) + " is not a command"
+	if closest, ok := closestName(word, firstWords(commands)); ok {
 		message += "; the closest command is " + quote(closest)
 	}
 	return &exit.StructuredError{
@@ -482,6 +557,12 @@ func helpOf(cmd *command) []exit.Action {
 		return []exit.Action{{Action: "see the list of commands", Command: "starshift --help"}}
 	}
 	return []exit.Action{{Action: "see the help of the command", Command: "starshift " + cmd.name + " --help"}}
+}
+
+// helpOfGroup returns the next action of a usage error about the
+// subcommand of a command: the command line that lists its subcommands.
+func helpOfGroup(group string) []exit.Action {
+	return []exit.Action{{Action: "see the subcommands of " + group, Command: "starshift " + group + " --help"}}
 }
 
 func quote(s string) string {

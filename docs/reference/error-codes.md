@@ -38,5 +38,5 @@ This list holds every code that this version of `starshift` can report, each wit
 | `usage.invalid_environment_variable` | 2 | A recognised environment variable has a value that is not valid | Set the variable to a valid value, or unset it |
 | `usage.invalid_value` | 2 | The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take | Correct the value as the help of the command states |
 | `usage.option_not_applicable` | 2 | A global option was given to a command that does not accept it | Leave the option out; the help of the command lists the global options that apply |
-| `usage.unknown_command` | 2 | The command line names no command, or its first word is not a command | Choose a command from the overview of `starshift --help` |
+| `usage.unknown_command` | 2 | The command line names no command, its first word is not a command, or a command that has subcommands is followed by none of them | Choose a command from the overview of `starshift --help`, or a subcommand from the help of its command |
 | `usage.unknown_option` | 2 | The command line holds an option that the command does not have, or an option of a command before the name of the command | Choose an option from the help of the command |

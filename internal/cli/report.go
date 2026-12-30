@@ -32,7 +32,7 @@ func (a *app) newDocument(schema output.Schema, cmd *command, errs []*exit.Struc
 // writeErrors writes the errors in their text layout. When one of them is a
 // usage error, the synopsis of the command concerned follows. With color,
 // the word that starts each error is styled.
-func writeErrors(w io.Writer, errs []*exit.StructuredError, cmd *command, color bool) error {
+func writeErrors(w io.Writer, errs []*exit.StructuredError, synopsis string, color bool) error {
 	p := &printer{w: w}
 	usage := false
 	for _, e := range errs {
@@ -40,7 +40,7 @@ func writeErrors(w io.Writer, errs []*exit.StructuredError, cmd *command, color 
 		usage = usage || e.Class == exit.Usage
 	}
 	if usage {
-		p.printf("Usage: %s\n", usageLine(cmd))
+		p.printf("Usage: %s\n", synopsis)
 	}
 	return p.err
 }

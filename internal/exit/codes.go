@@ -259,8 +259,8 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    UsageUnknownCommand,
 			Classes: []Class{Usage},
-			Meaning: "The command line names no command, or its first word is not a command",
-			Next:    "Choose a command from the overview of `starshift --help`",
+			Meaning: "The command line names no command, its first word is not a command, or a command that has subcommands is followed by none of them",
+			Next:    "Choose a command from the overview of `starshift --help`, or a subcommand from the help of its command",
 		},
 		{
 			Code:    UsageUnknownOption,

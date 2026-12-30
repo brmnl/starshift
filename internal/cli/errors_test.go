@@ -210,7 +210,7 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			}
 			want := layout(t, element)
 			if e.Class == exit.Usage {
-				want += "Usage: " + usageLine(findCommandOf(f.args)) + "\n"
+				want += "Usage: " + synopsisOf(f.args) + "\n"
 			}
 			if asJSON.stderr != want {
 				t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q", asJSON.stderr, want)
@@ -296,14 +296,39 @@ func notYetReachable() map[exit.Code]string {
 	}
 }
 
-// findCommandOf returns the command that a command line of a test names.
-func findCommandOf(args []string) *command {
-	for _, arg := range args {
-		if cmd, ok := findCommand(commands(), arg); ok {
-			return &cmd
+// commandNamed returns the command with the name, such as "version" or
+// "config validate".
+func commandNamed(commands []command, name string) (command, bool) {
+	for _, cmd := range commands {
+		if cmd.name == name {
+			return cmd, true
 		}
 	}
-	return nil
+	return command{}, false
+}
+
+// synopsisOf returns the synopsis that a usage error of a command line of
+// a test shows: that of the command that the command line names, otherwise
+// that of the command with subcommands that it names, otherwise that of
+// starshift. The command lines of the tests hold no value of an option that
+// is the name of a command.
+func synopsisOf(args []string) string {
+	all := commands()
+	for i, arg := range args {
+		if cmd, ok := commandNamed(all, arg); ok {
+			return cmd.synopsis
+		}
+		if len(subcommands(all, arg)) == 0 {
+			continue
+		}
+		for _, next := range args[i+1:] {
+			if cmd, ok := commandNamed(all, arg+" "+next); ok {
+				return cmd.synopsis
+			}
+		}
+		return "starshift [global options] " + arg + " <subcommand> [options] [arguments]"
+	}
+	return "starshift [global options] <command> [options] [arguments]"
 }
 
 // Spec: CLI-030
@@ -372,7 +397,7 @@ func TestWriteErrors_Layout(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got bytes.Buffer
-			if err := writeErrors(&got, []*exit.StructuredError{tt.err}, nil, false); err != nil {
+			if err := writeErrors(&got, []*exit.StructuredError{tt.err}, rootSynopsis, false); err != nil {
 				t.Fatalf("writeErrors: got error %v, want none", err)
 			}
 			if got.String() != tt.want {

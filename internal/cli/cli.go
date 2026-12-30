@@ -41,6 +41,11 @@ type app struct {
 	form string
 	// formFromEnvironment states that the environment variable selected it.
 	formFromEnvironment bool
+	// configFile is the path that names the configuration file: the value
+	// of --config, otherwise that of the environment variable. It is empty
+	// when neither names a file, and for a command that reads no
+	// configuration.
+	configFile string
 	// supplied holds the settings that environment variables supplied.
 	supplied []supplied
 	line     line
@@ -74,6 +79,7 @@ func Run(ctx context.Context, inv Invocation) error {
 	if len(errs) > 0 {
 		return a.report(errs)
 	}
+	a.selectConfig()
 	a.noteEnvironment()
 
 	root := a.newRoot(all)
@@ -84,13 +90,17 @@ func Run(ctx context.Context, inv Invocation) error {
 	return nil
 }
 
-// help prints the help of the command that the command line names, or the
-// overview when it names none.
+// help prints the help of the command that the command line names. When it
+// names a command with subcommands and none of them, the help lists the
+// subcommands, and when it names no command, the help is the overview.
 func (a *app) help(all []command) error {
 	var err error
-	if a.line.command != nil {
+	switch {
+	case a.line.command != nil:
 		err = writeHelp(a.inv.Stdout, *a.line.command)
-	} else {
+	case a.line.group != "":
+		err = writeGroupHelp(a.inv.Stdout, a.line.group, parentPurposes()[a.line.group], all)
+	default:
 		err = writeOverview(a.inv.Stdout, all)
 	}
 	if err != nil {
@@ -130,6 +140,26 @@ func (a *app) typedOutput() (string, bool) {
 	return values[0], true
 }
 
+// selectConfig determines the path that names the configuration file, for
+// a command that accepts --config: the value of the option, otherwise the
+// value of the environment variable when it is not empty. Without either
+// the file is looked for in the current working directory. The command
+// line was checked before, so the option has one value.
+func (a *app) selectConfig() {
+	cmd := a.line.command
+	if cmd == nil || !cmd.accepts(globalOption(optionConfig)) {
+		return
+	}
+	if values := a.line.given[optionConfig]; len(values) > 0 {
+		a.configFile = values[0]
+		return
+	}
+	if value := a.inv.Getenv(environmentConfig); value != "" {
+		a.configFile = value
+		a.supplied = append(a.supplied, supplied{setting: "The configuration file", value: value, variable: environmentConfig})
+	}
+}
+
 // present decides how the invocation presents what it writes: the verbosity
 // level, colour on each stream, the form of progress and whether a question
 // can be asked. It reads the options wherever the command line holds them,
@@ -158,7 +188,7 @@ func (a *app) fail(err error) error {
 func (a *app) report(errs []*exit.StructuredError) error {
 	// Standard error is the last place to report to: a failure to write
 	// there cannot be reported anywhere.
-	_ = writeErrors(a.inv.Stderr, errs, a.line.command, a.settings.Color(output.Stderr))
+	_ = writeErrors(a.inv.Stderr, errs, a.line.synopsis(), a.settings.Color(output.Stderr))
 	if a.form == outputJSON {
 		doc := a.newDocument(output.SchemaError, a.line.command, errs)
 		// The exit class of the error stands, whether or not the document

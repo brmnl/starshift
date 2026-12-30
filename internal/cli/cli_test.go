@@ -611,8 +611,8 @@ func TestHelpListsWhatIsAccepted(t *testing.T) {
 	const shortForms = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	table := globalsByCommand()
 	for _, cmd := range commands() {
-		t.Run(cmd.name, func(t *testing.T) {
-			listed := listedOptions(t, run(t, nil, cmd.name, "--help").stdout)
+		t.Run(label(cmd.name), func(t *testing.T) {
+			listed := listedOptions(t, run(t, nil, append(cmd.words(), "--help")...).stdout)
 
 			var listedNames, listedShorts, listedGlobals []string
 			for _, opt := range listed {
@@ -628,7 +628,7 @@ func TestHelpListsWhatIsAccepted(t *testing.T) {
 			var acceptedNames, rejectedNames []string
 			known := append(globalOptions(), cmd.options...)
 			for _, opt := range known {
-				if accepted(t, append([]string{cmd.name}, use(opt)...)...) {
+				if accepted(t, append(cmd.words(), use(opt)...)...) {
 					acceptedNames = append(acceptedNames, "--"+opt.name)
 				} else {
 					rejectedNames = append(rejectedNames, "--"+opt.name)
@@ -645,7 +645,7 @@ func TestHelpListsWhatIsAccepted(t *testing.T) {
 
 			var acceptedShorts []string
 			for _, letter := range shortForms {
-				if accepted(t, cmd.name, "-"+string(letter)) {
+				if accepted(t, append(cmd.words(), "-"+string(letter))...) {
 					acceptedShorts = append(acceptedShorts, "-"+string(letter))
 				}
 			}
@@ -669,8 +669,8 @@ func TestHelpListsWhatIsAccepted(t *testing.T) {
 				if opt.name == optionHelp {
 					continue
 				}
-				withoutValue := codeOf(run(t, nil, cmd.name, "--"+opt.name).err) == "usage.invalid_value"
-				withValue := codeOf(run(t, nil, cmd.name, "--"+opt.name+"=").err) == "usage.invalid_value"
+				withoutValue := codeOf(run(t, nil, append(cmd.words(), "--"+opt.name)...).err) == "usage.invalid_value"
+				withValue := codeOf(run(t, nil, append(cmd.words(), "--"+opt.name+"=")...).err) == "usage.invalid_value"
 				if opt.takesValue && !withoutValue {
 					t.Errorf("--%s without a value: got it accepted, want a value demanded as the help shows", opt.name)
 				}
@@ -699,8 +699,8 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.word, func(t *testing.T) {
-			listed := strings.Contains(overview, "\n  "+tt.word+" ")
-			accepted := codeOf(run(t, nil, tt.word).err) != "usage.unknown_command"
+			listed := strings.Contains(overview, "\n  "+tt.word+"  ")
+			accepted := codeOf(run(t, nil, strings.Fields(tt.word)...).err) != "usage.unknown_command"
 			if listed != tt.wantListed || accepted != tt.wantListed {
 				t.Errorf("command %q: got listed %t and accepted %t, want both %t", tt.word, listed, accepted, tt.wantListed)
 			}
@@ -710,7 +710,7 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 
 // Spec: CLI-004
 func TestOverviewListsEveryCommand(t *testing.T) {
-	entry := regexp.MustCompile(`^  ([a-z][a-z-]*)  \S`)
+	entry := regexp.MustCompile(`^  ([a-z][a-z-]*(?: [a-z][a-z-]*)?)  \S`)
 	var listed []string
 	for _, line := range strings.Split(run(t, nil, "--help").stdout, "\n") {
 		if m := entry.FindStringSubmatch(line); m != nil {
@@ -720,8 +720,8 @@ func TestOverviewListsEveryCommand(t *testing.T) {
 	var want []string
 	for _, cmd := range commands() {
 		want = append(want, cmd.name)
-		t.Run(cmd.name, func(t *testing.T) {
-			if code := codeOf(run(t, nil, cmd.name, "--quiet").err); code == "usage.unknown_command" {
+		t.Run(label(cmd.name), func(t *testing.T) {
+			if code := codeOf(run(t, nil, append(cmd.words(), "--quiet")...).err); code == "usage.unknown_command" {
 				t.Errorf("command %s: got it rejected as unknown, want it accepted", cmd.name)
 			}
 		})
@@ -783,10 +783,10 @@ func TestGlobalOptionTable(t *testing.T) {
 
 	for _, cmd := range all {
 		for _, opt := range globals {
-			t.Run(cmd.name+"_"+opt.name, func(t *testing.T) {
+			t.Run(label(cmd.name)+"_"+opt.name, func(t *testing.T) {
 				wantApplies := opt.everywhere || slices.Contains(table[cmd.name], opt.name)
-				after := run(t, nil, append([]string{cmd.name}, use(opt)...)...)
-				before := run(t, nil, append(use(opt), cmd.name)...)
+				after := run(t, nil, append(cmd.words(), use(opt)...)...)
+				before := run(t, nil, append(use(opt), cmd.words()...)...)
 				for _, got := range []result{after, before} {
 					applies := codeOf(got.err) != "usage.option_not_applicable"
 					if applies != wantApplies {

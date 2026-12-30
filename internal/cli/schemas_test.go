@@ -222,7 +222,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		byIdentifier[declaration.Schema] = declaration.Type
 	}
 	for _, cmd := range commands() {
-		t.Run("command_"+cmd.name, func(t *testing.T) {
+		t.Run("command_"+label(cmd.name), func(t *testing.T) {
 			var got []output.Schema
 			for _, declaration := range cmd.documents {
 				got = append(got, declaration.Schema)
