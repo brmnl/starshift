@@ -819,8 +819,12 @@ func TestLocalRunner_Start(t *testing.T) {
 	})
 
 	// The shell waits for a child, which is a process of its group and
-	// waits for a line that never comes.
-	waiting := testScript("\tflock -x /dev/null bash -c 'echo started; read -r line' &\n\twait\n\texit 0")
+	// waits for a line that never comes. The child is given the input of
+	// the shell, which stays open: without job control a shell starts a
+	// command that ends with "&" with an empty input, on which the child
+	// would read the end at once, and the shell would end by itself with
+	// the status 0 before it is killed.
+	waiting := testScript("\tflock -x /dev/null bash -c 'echo started; read -r line' <&0 &\n\twait\n\texit 0")
 	started := func(t *testing.T, stream Stream) {
 		t.Helper()
 		line := make([]byte, len("started\n"))
