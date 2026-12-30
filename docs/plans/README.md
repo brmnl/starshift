@@ -41,3 +41,4 @@ Dated entries, the newest last: what was done, what was decided and why.
 | Plan | Goal |
 |---|---|
 | [0001](0001-first-release.md) | The first public release |
+| [0002](0002-implementation-and-tests.md) | How the Core tier is built and tested |

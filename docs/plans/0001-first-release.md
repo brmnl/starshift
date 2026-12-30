@@ -9,7 +9,7 @@ Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-d
 ## Steps
 
 - [x] 1. Initial project setup: the Go module, the root command and `version`, the checks of `make check`, the workflows, and the folders for decisions, proposals and plans.
-- [ ] 2. The implementation and test plan: the order in which the Core requirements are built, the test levels, how fault-injection tests interrupt an operation at every step boundary, milestones and issues.
+- [x] 2. The implementation and test plan: the order in which the Core requirements are built, the test levels, how fault-injection tests interrupt an operation at every step boundary, milestones and issues. It is [plan 0002](0002-implementation-and-tests.md).
 - [ ] 3. The threat model and the security design.
 - [ ] 4. Decision records for the decisions that the design already contains.
 - [ ] 5. Implementation of the Core tier, then of the Release 1 tier.
@@ -52,7 +52,7 @@ The setup met these questions while it built `version`. The code holds the readi
 ### External components
 
 - **HST-047.** The `apt-get` options that enforce "no removal, no upgrade" differ between distribution releases. The setup script is run on every Tier 1 release of DST-019, with a transaction that needs one extra package, before the requirement leaves the list. The facts are F-641 to F-646 in [docs/design/assumptions.md](../design/assumptions.md).
-- **Open points of the assumptions.** The section "Open points" of [docs/design/assumptions.md](../design/assumptions.md) holds what is not confirmed yet, with what settles each point. It has 100 points: OpenSSH 12, Docker Engine and its API 22, Docker networking and firewall 11, BuildKit, Buildx and image formats 11, registries 12, Caddy 11, ACME and certificates 3, Linux 11, Go and release tooling 7. A point is settled by the test or the reading that it names, before the first requirement that relies on its fact is implemented; the status of the fact is then updated and the point removed. Step 2 assigns each point to the part of the implementation that needs it.
+- **Open points of the assumptions.** The section "Open points" of [docs/design/assumptions.md](../design/assumptions.md) holds what is not confirmed yet, with what settles each point. It has 100 points: OpenSSH 12, Docker Engine and its API 22, Docker networking and firewall 11, BuildKit, Buildx and image formats 11, registries 12, Caddy 11, ACME and certificates 3, Linux 11, Go and release tooling 7. A point is settled by the test or the reading that it names, before the first requirement that relies on its fact is implemented; the status of the fact is then updated and the point removed. [Plan 0002](0002-implementation-and-tests.md) assigns each area to the milestone that needs it.
 - **Known issues.** The entries of [docs/known-issues.md](../known-issues.md) are checked again before each release, and the date in the column "Last checked" is updated.
 
 ### Project
@@ -70,7 +70,6 @@ The settings of the repository on GitHub are not part of the repository, so they
 Open:
 
 - [ ] A limit of one open pull request for accounts without write access is set under the interaction limits. It is set in the web interface.
-- [ ] The first squash merge shows whether its commit carries a `Signed-off-by` line when sign-off on web-based commits is required. The documentation of GitHub does not state it for squash merges.
 
 Set on 30 December 2026:
 
@@ -78,7 +77,7 @@ Set on 30 December 2026:
 - [x] Wikis, Projects and Discussions are off. Issues are on. A question is asked through an issue form.
 - [x] Only squash merging is allowed, with the title and the description of the pull request as the message.
 - [x] Head branches are deleted automatically. Auto-merge is allowed.
-- [x] Sign-off is required on web-based commits.
+- [x] Sign-off is required on web-based commits. A squash merge in the web interface then carries the `Signed-off-by` line of the person who merges; the first merge showed it.
 - [x] Releases are immutable.
 - [x] Ruleset `main`: deletion and force pushes are blocked; a linear history is required; a pull request is required, with no required approval while there is one maintainer and with resolved conversations; the status checks `required` (workflow `ci.yml`) and `policy` (workflow `pr-policy.yml`) are required; code scanning results of CodeQL are required; administrators may bypass, for pull requests only.
 - [x] Ruleset `tags v*: creation`: only administrators create a tag `v*`.
@@ -107,3 +106,5 @@ When a second maintainer joins, the ruleset `main` requires one approval.
 - The repository settings were set as listed under "Repository settings". Discussions stay off, and the issue chooser has no link for questions.
 - The notice file keeps the line "The StarShift authors".
 EOF
+
+**30 December 2026.** Step 2 is complete: plan 0002 holds the order of the work, the test levels, the fault-injection method and the milestones. The measurement of the traffic switch is its task S1 and comes before the ingress is built, so that the gate of step 6 is not met late.
