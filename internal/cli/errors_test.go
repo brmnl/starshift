@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 )
 
 // failure is one invocation that ends with an error.
@@ -348,7 +349,7 @@ func TestWriteErrors_Layout(t *testing.T) {
 			if got.String() != tt.want {
 				t.Errorf("writeErrors:\n got %q\nwant %q", got.String(), tt.want)
 			}
-			document := mustJSON(t, tt.err)
+			document := mustJSON(t, output.ErrorOf(tt.err))
 			var element map[string]any
 			if err := json.Unmarshal([]byte(document), &element); err != nil {
 				t.Fatalf("decode the JSON form: got error %v, want none", err)

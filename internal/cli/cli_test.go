@@ -1043,6 +1043,8 @@ func TestInternalError(t *testing.T) {
 	}
 }
 
+// Spec: CLI-016
+// Spec: CLI-024
 // Spec: CLI-028
 func FuzzRun(f *testing.F) {
 	for _, seed := range []string{
@@ -1052,6 +1054,7 @@ func FuzzRun(f *testing.F) {
 	} {
 		f.Add(seed, "")
 	}
+	validators := schemaValidators(f)
 	f.Fuzz(func(t *testing.T, commandLine, form string) {
 		args := strings.Fields(commandLine)
 		got := run(t, map[string]string{"STARSHIFT_OUTPUT": form}, args...)
@@ -1064,11 +1067,10 @@ func FuzzRun(f *testing.F) {
 		if got.class == exit.Usage && !strings.HasPrefix(got.stderr, "Error: ") {
 			t.Errorf("standard error of %q: got %q, want the error", args, got.stderr)
 		}
+		// Whatever starts as a JSON document is one, valid against its
+		// schema file.
 		if strings.HasPrefix(got.stdout, "{") {
-			doc := decode(t, got.stdout)
-			if doc["exit_class"] != float64(got.class) {
-				t.Errorf("exit_class of %q: got %v, want the exit class %d", args, doc["exit_class"], got.class)
-			}
+			checkDocument(t, validators, got)
 		}
 	})
 }

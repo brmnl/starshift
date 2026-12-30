@@ -56,7 +56,7 @@ func (w Word) String() string {
 	case WordError:
 		return "Error"
 	default:
-		return "unknown"
+		return Unknown
 	}
 }
 

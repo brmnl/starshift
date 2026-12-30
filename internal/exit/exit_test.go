@@ -1,7 +1,6 @@
 package exit
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -36,59 +35,6 @@ func TestClassOf(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := ClassOf(tt.err); got != tt.want {
 				t.Errorf("ClassOf(%v): got %d, want %d", tt.err, got, tt.want)
-			}
-		})
-	}
-}
-
-// Spec: CLI-030
-func TestStructuredError_MarshalJSON(t *testing.T) {
-	tests := []struct {
-		name string
-		err  *StructuredError
-		want string
-	}{
-		{
-			name: "no_scope_and_no_command",
-			err: &StructuredError{
-				Class:    Failed,
-				Code:     "build.failed",
-				Message:  "the build failed",
-				Scope:    Scope{Phase: "build"},
-				Cause:    "the build ended with exit code 1",
-				Observed: "nothing was published",
-				Next:     []Action{{Action: "fix the build and deploy again"}},
-			},
-			want: `{"class":1,"code":"build.failed","message":"the build failed",` +
-				`"scope":{"server":null,"service":null,"release":null,"operation":null,"phase":"build"},` +
-				`"cause":"the build ended with exit code 1","observed":{"summary":"nothing was published"},` +
-				`"next":[{"action":"fix the build and deploy again","command":null}]}`,
-		},
-		{
-			name: "full_scope_and_command",
-			err: &StructuredError{
-				Class:    Failed,
-				Code:     "rollout.not_ready",
-				Message:  "the new container of web did not become ready",
-				Scope:    Scope{Server: "web-1", Service: "web", Release: "20261229-101502-8b1f4e7a", Operation: "5c1e9a0b", Phase: "rollout"},
-				Cause:    "the readiness check failed",
-				Observed: "the previous release is still serving",
-				Next:     []Action{{Action: "fix the cause and deploy again", Command: "starshift deploy"}},
-			},
-			want: `{"class":1,"code":"rollout.not_ready","message":"the new container of web did not become ready",` +
-				`"scope":{"server":"web-1","service":"web","release":"20261229-101502-8b1f4e7a","operation":"5c1e9a0b","phase":"rollout"},` +
-				`"cause":"the readiness check failed","observed":{"summary":"the previous release is still serving"},` +
-				`"next":[{"action":"fix the cause and deploy again","command":"starshift deploy"}]}`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := json.Marshal(tt.err)
-			if err != nil {
-				t.Fatalf("json.Marshal: got error %v, want none", err)
-			}
-			if string(got) != tt.want {
-				t.Errorf("json.Marshal:\n got %s\nwant %s", got, tt.want)
 			}
 		})
 	}

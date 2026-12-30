@@ -4,10 +4,7 @@
 // else ends the process.
 package exit
 
-import (
-	"encoding/json"
-	"errors"
-)
+import "errors"
 
 // Class is an exit class: the exit status of the process and the category
 // of its outcome.
@@ -66,7 +63,8 @@ type Action struct {
 }
 
 // StructuredError is the one form of every error that starshift reports.
-// Class is the exit class that the error leads to on its own.
+// Class is the exit class that the error leads to on its own. The package
+// output holds the form of the error in a JSON document.
 type StructuredError struct {
 	Class    Class
 	Code     Code
@@ -82,52 +80,6 @@ func (e *StructuredError) Error() string {
 	return e.Message + " (" + string(e.Code) + ")"
 }
 
-// MarshalJSON writes the error with every member present. A scope field
-// without a value and an action without a command line are null.
-func (e *StructuredError) MarshalJSON() ([]byte, error) {
-	type scope struct {
-		Server    *string `json:"server"`
-		Service   *string `json:"service"`
-		Release   *string `json:"release"`
-		Operation *string `json:"operation"`
-		Phase     *string `json:"phase"`
-	}
-	type observed struct {
-		Summary string `json:"summary"`
-	}
-	type action struct {
-		Action  string  `json:"action"`
-		Command *string `json:"command"`
-	}
-	next := make([]action, 0, len(e.Next))
-	for _, n := range e.Next {
-		next = append(next, action{Action: n.Action, Command: optional(n.Command)})
-	}
-	return json.Marshal(struct {
-		Class    Class    `json:"class"`
-		Code     Code     `json:"code"`
-		Message  string   `json:"message"`
-		Scope    scope    `json:"scope"`
-		Cause    string   `json:"cause"`
-		Observed observed `json:"observed"`
-		Next     []action `json:"next"`
-	}{
-		Class:   e.Class,
-		Code:    e.Code,
-		Message: e.Message,
-		Scope: scope{
-			Server:    optional(e.Scope.Server),
-			Service:   optional(e.Scope.Service),
-			Release:   optional(e.Scope.Release),
-			Operation: optional(e.Scope.Operation),
-			Phase:     optional(e.Scope.Phase),
-		},
-		Cause:    e.Cause,
-		Observed: observed{Summary: e.Observed},
-		Next:     next,
-	})
-}
-
 // ClassOf returns the exit class that err leads to: Success for nil, the
 // class of a StructuredError, and Failed for any other error.
 func ClassOf(err error) Class {
@@ -139,11 +91,4 @@ func ClassOf(err error) Class {
 		return structured.Class
 	}
 	return Failed
-}
-
-func optional(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }

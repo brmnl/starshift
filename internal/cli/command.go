@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 )
 
 // The groups of the command overview, in the order in which it shows them.
@@ -56,6 +57,9 @@ type command struct {
 	arguments bool
 	examples  []string
 	classes   []classNote
+	// documents declares the JSON documents that the command writes when
+	// it ran far enough to construct one.
+	documents []output.Declaration
 	run       func(a *app, cmd *cobra.Command) error
 }
 

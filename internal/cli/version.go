@@ -2,12 +2,14 @@ package cli
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 )
 
 // What this version of starshift supports.
@@ -24,6 +26,9 @@ const (
 	commandVersion = "version"
 	optionShort    = "short"
 )
+
+// schemaVersion identifies the document of the version command.
+const schemaVersion output.Schema = "version/v1"
 
 func versionCommand() command {
 	return command{
@@ -44,21 +49,26 @@ func versionCommand() command {
 			{class: exit.Success, when: "The information was printed"},
 			{class: exit.Usage, when: "The command line is not valid"},
 		},
+		documents: []output.Declaration{{
+			Schema:      schemaVersion,
+			Description: "What the command version reports about the program itself.",
+			Type:        reflect.TypeFor[versionDocument](),
+		}},
 		run: runVersion,
 	}
 }
 
 // versionDocument is the JSON document of the version command.
 type versionDocument struct {
-	document
-	Version              string   `json:"version"`
-	Revision             *string  `json:"revision"`
-	BuiltAt              *string  `json:"built_at"`
-	Platform             string   `json:"platform"`
-	ConfigurationFormats []int    `json:"configuration_formats"`
-	StateFormats         []int    `json:"state_formats"`
-	Schemas              []string `json:"schemas"`
-	MinimumEngineVersion string   `json:"minimum_engine_version"`
+	output.Document
+	Version              string            `json:"version"`
+	Revision             *string           `json:"revision"`
+	BuiltAt              *output.Timestamp `json:"built_at"`
+	Platform             string            `json:"platform"`
+	ConfigurationFormats []int             `json:"configuration_formats"`
+	StateFormats         []int             `json:"state_formats"`
+	Schemas              []output.Schema   `json:"schemas"`
+	MinimumEngineVersion string            `json:"minimum_engine_version"`
 	// Ingress is null until a Caddy version and the digest of its image
 	// are pinned.
 	Ingress *struct{} `json:"ingress"`
@@ -87,23 +97,17 @@ func runVersion(a *app, cmd *cobra.Command) error {
 	}
 
 	if a.form == outputJSON {
-		doc := versionDocument{
-			document:             a.newDocument(schemaVersion, self, nil),
+		return output.WriteDocument(a.inv.Stdout, versionDocument{
+			Document:             a.newDocument(schemaVersion, self, nil),
 			Version:              build.Version,
+			Revision:             output.Optional(build.Revision),
+			BuiltAt:              output.OptionalTimestamp(build.Time),
 			Platform:             build.Platform,
 			ConfigurationFormats: []int{configurationFormat},
 			StateFormats:         []int{stateFormat},
 			Schemas:              schemas(),
 			MinimumEngineVersion: minimumEngineVersion,
-		}
-		if build.Revision != "" {
-			doc.Revision = &build.Revision
-		}
-		if !build.Time.IsZero() {
-			builtAt := timestamp(build.Time)
-			doc.BuiltAt = &builtAt
-		}
-		return writeDocument(a.inv.Stdout, doc)
+		})
 	}
 
 	revision, builtAt := "not recorded", "not recorded"
@@ -111,7 +115,11 @@ func runVersion(a *app, cmd *cobra.Command) error {
 		revision = build.Revision
 	}
 	if !build.Time.IsZero() {
-		builtAt = timestamp(build.Time)
+		builtAt = string(output.TimestampOf(build.Time))
+	}
+	var listed []string
+	for _, schema := range schemas() {
+		listed = append(listed, string(schema))
 	}
 	p := &printer{w: a.inv.Stdout}
 	for _, row := range []struct{ label, value string }{
@@ -121,7 +129,7 @@ func runVersion(a *app, cmd *cobra.Command) error {
 		{"Platform:", build.Platform},
 		{"Configuration format:", strconv.Itoa(configurationFormat)},
 		{"State format:", strconv.Itoa(stateFormat)},
-		{"Schemas:", strings.Join(schemas(), ", ")},
+		{"Schemas:", strings.Join(listed, ", ")},
 		{"Docker Engine:", minimumEngineVersion + " or later"},
 		{"Ingress:", "not set"},
 	} {

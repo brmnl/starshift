@@ -160,10 +160,10 @@ func (a *app) report(errs []*exit.StructuredError) error {
 	// there cannot be reported anywhere.
 	_ = writeErrors(a.inv.Stderr, errs, a.line.command, a.settings.Color(output.Stderr))
 	if a.form == outputJSON {
-		doc := a.newDocument(schemaError, a.line.command, errs)
+		doc := a.newDocument(output.SchemaError, a.line.command, errs)
 		// The exit class of the error stands, whether or not the document
 		// could be written.
-		_ = writeDocument(a.inv.Stdout, doc)
+		_ = output.WriteDocument(a.inv.Stdout, doc)
 	}
 	return errs[0]
 }
