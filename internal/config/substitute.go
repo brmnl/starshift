@@ -194,7 +194,7 @@ func (s *substitution) apply(v value) *Node {
 	n := v.node
 	switch n.Kind {
 	case KindScalar:
-		if !strings.Contains(n.Text, "$") || literal(v.path.segments()) {
+		if !strings.Contains(n.Text, "$") || neverSubstituted(v.effectivePath()) {
 			return n
 		}
 		return s.scalar(v)
@@ -257,12 +257,13 @@ func (s *substitution) scalar(v value) *Node {
 	return replaced
 }
 
-// literal reports whether the scalar at a key path is never substituted: a
-// "${" or a "$$" in it stays as written. These are the values of version,
-// minimum_tool_version and project, the values under aliases, the command
-// of a secret, and the command of a hook entry and of a pre_update entry,
-// whether the entry is written as a string or as a map with the key run.
-func literal(path []segment) bool {
+// neverSubstituted reports whether the scalar at a key path of the
+// effective configuration is never substituted: a "${" or a "$$" in it
+// stays as written. These are the values of version, minimum_tool_version
+// and project, the values under aliases, the command of a secret, and the
+// command of a hook entry and of a pre_update entry, whether the entry is
+// written as a string or as a map with the key run.
+func neverSubstituted(path []segment) bool {
 	const (
 		anyKey   = "*"
 		anyIndex = "#"
@@ -272,8 +273,8 @@ func literal(path []segment) bool {
 		{keyVersion},
 		{keyMinimumToolVersion},
 		{keyProject},
-		{"aliases"},
-		{"secrets", anyKey, "command"},
+		{keyAliases},
+		{keySecrets, anyKey, "command"},
 		{"hooks", anyKey, anyIndex, "run"},
 		{"services", anyKey, "pre_update", anyIndex, "run"},
 	}

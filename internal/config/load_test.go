@@ -767,6 +767,9 @@ func FuzzDecode(f *testing.F) {
 		aliasBomb(),
 		minimal + "x-env: &env {A: \"${A}\", B: \"${BB:-b}\"}\nlabels: *env\nhooks:\n  pre-deploy:\n    - echo ${HOME} $$\n",
 		minimal + "image: \"${\"\naliases: {tail: \"logs ${SVC}\"}\nenvironments:\n  staging:\n    image: \"${IMAGE}\"\n",
+		minimal + "environments:\n  staging: {confirm: true, services: {web: {port: 80}, api: null}, servers: null}\n  production: {}\n",
+		minimal + "x-s: &s {a: {b: 1}}\nlabels: *s\nenvironments:\n  a: {labels: {a: {c: [~]}, <<: *s}}\n  b: *s\n",
+		minimal + "environments: {Prod_1: {project: other}, default: , x: [a]}\n",
 	}
 	for _, seed := range seeds {
 		f.Add([]byte(seed))
@@ -800,22 +803,41 @@ func FuzzDecode(f *testing.F) {
 			t.Fatalf("document: got %d values and %d levels, want at most %d and %d", values, depth, maxValues, maxDepth)
 		}
 
-		// The effective configuration has the structure of the document,
-		// whatever the variables hold.
-		effective, err := cfg.Resolve(func(name string) (string, bool) { return "a: [b]\n- " + name, len(name)%2 == 0 })
-		if err != nil {
-			var invalid *InvalidError
-			if effective != nil || !errors.As(err, &invalid) || !invalid.Diagnostics.HasErrors() {
-				t.Fatalf("Resolve: got configuration %t and error %v, want only an *InvalidError with an error", effective != nil, err)
+		// Every environment has an effective configuration or diagnostics.
+		// Without an entry, the effective configuration has the structure
+		// of the document, whatever the variables hold.
+		names := cfg.Environments
+		if len(names) == 0 {
+			names = []string{DefaultEnvironment}
+		}
+		for _, name := range names {
+			effective, err := cfg.Resolve(name, func(name string) (string, bool) { return "a: [b]\n- " + name, len(name)%2 == 0 })
+			if err != nil {
+				var invalid *InvalidError
+				if effective != nil || !errors.As(err, &invalid) || !invalid.Diagnostics.HasErrors() {
+					t.Fatalf("Resolve(%q): got configuration %t and error %v, want only an *InvalidError with an error", name, effective != nil, err)
+				}
+				continue
 			}
-			return
+			if effective == nil || effective.Document == nil || effective.Warnings.HasErrors() {
+				t.Fatalf("Resolve(%q): got neither an effective configuration without errors nor an error", name)
+			}
+			if _, found := effective.Document.Entry(keyEnvironments); found {
+				t.Fatalf("Resolve(%q): got the key environments in the effective configuration", name)
+			}
+			if merged, levels := measure(effective.Document); merged > values || levels > depth {
+				t.Fatalf("Resolve(%q): got %d values and %d levels, want at most the %d and %d of the document", name, merged, levels, values, depth)
+			}
+			if len(cfg.Environments) > 0 {
+				continue
+			}
+			base := without(cfg.Document, func(key string) bool { return key == keyEnvironments })
+			if got, want := shape(effective.Document), shape(base); got != want {
+				t.Fatalf("structure of the effective configuration:\n got %s\nwant %s", got, want)
+			}
 		}
-		if effective == nil || effective.Document == nil || effective.Warnings.HasErrors() {
-			t.Fatalf("Resolve: got neither an effective configuration without errors nor an error")
-		}
-		base := without(cfg.Document, func(key string) bool { return key == keyEnvironments })
-		if got, want := shape(effective.Document), shape(base); got != want {
-			t.Fatalf("structure of the effective configuration:\n got %s\nwant %s", got, want)
+		if _, err := cfg.Resolve("not-declared", nil); !errors.As(err, new(*SelectionError)) {
+			t.Fatalf("Resolve of an environment that is not declared: got error %v, want a *SelectionError", err)
 		}
 	})
 }

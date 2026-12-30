@@ -77,9 +77,16 @@ type Entry struct {
 	Value  *Node
 	// Merge is the place of the alias of the merge key that brought the
 	// entry, and Anchor the place of the anchored map that this alias
-	// refers to. Both are zero for an entry that is written in the map.
+	// refers to. Both are zero for an entry that is written in the map. In
+	// an effective configuration they also name the alias through which
+	// the map that held the entry was reached.
 	Merge  Position
 	Anchor Position
+	// Environment names the environment whose entry supplied the entry of
+	// an effective configuration: the entry and everything below it is
+	// written under environments.<name>. It is empty for an entry of the
+	// base configuration and in the document of a file.
+	Environment string
 }
 
 // Entry returns the entry of a map with the given key.

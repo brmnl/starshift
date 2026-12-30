@@ -22,12 +22,12 @@ CFG-015 partial
 CFG-016 partial
 CFG-017 partial
 CFG-018 partial
-CFG-023
-CFG-024
-CFG-026
-CFG-027
-CFG-028
-CFG-029
+CFG-023 partial
+CFG-024 partial
+CFG-026 partial
+CFG-027 partial
+CFG-028 partial
+CFG-029 partial
 CFG-031
 CFG-032
 CFG-033 partial

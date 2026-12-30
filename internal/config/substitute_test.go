@@ -17,26 +17,36 @@ func variables(set map[string]string) func(string) (string, bool) {
 	}
 }
 
-// resolveText loads a text as the file starshift.yaml and resolves its
-// effective configuration with the given variables. It returns the
-// effective configuration and its warnings, or nil and every diagnostic.
+// resolveText loads a text as the file starshift.yaml and resolves the
+// effective configuration of the environment default with the given
+// variables. It returns the effective configuration and its warnings, or
+// nil and every diagnostic.
 func resolveText(t *testing.T, text string, set map[string]string) (*Effective, Diagnostics) {
+	t.Helper()
+	return resolveIn(t, text, DefaultEnvironment, set)
+}
+
+// resolveIn does the same for a declared environment.
+func resolveIn(t *testing.T, text, environment string, set map[string]string) (*Effective, Diagnostics) {
 	t.Helper()
 	cfg, diags := decodeText(t, text, "1.4.0")
 	if cfg == nil {
 		t.Fatalf("decode: got %v, want a configuration", diags)
 	}
 	before := dump(cfg.Document)
-	effective, err := cfg.Resolve(variables(set))
+	effective, err := cfg.Resolve(environment, variables(set))
 	if after := dump(cfg.Document); after != before {
 		t.Fatalf("document of the file after Resolve:\n got %s\nwant %s", after, before)
 	}
 	if err == nil {
-		if effective == nil || effective.Document == nil {
-			t.Fatalf("Resolve: got neither an effective configuration nor an error")
+		if effective == nil || effective.Document == nil || effective.Environment != environment {
+			t.Fatalf("Resolve: got neither the effective configuration of %s nor an error", environment)
 		}
 		if effective.Warnings.HasErrors() {
 			t.Fatalf("Resolve: got an effective configuration with errors %v", effective.Warnings)
+		}
+		if _, found := effective.Document.Entry(keyEnvironments); found {
+			t.Fatalf("Resolve: got an effective configuration with the key environments, want none")
 		}
 		return effective, effective.Warnings
 	}
@@ -314,7 +324,7 @@ func TestResolve_ValuesThatAreNeverSubstituted(t *testing.T) {
 	if cfg == nil {
 		t.Fatalf("decode: got %v, want a configuration", diags)
 	}
-	effective, err := cfg.Resolve(func(name string) (string, bool) {
+	effective, err := cfg.Resolve(DefaultEnvironment, func(name string) (string, bool) {
 		read = append(read, name)
 		if name == "STAGE" {
 			return "prod", true
@@ -620,32 +630,79 @@ func TestResolve_SubstitutedValueHasTheTypeOfItsKey(t *testing.T) {
 
 // Spec: CFG-017
 func TestResolve_OnlyTheEffectiveConfigurationIsSubstituted(t *testing.T) {
-	text := minimal +
+	text := "version: 1\n" +
+		"project: myapp\n" +
+		"image: registry.example/${BASE_IMAGE}\n" +
+		"servers:\n" +
+		"  web-1: {host: \"${BASE_HOST}\"}\n" +
+		"  old-1: {host: \"${OLD_HOST}\"}\n" +
+		"services:\n" +
+		"  web:\n" +
+		"    environment:\n" +
+		"      TOKEN_URL: ${BASE_TOKEN_URL}\n" +
+		"      REGION: ${REGION}\n" +
+		"    command: [bin/server, \"${BASE_FLAG}\"]\n" +
 		"environments:\n" +
+		"  staging:\n" +
+		"    image: registry.example/${STAGING_IMAGE}\n" +
+		"    servers:\n" +
+		"      old-1: null\n" +
+		"    services:\n" +
+		"      web:\n" +
+		"        environment:\n" +
+		"          TOKEN_URL: ${STAGING_URL}\n" +
+		"        command: [bin/server]\n" +
 		"  production:\n" +
 		"    services:\n" +
 		"      web:\n" +
 		"        environment:\n" +
 		"          TOKEN_URL: ${PROD_TOKEN_URL}\n" +
 		"          BROKEN: \"${\"\n"
+	set := map[string]string{"BASE_HOST": "192.0.2.10", "REGION": "eu", "STAGING_IMAGE": "web:staging", "STAGING_URL": "https://staging.example"}
+
+	// The variables of the values that staging replaces or removes, and
+	// those of production, are not set and are never read.
 	var read []string
 	cfg, diags := decodeText(t, text, "1.4.0")
 	if cfg == nil {
 		t.Fatalf("decode: got %v, want a configuration", diags)
 	}
-	effective, err := cfg.Resolve(func(name string) (string, bool) {
+	effective, err := cfg.Resolve("staging", func(name string) (string, bool) {
 		read = append(read, name)
-		return "", false
+		value, ok := set[name]
+		return value, ok
 	})
 	if err != nil {
-		t.Fatalf("Resolve: got error %v, want none: the variable is referred to under another environment only", err)
+		t.Fatalf("Resolve: got error %v, want none", err)
 	}
-	if len(read) != 0 {
-		t.Errorf("variables read: got %v, want none", read)
+	want := `{version: 1, project: myapp, image: registry.example/web:staging, servers: {web-1: {host: "192.0.2.10"}}, ` +
+		`services: {web: {environment: {TOKEN_URL: https://staging.example, REGION: eu}, command: [bin/server]}}}`
+	if got := dump(effective.Document); got != want {
+		t.Errorf("effective configuration:\n got %s\nwant %s", got, want)
 	}
-	if _, found := effective.Document.Entry("environments"); found {
-		t.Errorf("effective configuration: got the key environments, want none")
+	slices.Sort(read)
+	if want := []string{"BASE_HOST", "REGION", "STAGING_IMAGE", "STAGING_URL"}; !slices.Equal(read, want) {
+		t.Errorf("variables read: got %v, want %v", read, want)
 	}
+
+	t.Run("the_other_environment_needs_its_own_variables", func(t *testing.T) {
+		_, diags := resolveIn(t, text, "production", set)
+		var paths []string
+		for _, d := range diags {
+			paths = append(paths, d.Code+" "+d.Path)
+		}
+		want := []string{
+			codeVariableUnset + " image",
+			codeVariableUnset + " servers.old-1.host",
+			codeVariableUnset + " services.web.command[1]",
+			codeVariableUnset + " environments.production.services.web.environment.TOKEN_URL",
+			codeVariableSensitive + " environments.production.services.web.environment.TOKEN_URL",
+			codeVariableMalformed + " environments.production.services.web.environment.BROKEN",
+		}
+		if !slices.Equal(paths, want) {
+			t.Errorf("diagnostics:\n got %v\nwant %v", paths, want)
+		}
+	})
 }
 
 // Spec: CFG-018
@@ -817,7 +874,7 @@ func TestResolve_WithoutALookup(t *testing.T) {
 		t.Fatalf("decode: got no configuration, want one")
 	}
 	t.Setenv("HOST", "from-the-process")
-	effective, err := cfg.Resolve(nil)
+	effective, err := cfg.Resolve(DefaultEnvironment, nil)
 	var invalid *InvalidError
 	if effective != nil || !errors.As(err, &invalid) {
 		t.Fatalf("Resolve: got configuration %t and error %v, want an *InvalidError: no variable is set", effective != nil, err)
