@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -60,6 +61,19 @@ func (a Answer) Confirms() bool {
 // answer, an error states only that standard error could not be written.
 // Every other error is a structured error with exit class 4.
 func Ask(c Confirmation, interactive bool, stdin io.Reader, stderr io.Writer) (Answer, error) {
+	return AskContext(context.Background(), c, interactive, stdin, stderr)
+}
+
+// AskContext obtains the answer as Ask does, and ends a question that
+// waits for its answer when ctx ends, as it does after a signal: it then
+// writes a line feed to standard error, so that what follows starts on a
+// line of its own, and returns AnswerAbsent with an error that wraps the
+// cause of ctx. Nothing was confirmed then.
+//
+// A read of standard input cannot be ended. The read of a question that
+// ctx ended stays behind until the input gives a line or ends, and what
+// it reads is dropped.
+func AskContext(ctx context.Context, c Confirmation, interactive bool, stdin io.Reader, stderr io.Writer) (Answer, error) {
 	option := c.Option
 	if option == "" {
 		option = defaultPreset
@@ -89,7 +103,30 @@ func Ask(c Confirmation, interactive bool, stdin io.Reader, stderr io.Writer) (A
 		return AnswerAbsent, confirmationRequired(option, writeErr.Error())
 	}
 
-	text, complete, readErr := readAnswer(stdin)
+	// The answer is read by a goroutine of its own, which touches nothing
+	// but the input: when ctx ends first, nobody waits for it.
+	type line struct {
+		text     string
+		complete bool
+		err      error
+	}
+	read := make(chan line, 1)
+	go func() {
+		text, complete, err := readAnswer(stdin)
+		read <- line{text: text, complete: complete, err: err}
+	}()
+	var text string
+	var complete bool
+	var readErr error
+	select {
+	case got := <-read:
+		text, complete, readErr = got.text, got.complete, got.err
+	case <-ctx.Done():
+		// The question stays without an answer on its line. The error of
+		// this write adds nothing to the end of the question.
+		_, _ = io.WriteString(stderr, "\n")
+		return AnswerAbsent, fmt.Errorf("the question was ended before it was answered: %w", context.Cause(ctx))
+	}
 	if !complete {
 		// The input ended inside the line of the question. The error of
 		// this write adds nothing to the answer.

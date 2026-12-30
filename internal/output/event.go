@@ -359,6 +359,14 @@ type SignalReceived struct {
 	Count int
 }
 
+// StopLimitReached reports that the orderly stop after a signal, or after
+// the limit of the option --timeout, did not end within its limit:
+// starshift ends as after a second signal.
+type StopLimitReached struct {
+	// Limit is the time that the orderly stop had.
+	Limit time.Duration
+}
+
 // Warned reports a warning.
 type Warned struct {
 	Place
@@ -412,6 +420,7 @@ func (HookFinished) event()     {}
 func (ContainerOutput) event()  {}
 func (Confirmed) event()        {}
 func (SignalReceived) event()   {}
+func (StopLimitReached) event() {}
 func (Warned) event()           {}
 func (Errored) event()          {}
 func (Notice) event()           {}
