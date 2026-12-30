@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/cli/static"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/tools/jsonschema"
@@ -51,17 +52,17 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		outcomes = append(outcomes, string(outcome))
 	}
 	var severities []string
-	for _, severity := range diagnosticSeverities() {
+	for _, severity := range static.DiagnosticSeverities() {
 		severities = append(severities, string(severity))
 	}
 	return map[reflect.Type]*jsonschema.Schema{
-		reflect.TypeFor[output.Timestamp]():   jsonschema.DateTime(),
-		reflect.TypeFor[output.Outcome]():     jsonschema.Closed(outcomes...),
-		reflect.TypeFor[exit.Code]():          jsonschema.Open("error codes"),
-		reflect.TypeFor[output.WarningCode](): jsonschema.Open("warning codes"),
-		reflect.TypeFor[diagnosticSeverity](): jsonschema.Closed(severities...),
-		reflect.TypeFor[diagnosticCode]():     jsonschema.Open("codes of the diagnostics of the configuration"),
-		reflect.TypeFor[shownJSON]():          jsonschema.Any("The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."),
+		reflect.TypeFor[output.Timestamp]():          jsonschema.DateTime(),
+		reflect.TypeFor[output.Outcome]():            jsonschema.Closed(outcomes...),
+		reflect.TypeFor[exit.Code]():                 jsonschema.Open("error codes"),
+		reflect.TypeFor[output.WarningCode]():        jsonschema.Open("warning codes"),
+		reflect.TypeFor[static.DiagnosticSeverity](): jsonschema.Closed(severities...),
+		reflect.TypeFor[static.DiagnosticCode]():     jsonschema.Open("codes of the diagnostics of the configuration"),
+		reflect.TypeFor[static.ShownJSON]():          jsonschema.Any("The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."),
 	}
 }
 
@@ -126,7 +127,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(schemaConfigValidate)}
+	return []string{string(static.SchemaConfigValidate)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -516,7 +517,7 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// The members of each kind besides the common ones.
 	further := map[output.Schema][]string{"error/v1": nil}
 	for _, row := range specificationTable(t, "CLI-041", "Line of the text form") {
-		further[schemaVersion] = append(further[schemaVersion], codeNames(row[1])...)
+		further[static.SchemaVersion] = append(further[static.SchemaVersion], codeNames(row[1])...)
 	}
 	// The members of the validation result and of one diagnostic, as the
 	// first row of the table of CFG-041 lists them: the kind, the members
@@ -530,26 +531,26 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	ofDiagnostic, _, _ = strings.Cut(ofDiagnostic, ". ")
 	for _, name := range codeNames(ofDocument)[1:] {
 		if !slices.Contains(commonNames, name) {
-			further[schemaConfigValidate] = append(further[schemaConfigValidate], name)
+			further[static.SchemaConfigValidate] = append(further[static.SchemaConfigValidate], name)
 		}
 	}
 	wantDiagnostic := codeNames(ofDiagnostic)
-	if kind := codeNames(ofDocument)[0]; kind+"/v1" != string(schemaConfigValidate) || len(wantDiagnostic) == 0 {
-		t.Fatalf("row of CFG-041: got the kind %q and the members %q of a diagnostic, want the kind of %s and its members", kind, wantDiagnostic, schemaConfigValidate)
+	if kind := codeNames(ofDocument)[0]; kind+"/v1" != string(static.SchemaConfigValidate) || len(wantDiagnostic) == 0 {
+		t.Fatalf("row of CFG-041: got the kind %q and the members %q of a diagnostic, want the kind of %s and its members", kind, wantDiagnostic, static.SchemaConfigValidate)
 	}
 	// The members of the document of config show, as the sentence of
 	// CFG-043 about JSON output lists them.
 	shown := sentenceOf(t, configurationSpecification, "CFG-043", "With JSON output the result document contains ")
 	for _, name := range codeNames(shown) {
 		if !slices.Contains(commonNames, name) {
-			further[schemaConfigShow] = append(further[schemaConfigShow], name)
+			further[static.SchemaConfigShow] = append(further[static.SchemaConfigShow], name)
 		}
 	}
-	if len(further[schemaConfigShow]) == 0 {
+	if len(further[static.SchemaConfigShow]) == 0 {
 		t.Fatalf("sentence of CFG-043: got %q, want the members of the document", shown)
 	}
 	t.Run("diagnostic_of_config-validate", func(t *testing.T) {
-		members := propertiesOf(t, schemaOf(t, schemaConfigValidate))
+		members := propertiesOf(t, schemaOf(t, static.SchemaConfigValidate))
 		entry, _ := members["diagnostics"]["items"].(map[string]any)
 		var got []string
 		for name := range propertiesOf(t, entry) {

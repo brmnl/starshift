@@ -1,4 +1,4 @@
-package cli
+package static
 
 import (
 	"bytes"
@@ -193,7 +193,7 @@ func TestShownJSON(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := json.Marshal(shownJSON{value: tt.value})
+			got, err := json.Marshal(ShownJSON{value: tt.value})
 			if err != nil {
 				t.Fatalf("json.Marshal: got error %v, want none", err)
 			}
@@ -235,4 +235,115 @@ func FuzzYAMLString(f *testing.F) {
 			t.Errorf("value read from %q: %s", written, difference)
 		}
 	})
+}
+
+// Spec: CFG-043
+func TestYAMLString(t *testing.T) {
+	tests := []struct {
+		text string
+		want string
+	}{
+		{text: "web", want: "web"},
+		{text: "web-1", want: "web-1"},
+		{text: "bin/server --port 8080", want: "bin/server --port 8080"},
+		{text: "registry.example.com/myapp/web", want: "registry.example.com/myapp/web"},
+		{text: "registry.example.com:5000/web", want: "registry.example.com:5000/web"},
+		{text: "30s", want: "30s"},
+		{text: "1m30s", want: "1m30s"},
+		{text: "512MiB", want: "512MiB"},
+		{text: "/var/lib/app", want: "/var/lib/app"},
+		{text: ".env", want: ".env"},
+		{text: "a,b", want: "a,b"},
+		{text: "user@example.com", want: "user@example.com"},
+		{text: "KEY=value", want: "KEY=value"},
+		// A text that reads as another type without quotes.
+		{text: "", want: `""`},
+		{text: "true", want: `"true"`},
+		{text: "False", want: `"False"`},
+		{text: "yes", want: `"yes"`},
+		{text: "NO", want: `"NO"`},
+		{text: "on", want: `"on"`},
+		{text: "off", want: `"off"`},
+		{text: "y", want: `"y"`},
+		{text: "n", want: `"n"`},
+		{text: "null", want: `"null"`},
+		{text: "Null", want: `"Null"`},
+		{text: "~", want: `"~"`},
+		{text: ".inf", want: `".inf"`},
+		{text: ".NaN", want: `".NaN"`},
+		{text: "1", want: `"1"`},
+		{text: "8080", want: `"8080"`},
+		{text: "1.10", want: `"1.10"`},
+		{text: ".5", want: `".5"`},
+		{text: "1e3", want: `"1e3"`},
+		{text: "0x1F", want: `"0x1F"`},
+		{text: "0o17", want: `"0o17"`},
+		{text: "0777", want: `"0777"`},
+		{text: "1_000", want: `"1_000"`},
+		{text: "12:30:00", want: `"12:30:00"`},
+		{text: "2026-12-29", want: `"2026-12-29"`},
+		{text: "2026-12-29T10:15:02Z", want: `"2026-12-29T10:15:02Z"`},
+		{text: "192.0.2.10", want: `"192.0.2.10"`},
+		{text: "-1", want: `"-1"`},
+		{text: "+1", want: `"+1"`},
+		// A text with a character that has a meaning in YAML.
+		{text: "a: b", want: `"a: b"`},
+		{text: "a:", want: `"a:"`},
+		{text: ":a", want: `":a"`},
+		{text: "a #b", want: `"a #b"`},
+		{text: "#a", want: `"#a"`},
+		{text: "- a", want: `"- a"`},
+		{text: "--verbose", want: `"--verbose"`},
+		{text: "[redacted]", want: `"[redacted]"`},
+		{text: "{a}", want: `"{a}"`},
+		{text: "*alias", want: `"*alias"`},
+		{text: "&anchor", want: `"&anchor"`},
+		{text: "!tag", want: `"!tag"`},
+		{text: "|", want: `"|"`},
+		{text: ">", want: `">"`},
+		{text: "%TAG", want: `"%TAG"`},
+		{text: "@a", want: `"@a"`},
+		{text: "`a`", want: "\"`a`\""},
+		{text: "'a'", want: `"'a'"`},
+		{text: `"a"`, want: `"\"a\""`},
+		{text: `a\b`, want: `"a\\b"`},
+		{text: "$HOME", want: `"$HOME"`},
+		{text: "a?", want: `"a?"`},
+		{text: " a", want: `" a"`},
+		{text: "a ", want: `"a "`},
+		{text: "a  b", want: `"a  b"`},
+		{text: "a\nb", want: `"a\nb"`},
+		{text: "a\tb", want: `"a\tb"`},
+		{text: "a\x00b", want: `"a\x00b"`},
+		{text: "a\x1bb", want: `"a\x1bb"`},
+		{text: "caf\u00e9", want: "\"caf\u00e9\""},
+		{text: "a\u2028b", want: `"a\u2028b"`},
+		{text: "<<", want: `"<<"`},
+		{text: "=", want: `"="`},
+	}
+	for _, tt := range tests {
+		t.Run(label(tt.text), func(t *testing.T) {
+			if got := yamlString(tt.text); got != tt.want {
+				t.Errorf("yamlString(%q): got %s, want %s", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+// label returns a value as a part of the name of a subtest.
+func label(value string) string {
+	const maxLength = 32
+	name := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
+			return r
+		}
+		return '_'
+	}, value)
+	if len(name) > maxLength {
+		name = name[:maxLength]
+	}
+	if name == "" {
+		return "empty"
+	}
+	return name
 }
