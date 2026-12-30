@@ -244,13 +244,15 @@ type semantics struct {
 
 	// servers holds the names of the servers in the order of the
 	// inventory, order the place of each server in it, and groups the
-	// servers of each group.
-	servers  []string
-	order    map[string]int
-	groups   map[string]serverSet
-	services []*serviceView
-	byName   map[string]*serviceView
-	secrets  map[string]secret
+	// servers of each group. groupNames holds the names of the groups in
+	// the order in which the inventory first names them.
+	servers    []string
+	order      map[string]int
+	groups     map[string]serverSet
+	groupNames []string
+	services   []*serviceView
+	byName     map[string]*serviceView
+	secrets    map[string]secret
 	// sources holds each variable that is the source of a secret, with the
 	// name of the secret, in ascending order.
 	sources [][2]string

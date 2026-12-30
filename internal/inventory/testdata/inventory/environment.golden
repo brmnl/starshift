@@ -1,0 +1,27 @@
+environment: staging
+
+server web1
+  host:     staging.example.com
+  user:     deploy
+  port:     (none)
+  jump:     (none)
+  groups:   web, staging
+  identity: file=(none) secret=(none) certificate_secret=(none)
+  platform: linux/amd64
+  allow_unmanaged_firewall: false
+
+server web2
+  host:     203.0.113.99
+  user:     (none)
+  port:     2200
+  jump:     (none)
+  groups:   web
+  identity: file=(none) secret=(none) certificate_secret=(none)
+  platform: linux/amd64
+  allow_unmanaged_firewall: false
+
+group web: web1, web2
+group staging: web1
+
+service web enabled=true stateful=false: web1, web2
+service demo enabled=false stateful=false: web1

@@ -32,6 +32,10 @@ type Effective struct {
 	// Removed lists the keys that the entry of the environment removed
 	// from the base configuration, in the order of the base.
 	Removed []Removal
+	// Placement holds the servers and the groups of the inventory and, for
+	// each service, the servers on which it runs, as the validation
+	// resolved them.
+	Placement Placement
 	// Warnings holds the warnings in the order of the file. A command
 	// prints them once, on standard error.
 	Warnings Diagnostics
@@ -132,7 +136,7 @@ func (c *Config) Resolve(environment string, lookup func(name string) (value str
 	if r.diags.HasErrors() || c.partial {
 		return nil, &InvalidError{Source: c.Source, Diagnostics: r.diags}
 	}
-	return &Effective{Environment: environment, Document: document, Removed: removed, Warnings: r.diags}, nil
+	return &Effective{Environment: environment, Document: document, Removed: removed, Placement: rules.resolved(), Warnings: r.diags}, nil
 }
 
 // substituted runs the steps 5 and 6 for one environment: it merges the

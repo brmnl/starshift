@@ -1,0 +1,14 @@
+environment: default
+
+server web1
+  host:     203.0.113.10
+  user:     deploy
+  port:     (none)
+  jump:     (none)
+  groups:   (none)
+  identity: file=(none) secret=(none) certificate_secret=(none)
+  platform: linux/amd64
+  allow_unmanaged_firewall: false
+
+
+service web enabled=true stateful=false: web1

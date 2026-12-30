@@ -18,6 +18,7 @@ const (
 	LockHeld                        Code = "lock.held"
 	LockSessionFailed               Code = "lock.session_failed"
 	RuntimeDirectory                Code = "runtime.directory"
+	ServiceDisabled                 Code = "service.disabled"
 	SSHAuthentication               Code = "ssh.authentication"
 	SSHClientMissing                Code = "ssh.client_missing"
 	SSHClientUnsupported            Code = "ssh.client_unsupported"
@@ -40,6 +41,7 @@ const (
 	TrustFile                       Code = "trust.file"
 	TrustLock                       Code = "trust.lock"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
+	UsageEmptySelection             Code = "usage.empty_selection"
 	UsageEnvironmentRequired        Code = "usage.environment_required"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
@@ -47,6 +49,7 @@ const (
 	UsageUnknownCommand             Code = "usage.unknown_command"
 	UsageUnknownEnvironment         Code = "usage.unknown_environment"
 	UsageUnknownOption              Code = "usage.unknown_option"
+	UsageUnknownTarget              Code = "usage.unknown_target"
 )
 
 // CodeDeclaration states what the published list of error codes says about
@@ -114,6 +117,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The private directory of the invocation on the operator machine could not be created or used, or the folder of `starshift` that holds it grants access to the group or to others",
 			Next:    "Set the mode of the named folder to 0700, or make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to",
+		},
+		{
+			Code:    ServiceDisabled,
+			Classes: []Class{Refused},
+			Meaning: "A command names a service as its target that is disabled in the selected environment",
+			Next:    "Select another service, or enable the service in the environment",
 		},
 		{
 			Code:    SSHAuthentication,
@@ -248,6 +257,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Give one of the options, or give the option once",
 		},
 		{
+			Code:    UsageEmptySelection,
+			Classes: []Class{Usage},
+			Meaning: "A selection of servers or services leaves nothing to act on: it holds only exclusions, its exclusions or operands joined with `+` leave nothing, or none of the selected services runs on a selected server",
+			Next:    "Correct the selection; `all,-<term>` selects everything except the term",
+		},
+		{
 			Code:    UsageEnvironmentRequired,
 			Classes: []Class{Usage},
 			Meaning: "No environment is selected, and the configuration declares more than one environment or the environment `production`",
@@ -262,7 +277,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    UsageInvalidValue,
 			Classes: []Class{Usage},
-			Meaning: "The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take or that names nothing, such as a key path that does not exist",
+			Meaning: "The value of an option is missing or not valid, a switch was given a value, the command line holds an argument that the command does not take or that names nothing, such as a key path that does not exist, or a selection of servers does not fit the command: it is absent where the command needs one, or it names several servers where the command acts on one",
 			Next:    "Correct the value as the help of the command states",
 		},
 		{
@@ -288,6 +303,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Usage},
 			Meaning: "The command line holds an option that the command does not have, or an option of a command before the name of the command",
 			Next:    "Choose an option from the help of the command",
+		},
+		{
+			Code:    UsageUnknownTarget,
+			Classes: []Class{Usage},
+			Meaning: "A term of a selection names nothing that is declared: a name that is no server, group or service, or a pattern that matches nothing",
+			Next:    "Choose a name from the list of the message",
 		},
 	}
 }

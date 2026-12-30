@@ -1,0 +1,48 @@
+== one_server_and_a_selection_of_several: --servers web, (no --services)
+class:    2
+code:     usage.invalid_value
+message:  the command acts on exactly one server, and --servers selects 2: web1 and web2
+cause:    the selection resolves to more than one server
+observed: no server was contacted and nothing was changed
+next:     select one of the listed servers with --servers
+
+== one_server_and_no_selection: (no --servers), (no --services)
+class:    2
+code:     usage.invalid_value
+message:  the command acts on exactly one server and needs --servers: the inventory holds the servers web1, web2, db1 and tools and the groups web and data
+cause:    --servers may be omitted only when the inventory holds one server
+observed: no server was contacted and nothing was changed
+next:     select one server with --servers
+
+== several_servers_and_no_selection: (no --servers), (no --services)
+class:    2
+code:     usage.invalid_value
+message:  the command needs --servers, because the inventory holds 4 servers; --servers all selects every server
+cause:    --servers may be omitted only when the inventory holds one server
+observed: no server was contacted and nothing was changed
+next:     select the servers with --servers, or every server with --servers all
+
+== service_on_none_of_the_selected_servers: --servers web-1, --services worker
+class:    2
+code:     usage.empty_selection
+message:  the selection leaves nothing to act on: --servers selects web-1, and the service worker uses web-2
+cause:    a command that acts on services acts on the servers that are both selected and used by those services
+observed: no server was contacted and nothing was changed
+next:     select a server that the services use, or leave --servers out
+
+== servers_that_no_service_uses: --servers tools, (no --services)
+class:    2
+code:     usage.empty_selection
+message:  the selection leaves nothing to act on: --servers selects tools, and the services web, worker and db use web1, web2 and db1
+cause:    a command that acts on services acts on the servers that are both selected and used by those services
+observed: no server was contacted and nothing was changed
+next:     select a server that the services use, or leave --servers out
+
+== services_without_a_server: (no --servers), (no --services)
+class:    2
+code:     usage.empty_selection
+message:  the selection leaves nothing to act on: the service old is placed on no server of the inventory
+cause:    a command that acts on services acts on the servers on which they are placed
+observed: no server was contacted and nothing was changed
+next:     select a service that is placed on a server
+

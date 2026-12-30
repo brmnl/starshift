@@ -395,6 +395,12 @@ func notYetReachable() map[exit.Code]string {
 		exit.LockFrozen:           "#35",
 		exit.LockHeld:             "#35",
 		exit.LockSessionFailed:    "#35",
+		// internal/inventory reports these codes for a selection of
+		// servers or services. The first command that evaluates a
+		// selection reaches them.
+		exit.ServiceDisabled:     "#26",
+		exit.UsageEmptySelection: "#26",
+		exit.UsageUnknownTarget:  "#26",
 	}
 }
 

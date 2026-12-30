@@ -1,0 +1,136 @@
+== name_of_no_server_and_no_group: --servers wbe1
+class:    2
+code:     usage.unknown_target
+message:  --servers names wbe1, which is neither a server nor a group of the inventory; the inventory holds the servers web1, web2, db1 and tools and the groups web and data
+cause:    a name in a selection of servers is the name of a server or of a group of the environment default
+observed: no server was contacted and nothing was changed
+next:     name a server or a group of the inventory
+
+== exclusion_of_an_unknown_name: --servers all,-web3
+class:    2
+code:     usage.unknown_target
+message:  --servers names web3, which is neither a server nor a group of the inventory; the inventory holds the servers web1, web2, db1 and tools and the groups web and data
+cause:    a name in a selection of servers is the name of a server or of a group of the environment default
+observed: no server was contacted and nothing was changed
+next:     name a server or a group of the inventory
+
+== only_an_exclusion: --servers -db1
+class:    2
+code:     usage.empty_selection
+message:  the selection of --servers holds only exclusions: one term must select servers; write all,-db1 for every server without the excluded ones
+cause:    an exclusion removes from what the other terms select and selects nothing itself
+observed: no server was contacted and nothing was changed
+next:     give --servers the value all,-db1
+
+== exclusion_of_everything_selected: --servers web,-web
+class:    2
+code:     usage.empty_selection
+message:  the selection web,-web of --servers is empty: -web removes every server that the other terms select
+cause:    the result of a selection is what its terms select, without what its exclusions select
+observed: no server was contacted and nothing was changed
+next:     correct the selection so that it selects one server or more
+
+== unknown_operand_of_joined_operands: --servers web+nosuch
+class:    2
+code:     usage.unknown_target
+message:  --servers names nosuch, which is neither a server nor a group of the inventory; the inventory holds the servers web1, web2, db1 and tools and the groups web and data
+cause:    a name in a selection of servers is the name of a server or of a group of the environment default
+observed: no server was contacted and nothing was changed
+next:     name a server or a group of the inventory
+
+== inventory_without_a_group: --servers web2
+class:    2
+code:     usage.unknown_target
+message:  --servers names web2, which is neither a server nor a group of the inventory; the inventory holds the server web1 and no group
+cause:    a name in a selection of servers is the name of a server or of a group of the environment default
+observed: no server was contacted and nothing was changed
+next:     name a server or a group of the inventory
+
+== pattern_that_matches_no_server: --servers web,db?9
+class:    2
+code:     usage.unknown_target
+message:  the pattern db?9 of --servers matches no server; the inventory holds the servers web1, web2, db1 and tools and the groups web and data
+cause:    a pattern matches the names of servers as a whole, never the name of a group: * stands for any sequence of characters and ? for one character
+observed: no server was contacted and nothing was changed
+next:     correct the pattern, or name the servers
+
+== pattern_that_matches_a_group_only: --servers dat*
+class:    2
+code:     usage.unknown_target
+message:  the pattern dat* of --servers matches no server; the inventory holds the servers web1, web2, db1 and tools and the groups web and data
+cause:    a pattern matches the names of servers as a whole, never the name of a group: * stands for any sequence of characters and ? for one character
+observed: no server was contacted and nothing was changed
+next:     correct the pattern, or name the servers
+
+== exclusion_of_a_pattern_that_matches_no_server: --servers all,-x*
+class:    2
+code:     usage.unknown_target
+message:  the pattern x* of --servers matches no server; the inventory holds the servers web1, web2, db1 and tools and the groups web and data
+cause:    a pattern matches the names of servers as a whole, never the name of a group: * stands for any sequence of characters and ? for one character
+observed: no server was contacted and nothing was changed
+next:     correct the pattern, or name the servers
+
+== only_exclusions: --servers -db1 --servers -web*
+class:    2
+code:     usage.empty_selection
+message:  the selection of --servers holds only exclusions: one term must select servers; write all,-db1,-web* for every server without the excluded ones
+cause:    an exclusion removes from what the other terms select and selects nothing itself
+observed: no server was contacted and nothing was changed
+next:     give --servers the value all,-db1,-web*
+
+== several_exclusions_of_everything_selected: --servers web,db1,-web,-data
+class:    2
+code:     usage.empty_selection
+message:  the selection web,db1,-web,-data of --servers is empty: -web and -data remove every server that the other terms select
+cause:    the result of a selection is what its terms select, without what its exclusions select
+observed: no server was contacted and nothing was changed
+next:     correct the selection so that it selects one server or more
+
+== exclusion_of_all: --servers all,-all
+class:    2
+code:     usage.empty_selection
+message:  the selection all,-all of --servers is empty: -all removes every server that the other terms select
+cause:    the result of a selection is what its terms select, without what its exclusions select
+observed: no server was contacted and nothing was changed
+next:     correct the selection so that it selects one server or more
+
+== joined_operands_that_share_no_server: --servers tools,web+data
+class:    2
+code:     usage.empty_selection
+message:  term 2 of --servers, web+data, selects no server
+cause:    operands joined with + select the servers that every operand selects, and these operands share none
+observed: no server was contacted and nothing was changed
+next:     correct the term or leave it out
+
+== excluded_operands_that_share_no_server: --servers all,-web+data
+class:    2
+code:     usage.empty_selection
+message:  term 2 of --servers, -web+data, selects no server
+cause:    operands joined with + select the servers that every operand selects, and these operands share none
+observed: no server was contacted and nothing was changed
+next:     correct the term or leave it out
+
+== empty_term: --servers web,,db1
+class:    2
+code:     usage.invalid_value
+message:  the selection of --servers is malformed: term 2 is empty
+cause:    a selection is a list of terms separated by commas; a term is a name, the word all, a pattern with * or ?, or several of these joined with +, and a - before a term makes it an exclusion
+observed: no server was contacted and nothing was changed
+next:     correct the term; the terms are counted from 1 over every use of --servers
+
+== operand_missing: --servers web+
+class:    2
+code:     usage.invalid_value
+message:  the selection of --servers is malformed: term 1, web+, has no operand at character 5
+cause:    a selection is a list of terms separated by commas; a term is a name, the word all, a pattern with * or ?, or several of these joined with +, and a - before a term makes it an exclusion
+observed: no server was contacted and nothing was changed
+next:     correct the term; the terms are counted from 1 over every use of --servers
+
+== fault_after_an_unknown_name: --servers nosuch,web+
+class:    2
+code:     usage.invalid_value
+message:  the selection of --servers is malformed: term 2, web+, has no operand at character 5
+cause:    a selection is a list of terms separated by commas; a term is a name, the word all, a pattern with * or ?, or several of these joined with +, and a - before a term makes it an exclusion
+observed: no server was contacted and nothing was changed
+next:     correct the term; the terms are counted from 1 over every use of --servers
+
