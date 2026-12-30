@@ -13,7 +13,7 @@ Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-d
 - [ ] 3. The threat model and the security design.
 - [ ] 4. Decision records for the decisions that the design already contains.
 - [ ] 5. Implementation of the Core tier, then of the Release 1 tier.
-- [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1.
+- [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1. The description of the repository is checked against the result.
 - [ ] 7. After the first release, in this order: macOS as a platform of the operator machine; Windows as a platform of the operator machine; the other rows of [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md), section 1.
 
 ## State after step 1
@@ -69,14 +69,13 @@ The settings of the repository on GitHub are not part of the repository, so they
 
 Open:
 
-- [ ] The description and the topics are set.
 - [ ] A limit of one open pull request for accounts without write access is set under the interaction limits. It is set in the web interface.
-- [ ] Discussions are off. The issue forms hold a link for questions that leads to a Discussions category: either the link is removed and questions are issues, or Discussions are turned on.
 - [ ] The first squash merge shows whether its commit carries a `Signed-off-by` line when sign-off on web-based commits is required. The documentation of GitHub does not state it for squash merges.
 
 Set on 30 December 2026:
 
-- [x] Wikis and Projects are off. Issues are on.
+- [x] The description and the topics are set. The description names deployment without downtime, which is the goal; step 6 checks it against the result of the acceptance test before the first release.
+- [x] Wikis, Projects and Discussions are off. Issues are on. A question is asked through an issue form.
 - [x] Only squash merging is allowed, with the title and the description of the pull request as the message.
 - [x] Head branches are deleted automatically. Auto-merge is allowed.
 - [x] Sign-off is required on web-based commits.
@@ -105,6 +104,6 @@ When a second maintainer joins, the ruleset `main` requires one approval.
 - `golangci-lint` runs as the released binary, verified against committed checksums, as its documentation recommends. `govulncheck` and `actionlint` are pinned in `tools/go.mod` and run through `go tool`.
 - The workflow that checks pull requests against the contribution rules counts only issues of this repository and ignores merge commits in the sign-off check.
 - Every action in the workflows is pinned to the commit of a release that was at least seven days old on this date.
-- The repository settings were set as listed under "Repository settings". Discussions stay off for now.
+- The repository settings were set as listed under "Repository settings". Discussions stay off, and the issue chooser has no link for questions.
 - The notice file keeps the line "The StarShift authors".
 EOF
