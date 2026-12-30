@@ -1,0 +1,6 @@
+2026-12-29T10:15:44Z rollout web-2/web: Error: the new container of web did not become ready (rollout.not_ready)
+2026-12-29T10:15:44Z rollout web-2/web:   Scope:     server web-2, service web, release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+2026-12-29T10:15:44Z rollout web-2/web:   Cause:     the readiness check failed 6 times in 30s: GET /up returned 503
+2026-12-29T10:15:44Z rollout web-2/web:   Observed:  the new container was removed and its log tail kept; release 20261228-170233-0d4e5f6c is still serving
+2026-12-29T10:15:44Z rollout web-2/web:   Next:      fix the cause and deploy again
+2026-12-29T10:15:44Z rollout web-2/web:                starshift deploy

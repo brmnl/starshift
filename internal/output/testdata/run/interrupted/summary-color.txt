@@ -1,0 +1,35 @@
+deploy: interrupted by a signal
+  Project:      shop
+  Environment:  production
+  Release:      20261229-101502-8b1f4e7a
+  Version:      3f9a1c2b
+  Operation:    5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c
+  Outcome:      ␛[31minterrupted␛[0m (exit class 130)
+  State after:  unchanged: what is being served did not change
+  Duration:     12.9s
+
+Phases:
+  validate   ␛[32mdone␛[0m     0.2s
+  build      skipped
+  check      skipped
+  publish    skipped
+  lock       ␛[32mdone␛[0m     0.4s
+  preflight  ␛[32mdone␛[0m     2.0s
+  prepare    ␛[32mdone␛[0m     0.3s
+  rollout    ␛[31mfailed␛[0m   9.6s
+  finalise   ␛[32mdone␛[0m     0.3s
+
+Servers:
+  SERVER  BATCH  OUTCOME  RELEASE                   BEFORE                    DURATION  DETAIL
+  web-1   1      ␛[31mfailed␛[0m   20261228-170233-0d4e5f6c  20261228-170233-0d4e5f6c  9.6s      web: interrupted before the new container was ready
+  web-2   1      ␛[31mfailed␛[0m   20261228-170233-0d4e5f6c  20261228-170233-0d4e5f6c  9.6s      web: interrupted before the new container was ready
+  web-3   1      ␛[31mfailed␛[0m   20261228-170233-0d4e5f6c  20261228-170233-0d4e5f6c  9.6s      web: interrupted before the new container was ready
+
+␛[31mError␛[0m: the deployment was interrupted by SIGINT (interrupted.signal)
+  Scope:     release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+  Cause:     the signal SIGINT was received while the deployment waited for readiness
+  Observed:  the new containers were removed and their log tails kept; release 20261228-170233-0d4e5f6c is still serving on every server
+  Next:      deploy again
+               starshift deploy --version 3f9a1c2b
+
+Log file: /home/op/.local/state/starshift/logs/20261229T101502Z-deploy-5c1e9a0b.jsonl

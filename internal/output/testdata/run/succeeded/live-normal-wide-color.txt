@@ -1,0 +1,231 @@
+validate   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jvalidate   ␛[32mdone␛[0m     0.2s
+deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+build      ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jbuild      ␛[36mrunning␛[0m  0s
+  build_image  0s
+␛[2A␍␛[Jbuild: #5 [2/4] RUN make build
+build      ␛[36mrunning␛[0m  4s
+  build_image  4s
+␛[2A␍␛[Jbuild      ␛[36mrunning␛[0m  30s
+  build_image  30s
+␛[2A␍␛[Jbuild: #6 exporting to image
+build      ␛[36mrunning␛[0m  44s
+  build_image  44s
+␛[2A␍␛[Jbuild      ␛[36mrunning␛[0m  45s
+␛[1A␍␛[Jbuild      ␛[32mdone␛[0m     45.0s
+check      ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jcheck      ␛[36mrunning␛[0m  0s
+  hook post-build[1]  0s
+␛[2A␍␛[Jcheck: post-build[1]: the image has 3 layers
+check      ␛[36mrunning␛[0m  1s
+  hook post-build[1]  1s
+␛[2A␍␛[Jcheck: hook post-build[1]: done (2.0s, exit code 0)
+check      ␛[36mrunning␛[0m  2s
+␛[1A␍␛[Jcheck      ␛[32mdone␛[0m     2.0s
+publish    ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jpublish    ␛[36mrunning␛[0m  0s
+  push_image  0s
+␛[2A␍␛[Jpublish    ␛[36mrunning␛[0m  2s
+  push_image  2s, 35.0 MiB of 120.0 MiB
+␛[2A␍␛[Jpublish    ␛[36mrunning␛[0m  3s
+  push_image  3s, 35.0 MiB of 120.0 MiB
+␛[2A␍␛[Jpublish    ␛[36mrunning␛[0m  5s
+␛[1A␍␛[Jpublish    ␛[32mdone␛[0m     5.0s
+lock       ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+␛[2A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+␛[3A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[4A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[3A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+  web-3  take_lock  0s
+␛[2A␍␛[Jlock       ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jlock       ␛[32mdone␛[0m     0.4s
+preflight  ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+␛[2A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+␛[3A␍␛[Jpreflight  ␛[36mrunning␛[0m  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+  web-3  pull_image  0s
+␛[4A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+  web-2  pull_image  2s
+  web-3  pull_image  2s
+␛[3A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+  web-3  pull_image  2s
+␛[2A␍␛[Jpreflight  ␛[36mrunning␛[0m  2s
+␛[1A␍␛[Jpreflight: Plan:
+preflight:   web-1: web replace
+preflight:   web-2: web replace
+preflight:   web-3: web replace
+preflight  ␛[36mrunning␛[0m  2s
+␛[1A␍␛[Jpreflight  ␛[32mdone␛[0m     2.0s
+prepare    ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-1  write_record  0s
+␛[2A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+␛[3A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[4A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[3A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+  web-3  write_record  0s
+␛[2A␍␛[Jprepare    ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jprepare    ␛[32mdone␛[0m     0.3s
+rollout    ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 2: 0 of 3 servers finished
+␛[2A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  create_container  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  create_container  0s
+  web-2/web
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  0s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  create_container  0s
+  web-2/web  create_container  0s
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web
+  web-2/web  create_container  1s
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  wait_ready        waiting for readiness, 0s of 1m
+  web-2/web  create_container  1s
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 0s of 1m
+  web-2/web
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  1s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 0s of 1m
+  web-2/web  wait_ready  waiting for readiness, 0s of 1m
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  13s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 12s of 1m
+  web-2/web  wait_ready  waiting for readiness, 12s of 1m
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  13s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web
+  web-2/web  wait_ready  waiting for readiness, 12s of 1m
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  13s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  apply_route  0s
+  web-2/web  wait_ready   waiting for readiness, 12s of 1m
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  13s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web
+  web-2/web  wait_ready  waiting for readiness, 12s of 1m
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  13s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+  web-2/web  wait_ready        waiting for readiness, 12s of 1m
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  14s
+  batch 1 of 2: 0 of 3 servers finished
+  web-1/web
+  web-2/web  wait_ready  waiting for readiness, 13s of 1m
+␛[4A␍␛[Jrollout    ␛[36mrunning␛[0m  14s
+  batch 1 of 2: 0 of 3 servers finished
+  web-2/web  wait_ready  waiting for readiness, 13s of 1m
+␛[3A␍␛[Jrollout web-1: succeeded (14.5s); 1 of 3 servers finished
+rollout    ␛[36mrunning␛[0m  14s
+  batch 1 of 2: 1 of 3 servers finished
+  web-2/web  wait_ready  waiting for readiness, 13s of 1m
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  31s
+  batch 1 of 2: 1 of 3 servers finished
+  web-2/web  wait_ready  waiting for readiness, 30s of 1m
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  36s
+  batch 1 of 2: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  36s
+  batch 1 of 2: 1 of 3 servers finished
+  web-2/web  apply_route  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  36s
+  batch 1 of 2: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  36s
+  batch 1 of 2: 1 of 3 servers finished
+  web-2/web  remove_container  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  37s
+  batch 1 of 2: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  37s
+  batch 1 of 2: 1 of 3 servers finished
+␛[2A␍␛[Jrollout web-2: succeeded (37.0s); 2 of 3 servers finished
+rollout    ␛[36mrunning␛[0m  37s
+  batch 1 of 2: 2 of 3 servers finished
+␛[2A␍␛[Jrollout    ␛[36mrunning␛[0m  37s
+  batch 2 of 2: 2 of 3 servers finished
+␛[2A␍␛[Jrollout    ␛[36mrunning␛[0m  37s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  37s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web  create_container  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  38s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  38s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web  wait_ready  waiting for readiness, 0s of 30s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  40s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web  wait_ready  waiting for readiness, 2s of 30s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  43s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  43s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web  apply_route  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  43s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  43s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web  remove_container  0s
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  44s
+  batch 2 of 2: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    ␛[36mrunning␛[0m  44s
+  batch 2 of 2: 2 of 3 servers finished
+␛[2A␍␛[Jrollout web-3: succeeded (7.0s); 3 of 3 servers finished
+rollout    ␛[36mrunning␛[0m  44s
+␛[1A␍␛[Jrollout    ␛[32mdone␛[0m     44.0s
+finalise   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+␛[2A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+␛[3A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[4A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[3A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+  web-3  release_lock  0s
+␛[2A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
+␛[1A␍␛[Jfinalise   ␛[32mdone␛[0m     0.3s

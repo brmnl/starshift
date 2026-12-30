@@ -412,6 +412,12 @@ func notYetReachable() map[exit.Code]string {
 		exit.RolloutCreateFailed: "#64",
 		exit.RolloutNotReady:     "#64",
 		exit.ServiceNotDeployed:  "#64",
+		// internal/output reports these codes for a confirmation and for
+		// the folder of the local log files. The first command that asks
+		// for a confirmation or writes a local log file reaches them.
+		exit.ConfirmationDeclined:   "#72",
+		exit.ConfirmationRequired:   "#72",
+		exit.LogDirectoryNotPrivate: "#72",
 	}
 }
 

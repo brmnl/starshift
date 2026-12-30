@@ -1,0 +1,75 @@
+2026-12-29T10:15:02Z validate: started
+2026-12-29T10:15:02Z validate: done (0.2s)
+2026-12-29T10:15:02Z deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+2026-12-29T10:15:02Z build: skipped
+2026-12-29T10:15:02Z check: skipped
+2026-12-29T10:15:02Z publish: skipped
+2026-12-29T10:15:02Z lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: started
+2026-12-29T10:15:02Z lock web-2: take_lock: started
+2026-12-29T10:15:02Z lock web-3: take_lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-2: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-3: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock: done (0.4s)
+2026-12-29T10:15:02Z preflight: started
+2026-12-29T10:15:02Z preflight web-1: pull_image: started
+2026-12-29T10:15:02Z preflight web-2: pull_image: started
+2026-12-29T10:15:02Z preflight web-3: pull_image: started
+2026-12-29T10:15:04Z preflight web-1: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-2: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-3: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight: Plan:
+2026-12-29T10:15:04Z preflight:   web-1: web replace
+2026-12-29T10:15:04Z preflight:   web-2: web replace
+2026-12-29T10:15:04Z preflight:   web-3: web replace
+2026-12-29T10:15:04Z preflight: done (2.0s)
+2026-12-29T10:15:04Z prepare: started
+2026-12-29T10:15:04Z prepare web-1: write_record: started
+2026-12-29T10:15:04Z prepare web-2: write_record: started
+2026-12-29T10:15:04Z prepare web-3: write_record: started
+2026-12-29T10:15:04Z prepare web-1: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare web-2: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare web-3: write_record: done (0.3s)
+2026-12-29T10:15:04Z prepare: done (0.3s)
+2026-12-29T10:15:04Z rollout: started
+2026-12-29T10:15:04Z rollout web-1: started (batch 1 of 1)
+2026-12-29T10:15:04Z rollout web-1/web: create_container: started
+2026-12-29T10:15:04Z rollout web-2: started (batch 1 of 1)
+2026-12-29T10:15:04Z rollout web-2/web: create_container: started
+2026-12-29T10:15:04Z rollout web-3: started (batch 1 of 1)
+2026-12-29T10:15:04Z rollout web-3/web: create_container: started
+2026-12-29T10:15:05Z rollout web-1/web: create_container: done (1.0s)
+2026-12-29T10:15:05Z rollout web-1/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:05Z rollout web-2/web: create_container: done (1.0s)
+2026-12-29T10:15:05Z rollout web-2/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:05Z rollout web-3/web: create_container: done (1.0s)
+2026-12-29T10:15:05Z rollout web-3/web: waiting for readiness (limit 30s)
+2026-12-29T10:15:13Z SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+2026-12-29T10:15:13Z rollout web-1/web: wait_ready: failed (8.0s): the wait was cancelled by the signal
+2026-12-29T10:15:13Z rollout web-1/web: remove_container: started
+2026-12-29T10:15:13Z rollout web-2/web: wait_ready: failed (8.0s): the wait was cancelled by the signal
+2026-12-29T10:15:13Z rollout web-2/web: remove_container: started
+2026-12-29T10:15:13Z rollout web-3/web: wait_ready: failed (8.0s): the wait was cancelled by the signal
+2026-12-29T10:15:13Z rollout web-3/web: remove_container: started
+2026-12-29T10:15:14Z rollout web-1/web: remove_container: done (0.6s)
+2026-12-29T10:15:14Z rollout web-1: failed (9.6s): web: interrupted before the new container was ready; 1 of 3 servers finished
+2026-12-29T10:15:14Z rollout web-2/web: remove_container: done (0.6s)
+2026-12-29T10:15:14Z rollout web-2: failed (9.6s): web: interrupted before the new container was ready; 2 of 3 servers finished
+2026-12-29T10:15:14Z rollout web-3/web: remove_container: done (0.6s)
+2026-12-29T10:15:14Z rollout web-3: failed (9.6s): web: interrupted before the new container was ready; 3 of 3 servers finished
+2026-12-29T10:15:14Z rollout: failed (9.6s)
+2026-12-29T10:15:14Z rollout: Error: the deployment was interrupted by SIGINT (interrupted.signal)
+2026-12-29T10:15:14Z rollout:   Scope:     release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+2026-12-29T10:15:14Z rollout:   Cause:     the signal SIGINT was received while the deployment waited for readiness
+2026-12-29T10:15:14Z rollout:   Observed:  the new containers were removed and their log tails kept; release 20261228-170233-0d4e5f6c is still serving on every server
+2026-12-29T10:15:14Z rollout:   Next:      deploy again
+2026-12-29T10:15:14Z rollout:                starshift deploy --version 3f9a1c2b
+2026-12-29T10:15:14Z finalise: started
+2026-12-29T10:15:14Z finalise web-1: release_lock: started
+2026-12-29T10:15:14Z finalise web-2: release_lock: started
+2026-12-29T10:15:14Z finalise web-3: release_lock: started
+2026-12-29T10:15:14Z finalise web-1: release_lock: done (0.3s)
+2026-12-29T10:15:14Z finalise web-2: release_lock: done (0.3s)
+2026-12-29T10:15:14Z finalise web-3: release_lock: done (0.3s)
+2026-12-29T10:15:14Z finalise: done (0.3s)

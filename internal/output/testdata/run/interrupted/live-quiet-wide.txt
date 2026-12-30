@@ -1,0 +1,7 @@
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the deployment was interrupted by SIGINT (interrupted.signal)
+  Scope:     release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+  Cause:     the signal SIGINT was received while the deployment waited for readiness
+  Observed:  the new containers were removed and their log tails kept; release 20261228-170233-0d4e5f6c is still serving on every server
+  Next:      deploy again
+               starshift deploy --version 3f9a1c2b

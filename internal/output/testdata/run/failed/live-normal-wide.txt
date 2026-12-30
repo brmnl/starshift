@@ -1,0 +1,172 @@
+validate   running  0s
+␛[1A␍␛[Jvalidate   done     0.2s
+deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+build      skipped
+check      skipped
+publish    skipped
+lock       running  0s
+␛[1A␍␛[Jlock       running  0s
+  web-1  take_lock  0s
+␛[2A␍␛[Jlock       running  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+␛[3A␍␛[Jlock       running  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[4A␍␛[Jlock       running  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[3A␍␛[Jlock       running  0s
+  web-3  take_lock  0s
+␛[2A␍␛[Jlock       running  0s
+␛[1A␍␛[Jlock       done     0.4s
+preflight  running  0s
+␛[1A␍␛[Jpreflight  running  0s
+  web-1  pull_image  0s
+␛[2A␍␛[Jpreflight  running  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+␛[3A␍␛[Jpreflight  running  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+  web-3  pull_image  0s
+␛[4A␍␛[Jpreflight  running  2s
+  web-2  pull_image  2s
+  web-3  pull_image  2s
+␛[3A␍␛[Jpreflight  running  2s
+  web-3  pull_image  2s
+␛[2A␍␛[Jpreflight  running  2s
+␛[1A␍␛[Jpreflight: Plan:
+preflight:   web-1: web replace
+preflight:   web-2: web replace
+preflight:   web-3: web replace
+preflight  running  2s
+␛[1A␍␛[Jpreflight  done     2.0s
+prepare    running  0s
+␛[1A␍␛[Jprepare    running  0s
+  web-1  write_record  0s
+␛[2A␍␛[Jprepare    running  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+␛[3A␍␛[Jprepare    running  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[4A␍␛[Jprepare    running  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[3A␍␛[Jprepare    running  0s
+  web-3  write_record  0s
+␛[2A␍␛[Jprepare    running  0s
+␛[1A␍␛[Jprepare    done     0.3s
+rollout    running  0s
+␛[1A␍␛[Jrollout    running  0s
+  batch 1 of 3: 0 of 3 servers finished
+␛[2A␍␛[Jrollout    running  0s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  0s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web  create_container  0s
+␛[3A␍␛[Jrollout    running  1s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  1s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 0s of 30s
+␛[3A␍␛[Jrollout    running  4s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for readiness, 3s of 30s
+␛[3A␍␛[Jrollout    running  7s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  7s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web  apply_route  0s
+␛[3A␍␛[Jrollout    running  7s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  7s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+␛[3A␍␛[Jrollout    running  8s
+  batch 1 of 3: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  8s
+  batch 1 of 3: 0 of 3 servers finished
+␛[2A␍␛[Jrollout web-1: succeeded (8.0s); 1 of 3 servers finished
+rollout    running  8s
+  batch 1 of 3: 1 of 3 servers finished
+␛[2A␍␛[Jrollout    running  8s
+  batch 2 of 3: 1 of 3 servers finished
+␛[2A␍␛[Jrollout    running  8s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  8s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web  create_container  0s
+␛[3A␍␛[Jrollout    running  9s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  9s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web  wait_ready  waiting for readiness, 0s of 30s
+␛[3A␍␛[Jrollout    running  21s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web  wait_ready  waiting for readiness, 12s of 30s
+␛[3A␍␛[Jrollout web-2/web: wait_ready: failed (30.0s): the readiness check failed 6 times in 30s
+rollout    running  39s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout web-2/web: container shop-production-web-20261229-101502-8b1f4e7a-k3x9: listen tcp :8080: bind: address already in use
+rollout    running  39s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout web-2/web: container shop-production-web-20261229-101502-8b1f4e7a-k3x9: exit status 1
+rollout    running  39s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  39s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web  remove_container  0s
+␛[3A␍␛[Jrollout    running  39s
+  batch 2 of 3: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  39s
+  batch 2 of 3: 1 of 3 servers finished
+␛[2A␍␛[JError: the new container of web did not become ready (rollout.not_ready)
+  Scope:     server web-2, service web, release 20261229-101502-8b1f4e7a, operation 5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c, phase rollout
+  Cause:     the readiness check failed 6 times in 30s: GET /up returned 503
+  Observed:  the new container was removed and its log tail kept; release 20261228-170233-0d4e5f6c is still serving
+  Next:      fix the cause and deploy again
+               starshift deploy
+rollout    running  39s
+  batch 2 of 3: 1 of 3 servers finished
+␛[2A␍␛[Jrollout web-2: failed (31.6s): web: the new container did not become ready; 2 of 3 servers finished
+rollout    running  39s
+  batch 2 of 3: 2 of 3 servers finished
+␛[2A␍␛[Jrollout web-3: not_started; 3 of 3 servers finished
+rollout    running  39s
+␛[1A␍␛[Jrollout    failed   39.6s
+finalise   running  0s
+␛[1A␍␛[Jfinalise   running  0s
+  web-1  release_lock  0s
+␛[2A␍␛[Jfinalise   running  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+␛[3A␍␛[Jfinalise   running  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[4A␍␛[Jfinalise   running  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[3A␍␛[Jfinalise   running  0s
+  web-3  release_lock  0s
+␛[2A␍␛[Jfinalise   running  0s
+␛[1A␍␛[Jfinalise   running  0s
+  hook on-failure notify  0s
+␛[2A␍␛[Jfinalise: hook on-failure notify: done (1.0s, exit code 0)
+finalise   running  1s
+␛[1A␍␛[Jfinalise   done     1.3s

@@ -1,0 +1,37 @@
+2026-12-29T10:15:02Z validate: started
+2026-12-29T10:15:02Z validate: done (0.2s)
+2026-12-29T10:15:02Z deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+2026-12-29T10:15:02Z build: skipped
+2026-12-29T10:15:02Z check: skipped
+2026-12-29T10:15:02Z publish: skipped
+2026-12-29T10:15:02Z lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: started
+2026-12-29T10:15:02Z lock web-2: take_lock: started
+2026-12-29T10:15:02Z lock web-3: take_lock: started
+2026-12-29T10:15:02Z lock web-1: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-2: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock web-3: take_lock: done (0.4s)
+2026-12-29T10:15:02Z lock: done (0.4s)
+2026-12-29T10:15:02Z preflight: started
+2026-12-29T10:15:02Z preflight web-1: pull_image: started
+2026-12-29T10:15:02Z preflight web-2: pull_image: started
+2026-12-29T10:15:02Z preflight web-3: pull_image: started
+2026-12-29T10:15:04Z preflight web-1: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-2: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight web-3: pull_image: done (2.0s)
+2026-12-29T10:15:04Z preflight: Plan: nothing to change
+2026-12-29T10:15:04Z preflight:   web-1: web unchanged
+2026-12-29T10:15:04Z preflight:   web-2: web unchanged
+2026-12-29T10:15:04Z preflight:   web-3: web unchanged
+2026-12-29T10:15:04Z preflight: done (2.0s)
+2026-12-29T10:15:04Z preflight web-1: unchanged; 1 of 3 servers finished
+2026-12-29T10:15:04Z preflight web-2: unchanged; 2 of 3 servers finished
+2026-12-29T10:15:04Z preflight web-3: unchanged; 3 of 3 servers finished
+2026-12-29T10:15:04Z finalise: started
+2026-12-29T10:15:04Z finalise web-1: release_lock: started
+2026-12-29T10:15:04Z finalise web-2: release_lock: started
+2026-12-29T10:15:04Z finalise web-3: release_lock: started
+2026-12-29T10:15:04Z finalise web-1: release_lock: done (0.3s)
+2026-12-29T10:15:04Z finalise web-2: release_lock: done (0.3s)
+2026-12-29T10:15:04Z finalise web-3: release_lock: done (0.3s)
+2026-12-29T10:15:04Z finalise: done (0.3s)

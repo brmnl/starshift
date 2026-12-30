@@ -1,0 +1,201 @@
+validate   running  0s
+␛[1A␍␛[Jvalidate   done     0.2s
+deploy: project shop; environment production; servers web-1, web-2, web-3; services web; release 20261229-101502-8b1f4e7a; version 3f9a1c2b
+build      skipped
+check      skipped
+publish    skipped
+lock       running  0s
+␛[1A␍␛[Jlock       running  0s
+  web-1  take_lock  0s
+␛[2A␍␛[Jlock       running  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+␛[3A␍␛[Jlock       running  0s
+  web-1  take_lock  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[4A␍␛[Jlock       running  0s
+  web-2  take_lock  0s
+  web-3  take_lock  0s
+␛[3A␍␛[Jlock       running  0s
+  web-3  take_lock  0s
+␛[2A␍␛[Jlock       running  0s
+␛[1A␍␛[Jlock       done     0.4s
+preflight  running  0s
+␛[1A␍␛[Jpreflight  running  0s
+  web-1  pull_image  0s
+␛[2A␍␛[Jpreflight  running  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+␛[3A␍␛[Jpreflight  running  0s
+  web-1  pull_image  0s
+  web-2  pull_image  0s
+  web-3  pull_image  0s
+␛[4A␍␛[Jpreflight  running  2s
+  web-2  pull_image  2s
+  web-3  pull_image  2s
+␛[3A␍␛[Jpreflight  running  2s
+  web-3  pull_image  2s
+␛[2A␍␛[Jpreflight  running  2s
+␛[1A␍␛[Jpreflight: Plan:
+preflight:   web-1: web replace
+preflight:   web-2: web replace
+preflight:   web-3: web replace
+preflight:   web-1: db create, with new and empty volumes
+preflight  running  2s
+␛[1A␍␛[Jpreflight web: Warning: the image of web declares the volume path /var/cache, which no volume covers (image.uncovered_volume)
+preflight  running  2s
+␛[1A␍␛[Jpreflight  done     2.0s
+prepare    running  0s
+␛[1A␍␛[Jprepare    running  0s
+  web-1  write_record  0s
+␛[2A␍␛[Jprepare    running  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+␛[3A␍␛[Jprepare    running  0s
+  web-1  write_record  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[4A␍␛[Jprepare    running  0s
+  web-2  write_record  0s
+  web-3  write_record  0s
+␛[3A␍␛[Jprepare    running  0s
+  web-3  write_record  0s
+␛[2A␍␛[Jprepare    running  0s
+␛[1A␍␛[Jprepare    running  0s
+  web-1/db  create_container  0s
+␛[2A␍␛[Jprepare    running  2s
+␛[1A␍␛[Jprepare web-1/db: stateful service: created
+prepare    running  2s
+␛[1A␍␛[Jprepare    done     2.3s
+rollout    running  0s
+␛[1A␍␛[Jrollout    running  0s
+  batch 1 of 1: 0 of 3 servers finished
+␛[2A␍␛[Jrollout    running  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  0s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  create_container  0s
+␛[3A␍␛[Jrollout    running  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  1s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for re
+␛[3A␍␛[Jrollout    running  3s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  wait_ready  waiting for re
+␛[3A␍␛[Jrollout    running  5s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  5s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  apply_route  0s
+␛[3A␍␛[Jrollout    running  5s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  5s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web  remove_container  0s
+␛[3A␍␛[Jrollout    running  6s
+  batch 1 of 1: 0 of 3 servers finished
+  web-1/web
+␛[3A␍␛[Jrollout    running  6s
+  batch 1 of 1: 0 of 3 servers finished
+␛[2A␍␛[Jrollout web-1: succeeded (6.0s); 1 of 3 servers finished
+rollout    running  6s
+  batch 1 of 1: 1 of 3 servers finished
+␛[2A␍␛[Jrollout    running  6s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  6s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web  create_container  0s
+␛[3A␍␛[Jrollout    running  7s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  7s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web  wait_ready  waiting for re
+␛[3A␍␛[Jrollout    running  9s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web  wait_ready  waiting for re
+␛[3A␍␛[Jrollout    running  11s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  11s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web  apply_route  0s
+␛[3A␍␛[Jrollout    running  11s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  11s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web  remove_container  0s
+␛[3A␍␛[Jrollout    running  12s
+  batch 1 of 1: 1 of 3 servers finished
+  web-2/web
+␛[3A␍␛[Jrollout    running  12s
+  batch 1 of 1: 1 of 3 servers finished
+␛[2A␍␛[Jrollout web-2: succeeded (6.0s); 2 of 3 servers finished
+rollout    running  12s
+  batch 1 of 1: 2 of 3 servers finished
+␛[2A␍␛[Jrollout    running  12s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    running  12s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web  create_container  0s
+␛[3A␍␛[Jrollout    running  13s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    running  13s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web  wait_ready  waiting for re
+␛[3A␍␛[Jrollout    running  15s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web  wait_ready  waiting for re
+␛[3A␍␛[Jrollout    running  17s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    running  17s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web  apply_route  0s
+␛[3A␍␛[Jrollout    running  17s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    running  17s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web  remove_container  0s
+␛[3A␍␛[Jrollout    running  18s
+  batch 1 of 1: 2 of 3 servers finished
+  web-3/web
+␛[3A␍␛[Jrollout    running  18s
+  batch 1 of 1: 2 of 3 servers finished
+␛[2A␍␛[Jrollout web-3: succeeded (6.0s); 3 of 3 servers finished
+rollout    running  18s
+␛[1A␍␛[Jrollout    done     18.0s
+finalise   running  0s
+␛[1A␍␛[Jfinalise   running  0s
+  web-2  remove_image  0s
+␛[2A␍␛[Jfinalise web-2: remove_image: failed (0.4s)
+finalise   running  0s
+␛[1A␍␛[Jfinalise web-2: Warning: an image beyond the retention limit could not be removed: it is in use (retention.image_not_removed)
+finalise   running  0s
+␛[1A␍␛[Jfinalise   running  0s
+  web-1  release_lock  0s
+␛[2A␍␛[Jfinalise   running  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+␛[3A␍␛[Jfinalise   running  0s
+  web-1  release_lock  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[4A␍␛[Jfinalise   running  0s
+  web-2  release_lock  0s
+  web-3  release_lock  0s
+␛[3A␍␛[Jfinalise   running  0s
+  web-3  release_lock  0s
+␛[2A␍␛[Jfinalise   running  0s
+␛[1A␍␛[Jfinalise   done     0.7s

@@ -12,6 +12,8 @@ type Code string
 const (
 	ConfigInvalid                   Code = "config.invalid"
 	ConfigUnsupportedVersion        Code = "config.unsupported_version"
+	ConfirmationDeclined            Code = "confirmation.declined"
+	ConfirmationRequired            Code = "confirmation.required"
 	ContainerNotRemoved             Code = "container.not_removed"
 	ContainerNotStopped             Code = "container.not_stopped"
 	EngineRequestFailed             Code = "engine.request_failed"
@@ -20,6 +22,7 @@ const (
 	LockFrozen                      Code = "lock.frozen"
 	LockHeld                        Code = "lock.held"
 	LockSessionFailed               Code = "lock.session_failed"
+	LogDirectoryNotPrivate          Code = "log.directory_not_private"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
 	RolloutCreateFailed             Code = "rollout.create_failed"
@@ -91,6 +94,18 @@ func Codes() []CodeDeclaration {
 			Next:    "Use a version of `starshift` that reads the format version",
 		},
 		{
+			Code:    ConfirmationDeclined,
+			Classes: []Class{Refused},
+			Meaning: "A confirmation was declined: by an answer other than the confirming one, by an empty answer or by the end of the input. Nothing was changed",
+			Next:    "Run the command again and confirm, or give `--yes` after reading the impact",
+		},
+		{
+			Code:    ConfirmationRequired,
+			Classes: []Class{Refused},
+			Meaning: "A confirmation was needed and could not be asked for, because standard input and standard error are not both terminals. Nothing was changed",
+			Next:    "Read the impact that the command printed, then run it again with `--yes`",
+		},
+		{
 			Code:    ContainerNotRemoved,
 			Classes: []Class{Failed, Partial, LiveWithFailures},
 			Meaning: "The removal of a container was not confirmed after three attempts. The class is 1 for a leftover, before anything else was changed for its service, 5 where the service is left without its container, and 6 for the former container of a service whose new container is current",
@@ -137,6 +152,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The session that takes a lock on a server could not be started or failed before it held the lock",
 			Next:    "Check the server with `starshift server check`",
+		},
+		{
+			Code:    LogDirectoryNotPrivate,
+			Classes: []Class{Refused},
+			Meaning: "A folder of `starshift` that holds the local log files exists and grants access to the group or to others",
+			Next:    "Set the mode of the named folder to 0700",
 		},
 		{
 			Code:    MountInUse,
