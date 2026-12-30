@@ -1,0 +1,34 @@
+# Configuration of the OpenSSH server of the test server. Only the account
+# "deploy" may log in, and only with a public key.
+
+Port 22
+AddressFamily any
+HostKey /etc/ssh/ssh_host_ed25519_key
+
+AllowUsers deploy
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthorizedKeysFile .ssh/authorized_keys
+StrictModes yes
+
+# A container has no login service, so the account is not checked by PAM.
+UsePAM no
+
+# At least 8 sessions per connection are needed. 10 is the default of
+# OpenSSH and is stated here so that a change of the default has no effect.
+MaxSessions 10
+
+# Tests open many connections at the same time.
+MaxStartups 100:30:200
+
+# All tests reach the server from one address. The penalties of OpenSSH
+# for an address with failed or abandoned logins would refuse later tests.
+PerSourcePenalties no
+
+# No SFTP subsystem is configured: a server needs none.
+PrintMotd no
+PidFile none
+LogLevel VERBOSE
