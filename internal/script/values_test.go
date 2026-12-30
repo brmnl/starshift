@@ -456,7 +456,7 @@ func TestScripts_RefuseValuesOutsideTheirForm(t *testing.T) {
 		{name: "holder_file_parent", position: holderFile, value: "../../holder", stage: StageValues},
 	}
 	for _, tt := range tests {
-		for _, s := range Scripts() {
+		for _, s := range changeScripts() {
 			if tt.only == "not-mkdir" && s.name == makeDirScript().name || tt.only != "" && tt.only != "not-mkdir" && tt.only != s.name {
 				continue
 			}
@@ -490,7 +490,7 @@ func TestScripts_RefuseValuesOutsideTheirForm(t *testing.T) {
 	// With an empty operation, an empty holder file would be equal to it.
 	t.Run("empty_operation_and_empty_holder_file", func(t *testing.T) {
 		before := f.snapshot()
-		for _, s := range Scripts() {
+		for _, s := range changeScripts() {
 			values := f.valuesOf(s)
 			values[operationValue] = ""
 			values[len(values)-3], values[len(values)-2], values[len(values)-1] = "empty/lock", "empty/step.lock", "empty/holder"
@@ -509,7 +509,7 @@ func TestScripts_RefuseValuesOutsideTheirForm(t *testing.T) {
 // Spec: HST-036
 func TestScripts_CutInput(t *testing.T) {
 	t.Parallel()
-	for _, s := range Scripts() {
+	for _, s := range changeScripts() {
 		t.Run(s.name, func(t *testing.T) {
 			t.Parallel()
 			f := prepared(t)
@@ -558,7 +558,7 @@ func TestScripts_CutInput(t *testing.T) {
 func TestScripts_BytesAfterTheValues(t *testing.T) {
 	f := prepared(t)
 	trailing := "\ntouch marker\n: >marker\n{ touch marker; }\n"
-	for _, s := range Scripts() {
+	for _, s := range changeScripts() {
 		t.Run(s.name, func(t *testing.T) {
 			if err := f.send(s, targetOf(s), f.valuesOf(s), "content"+trailing); err != nil {
 				t.Fatalf("got %v, want no error", err)

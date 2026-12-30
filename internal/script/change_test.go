@@ -259,7 +259,7 @@ func TestScripts(t *testing.T) {
 			}
 		})
 	}
-	for _, want := range []string{"state-write", "state-mkdir", "state-remove"} {
+	for _, want := range []string{"state-write", "state-mkdir", "state-remove", "lock-session"} {
 		if !names[want] {
 			t.Errorf("got no script %q, want one", want)
 		}

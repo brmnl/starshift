@@ -1,7 +1,9 @@
 // Package script holds the fixed scripts that starshift sends to a server
 // and is the one place of the product that uses a shell for them. A
 // script changes a file of the state directory durably, after the check of
-// every file change of docs/design/locking.md, section 5.
+// every file change of docs/design/locking.md, section 5. One script, the
+// lock session of section 3 of that document, takes a lock and holds it;
+// Session drives it.
 //
 // # How a script runs
 //
@@ -32,6 +34,14 @@
 // with its exit status. A lost lock, a step lock that was not obtained and
 // a refused path each have an error type of their own, so that a caller
 // tells them apart from every other failure.
+//
+// # The lock session
+//
+// The lock session receives its values in the same framing and then stays
+// open: it reads one line for each heartbeat and for the release, and it
+// writes one line for the acquisition, for each answer and for its end.
+// A StreamRunner starts it, where a Runner runs every other script to its
+// end.
 package script
 
 import (
@@ -85,6 +95,12 @@ func (s Script) Input(values []byte) io.Reader {
 
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
+	return append(changeScripts(), LockSession())
+}
+
+// changeScripts returns the scripts that change a file of the state
+// directory after the check of every file change.
+func changeScripts() []Script {
 	return []Script{writeScript(), makeDirScript(), removeScript()}
 }
 

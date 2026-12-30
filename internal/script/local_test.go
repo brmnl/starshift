@@ -184,9 +184,9 @@ func TestScripts_NeedOnlyTheStatedUtilities(t *testing.T) {
 }
 
 // The texts use no feature of Bash that came after version 4.0. Of flock
-// they use the options -s, -n, -w with whole seconds and -E, and none that
-// came later. The list holds the features that a script of this kind could
-// come to use; it is a guard, no proof.
+// they use the options -s, -x, -n, -w with whole seconds and -E, and none
+// that came later. The list holds the features that a script of this kind
+// could come to use; it is a guard, no proof.
 //
 // Spec: HST-037
 func TestScripts_UseNothingNewer(t *testing.T) {
@@ -208,7 +208,11 @@ func TestScripts_UseNothingNewer(t *testing.T) {
 		{"local - (Bash 4.4)", `\blocal\s+-\s`, "local - \n"},
 		{"parameter transformation (Bash 4.4)", `\$\{[^}\n]*@[A-Za-z]\}`, `echo "${value@Q}"`},
 		{"mapfile with a delimiter (Bash 4.4)", `\b(mapfile|readarray)\b[^\n]*\s-[A-Za-z]*d`, `mapfile -d '' list`},
-		{"variable of Bash 5", `EPOCHSECONDS|EPOCHREALTIME|SRANDOM|BASH_ARGV0`, `now=$EPOCHSECONDS`},
+		{"variable of Bash 5", `EPOCHSECONDS|EPOCHREALTIME|SRANDOM|BASH_ARGV0|BASH_MONOSECONDS|BASH_TRAPSIG`, `now=$EPOCHSECONDS`},
+		{"command substitution in the same shell (Bash 5.3)", `\$\{[ |]`, `value=${ printf x; }`},
+		{"loadable built-in, which not every installation has", `\benable\s+-f\b`, `enable -f sleep sleep`},
+		{"read -E (Bash 5.3)", `\bread\b[^\n]*\s-[A-Za-z]*E`, `read -E -r line`},
+		{"trap -P (Bash 5.3)", `\btrap\s+-[A-Za-z]*P`, `trap -P EXIT`},
 		{"whole array, unset under -u before Bash 4.4 if empty", `\$\{[A-Za-z_][A-Za-z0-9_]*\[[@*]\]\}`, `rm -- "${list[@]}"`},
 		{"long option of flock (util-linux 2.24 and later)", `flock[^\n]*--(fcntl|verbose|no-fork)`, `flock --verbose -s 8`},
 		{"fractional timeout of flock (not in every util-linux)", `flock[^\n]*-w\s*[0-9]*\.`, `flock -s -w 0.5 8`},
