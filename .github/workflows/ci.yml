@@ -1,6 +1,7 @@
-# Runs the checks of "make check" on every pull request and on the main branch.
-# No job has a write permission. The job "required" is the one status check
-# that the rules of the main branch need to name.
+# Runs the checks of "make check" and the integration tests on every pull
+# request and on the main branch. No job has a write permission. The job
+# "required" is the one status check that the rules of the main branch need
+# to name.
 name: ci
 
 on:
@@ -91,10 +92,34 @@ jobs:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
+  # The integration tests start test servers as privileged containers on the
+  # Docker Engine of the runner and reach them on the loopback address only.
+  # From outside the runner the job downloads what the build of the image of
+  # the test server needs: its base image and its packages.
+  integration:
+    name: integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Versions of Docker and OpenSSH on the runner
+        run: |
+          docker version
+          ssh -V
+      - name: Integration tests
+        run: make integration
+
   required:
     name: required
     if: always()
-    needs: [check, workflows, dependency-review]
+    needs: [check, workflows, dependency-review, integration]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

@@ -148,7 +148,7 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 
 The tools run at pinned versions. `make tools` provides `golangci-lint` as the released binary in `bin/`, checked against the checksums in `tools/golangci-lint-checksums.txt`; `make fmt` formats the code with it. `govulncheck` and `actionlint` are pinned in `tools/go.mod`, a module of its own that holds no code, and run through `go tool`.
 
-`make integration` runs `go test -race -tags integration ./...` and needs Docker. `make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time.
+`make integration` runs `go test -race -tags integration ./...`. The integration tests deploy to a test server: a privileged container with an SSH server and a Docker Engine of its own, which the package `internal/testserver` builds, starts and removes. They need Docker with BuildKit on a machine with control groups version 2, the OpenSSH client, and access to the registry and the package repositories that the image of the test server is built from. `make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time.
 
 ## Writing
 
