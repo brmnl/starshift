@@ -12,7 +12,7 @@ Where the recommendation is the reading that the code already holds, a yes is en
 
 ## Start here
 
-These entries are real choices and deserve attention first: D-008, D-010 to D-014 and D-037 to D-043. The entries under "Readings to confirm" need only a yes.
+These entries are real choices and deserve attention first: D-076, then D-008, D-010 to D-014, D-037 to D-043, D-078 and D-079. The entries under "Readings to confirm" need only a yes.
 
 ## Questions on the specification
 
@@ -129,3 +129,38 @@ The code holds each reading. A yes confirms it; another answer changes the code.
 | D-073 | `design/assumptions.md` holds no fact for what the generated SSH configuration relies on: the quoting of arguments, the expansion of `%%` and `${NAME}`, the matching of `Host`, the value `none`, and the text of `ssh -V`. They were observed on OpenSSH 10.2 only and need entries and a check on 8.9 |
 | D-074 | By DST-019 the test server is a Tier 2 server: its engine uses the `cgroupfs` driver and no AppArmor. The integration tests therefore see the Tier 2 warnings of `server check` |
 | D-075 | `CONTRIBUTING.md` says that `make check` runs everything CI runs except the integration tests. CI also runs the checks of the workflow files and the dependency review |
+
+## The traffic switch
+
+| No. | Subject | Question | Options | Recommendation | Reading in the code |
+|---|---|---|---|---|---|
+| D-076 | ING-030 to ING-036; step 6 of [plan 0001](plans/0001-first-release.md) | The measurement of task S1 shows that the reload of the ingress configuration does not meet the goal: with `20ms` of latency about 10 of 310 requests per second fail at each switch before they reach an upstream, and a WebSocket client that reconnects at once is sometimes reset ([known-issues.md](known-issues.md), entry 1). Which mechanism does the traffic switch use? | a: another mechanism, chosen from the measurements of task S2 (#48). b: the reload stays, the limit is stated, and the description of the repository no longer names deployment without downtime. c: the reload stays until the ingress software changes its behaviour | a, decided when task S2 has numbers | No ingress code exists yet. Needed before milestone M6 |
+| D-077 | `design/ingress.md`, sections 3 and 8 | The design reads the list of upstreams with a request to `http://localhost:2019`. In the official image this fails: `localhost` also resolves to the IPv6 loopback address, where nothing listens. With the address `127.0.0.1` it works | a: the design names `127.0.0.1`. b: keep | a | The measurement uses `127.0.0.1` |
+| D-078 | ING-036, ING-035 | In the acceptance test, a reconnection of a WebSocket connection of the other application that fails at a switch is an "other failure", which fails the test. It is also a request on a new connection at the moment of a change, which limit 2 of ING-035 leaves unprotected | a: it counts with the requests that failed before an upstream. b: it fails the test | a | b, as the requirement is written |
+| D-079 | ING-036 | "Clients do not retry." Common clients send a request again, without telling their caller, when the server provably did not process it: when HTTP/2 refuses it, or when a kept connection was closed before the request was read. Does such a request count as failed? More than half of the failed requests of the measurement are of this kind | a: counted separately; the judgement "close to zero" looks at the others. b: failed | a | b; the result lists them in a column of their own |
+
+## Further readings to confirm
+
+| No. | Subject | Readings in the code |
+|---|---|---|
+| D-080 | JSON Schema files (CLI-024) | Draft 2020-12; file name `<kind>-v<major>.schema.json` under `docs/reference/schemas/`; no `$id`. A closed enumeration is listed; an open one is a string that is described as open. Every object allows further members, also a nested one |
+| D-081 | JSON documents (CLI-023, CLI-030, CLI-041) | `outcome` has all its values in every kind. `exit_class` and `class` are integers without listed values. The scope of a warning has the five members of the scope of an error. `ingress` is `null` or an object whose members are not named yet. Timestamps have whole seconds. A document is indented by two spaces. An internal error before the document of a command exists gives the kind `error` with the outcome `failed` |
+| D-082 | Text errors (CLI-022) | Only the word `Error` is coloured |
+| D-083 | Arrangement of the acceptance test (ING-036) | "16 connections kept open": a request that finds none idle opens a further one. The latency of `20ms` is added from the client to the ingress. The share of POST requests and of slow responses applies to application B too. The reported time of a switch is the return of the reload command. The variables of the test are named `STARSHIFT_SWITCHTEST_*` |
+| D-084 | Files of the state directory (`design/design.md`, section 3) | `<seq>` in the name of a release record is not padded. An audit line carries no `format`. `scope` is the text `all` or a list of names. `error` is kept as written. State files are indented by two spaces, with the members in the order of the design and unknown members after them. In a file of format 1, a value outside a closed set makes the file unreadable |
+| D-085 | Fixed scripts (HST-036, `design/locking.md`, section 5) | The constant command is `bash --noprofile --norc -s`, and the script and its values arrive on standard input. A step lock that is not obtained within `5s` changes nothing and is reported to the caller, which decides. A directory component that is missing is refused like one that is no directory. The mode of an existing directory is not corrected |
+| D-086 | Errors of the state directory (STA-005, STA-012, SEC-018) | No code is defined for an unreadable state file, a lost lock or a refused path. They are typed errors until a command reports them; only `state.unsupported_format` is a code |
+
+## Differences found in the documents, continued
+
+| No. | Difference |
+|---|---|
+| D-087 | CLI-024, a Core requirement, asks for a schema file of each kind with every release. The table of artefacts of DST-002 lists only the configuration schema, in Release 1, while DST-003 expects a checksum line for every schema file |
+| D-088 | CLI-023 says that every member of a schema is present in every document. CLI-030 gives `observed` further members that depend on the code |
+| D-089 | CLI-016 names `logs` as the only exception to "exactly one JSON document". CLI-023 leaves standard output empty when `--output json` cannot be read, and help with `--output json` prints the help text |
+| D-090 | The cases CLI-024-2 and CLI-031-1 compare two releases, which no test of one source tree can do |
+| D-091 | `design/design.md`, section 3.3, lists the fields of an audit line without `hooks`; STA-025 has it. The same section says that every JSON file carries `format`, and no list of the fields of the audit line has it |
+| D-092 | `design/design.md`, section 3.2, says that every file except lock files, the audit log and the log tail of a task is changed after the check of `design/locking.md`, section 5. The holder file cannot be, and `VERSION` is written by `server setup` without a lock. Neither is in the list of exceptions |
+| D-093 | `design/design.md`, section 3.4, names the repair of a service record as `deploy`, `rollback` or `recover`; STA-005 names `recover --resume` or `recover --abort` |
+| D-094 | HST-037 names `flock` without a version or an option, while the check of every file change relies on its option `-E`. It names "core file utilities", while the scripts also need `head` and `wc` |
+| D-095 | Facts to add or update in `design/assumptions.md`: F-401 does not record that the `sync` of one other implementation refuses an operand that is not valid UTF-8 and that its `mkdir -m` does not set the set-group-ID bit. F-630: in one run of the measurement, requests under the old configuration were not cut when the grace period expired. F-324 and F-631 were confirmed by the measurement |
