@@ -2,9 +2,14 @@ package deploy
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
+	// The package is named rendered here, because the tests of this
+	// package have a function definition.
+	rendered "github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/state"
 )
@@ -16,7 +21,7 @@ const (
 	LabelEnvironment = "dev.starshift.environment"
 	LabelService     = "dev.starshift.service"
 	LabelRelease     = "dev.starshift.release"
-	LabelHash        = "dev.starshift.config-hash"
+	LabelHash        = rendered.LabelHash
 	LabelOperation   = "dev.starshift.operation"
 	// LabelRun is the label of a task container. Such a container is no
 	// container of a service in the sense of rule R2.
@@ -76,7 +81,8 @@ type Mount struct {
 }
 
 // Definition is what a container of a service is created from: the
-// rendered definition of the service in one release.
+// rendered definition of the service in one release, on one server.
+// DefinitionOf returns it for a definition of the package definition.
 type Definition struct {
 	// Release is the identifier of the release.
 	Release string
@@ -84,21 +90,48 @@ type Definition struct {
 	Image string
 	// Hash is the definition hash.
 	Hash string
+	// Entrypoint replaces the entry point of the image when it is not
+	// nil. An empty list that is not nil removes the entry point
+	// (SVC-004).
+	Entrypoint []string
 	// Command replaces the command of the image when it is not empty.
 	Command []string
+	// WorkingDir is the working directory. Empty means that of the image.
+	WorkingDir string
+	// Environment holds the environment variables of the container: the
+	// release metadata variables (SVC-007) and those of the configuration
+	// in effect on the server (SVC-005).
+	Environment []engine.Variable
+	// User is the user of the process. Empty means that of the image
+	// (SVC-041).
+	User string
 	// Hostname is the host name of the container. Empty means the name
 	// of the service (SVC-013).
 	Hostname string
 	// Labels are the labels of the user. The labels of the namespace
 	// dev.starshift. are set by the procedure.
 	Labels map[string]string
-	// RestartPolicy is the restart policy of the container (SVC-028).
-	RestartPolicy engine.RestartPolicy
+	// Init runs the init process of Docker in the container (SVC-027).
+	Init bool
+	// HealthCheck is the health check that the container is created with
+	// (SVC-017, SVC-018).
+	HealthCheck engine.HealthCheck
+	// RestartPolicy is the restart policy of the container (SVC-028), and
+	// RestartRetries the highest number of restarts in a row under
+	// on-failure, or zero.
+	RestartPolicy  engine.RestartPolicy
+	RestartRetries int
 	// StopSignal is the stop signal. Empty means that of the image.
 	StopSignal string
 	// StopTimeout is the time that the process gets after its stop
 	// signal (SVC-026).
 	StopTimeout time.Duration
+	// Resources are the resource limits (SVC-036, SVC-038).
+	Resources engine.Resources
+	// Security holds the safety settings (SVC-038 to SVC-042).
+	Security engine.Security
+	// Logging is the logging configuration (SVC-034).
+	Logging engine.Logging
 	// Networks are all the networks of the container, each with its
 	// aliases.
 	Networks []engine.Attachment
@@ -109,6 +142,65 @@ type Definition struct {
 	Ports []engine.Port
 	// Readiness states how a container of the definition becomes ready.
 	Readiness Readiness
+}
+
+// DefinitionOf returns what the procedures create a container from, for
+// the complete definition of the container of an application service on
+// one server. Every property of the container comes from that definition;
+// a procedure adds the name of the container and the labels of the
+// namespace dev.starshift. only.
+//
+// An error is an *InputError for the container of a stateful service,
+// whose procedures are not built yet, and the error of the definition for
+// one whose environment refers to a secret: nothing resolves a secret
+// yet.
+func DefinitionOf(c rendered.Container) (Definition, error) {
+	if c.Stateful {
+		return Definition{}, &InputError{Field: "definition", Problem: "the service " + c.Service + " is stateful, and the procedures of a stateful service are not built yet"}
+	}
+	spec, err := c.Spec()
+	if err != nil {
+		return Definition{}, err
+	}
+	d := Definition{
+		Release:        c.Release,
+		Image:          spec.Image,
+		Hash:           c.Hash,
+		Entrypoint:     spec.Entrypoint,
+		Command:        spec.Command,
+		WorkingDir:     spec.WorkingDir,
+		Environment:    spec.Environment,
+		User:           spec.User,
+		Hostname:       spec.Hostname,
+		Labels:         spec.Labels,
+		Init:           spec.Init,
+		HealthCheck:    spec.HealthCheck,
+		RestartPolicy:  spec.RestartPolicy,
+		RestartRetries: spec.RestartRetries,
+		StopSignal:     spec.StopSignal,
+		StopTimeout:    spec.StopTimeout,
+		Resources:      spec.Resources,
+		Security:       spec.Security,
+		Logging:        spec.Logging,
+		Networks:       spec.Networks,
+		Ports:          spec.Ports,
+		Readiness:      Readiness{Timeout: c.Readiness.Timeout, StablePeriod: c.Readiness.StablePeriod},
+	}
+	switch c.Readiness.Check {
+	case rendered.CheckCommand, rendered.CheckImage:
+		// Both are ready when Docker first reports healthy.
+		d.Readiness.Check = CheckHealth
+	case rendered.CheckRunning:
+		d.Readiness.Check = CheckRunning
+	}
+	// A mount is shared where the definition says so (DAT-026).
+	for _, mount := range spec.Mounts {
+		shared := slices.ContainsFunc(c.Definition.Mounts, func(m rendered.Mount) bool {
+			return m.Shared && m.Type == string(mount.Type) && m.Source == mount.Source && m.Target == mount.Target
+		})
+		d.Mounts = append(d.Mounts, Mount{Mount: mount, Shared: shared})
+	}
+	return d, nil
 }
 
 // Target names one service of a project and environment.
@@ -248,19 +340,35 @@ func (d Definition) spec(target Target, name, operation string) engine.Container
 	for _, mount := range d.Mounts {
 		mounts = append(mounts, mount.Mount)
 	}
-	return engine.ContainerSpec{
-		Name:          name,
-		Image:         d.Image,
-		Command:       append([]string(nil), d.Command...),
-		Hostname:      hostname,
-		Labels:        labels,
-		RestartPolicy: d.RestartPolicy,
-		StopSignal:    d.StopSignal,
-		StopTimeout:   d.StopTimeout,
-		Networks:      append([]engine.Attachment(nil), d.Networks...),
-		Mounts:        mounts,
-		Ports:         append([]engine.Port(nil), d.Ports...),
+	spec := engine.ContainerSpec{
+		Name:           name,
+		Image:          d.Image,
+		Entrypoint:     slices.Clone(d.Entrypoint),
+		Command:        append([]string(nil), d.Command...),
+		WorkingDir:     d.WorkingDir,
+		Environment:    slices.Clone(d.Environment),
+		User:           d.User,
+		Hostname:       hostname,
+		Labels:         labels,
+		Init:           d.Init,
+		HealthCheck:    d.HealthCheck,
+		RestartPolicy:  d.RestartPolicy,
+		RestartRetries: d.RestartRetries,
+		StopSignal:     d.StopSignal,
+		StopTimeout:    d.StopTimeout,
+		Resources:      d.Resources,
+		Security:       d.Security,
+		Logging:        d.Logging,
+		Networks:       append([]engine.Attachment(nil), d.Networks...),
+		Mounts:         mounts,
+		Ports:          append([]engine.Port(nil), d.Ports...),
 	}
+	// The specification shares no list and no map with the definition.
+	spec.HealthCheck.Command = slices.Clone(d.HealthCheck.Command)
+	spec.Security.CapDrop = slices.Clone(d.Security.CapDrop)
+	spec.Security.CapAdd = slices.Clone(d.Security.CapAdd)
+	spec.Logging.Options = maps.Clone(d.Logging.Options)
+	return spec
 }
 
 // suffixAlphabet holds the characters of the suffix of a container name.

@@ -393,7 +393,7 @@ SEC-018 partial
 SEC-019
 SEC-020 partial
 SEC-021
-SEC-022
+SEC-022 partial
 SEC-023
 SEC-024
 SEC-025 partial
