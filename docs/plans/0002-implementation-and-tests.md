@@ -202,20 +202,21 @@ First issues:
 
 | Milestone | Issue |
 |---|---|
-| M1 | `internal/output`: verbosity, colour and terminal detection |
-| M1 | JSON documents: common members, schema identifiers and a JSON Schema file per kind |
-| M1 | The published list of error codes, generated from the code |
-| M1 | Environment variables of CLI-010: validation and precedence |
-| S1 | Measurement of the traffic switch: load generator, negative controls, result |
-| M2 | Decision record and choice of the YAML library; limits on size and structure |
-| M2 | File discovery, format version and minimum tool version |
-| M2 | Typing, durations and sizes, anchors, extension keys |
-| M2 | Variable substitution |
-| M2 | Environments: merge rules, removal, disabled services |
-| M2 | Structural validation and the closed set of keys |
-| M2 | Semantic validation, severities and located diagnostics |
-| M2 | `config validate` and `config show`, with redaction |
-| M2 | Fuzz test of the loader |
+| M1 | #3 Command line grammar and global options |
+| M1 | #4 Output: verbosity, colour and terminal detection |
+| M1 | #5 JSON documents: common members, schema identifiers and schema files |
+| M1 | #6 Structured errors and the published list of error codes |
+| M1 | #7 Environment variables: recognition, validation and precedence |
+| S1, with M2 | #8 Measurement of the traffic switch |
+| M2 | #9 YAML library, accepted subset and limits |
+| M2 | #10 File discovery, format version, project name |
+| M2 | #11 Typing, durations and sizes, anchors, extension keys |
+| M2 | #12 Variable substitution |
+| M2 | #13 Environments, merge rules and precedence |
+| M2 | #14 Structural validation and the closed set of keys |
+| M2 | #15 Semantic validation and located diagnostics |
+| M2 | #16 Commands `config validate` and `config show` |
+| M2 | #17 Fuzz test of the configuration loader |
 
 ## Open points
 
@@ -247,3 +248,5 @@ The section "Open points" of [docs/design/assumptions.md](../design/assumptions.
 ## Progress and decisions
 
 **30 December 2026.** The plan was written. Nothing of it is implemented yet.
+
+**30 December 2026.** The twelve milestones exist on GitHub, with the issues of M1 and M2 and of task S1 (#3 to #17).
