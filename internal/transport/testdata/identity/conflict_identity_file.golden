@@ -1,0 +1,8 @@
+class: 4
+code: ssh.identity_conflict
+server: web1
+message: another SSH configuration file adds an identity for the server web1, which has servers.web1.identity in the configuration
+cause: with the operator profile, the effective configuration of the OpenSSH client for the server web1, reached directly at 203.0.113.10 port 2222, holds beside the file of servers.web1.identity: the identity file "~/.ssh/other"; with an identity in the configuration, no other identity is offered
+observed: no connection was opened and no server was changed
+next: remove the entry from the SSH configuration of the operator: the lines IdentityFile and CertificateFile that apply to the host 203.0.113.10
+next: run the command with --ssh-profile isolated, which does not read the SSH configuration of the operator

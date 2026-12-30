@@ -1,0 +1,7 @@
+class: 4
+code: ssh.identity_unusable
+server: web1
+message: the identity file of the server web1 cannot be used
+cause: with the isolated profile, the OpenSSH client could not authenticate on the server web1, reached directly at 203.0.113.10 port 22, with the file "<keys>/deploy" of servers.web1.identity.file: the private key needs a passphrase, and the client asks no question, because no terminal is attached or interaction is disabled; the SSH agent of the operator did not hold the key either
+observed: the authentication was not completed and was not tried again; no server was changed
+next: use a key file without a passphrase for the server, or run the command at a terminal, where the client asks for the passphrase, or add the key to the SSH agent of the operator

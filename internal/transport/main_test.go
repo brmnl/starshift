@@ -67,6 +67,25 @@ type behaviour struct {
 	SessionLog string `json:"session_log"`
 	// SessionHang makes a session stay until it is killed.
 	SessionHang bool `json:"session_hang"`
+	// Effective scripts the starts that print the effective configuration
+	// of a destination.
+	Effective effectiveOutput `json:"effective"`
+}
+
+// effectiveOutput is what a start with -G does. Without a field, the
+// stand-in prints what the generated file holds for the destination.
+type effectiveOutput struct {
+	// Added holds the lines that another configuration file adds, such as
+	// "identityfile ~/.ssh/other\n".
+	Added string `json:"added"`
+	// Output replaces the whole output when it is not empty.
+	Output string `json:"output"`
+	// Log is written to standard error.
+	Log string `json:"log"`
+	// Status is the exit status.
+	Status int `json:"status"`
+	// Hang makes the client stay until it is killed.
+	Hang bool `json:"hang"`
 }
 
 // attempt is what one start that opens a connection does.
@@ -143,6 +162,8 @@ func standIn() {
 	socket := argumentAfter(arguments, "-S")
 	status := 0
 	switch {
+	case slices.Contains(arguments, "-G"):
+		status = standInEffective(b.Effective, arguments)
 	case slices.Contains(arguments, "-O"):
 		status = standInControl(b, argumentAfter(arguments, "-O"), socket)
 	case slices.Contains(arguments, "-N"):
@@ -161,6 +182,54 @@ func standIn() {
 	// pause of one second that the race detector adds to the orderly end
 	// of a process.
 	syscall.Exit(status)
+}
+
+// standInEffective acts as a client that prints its effective
+// configuration for a destination: the values of the section that the
+// generated file holds for it, in the form of the client, and then the
+// lines that the behaviour adds.
+func standInEffective(e effectiveOutput, arguments []string) int {
+	if e.Hang {
+		time.Sleep(time.Minute)
+	}
+	if _, err := fmt.Fprint(os.Stderr, e.Log); err != nil {
+		panic(err)
+	}
+	if e.Status != 0 {
+		return e.Status
+	}
+	output := e.Output
+	if output == "" {
+		destination := arguments[len(arguments)-1]
+		content, err := os.ReadFile(argumentAfter(arguments, "-F")) //nolint:gosec // The path is an argument that the transport built: the generated file in the runtime directory of the test.
+		if err != nil {
+			panic(err)
+		}
+		directives, err := parseConfiguration(content)
+		if err != nil {
+			panic(err)
+		}
+		lines, _ := section(directives, directive{"Host", []string{destination}})
+		port := "22"
+		if given := value(lines, "Port"); given != "" {
+			port = given
+		}
+		output = "host " + destination + "\n"
+		if user := value(lines, "User"); user != "" {
+			output += "user " + user + "\n"
+		}
+		output += "hostname " + destination + "\nport " + port + "\nbatchmode yes\n"
+		for _, d := range lines {
+			if d.keyword == "IdentityFile" && len(d.arguments) == 1 {
+				output += "identityfile " + d.arguments[0] + "\n"
+			}
+		}
+		output += e.Added
+	}
+	if _, err := fmt.Fprint(os.Stdout, output); err != nil {
+		panic(err)
+	}
+	return 0
 }
 
 // standInMaster acts as a client that opens a shared connection.

@@ -77,7 +77,7 @@ func TestStart_Arguments(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			servers := []Server{{Name: "web1", Host: "203.0.113.10", User: "deploy", IdentityFile: "/home/operator/.ssh/deploy"}}
+			servers := []Server{{Name: "web1", Host: "203.0.113.10", User: "deploy", IdentityFile: keyFile(t)}}
 			f := newFake(t, behaviour{}, test.settings, servers)
 			connection, err := f.dialer.Connect(context.Background(), Target{Server: "web1", Agent: true})
 			if err != nil {

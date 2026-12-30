@@ -53,6 +53,9 @@ type sources struct {
 	noProject bool
 	// knownHosts is the value of the variable STARSHIFT_KNOWN_HOSTS.
 	knownHosts string
+	// home is the home directory of the account, for an identity file
+	// whose path begins with "~/". It is a folder of the test.
+	home string
 }
 
 // newFake creates a dialer with the stand-in as its client. The waits
@@ -118,6 +121,7 @@ func newFake(t *testing.T, b behaviour, settings Settings, servers []Server, giv
 		Configuration: configuration,
 		File:          file,
 		RuntimeDir:    runtime,
+		Home:          trusted.home,
 		Trust:         trust,
 		OnRetry: func(r Retry) {
 			f.mu.Lock()

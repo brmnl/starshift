@@ -346,6 +346,11 @@ func (d *Dialer) establish(ctx context.Context, target Target, server Server) (*
 		if failed.hostKey() {
 			failed.report = d.reportHostKey(text, failed.code)
 		}
+		if failed.code == exit.SSHAuthentication && server.IdentityFile != "" {
+			if unusable, found := unusableIdentity(text, server, d.configuration.settings, target.Agent); found {
+				failed = unusable
+			}
+		}
 	default:
 		failed = failure{code: exit.SSHUnclassified, reason: "client not run", cause: "the OpenSSH client could not be run: " + visible(err.Error())}
 	}
