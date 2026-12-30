@@ -67,10 +67,6 @@ The setup met these questions while it built `version`. The code holds the readi
 
 The settings of the repository on GitHub are not part of the repository, so they are listed here. The repository belongs to a personal account.
 
-Open:
-
-- [ ] A limit of one open pull request for accounts without write access is set under the interaction limits. It is set in the web interface.
-
 Set on 30 December 2026:
 
 - [x] The description and the topics are set. The description names deployment without downtime, which is the goal; step 6 checks it against the result of the acceptance test before the first release.
@@ -86,6 +82,7 @@ Set on 30 December 2026:
 - [x] Allowed actions: those of GitHub, and `ossf/scorecard-action` and `zizmorcore/zizmor-action`. A new action is added to this list before a workflow uses it.
 - [x] Actions must be pinned to a full commit hash.
 - [x] Workflows of pull requests from forks need approval for all external contributors.
+- [x] An account without write access can have one open pull request at a time, drafts included. No account is exempt.
 - [x] The dependency graph, Dependabot alerts and Dependabot security updates are on. The job `dependency review` needs the dependency graph.
 - [x] Secret scanning and push protection are on.
 - [x] Private vulnerability reporting is on. [SECURITY.md](../../SECURITY.md) points to it.
