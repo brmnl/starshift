@@ -260,7 +260,8 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 | A published version at the end of the Core tier | None. The first published version follows the Release 1 tier |
 | Rented machines for the acceptance suite | None; see "Acceptance suite on the Tier 1 platforms" |
 | Dependencies | `go.yaml.in/yaml/v4` and `golang.org/x/term` are approved, each with its decision record (0002 and 0003) |
-| Way of working | Several streams run at the same time, each on its own branch with its own pull request |
+| Way of working | Several streams run at the same time, each on its own branch with its own pull request. Until the first release, a pull request of the project's own work is merged when all its checks pass |
+| Questions that the work meets | They do not stop the work. The nearest reading is implemented, the requirement stays `partial`, and the question is entered in [docs/open-decisions.md](../open-decisions.md) |
 
 ## Progress and decisions
 

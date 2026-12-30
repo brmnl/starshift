@@ -10,6 +10,7 @@ This folder holds what is to be built and how.
 | [cases/](cases/) | Test cases, one line each, keyed to the requirements. One file per specification document | Write or check the tests of a requirement |
 | [design/](design/) | How the engine achieves the specified behaviour, and the facts about external components that the documents rely on | Implement or change the engine |
 | [known-issues.md](known-issues.md) | Behaviour of external components that affects a guarantee and is checked again before each release | Know what to recheck before a release |
+| [open-decisions.md](open-decisions.md) | Questions that wait for an answer of the maintainer, each with its options and a recommendation | Answer them, or see which reading the code holds meanwhile |
 | [decisions/](decisions/README.md) | Decision records: one page per significant technical decision, with its context and consequences | Know why something is the way it is |
 | [proposals/](proposals/README.md) | Proposals: one short document per change in behaviour, written before the code | Change what a user can observe |
 | [plans/](plans/README.md) | Plans for work that spans several pull requests, with a checklist of steps | Continue work in progress |

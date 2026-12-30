@@ -23,6 +23,7 @@ Read the relevant file before changing that area.
 - `CONTRIBUTING.md`: engineering rules, testing rules, commit format.
 - `docs/decisions/`: why things are the way they are.
 - `docs/plans/`: work in progress that spans several pull requests.
+- `docs/open-decisions.md`: questions that wait for the maintainer. A new question is entered there, and the work continues with the nearest reading.
 - `docs/proposals/`: changes in behaviour, written before the code.
 
 ## Rules that tools do not enforce
