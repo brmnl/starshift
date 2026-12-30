@@ -264,7 +264,7 @@ func (r *reader) health(service *config.Node) Health {
 		Disable:          keys.flag(held, "disable"),
 		Interval:         keys.period(held, "interval", false),
 		Timeout:          keys.period(held, "timeout", false),
-		Retries:          int(keys.number(held, "retries")),
+		Retries:          keys.count(held, "retries"),
 		StartPeriod:      keys.period(held, "start_period", false),
 		StartInterval:    keys.period(held, "start_interval", false),
 		StablePeriod:     keys.period(held, "stable_period", false),

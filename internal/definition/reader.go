@@ -124,6 +124,22 @@ func (r *reader) number(holder *config.Node, key string) int64 {
 	return number
 }
 
+// count returns the small integer under a key, and zero for a key without
+// a value. A value that does not fit 32 bits is refused, so that the
+// result fits an int on every platform.
+func (r *reader) count(holder *config.Node, key string) int {
+	text := r.word(holder, key)
+	if text == "" {
+		return 0
+	}
+	number, err := strconv.ParseInt(text, 10, 32)
+	if err != nil {
+		r.fail(key, "is no integer of 32 bits")
+		return 0
+	}
+	return int(number)
+}
+
 // period returns the duration under a key. A key without a value gives
 // zero, unless the key has a value in every valid effective configuration.
 func (r *reader) period(holder *config.Node, key string, always bool) Duration {
