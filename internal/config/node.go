@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // Kind is the kind of a value of the document.
 type Kind int
 
@@ -68,8 +70,10 @@ type Entry struct {
 	KeyPos Position
 	Value  *Node
 	// Merge is the place of the alias of the merge key that brought the
-	// entry. It is zero for an entry that is written in the map.
-	Merge Position
+	// entry, and Anchor the place of the anchored map that this alias
+	// refers to. Both are zero for an entry that is written in the map.
+	Merge  Position
+	Anchor Position
 }
 
 // Entry returns the entry of a map with the given key.
@@ -94,4 +98,24 @@ func (n *Node) grow(child *Node) {
 	if child.height+1 > n.height {
 		n.height = child.height + 1
 	}
+}
+
+// extensionPrefix starts the name of an extension key. Such a key is
+// accepted at the top level and is no part of the configuration.
+const extensionPrefix = "x-"
+
+// withoutExtensions returns the top-level map without its extension keys.
+// Their content was checked like every other part of the document, and the
+// values that their anchors name stay where aliases refer to them.
+func withoutExtensions(root *Node) *Node {
+	kept := &Node{Kind: KindMap, Pos: root.Pos, size: 1, height: 1}
+	for _, e := range root.Entries {
+		if !strings.HasPrefix(e.Key, extensionPrefix) {
+			kept.add(e)
+		}
+	}
+	if len(kept.Entries) == len(root.Entries) {
+		return root
+	}
+	return kept
 }

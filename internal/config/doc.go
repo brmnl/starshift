@@ -6,9 +6,14 @@
 //     that exists in the current working directory.
 //  2. Parse reads the text as one YAML document within the accepted subset
 //     and the limits on size and structure, and expands aliases and merge
-//     keys.
+//     keys. The extension keys are then left out.
 //  3. The minimum tool version, the format version and the project name
 //     are checked.
+//
+// The type of a value follows from the definition of its key, never from
+// the typing of YAML: the readers of the file typing.go give a value its
+// type and report a text that the type does not take. A diagnostic about a
+// value that an alias stands for names the alias and its anchor.
 //
 // The result is a Config, or an error for which a command ends with the
 // exit class 3: a *SourceError when the file cannot be found or read, and

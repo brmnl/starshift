@@ -29,7 +29,7 @@ type Config struct {
 	// Project is the project name.
 	Project string
 	// Document is the top-level map of the file after the expansion of
-	// aliases and merge keys.
+	// aliases and merge keys, without the extension keys.
 	Document *Node
 	// Warnings holds the warnings in the order of the file. A command
 	// prints them once, on standard error.
@@ -83,14 +83,16 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 
 // decode checks the text of a configuration file: the YAML subset and the
 // limits, then the minimum tool version and the format version, then the
-// project name.
+// project name. The extension keys are left out of the configuration.
 func decode(source Source, data []byte, tool string) (*Config, error) {
 	root, diags := Parse(source.Name, data)
 	if root == nil {
 		return nil, &InvalidError{Source: source, Diagnostics: diags}
 	}
-	cfg := &Config{Source: source, Version: FormatVersion, Document: root}
-	h := &header{file: source.Name, root: root, tool: tool}
+	document := withoutExtensions(root)
+	cfg := &Config{Source: source, Version: FormatVersion, Document: document}
+	r := &report{file: source.Name}
+	h := &header{report: r, root: top(document), tool: tool}
 	// An unmet minimum tool version and an unsupported format version are
 	// each reported alone: a file for another version of starshift is not
 	// judged by the rules of this one.
@@ -104,7 +106,7 @@ func decode(source Source, data []byte, tool string) (*Config, error) {
 	cfg.Version = formatVersion
 	cfg.Project = h.project()
 
-	diags = append(diags, h.diags...)
+	diags = append(diags, r.diags...)
 	diags.sortByPosition()
 	if diags.HasErrors() {
 		return nil, &InvalidError{Source: source, Diagnostics: diags}
