@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "service": "worker",
+  "wanted": "stopped",
+  "release": "20261229-143015-3f9a1c2b",
+  "container": {
+    "id": "4c01db0b339c",
+    "name": "shop-production-worker-20261229-143015-3f9a1c2b-k7q2",
+    "node": "n1"
+  },
+  "replacing": false,
+  "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+  "time": "2026-12-29T14:31:02Z",
+  "paused": false
+}

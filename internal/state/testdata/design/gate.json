@@ -1,0 +1,2 @@
+{"format": 1, "subject": "20261229-143015-3f9a1c2b", "servers": ["web1", "web2"], "entries": [
+  {"name": "migrate", "where": "web1", "run": "7c1d0a9b8e7f", "state": "completed", "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708", "time": "2026-12-29T14:30:55Z"}]}

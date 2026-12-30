@@ -12,6 +12,7 @@ This list holds every code that this version of `starshift` can report, each wit
 | `ssh.client_missing` | 4 | No `ssh` program was found through the absolute entries of `PATH` | Install the OpenSSH client, version 8.9 or later, or add its folder to `PATH` |
 | `ssh.client_unsupported` | 4 | The `ssh` program is not the OpenSSH client, is older than version 8.9 or reports no version | Install the OpenSSH client, version 8.9 or later, and place its folder first in `PATH` |
 | `ssh.shared_address` | 4 | Two servers that the command contacts have the same address, so their connection settings cannot be kept apart | Limit the command with `--servers` to one of the two servers |
+| `state.unsupported_format` | 4 | The state directory of a server has a format that this version of `starshift` does not support | Run the command with the version of `starshift` that the message names, or a later one |
 | `usage.conflicting_options` | 2 | Two options contradict each other, or an option that takes one value was given more than once with different values | Give one of the options, or give the option once |
 | `usage.invalid_environment_variable` | 2 | A recognised environment variable has a value that is not valid | Set the variable to a valid value, or unset it |
 | `usage.invalid_value` | 2 | The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take | Correct the value as the help of the command states |
