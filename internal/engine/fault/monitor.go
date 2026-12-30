@@ -26,6 +26,11 @@ type Options struct {
 	// VolumeRemove states that the run is "volume remove". Only such a
 	// run deletes a volume (invariant 8).
 	VolumeRemove bool
+	// Release states that the run is a deployment or a rollback of a
+	// release. Such a run changes a container or the record of a service
+	// only while a release record of the project and environment is
+	// pending (design, section 7.2, rule 2).
+	Release bool
 }
 
 // Monitor checks the invariants of docs/design/design.md, section 10, on
@@ -77,6 +82,24 @@ type Options struct {
 //
 // Invariant 1 is checked by the Injector, for the interruption LockLost.
 //
+// The rules of the release records are no invariants of that section. A
+// breach of one has the number 0 and names its rule:
+//
+//   - A final record never changes (design, section 3.3, item 1).
+//   - A project and environment has at most one pending record: a pending
+//     record of another release is closed before a new one is written
+//     (design, section 7.2, rule 2).
+//   - A new record gets a sequence number above every number that a
+//     record of its project and environment has or had
+//     (docs/spec/04-deployment-and-releases.md, REL-005).
+//   - No record is deleted that is pending, that cannot be read, or whose
+//     release the label of a container or the record of a service without
+//     a container names (design, section 3.3, item 4; REL-008).
+//   - With Options.Release, the pending record is written before the
+//     first change: a changing request for a container and a change of
+//     the record of a service find a pending record of their project and
+//     environment (design, section 7.2, rule 2; REL-005).
+//
 // Not checked yet. Invariants 4 and 10, and the invariants of
 // docs/design/ingress.md, section 11, need the site record of the live
 // ingress generation and come with milestone M6: their checks go into
@@ -98,8 +121,10 @@ type Monitor struct {
 	// created holds the containers that the run created.
 	created map[string]bool
 	// leftovers holds, by service, the leftovers that existed when the
-	// run began and that it has not removed yet.
-	leftovers map[serviceKey]map[string]bool
+	// run began and that it has not removed yet, and removedLate the
+	// leftovers that a request of an earlier run removed meanwhile.
+	leftovers   map[serviceKey]map[string]bool
+	removedLate map[string]bool
 	// records holds the records of the services as the last write left
 	// them.
 	records map[serviceKey]record
@@ -113,12 +138,22 @@ type Monitor struct {
 	// services holds every service of which the run knows a record or a
 	// container, and tails the kept log tails that existed when the run
 	// began.
-	services   map[serviceKey]bool
-	tails      map[string]bool
+	services map[serviceKey]bool
+	tails    map[string]bool
+	// releases holds the release records as the last write left them,
+	// broken the files of those that cannot be read, and highest the
+	// highest sequence number that a record of a project and environment
+	// has or had.
+	releases   map[string]releaseRecord
+	broken     map[string]bool
+	highest    map[string]uint64
 	violations []Violation
 }
 
-var _ Observer = (*Monitor)(nil)
+var (
+	_ Observer     = (*Monitor)(nil)
+	_ LateObserver = (*Monitor)(nil)
+)
 
 // NewMonitor observes a server before a run begins and returns the
 // monitor of that run. The engine is the engine of the server itself, not
@@ -129,19 +164,23 @@ func NewMonitor(ctx context.Context, server string, eng engine.Engine, files Fil
 		return nil, err
 	}
 	m := &Monitor{
-		server:    server,
-		eng:       eng,
-		files:     files,
-		options:   options,
-		labels:    map[string]map[string]string{},
-		images:    map[string]string{},
-		created:   map[string]bool{},
-		leftovers: map[serviceKey]map[string]bool{},
-		records:   o.records,
-		promoted:  map[serviceKey]bool{},
-		orphans:   map[string]bool{},
-		services:  map[serviceKey]bool{},
-		tails:     map[string]bool{},
+		server:      server,
+		eng:         eng,
+		files:       files,
+		options:     options,
+		labels:      map[string]map[string]string{},
+		images:      map[string]string{},
+		created:     map[string]bool{},
+		leftovers:   map[serviceKey]map[string]bool{},
+		removedLate: map[string]bool{},
+		records:     o.records,
+		promoted:    map[serviceKey]bool{},
+		orphans:     map[string]bool{},
+		services:    map[serviceKey]bool{},
+		tails:       map[string]bool{},
+		releases:    o.releases,
+		broken:      o.broken,
+		highest:     o.highest,
 	}
 	for _, c := range o.containers {
 		m.labels[c.ID] = c.Labels
@@ -227,16 +266,44 @@ func (m *Monitor) violate(invariant int, call Call, format string, arguments ...
 	})
 }
 
+// The rules of the release records, as a Violation names them.
+const (
+	ruleFinal   = "a final record never changes; design, section 3.3, item 1"
+	rulePending = "a pending record of another release is closed first; design, section 7.2, rule 2"
+	ruleNumber  = "a sequence number is never reused; REL-005"
+	ruleKept    = "retention never deletes such a record; design, section 3.3, item 4, and REL-008"
+	ruleFirst   = "the pending record is written before the first change; design, section 7.2, rule 2"
+)
+
+// breach records a breach of a rule of the release records at a call.
+// The caller holds the lock.
+func (m *Monitor) breach(rule string, call Call, format string, arguments ...any) {
+	m.violations = append(m.violations, Violation{
+		Rule:     rule,
+		Server:   m.server,
+		Boundary: call.Number,
+		Message:  fmt.Sprintf(format, arguments...),
+	})
+}
+
 // Before checks a request to the engine at the moment at which the run
-// sends it.
+// sends it, and a change of the record of a service before a fixed script
+// makes it.
 func (m *Monitor) Before(_ context.Context, call Call) {
-	if call.Server != m.server || call.Interface != EngineRequest {
+	if call.Server != m.server {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if call.Interface != EngineRequest {
+		if parts := strings.Split(call.Path, "/"); call.Changes && len(parts) == 5 && (parts[3] == "services" || parts[3] == "stateful") {
+			m.recorded(call, parts[1], parts[2])
+		}
+		return
+	}
 	switch call.Op {
 	case "ContainerCreate":
+		m.recorded(call, call.Labels[labelProject], call.Labels[labelEnvironment])
 		if key, ok := keyOf(call.Labels); ok {
 			m.clearedFirst(call, key)
 			m.notStopped(call, key)
@@ -259,15 +326,36 @@ func (m *Monitor) Before(_ context.Context, call Call) {
 	}
 }
 
+// recorded checks, for a deployment or a rollback, that a change for a
+// project and environment finds a pending release record of it. The
+// caller holds the lock.
+func (m *Monitor) recorded(call Call, project, environment string) {
+	if !m.options.Release || project == "" || environment == "" {
+		return
+	}
+	namespace := state.ProjectsDir + "/" + project + "/" + environment
+	for _, r := range m.releases {
+		if r.namespace == namespace && r.status == state.StatusPending {
+			return
+		}
+	}
+	m.breach(ruleFirst, call, "%s changes %s while no release record of it is pending", call.Op, namespace)
+}
+
 // container checks a changing request that names a container. The caller
 // holds the lock.
 func (m *Monitor) container(call Call) {
 	labels, known := m.labels[call.Container]
+	if known {
+		m.recorded(call, labels[labelProject], labels[labelEnvironment])
+	}
 	key, ok := keyOf(labels)
 	if !known || !ok {
 		return
 	}
-	if !m.leftovers[key][call.Container] {
+	// A request for a leftover clears it, also when a late request has
+	// removed it in the meantime and the run does not know that yet.
+	if !m.leftovers[key][call.Container] && !m.removedLate[call.Container] {
 		m.clearedFirst(call, key)
 	}
 	r := m.records[key]
@@ -323,7 +411,11 @@ func (m *Monitor) After(ctx context.Context, call Call) {
 	var missing *engine.NotFoundError
 	switch {
 	case call.Interface == FixedScript:
-		m.recordChanged(ctx, call)
+		// A script that reads changes no record.
+		if call.Changes {
+			m.recordChanged(ctx, call)
+			m.releaseChanged(ctx, call)
+		}
 	case call.Op == "ContainerCreate" && call.Err == nil:
 		m.created[call.Created] = true
 		m.labels[call.Created] = call.Labels
@@ -335,6 +427,30 @@ func (m *Monitor) After(ctx context.Context, call Call) {
 		if key, ok := keyOf(m.labels[call.Container]); ok {
 			delete(m.leftovers[key], call.Container)
 		}
+	}
+}
+
+// CarriedOut keeps what a request of an earlier run did that the daemon
+// carried out while this run was under way. A leftover that such a
+// request removed does not exist any more, so the run has nothing to
+// remove before it does something else for the service (invariant 2). A
+// run that listed the leftover before may still send its requests for it,
+// which clear nothing and are no other work for the service. Nothing else
+// is kept: a container that such a request created or started is none
+// that this run created.
+func (m *Monitor) CarriedOut(_ context.Context, call Call) {
+	if call.Server != m.server || call.Op != "ContainerRemove" {
+		return
+	}
+	var missing *engine.NotFoundError
+	if call.Err != nil && !errors.As(call.Err, &missing) {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if key, ok := keyOf(m.labels[call.Container]); ok && m.leftovers[key][call.Container] {
+		delete(m.leftovers[key], call.Container)
+		m.removedLate[call.Container] = true
 	}
 }
 
@@ -407,6 +523,86 @@ func (m *Monitor) recordChanged(ctx context.Context, call Call) {
 	}
 }
 
+// releaseChanged reads a release record after a fixed script changed its
+// file, and checks the change against the rules of the release records.
+// The caller holds the lock.
+func (m *Monitor) releaseChanged(ctx context.Context, call Call) {
+	// A release record lies at
+	// projects/<project>/<environment>/releases/<seq>-<release>.json.
+	parts := strings.Split(call.Path, "/")
+	if len(parts) != 5 || parts[0] != state.ProjectsDir || parts[3] != "releases" {
+		return
+	}
+	namespace := strings.Join(parts[:3], "/")
+	before, existed := m.releases[call.Path]
+	data, err := m.files.ReadFile(ctx, call.Path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		m.releaseDeleted(ctx, call, parts[1], parts[2], before, existed)
+		return
+	case err != nil:
+		m.violate(9, call, "the release record %s cannot be read after its change: %v", call.Path, err)
+		return
+	}
+	seq, release, named := state.ParseReleaseFile(parts[4])
+	decoded, err := state.DecodeRelease(call.Path, data)
+	if err != nil || !named || seq != decoded.Seq || release != decoded.Release {
+		m.violate(9, call, "the release record %s cannot be parsed after its change, or its name does not state its sequence number and its release", call.Path)
+		delete(m.releases, call.Path)
+		m.broken[call.Path] = true
+		return
+	}
+	after := releaseRecord{namespace: namespace, seq: seq, release: release, status: decoded.Status, content: string(data)}
+	switch {
+	case existed && before.status != state.StatusPending && before.content != after.content:
+		m.breach(ruleFinal, call, "the record %s had the status %s and was written with another content", call.Path, before.status)
+	case !existed && !m.broken[call.Path] && seq <= m.highest[namespace]:
+		m.breach(ruleNumber, call, "the new record %s has the sequence number %d, and %s has or had a record with the number %d", call.Path, seq, namespace, m.highest[namespace])
+	}
+	if after.status == state.StatusPending {
+		for file, other := range m.releases {
+			if file != call.Path && other.namespace == namespace && other.status == state.StatusPending {
+				m.breach(rulePending, call, "the record %s is written as pending while %s is pending", call.Path, file)
+			}
+		}
+	}
+	delete(m.broken, call.Path)
+	m.releases[call.Path] = after
+	m.highest[namespace] = max(m.highest[namespace], seq)
+}
+
+// releaseDeleted checks the deletion of a release record. The caller
+// holds the lock.
+func (m *Monitor) releaseDeleted(ctx context.Context, call Call, project, environment string, before releaseRecord, existed bool) {
+	if m.broken[call.Path] {
+		delete(m.broken, call.Path)
+		m.breach(ruleKept, call, "the record %s, which cannot be read, was deleted", call.Path)
+		return
+	}
+	if !existed {
+		return
+	}
+	delete(m.releases, call.Path)
+	if before.status == state.StatusPending {
+		m.breach(ruleKept, call, "the pending record %s was deleted", call.Path)
+	}
+	for key, r := range m.records {
+		if key.project == project && key.environment == environment && !r.stateful && r.container == "" && r.release == before.release {
+			m.breach(ruleKept, call, "the record %s was deleted while the record of %s, which has no container, names its release", call.Path, key)
+		}
+	}
+	containers, err := m.eng.ContainerList(ctx, map[string]string{labelProject: project, labelEnvironment: environment})
+	if err != nil {
+		m.violate(9, call, "the containers cannot be listed after the deletion of %s: %v", call.Path, err)
+		return
+	}
+	for _, c := range containers {
+		if c.Labels[labelRelease] == before.release {
+			m.breach(ruleKept, call, "the record %s was deleted while the label of the container %s names its release", call.Path, c.Name)
+		}
+	}
+}
+
 // Check examines what the run left on the server, after an interruption
 // or at its end, and adds what it finds to the violations. It returns an
 // error when the server cannot be observed.
@@ -433,6 +629,19 @@ func (m *Monitor) Check(ctx context.Context) error {
 	if err == nil {
 		if _, err := state.DecodeVersion(state.VersionFile, version); err != nil {
 			m.violate(9, rest, "%v", err)
+		}
+	}
+	// At most one release record of a project and environment is pending.
+	pending := map[string][]string{}
+	for file, r := range o.releases {
+		if r.status == state.StatusPending {
+			pending[r.namespace] = append(pending[r.namespace], file)
+		}
+	}
+	for namespace, records := range pending {
+		if len(records) > 1 {
+			slices.Sort(records)
+			m.breach(rulePending, rest, "%s has %d pending records: %s", namespace, len(records), strings.Join(records, ", "))
 		}
 	}
 	// Invariant 9: a kept log tail that the run added belongs to a service

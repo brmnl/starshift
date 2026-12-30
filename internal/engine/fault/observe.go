@@ -77,6 +77,9 @@ type record struct {
 	// authorised definition of a stateful service.
 	hash  string
 	image string
+	// release is the release that the record of an application service
+	// states.
+	release string
 }
 
 // current returns the identifier of the current container of the service
@@ -90,11 +93,31 @@ func (r record) current() string {
 	return r.container
 }
 
+// releaseRecord is what a release record states, as far as the checks of
+// the release records need it.
+type releaseRecord struct {
+	// namespace is the directory of the project and environment.
+	namespace string
+	seq       uint64
+	release   string
+	status    string
+	// content is the content of the file.
+	content string
+}
+
 // observation is what a server shows at one moment: the containers in
 // every state, and the records of the services that can be read.
 type observation struct {
 	containers []engine.ContainerSummary
 	records    map[serviceKey]record
+	// releases holds the release records that can be read, by the path
+	// of their file, and broken the files of those that cannot.
+	releases map[string]releaseRecord
+	broken   map[string]bool
+	// highest holds the highest sequence number that the name of a
+	// release record states, by the directory of its project and
+	// environment.
+	highest map[string]uint64
 	// pending are the files of the release records with the status
 	// pending.
 	pending []string
@@ -115,7 +138,14 @@ func observe(ctx context.Context, eng engine.Engine, files Files) (observation, 
 	if err != nil {
 		return observation{}, fmt.Errorf("list the containers: %w", err)
 	}
-	o := observation{containers: containers, records: map[serviceKey]record{}, tails: map[string]serviceKey{}}
+	o := observation{
+		containers: containers,
+		records:    map[serviceKey]record{},
+		releases:   map[string]releaseRecord{},
+		broken:     map[string]bool{},
+		highest:    map[string]uint64{},
+		tails:      map[string]serviceKey{},
+	}
 	err = eachNamespace(ctx, files, func(namespace state.Namespace) error {
 		return o.readNamespace(ctx, files, namespace)
 	})
@@ -188,8 +218,18 @@ func (o *observation) readNamespace(ctx context.Context, files Files, namespace 
 			if err != nil {
 				return fmt.Errorf("read %s: %w", file, err)
 			}
+			if kind.kind == state.KindRelease {
+				// The name of a record states its sequence number, also
+				// when its content cannot be read.
+				if seq, _, ok := state.ParseReleaseFile(name); ok {
+					o.highest[namespace.Dir()] = max(o.highest[namespace.Dir()], seq)
+				}
+			}
 			if err := o.readFile(namespace, kind.kind, file, name, data); err != nil {
 				o.unreadable = append(o.unreadable, err.Error())
+				if kind.kind == state.KindRelease {
+					o.broken[file] = true
+				}
 			}
 		}
 	}
@@ -240,7 +280,7 @@ func (o *observation) readFile(namespace state.Namespace, kind state.Kind, file,
 		if decoded.Service != base {
 			return fmt.Errorf("%s: the record names the service %q", file, decoded.Service)
 		}
-		r := record{file: file, wanted: decoded.Wanted, replacing: decoded.Replacing}
+		r := record{file: file, wanted: decoded.Wanted, replacing: decoded.Replacing, release: decoded.Release}
 		if decoded.Container != nil {
 			r.container = decoded.Container.ID
 		}
@@ -278,6 +318,12 @@ func (o *observation) readFile(namespace state.Namespace, kind state.Kind, file,
 		}
 		if decoded.Status == state.StatusPending {
 			o.pending = append(o.pending, file)
+		}
+		if o.releases != nil {
+			o.releases[file] = releaseRecord{
+				namespace: namespace.Dir(), seq: decoded.Seq, release: decoded.Release,
+				status: decoded.Status, content: string(data),
+			}
 		}
 	default:
 		_, err := state.DecodeGate(file, data)

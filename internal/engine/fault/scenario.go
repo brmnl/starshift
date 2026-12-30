@@ -60,6 +60,12 @@ type Scenario struct {
 	// Kinds are the kinds of interruption to apply. Nil means every
 	// kind.
 	Kinds []Kind
+	// Only limits the interruptions to the boundaries whose call it
+	// accepts, in the run without an interruption. Nil means every
+	// boundary. A scenario that begins after the boundaries of another
+	// scenario limits itself to the boundaries that it adds, where the
+	// time of a test asks for it; the complete matrix sets no limit.
+	Only func(call Call) bool
 	// LateEverywhere lets a request that is carried out late take effect
 	// after each boundary of the next run in turn, with the starting
 	// state set up again for each. Without it the request takes effect
@@ -204,6 +210,9 @@ func (s Scenario) cases(calls []Call) []Interruption {
 	}
 	var cases []Interruption
 	for _, call := range calls {
+		if s.Only != nil && !s.Only(call) {
+			continue
+		}
 		for _, kind := range kinds {
 			switch {
 			case kind == Late && !call.Late:
@@ -418,6 +427,9 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 		injector.AfterBoundary(landing, func() {
 			delivered = true
 			late = first.injector.DeliverLate()
+			// The run that is under way did not send these requests. Its
+			// observers learn what they did to the server.
+			injector.carriedOut(ctx, late)
 		})
 	}
 	second, observed := s.run(ctx, result, stage, injector, interruption, 2)
