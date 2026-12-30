@@ -1,0 +1,270 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"slices"
+	"testing"
+)
+
+// pathFunctions returns, by package, the functions of the standard
+// library that take the path of a file or of a directory and reach it
+// outside every os.Root. os.OpenRoot and os.OpenInRoot are not among
+// them: they are the way that the rule asks for.
+func pathFunctions() map[string][]string {
+	return map[string][]string{
+		"io/ioutil": {"ReadDir", "ReadFile", "TempDir", "TempFile", "WriteFile"},
+		"os": {
+			"Chdir", "Chmod", "Chown", "Chtimes", "CopyFS", "Create", "CreateTemp", "DirFS", "Lchown", "Link", "Lstat",
+			"Mkdir", "MkdirAll", "MkdirTemp", "Open", "OpenFile", "ReadDir", "ReadFile", "Readlink", "Remove", "RemoveAll",
+			"Rename", "Stat", "Symlink", "Truncate", "WriteFile",
+		},
+		"path/filepath": {"EvalSymlinks", "Glob", "Walk", "WalkDir"},
+	}
+}
+
+// pathSite is one function of product code that names a file by its path
+// outside an os.Root.
+type pathSite struct {
+	pkg string
+	// function is the name of the function, "Type.name" for a method.
+	function string
+	// call is the function of the standard library, such as "os.Stat".
+	call string
+	// reason says why the path is safe: where it comes from.
+	reason string
+}
+
+// pathSites returns every function of product code that names a file by
+// its path outside an os.Root, with the reason why the path is safe. A
+// function that is not listed fails TestProductCode_OpensFilesThroughARoot.
+func pathSites() []pathSite {
+	return []pathSite{
+		{
+			pkg: "internal/config", function: "Locate", call: "os.Lstat",
+			reason: "looks in the directory of the project for the fixed names of a configuration file; the names are constants of the program, " +
+				"nothing is opened, and the file is then read through an os.Root",
+		},
+		{
+			pkg: "internal/config", function: "inParent", call: "os.Lstat",
+			reason: "looks in the parent directories for the same fixed names, for a hint in an error; nothing is opened",
+		},
+		{
+			pkg: "internal/transport", function: "Trust.content", call: "os.Stat",
+			reason: "a known hosts file of the operator, by the absolute path under which the OpenSSH client named it in its own messages; " +
+				"the path comes from the client configuration of the operator, not from the project or a server; only its kind is read",
+		},
+		{
+			pkg: "internal/transport", function: "Trust.content", call: "os.Open",
+			reason: "the same file, read up to a size limit to list the recorded keys of a host in a diagnostic; nothing is written",
+		},
+		{
+			pkg: "internal/config", function: "locateExplicit", call: "os.Stat",
+			reason: "the path that the operator gives with --config or STARSHIFT_CONFIG: it comes from the command line or the environment, " +
+				"not from a configuration or a server; only its kind is read, and the file is then read through an os.Root",
+		},
+		{
+			pkg: "internal/script", function: "lookPath", call: "os.Stat",
+			reason: "the lookup of a program: a constant name in an absolute directory of the search path; only kind and mode are read",
+		},
+		{
+			pkg: "internal/transport", function: "UserConfigurationExists", call: "os.Stat",
+			reason: "the fixed name .ssh/config in the home directory of the account, which the caller passes as an absolute path; the file is not read",
+		},
+		{
+			pkg: "internal/transport", function: "lookPath", call: "os.Stat",
+			reason: "the lookup of a program: a constant name in an absolute directory of PATH; only kind and mode are read",
+		},
+		{
+			pkg: "internal/transport", function: "usableRuntimeDir", call: "os.Stat",
+			reason: "the runtime directory that XDG_RUNTIME_DIR names, an absolute path of the environment of the operator; only kind, owner and mode are read, " +
+				"and everything below it is reached through an os.Root",
+		},
+	}
+}
+
+func pathRule() rule {
+	return rule{
+		text: "a path that comes from the configuration or from a server is validated with filepath.IsLocal and opened through an os.Root; " +
+			"a function names a file by its path outside an os.Root only where the path is of the program's own choosing, the runtime directory or a temporary directory",
+		written: "CONTRIBUTING.md, \"Rules specific to this project\", rule 6; docs/spec/01-configuration.md, CFG-038; docs/spec/16-security.md, SEC-018 and SEC-026",
+		exception: "add the function and the call to pathSites() in internal/rules/paths_test.go, with the reason why the path is safe: where it comes from; " +
+			"a path from the configuration or from a server has no exception: open an os.Root and use its methods",
+	}
+}
+
+// The check covers this row in part:
+//
+//   - SEC-027, row "Path validation (SEC-018; CFG-038)": product code
+//     reaches a file by its path only in the listed functions, so a path
+//     of the configuration that leaves its root through ".." or a link
+//     is refused by the os.Root that opens it.
+//
+// It cannot see whether the path of a listed function is what the reason
+// says, at which directory an os.Root was opened, whether a path was
+// validated with filepath.IsLocal, or a file that is reached through the
+// package syscall or through a file system value.
+//
+// Spec: CFG-038, SEC-027
+func TestProductCode_OpensFilesThroughARoot(t *testing.T) {
+	t.Parallel()
+	report(t, pathRule(), checkPaths(product(loadModule(t), testSupport()), pathSites()))
+}
+
+// checkPaths reports every use of a path function in a function that the
+// table does not list, and every entry of the table that matches no use.
+func checkPaths(files []*source, sites []pathSite) []finding {
+	watched := pathFunctions()
+	var findings []finding
+	used := map[int]bool{}
+	for _, file := range files {
+		file.walk(func(function *ast.FuncDecl, node ast.Node) {
+			selected, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				return
+			}
+			imported, member, ok := file.selector(selected)
+			if !ok || !slices.Contains(watched[imported], member) {
+				return
+			}
+			call := defaultName(imported) + "." + member
+			index := slices.IndexFunc(sites, func(site pathSite) bool {
+				return site.pkg == file.pkg && site.function == functionName(function) && site.call == call
+			})
+			if index < 0 || function == nil {
+				findings = append(findings, file.at(selected, "got %s in %s of %s, want a method of an os.Root, or the function and the call in pathSites()",
+					call, describe(function), file.pkg))
+				return
+			}
+			used[index] = true
+		})
+	}
+	for i, site := range sites {
+		if !used[i] && exists(files, site.pkg) {
+			findings = append(findings, finding{file: site.pkg, text: fmt.Sprintf(
+				"got an entry of pathSites() for %s in %s, which does not use it: want the entry removed", site.call, site.function)})
+		}
+	}
+	return findings
+}
+
+func TestCheckPaths(t *testing.T) {
+	sites := []pathSite{
+		{pkg: "internal/app", function: "lookPath", call: "os.Stat", reason: "the sample"},
+		{pkg: "internal/app", function: "Dir.clean", call: "os.RemoveAll", reason: "the sample"},
+	}
+	const listed = `
+func lookPath(directory, name string) bool {
+	info, err := os.Stat(filepath.Join(directory, name))
+	return err == nil && info.Mode().IsRegular()
+}
+
+type Dir struct{ path string }
+
+func (d *Dir) clean() error { return os.RemoveAll(d.path) }
+`
+	tests := []struct {
+		name  string
+		texts map[string]string
+		also  []string
+	}{
+		{
+			name: "root_and_listed_functions",
+			texts: map[string]string{"internal/app/app.go": `package app
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+)
+
+func read(directory, name string) ([]byte, error) {
+	if !filepath.IsLocal(name) {
+		return nil, os.ErrInvalid
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
+}
+` + listed},
+		},
+		{
+			name: "file_opened_by_its_path",
+			texts: map[string]string{"internal/app/app.go": `package app
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func read(path string) ([]byte, error) {
+	return os.ReadFile(path) // finding
+}
+
+func write(path string, content []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil { // finding
+		return err
+	}
+	return os.WriteFile(path, content, 0o600) // finding
+}
+
+func list(pattern string) ([]string, error) {
+	return filepath.Glob(pattern) // finding
+}
+` + listed},
+		},
+		{
+			name: "listed_function_with_another_call",
+			texts: map[string]string{"internal/app/app.go": `package app
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func extra(path string) error {
+	open := os.Open // finding
+	_, err := open(path)
+	return err
+}
+` + listed + `
+func (d *Dir) create() error { return os.Mkdir(d.path, 0o700) } // finding
+`},
+		},
+		{
+			name: "package_under_another_name_and_the_old_package",
+			texts: map[string]string{"internal/other/other.go": `package other
+
+import (
+	"io/ioutil"
+	system "os"
+)
+
+func read(path string) ([]byte, error) {
+	if _, err := system.Lstat(path); err != nil { // finding
+		return nil, err
+	}
+	return ioutil.ReadFile(path) // finding
+}
+`},
+		},
+		{
+			name:  "entries_that_match_nothing",
+			texts: map[string]string{"internal/app/app.go": "package app\n"},
+			also:  []string{"internal/app:0"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, checkPaths(sample(t, tt.texts), sites), tt.texts, tt.also...)
+		})
+	}
+}

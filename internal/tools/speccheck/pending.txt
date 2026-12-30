@@ -387,7 +387,7 @@ SEC-005
 SEC-006
 SEC-008
 SEC-009
-SEC-010
+SEC-010 partial
 SEC-011
 SEC-013 partial
 SEC-014 partial
@@ -396,14 +396,14 @@ SEC-016 partial
 SEC-017 partial
 SEC-018 partial
 SEC-019
-SEC-020
+SEC-020 partial
 SEC-021
 SEC-022
 SEC-023
 SEC-024
 SEC-025 partial
 SEC-026 partial
-SEC-027
+SEC-027 partial
 SEC-028
 SEC-029
 SEC-030
