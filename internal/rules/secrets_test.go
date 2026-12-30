@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"go/token"
 	"slices"
 	"strings"
 	"testing"
@@ -13,48 +14,84 @@ type secretType struct {
 	pkg string
 	// name is the name of the type.
 	name string
+	// reveal is the name of the one method of the type that returns the
+	// bytes of a secret.
+	reveal string
 }
 
-// secretValue returns the type of rule 4: secret.Value.
+// secretValue returns the type of rule 4: secret.Value, whose bytes
+// leave through the method Reveal only.
 func secretValue() secretType {
-	return secretType{pkg: "internal/secret", name: "Value"}
+	return secretType{pkg: "internal/secret", name: "Value", reveal: "Reveal"}
 }
 
 func secretRule() rule {
 	return rule{
 		text: "a secret is a value of the type secret.Value; outside internal/secret no code formats, logs, serialises or converts such a value, " +
-			"puts it into an error message or passes it to a program as an argument",
+			"puts it into an error message or passes it to a program as an argument, and none does so with the bytes that Reveal returns",
 		written:   "CONTRIBUTING.md, \"Rules specific to this project\", rule 4; AGENTS.md, \"Rules that tools do not enforce\"; docs/spec/12-secrets.md, SCT-027 and SCT-030",
-		exception: "none: pass the value on as a secret.Value, and let the package internal/secret hand it to the place that consumes it",
+		exception: "none: pass the value on as a secret.Value, and call Reveal only where the secret is handed to its consumer",
 	}
 }
 
-// The check is ready for the package internal/secret, which does not
-// exist when this is written. It finds nothing until a file imports that
-// package. From then on it is a test of SCT-027 and SCT-030 and of the
-// row "File modes and absence of secrets in files (SEC-025, SEC-026)" of
+// The check finds nothing while no code outside internal/secret holds a
+// secret value, which is so until a file imports that package. From the
+// first such file on it is a test of SCT-027 and SCT-030 and of the row
+// "File modes and absence of secrets in files (SEC-025, SEC-026)" of
 // SEC-027, and it then carries their comment.
 //
 // It knows a secret value by its declaration: a parameter, a result, a
 // receiver or a variable that is declared with the type, and a member
 // whose name is the name of a struct field of the type anywhere in the
-// module. It cannot see a variable that ":=" declares, a struct that
-// holds a secret and is formatted as a whole, the result of a method
-// that returns the value in another type, or a logger whose methods have
-// other names than the usual ones.
+// module. It knows the bytes of a secret by the call of the method
+// Reveal, whatever the call is made on, also inside a conversion, a
+// slice or a joined text. It cannot see a variable that ":=" declares, a
+// struct that holds a secret and is formatted as a whole, the bytes of a
+// secret once a variable holds them, or a logger whose methods have other
+// names than the usual ones.
 func TestProductCode_KeepsSecretsOutOfTexts(t *testing.T) {
 	t.Parallel()
 	files := product(loadModule(t), testSupport())
-	if !exists(files, secretValue().pkg) {
-		t.Logf("the package %s does not exist yet: the check has no secret value to look for", secretValue().pkg)
+	secret := secretValue()
+	if !declaresSecret(files, secret) {
+		t.Errorf("the package %s: got no type %s with a method %s, want both, because the check knows a secret by these names; "+
+			"change secretValue() in internal/rules/secrets_test.go together with the type", secret.pkg, secret.name, secret.reveal)
 	}
-	report(t, secretRule(), checkSecrets(files, secretValue()))
+	report(t, secretRule(), checkSecrets(files, secret))
+}
+
+// declaresSecret reports whether the package of the secret type declares
+// the type and its method that returns the bytes.
+func declaresSecret(files []*source, secret secretType) bool {
+	var hasType, hasMethod bool
+	for _, file := range files {
+		if file.pkg != secret.pkg {
+			continue
+		}
+		for _, decl := range file.syntax.Decls {
+			switch d := decl.(type) {
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					if declared, ok := spec.(*ast.TypeSpec); ok && declared.Name.Name == secret.name {
+						hasType = true
+					}
+				}
+			case *ast.FuncDecl:
+				if d.Name.Name == secret.reveal && d.Recv != nil && len(d.Recv.List) == 1 && holdsSecret(file, d.Recv.List[0].Type, secret) {
+					hasMethod = true
+				}
+			}
+		}
+	}
+	return hasType && hasMethod
 }
 
 // checkSecrets reports, outside the package of the secret type, every
 // secret value that is an argument of a function that formats, logs or
 // serialises, that makes an error or a command, or that converts the
-// value to a text.
+// value to a text, and the bytes of a secret that are an argument of such
+// a function. A conversion of the bytes alone is no finding: an
+// environment variable of the consumer needs one.
 func checkSecrets(files []*source, secret secretType) []finding {
 	fields := map[string]bool{}
 	for _, file := range files {
@@ -95,8 +132,11 @@ func checkSecrets(files []*source, secret secretType) []finding {
 					return true
 				}
 				for _, argument := range call.Args {
-					if isSecret(argument) {
+					switch {
+					case isSecret(argument):
 						findings = append(findings, file.at(argument, "got a secret value given to %s, want no secret value in a text, a log, a serialised form, an error or an argument list", target))
+					case conversion(call) == "" && revealed(argument, secret):
+						findings = append(findings, file.at(argument, "got the bytes that %s returned given to %s, want the bytes of a secret in no text, log, serialised form, error or argument list", secret.reveal, target))
 					}
 				}
 				return true
@@ -200,12 +240,32 @@ func secretExpr(expr ast.Expr, known, fields map[string]bool) bool {
 	return false
 }
 
-// sink names the function of a call when a secret value must not be one
-// of its arguments, and returns the empty string for every other call.
-func sink(file *source, call *ast.CallExpr) string {
+// revealed reports whether an expression is the bytes of a secret: a call
+// of the method that returns them, or a conversion, a slice or a joined
+// text of such bytes.
+func revealed(expr ast.Expr, secret secretType) bool {
+	switch e := expr.(type) {
+	case *ast.ParenExpr:
+		return revealed(e.X, secret)
+	case *ast.SliceExpr:
+		return revealed(e.X, secret)
+	case *ast.BinaryExpr:
+		return e.Op == token.ADD && (revealed(e.X, secret) || revealed(e.Y, secret))
+	case *ast.CallExpr:
+		if conversion(e) != "" {
+			return len(e.Args) == 1 && revealed(e.Args[0], secret)
+		}
+		method, ok := e.Fun.(*ast.SelectorExpr)
+		return ok && method.Sel.Name == secret.reveal && len(e.Args) == 0
+	}
+	return false
+}
+
+// conversion names the conversion to a text that a call is, and returns
+// the empty string for every other call.
+func conversion(call *ast.CallExpr) string {
 	switch fun := call.Fun.(type) {
 	case *ast.Ident:
-		// A conversion to a text.
 		if fun.Name == "string" {
 			return "the conversion string()"
 		}
@@ -213,25 +273,37 @@ func sink(file *source, call *ast.CallExpr) string {
 		if element, ok := fun.Elt.(*ast.Ident); ok && fun.Len == nil && (element.Name == "byte" || element.Name == "rune") {
 			return "the conversion []" + element.Name + "()"
 		}
-	case *ast.SelectorExpr:
-		imported, member, ok := file.selector(fun)
-		if !ok {
-			if methodSink(fun.Sel.Name) {
-				return "the method " + fun.Sel.Name
-			}
-			return ""
+	}
+	return ""
+}
+
+// sink names the function of a call when a secret value must not be one
+// of its arguments, and returns the empty string for every other call.
+func sink(file *source, call *ast.CallExpr) string {
+	if name := conversion(call); name != "" {
+		return name
+	}
+	fun, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	imported, member, ok := file.selector(fun)
+	if !ok {
+		if methodSink(fun.Sel.Name) {
+			return "the method " + fun.Sel.Name
 		}
-		name := defaultName(imported) + "." + member
-		switch {
-		case imported == "fmt", imported == "log", imported == "log/slog":
-			return name
-		case member == "Marshal", member == "MarshalIndent":
-			return name
-		case imported == "errors" && member == "New":
-			return name
-		case imported == execPackage && (member == "CommandContext" || member == "Command"):
-			return name
-		}
+		return ""
+	}
+	name := defaultName(imported) + "." + member
+	switch {
+	case imported == "fmt", imported == "log", imported == "log/slog":
+		return name
+	case member == "Marshal", member == "MarshalIndent":
+		return name
+	case imported == "errors" && member == "New":
+		return name
+	case imported == execPackage && (member == "CommandContext" || member == "Command"):
+		return name
 	}
 	return ""
 }
@@ -249,14 +321,16 @@ func methodSink(name string) bool {
 }
 
 func TestCheckSecrets(t *testing.T) {
-	secret := secretType{pkg: "internal/secret", name: "Value"}
+	secret := secretType{pkg: "internal/secret", name: "Value", reveal: "Reveal"}
 	const declared = `package secret
 
-type Value struct{ text string }
+type Value struct{ content func() []byte }
 
 func (v Value) String() string { return "[redacted]" }
 
-func describe(v Value) string { return "secret of " + string(rune(len(v.text))) }
+func (v Value) Reveal() []byte { return v.content() }
+
+func describe(v Value) string { return "secret of " + string(v.Reveal()) }
 `
 	tests := []struct {
 		name  string
@@ -300,7 +374,7 @@ func login(r registry, send func(string, secret.Value) error) error {
 
 import "fmt"
 
-func debug(v Value) string { return fmt.Sprintf("%d bytes", len(v.text)) }
+func debug(v Value) string { return fmt.Sprintf("%d bytes: %s", len(v.Reveal()), v.Reveal()) }
 `,
 			},
 		},
@@ -356,6 +430,79 @@ func use(ctx context.Context, name string, value secret.Value, r registry, l log
 			},
 		},
 		{
+			name: "bytes_handed_to_the_consumer",
+			texts: map[string]string{
+				"internal/secret/secret.go": declared,
+				"internal/app/app.go": `package app
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+
+	"example.test/app/internal/secret"
+)
+
+func environment(name string, value secret.Value) []string {
+	return []string{name + "=" + string(value.Reveal())}
+}
+
+func upload(ctx context.Context, name string, value secret.Value, send func(context.Context, []byte) error) error {
+	if err := send(ctx, value.Reveal()); err != nil {
+		return fmt.Errorf("upload the secret %s: %w", name, err)
+	}
+	return nil
+}
+
+func start(ctx context.Context, value secret.Value) *exec.Cmd {
+	command := exec.CommandContext(ctx, "/usr/bin/tool", "--token-from-environment")
+	command.Env = environment("TOKEN", value)
+	return command
+}
+`,
+			},
+		},
+		{
+			name: "bytes_formatted_logged_and_passed_as_arguments",
+			texts: map[string]string{
+				"internal/secret/secret.go": declared,
+				"internal/app/app.go": `package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os/exec"
+
+	"example.test/app/internal/secret"
+)
+
+type registry struct {
+	User     string
+	Password secret.Value
+	Tokens   []secret.Value
+}
+
+type logger interface{ Infof(format string, args ...any) }
+
+func use(ctx context.Context, name string, value secret.Value, r registry, l logger, resolve func(string) secret.Value) error {
+	_ = fmt.Sprintf("%s=%s", name, value.Reveal()) // finding
+	_ = fmt.Errorf("the secret %s has the value %q", name, string(value.Reveal())) // finding
+	slog.Info("resolved", "name", name, "value", value.Reveal()) // finding
+	l.Infof("password begins with %s", r.Password.Reveal()[:4]) // finding
+	_, _ = json.Marshal(string(r.Tokens[0].Reveal())) // finding
+	_ = errors.New("refused: " + string(value.Reveal())) // finding
+	_ = exec.CommandContext(ctx, "tool", "--password", string(value.Reveal())) // finding
+	token := resolve(name)
+	_ = fmt.Sprint((token.Reveal())) // finding
+	return nil
+}
+`,
+			},
+		},
+		{
 			name: "secret_under_another_import_name",
 			texts: map[string]string{
 				"internal/secret/secret.go": declared,
@@ -377,6 +524,73 @@ func show(value hidden.Value) string {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			expect(t, checkSecrets(sample(t, tt.texts), secret), tt.texts)
+		})
+	}
+}
+
+func TestDeclaresSecret(t *testing.T) {
+	secret := secretType{pkg: "internal/secret", name: "Value", reveal: "Reveal"}
+	tests := []struct {
+		name  string
+		texts map[string]string
+		want  bool
+	}{
+		{
+			name: "type_and_method",
+			texts: map[string]string{"internal/secret/secret.go": `package secret
+
+type Value struct{ content func() []byte }
+
+func (v Value) Reveal() []byte { return v.content() }
+`},
+			want: true,
+		},
+		{
+			name: "method_in_another_file_on_a_pointer",
+			texts: map[string]string{
+				"internal/secret/secret.go": "package secret\n\ntype (\n\tother struct{}\n\tValue struct{ content func() []byte }\n)\n",
+				"internal/secret/reveal.go": "package secret\n\nfunc (v *Value) Reveal() []byte { return v.content() }\n",
+			},
+			want: true,
+		},
+		{
+			name: "type_without_the_method",
+			texts: map[string]string{"internal/secret/secret.go": `package secret
+
+type Value struct{ content func() []byte }
+
+func (v Value) Expose() []byte { return v.content() }
+`},
+		},
+		{
+			name: "method_of_another_type",
+			texts: map[string]string{"internal/secret/secret.go": `package secret
+
+type Value struct{ content func() []byte }
+
+type other struct{}
+
+func (o other) Reveal() []byte { return nil }
+
+func Reveal(v Value) []byte { return v.content() }
+`},
+		},
+		{
+			name: "type_in_another_package",
+			texts: map[string]string{"internal/app/app.go": `package app
+
+type Value struct{ content func() []byte }
+
+func (v Value) Reveal() []byte { return v.content() }
+`},
+		},
+		{name: "no_package", texts: map[string]string{"internal/app/app.go": "package app\n"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := declaresSecret(sample(t, tt.texts), secret); got != tt.want {
+				t.Errorf("declaresSecret: got %t, want %t", got, tt.want)
+			}
 		})
 	}
 }
