@@ -283,6 +283,12 @@ func notYetReachable() map[exit.Code]string {
 		// later format. The first command that reads the state directory
 		// reaches it.
 		exit.StateUnsupportedFormat: "#35",
+		// internal/lock reports these codes for a lock that cannot be
+		// taken. The first command that takes a lock reaches them.
+		exit.LockChangeInProgress: "#35",
+		exit.LockFrozen:           "#35",
+		exit.LockHeld:             "#35",
+		exit.LockSessionFailed:    "#35",
 	}
 }
 

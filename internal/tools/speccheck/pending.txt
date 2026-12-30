@@ -420,12 +420,12 @@ STA-006
 STA-007 partial
 STA-008 partial
 STA-009 partial
-STA-010
+STA-010 partial
 STA-011 partial
 STA-012 partial
 STA-013 partial
 STA-014
-STA-015
+STA-015 partial
 STA-016
 STA-020
 STA-021
