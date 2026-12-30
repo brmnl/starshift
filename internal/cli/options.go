@@ -1,0 +1,345 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/brmnl/starshift/internal/exit"
+)
+
+// optionKind states whether an option takes a value.
+type optionKind int
+
+const (
+	// kindSwitch is an option without a value.
+	kindSwitch optionKind = iota
+	// kindCounter is an option without a value that can be given more than once.
+	kindCounter
+	// kindValue is an option that takes one value.
+	kindValue
+)
+
+// option describes one option of the command line: how it is written, and
+// what the help says about it.
+type option struct {
+	name    string
+	short   string
+	kind    optionKind
+	value   string
+	def     string
+	meaning string
+	// check returns why a value is not valid, or the empty string.
+	check func(value string) string
+}
+
+// form returns the option as it is typed, with its short form and value.
+func (o option) form() string {
+	s := "--" + o.name
+	if o.short != "" {
+		s += ", -" + o.short
+	}
+	if o.kind == kindValue {
+		s += " <" + o.value + ">"
+	}
+	return s
+}
+
+// Names of the global options that this version of the program gives a meaning.
+const (
+	optionOutput  = "output"
+	optionVerbose = "verbose"
+	optionQuiet   = "quiet"
+	optionNoColor = "no-color"
+	optionHelp    = "help"
+)
+
+// Output forms.
+const (
+	outputText = "text"
+	outputJSON = "json"
+)
+
+// globalOptions returns every global option of starshift. A command accepts
+// the ones that its definition names; the others are known, so that their
+// use is reported as an option that does not apply.
+func globalOptions() []option {
+	return []option{
+		{name: "config", kind: kindValue, value: "file", def: "STARSHIFT_CONFIG, otherwise the file found in the current directory", meaning: "Select the configuration file"},
+		{name: "environment", kind: kindValue, value: "name", def: "the default environment of the configuration", meaning: "Select the environment"},
+		{name: "servers", kind: kindValue, value: "selection", def: "all servers that the command targets", meaning: "Limit the command to the selected servers"},
+		{name: "services", kind: kindValue, value: "selection", def: "all services that the command targets", meaning: "Limit the command to the selected services"},
+		{name: optionOutput, kind: kindValue, value: "text|json", def: "STARSHIFT_OUTPUT, otherwise text", meaning: "Select the form of the result", check: checkOutput},
+		{name: optionVerbose, short: "v", kind: kindCounter, def: "off", meaning: "Show more detail; can be given twice"},
+		{name: optionQuiet, short: "q", kind: kindSwitch, def: "off", meaning: "Show warnings and errors only"},
+		{name: "yes", short: "y", kind: kindSwitch, def: "off", meaning: "Answer confirmation questions with yes"},
+		{name: "trust", kind: kindSwitch, def: "off", meaning: "Accept the declared commands of the configuration for this invocation"},
+		{name: optionNoColor, kind: kindSwitch, def: "off", meaning: "Turn colour off"},
+		{name: "timeout", kind: kindValue, value: "duration", def: "none", meaning: "Limit the work of the invocation"},
+		{name: "connect-timeout", kind: kindValue, value: "duration", def: "15s", meaning: "Limit the time to establish a connection"},
+		{name: "ssh-profile", kind: kindValue, value: "operator|isolated", def: "STARSHIFT_SSH_PROFILE, otherwise operator", meaning: "Select the SSH profile"},
+		{name: "connect-parallel", kind: kindValue, value: "number", def: "8", meaning: "Set the number of connections established at the same time"},
+		{name: "lock-wait", kind: kindValue, value: "duration", def: "none: a held lock refuses at once", meaning: "Try again for a held lock until the duration has passed"},
+		{name: "log-file", kind: kindValue, value: "file", def: "none", meaning: "Write the operation log of the invocation to the file"},
+		{name: optionHelp, short: "h", kind: kindSwitch, def: "off", meaning: "Print help"},
+	}
+}
+
+func checkOutput(value string) string {
+	if value == outputText || value == outputJSON {
+		return ""
+	}
+	return "the value is neither text nor json"
+}
+
+// line is a command line after it was read: the command it names, the
+// options it gives and the arguments that remain.
+type line struct {
+	help    bool
+	command *command
+	// word is the first word when it names no command.
+	word string
+	// given holds the values of each option in the order typed, with an
+	// empty value for an option that takes none.
+	given     map[string][]string
+	arguments []string
+}
+
+// scan reads a command line against the grammar of starshift. It returns
+// the first problem in the order of the command line. A request for help is
+// recorded before anything is checked, so that it takes precedence.
+func scan(args []string, commands []command) (line, *exit.StructuredError) {
+	ln := line{given: map[string][]string{}}
+	options, passedOn := splitAtEndOfOptions(args)
+	ln.help = helpRequested(options)
+
+	var first *exit.StructuredError
+	fail := func(err *exit.StructuredError) {
+		if first == nil {
+			first = err
+		}
+	}
+	for i := 0; i < len(options); i++ {
+		arg := options[i]
+		switch {
+		case strings.HasPrefix(arg, "--"):
+			name, value, hasValue := strings.Cut(arg[2:], "=")
+			opt, ok := findOption(ln.command, func(o option) bool { return o.name == name })
+			switch {
+			case !ok:
+				fail(unknownOption("--"+name, ln.command))
+			case opt.kind != kindValue && hasValue:
+				fail(invalidValue(ln.command, fmt.Sprintf("--%s takes no value", name), "the option is a switch and was given the value "+quote(value)))
+			case opt.kind != kindValue:
+				ln.given[name] = append(ln.given[name], "")
+			case hasValue:
+				ln.given[name] = append(ln.given[name], value)
+			case i+1 < len(options):
+				i++
+				ln.given[name] = append(ln.given[name], options[i])
+			default:
+				fail(invalidValue(ln.command, fmt.Sprintf("--%s needs a value", name), "the option was given without its value <"+opt.value+">"))
+			}
+		case len(arg) > 1 && arg[0] == '-':
+			for _, letter := range arg[1:] {
+				opt, ok := findOption(ln.command, func(o option) bool { return o.short == string(letter) })
+				if !ok {
+					fail(unknownOption("-"+string(letter), ln.command))
+					continue
+				}
+				ln.given[opt.name] = append(ln.given[opt.name], "")
+			}
+		case ln.command == nil && ln.word == "":
+			if cmd, ok := findCommand(commands, arg); ok {
+				ln.command = &cmd
+			} else {
+				ln.word = arg
+				fail(unknownCommand(arg, commands))
+			}
+		default:
+			ln.arguments = append(ln.arguments, arg)
+		}
+	}
+	ln.arguments = append(ln.arguments, passedOn...)
+
+	if first != nil {
+		return ln, first
+	}
+	if ln.command == nil {
+		return ln, noCommand()
+	}
+	return ln, check(ln)
+}
+
+// check applies the rules that need the whole command line.
+func check(ln line) *exit.StructuredError {
+	cmd := ln.command
+	for _, opt := range globalOptions() {
+		if len(ln.given[opt.name]) > 0 && !cmd.accepts(opt.name) {
+			return &exit.StructuredError{
+				Class:    exit.Usage,
+				Code:     "usage.option_not_applicable",
+				Message:  fmt.Sprintf("--%s does not apply to %s", opt.name, cmd.name),
+				Cause:    fmt.Sprintf("the command %s does not accept the global option --%s", cmd.name, opt.name),
+				Observed: nothingDone,
+				Next:     helpOf(cmd),
+			}
+		}
+	}
+	if len(ln.given[optionQuiet]) > 0 && len(ln.given[optionVerbose]) > 0 {
+		return conflictingOptions(cmd, "--quiet and --verbose contradict each other", "both options were given")
+	}
+	for _, opt := range cmd.allOptions() {
+		if opt.kind != kindValue {
+			continue
+		}
+		values := ln.given[opt.name]
+		for _, value := range values {
+			if value != values[0] {
+				return conflictingOptions(cmd,
+					fmt.Sprintf("--%s was given more than once with different values", opt.name),
+					fmt.Sprintf("the values are %s and %s", quote(values[0]), quote(value)))
+			}
+		}
+		if len(values) > 0 && opt.check != nil {
+			if reason := opt.check(values[0]); reason != "" {
+				return invalidValue(cmd, fmt.Sprintf("%s is not a value of --%s", quote(values[0]), opt.name), reason+"; the option takes <"+opt.value+">")
+			}
+		}
+	}
+	if len(ln.arguments) > 0 && !cmd.arguments {
+		return invalidValue(cmd, fmt.Sprintf("%s takes no argument", cmd.name), "the command line holds the argument "+quote(ln.arguments[0]))
+	}
+	return nil
+}
+
+// splitAtEndOfOptions separates the arguments before the first "--" from
+// those after it.
+func splitAtEndOfOptions(args []string) (options, passedOn []string) {
+	for i, arg := range args {
+		if arg == "--" {
+			return args[:i], args[i+1:]
+		}
+	}
+	return args, nil
+}
+
+// helpRequested reports whether --help or -h is among the options, alone or
+// in a group of short forms.
+func helpRequested(options []string) bool {
+	for _, arg := range options {
+		if arg == "--"+optionHelp {
+			return true
+		}
+		if len(arg) > 1 && arg[0] == '-' && arg[1] != '-' && strings.Contains(arg, "h") {
+			return true
+		}
+	}
+	return false
+}
+
+// findOption returns the first option that the command line may hold at
+// this point: a global option or, after a command, one of its own.
+func findOption(cmd *command, match func(option) bool) (option, bool) {
+	options := globalOptions()
+	if cmd != nil {
+		options = append(options, cmd.options...)
+	}
+	for _, opt := range options {
+		if match(opt) {
+			return opt, true
+		}
+	}
+	return option{}, false
+}
+
+const nothingDone = "the command line was rejected before a configuration was loaded or a server was contacted; nothing was changed"
+
+func noCommand() *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     "usage.unknown_command",
+		Message:  "no command was given",
+		Cause:    "the command line names no command",
+		Observed: nothingDone,
+		Next:     helpOf(nil),
+	}
+}
+
+func unknownCommand(word string, commands []command) *exit.StructuredError {
+	names := make([]string, 0, len(commands))
+	for _, cmd := range commands {
+		names = append(names, cmd.name)
+	}
+	message := quote(word) + " is not a command"
+	if closest, ok := closestName(word, names); ok {
+		message += "; the closest command is " + quote(closest)
+	}
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     "usage.unknown_command",
+		Message:  message,
+		Cause:    "this version of starshift has no command of that name; commands are not abbreviated",
+		Observed: nothingDone,
+		Next:     helpOf(nil),
+	}
+}
+
+func unknownOption(typed string, cmd *command) *exit.StructuredError {
+	options := globalOptions()
+	where := "before the command"
+	if cmd != nil {
+		options = cmd.allOptions()
+		where = "of " + cmd.name
+	}
+	var names []string
+	for _, opt := range options {
+		names = append(names, "--"+opt.name)
+	}
+	message := typed + " is not an option " + where
+	if closest, ok := closestName(typed, names); ok {
+		message += "; the closest option is " + closest
+	}
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     "usage.unknown_option",
+		Message:  message,
+		Cause:    "no option of that name is accepted at this place; options are not abbreviated",
+		Observed: nothingDone,
+		Next:     helpOf(cmd),
+	}
+}
+
+func invalidValue(cmd *command, message, cause string) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     "usage.invalid_value",
+		Message:  message,
+		Cause:    cause,
+		Observed: nothingDone,
+		Next:     helpOf(cmd),
+	}
+}
+
+func conflictingOptions(cmd *command, message, cause string) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     "usage.conflicting_options",
+		Message:  message,
+		Cause:    cause,
+		Observed: nothingDone,
+		Next:     helpOf(cmd),
+	}
+}
+
+// helpOf returns the next action of a usage error: the command line that
+// prints the help of the command concerned.
+func helpOf(cmd *command) []exit.Action {
+	if cmd == nil {
+		return []exit.Action{{Action: "see the list of commands", Command: "starshift --help"}}
+	}
+	return []exit.Action{{Action: "see the help of the command", Command: "starshift " + cmd.name + " --help"}}
+}
+
+func quote(s string) string {
+	return fmt.Sprintf("%q", s)
+}

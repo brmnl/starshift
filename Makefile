@@ -1,0 +1,95 @@
+# Checks and builds of starshift. CONTRIBUTING.md, section "Checks", lists
+# what "make check" runs.
+
+# golangci-lint is the released binary of this version, verified against the
+# checksums in tools/golangci-lint-checksums.txt. To change the version,
+# change it here and replace that file with the checksums of the new release.
+GOLANGCI_LINT_VERSION := 2.16.0
+
+GOLANGCI_LINT_ARCHIVE := golangci-lint-$(GOLANGCI_LINT_VERSION)-$(shell go env GOOS)-$(shell go env GOARCH)
+GOLANGCI_LINT         := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
+
+# The other tools are pinned in tools/go.mod and run through "go tool".
+TOOL := go tool -modfile=tools/go.mod
+
+# Time for each fuzz test of "make fuzz".
+FUZZTIME ?= 30s
+
+.PHONY: check
+check: fmt-check lint test vuln modules speccheck
+
+.PHONY: fmt-check
+fmt-check: $(GOLANGCI_LINT)
+	$(GOLANGCI_LINT) fmt --diff
+
+.PHONY: lint
+lint: $(GOLANGCI_LINT)
+	$(GOLANGCI_LINT) run
+
+.PHONY: test
+test:
+	go test -race ./...
+
+.PHONY: vuln
+vuln:
+	$(TOOL) govulncheck ./...
+
+.PHONY: modules
+modules:
+	go mod tidy -diff
+	go mod verify
+	go -C tools mod tidy -diff
+	go -C tools mod verify
+
+.PHONY: speccheck
+speccheck:
+	go run ./internal/tools/speccheck
+
+.PHONY: fmt
+fmt: $(GOLANGCI_LINT)
+	$(GOLANGCI_LINT) fmt
+
+.PHONY: build
+build:
+	CGO_ENABLED=0 go build -trimpath -o bin/starshift ./cmd/starshift
+
+# Needs Docker.
+.PHONY: integration
+integration:
+	go test -race -tags integration ./...
+
+# Runs every fuzz test for FUZZTIME.
+.PHONY: fuzz
+fuzz:
+	@set -e; \
+	for package in $$(go list ./...); do \
+		for name in $$(go test -list '^Fuzz' "$$package" | grep '^Fuzz' || true); do \
+			echo "fuzz $$package $$name"; \
+			go test -run '^$$' -fuzz "^$$name\$$" -fuzztime $(FUZZTIME) "$$package"; \
+		done; \
+	done
+
+# Static check of the workflow files. It uses shellcheck where it is installed.
+.PHONY: workflows
+workflows:
+	$(TOOL) actionlint
+
+.PHONY: tools
+tools: $(GOLANGCI_LINT)
+
+$(GOLANGCI_LINT): tools/golangci-lint-checksums.txt
+	rm -rf bin/.download
+	mkdir -p bin/.download
+	curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+		--output bin/.download/$(GOLANGCI_LINT_ARCHIVE).tar.gz \
+		https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/$(GOLANGCI_LINT_ARCHIVE).tar.gz
+	cd bin/.download && sha256sum --check --strict --ignore-missing ../../tools/golangci-lint-checksums.txt
+	tar -xzf bin/.download/$(GOLANGCI_LINT_ARCHIVE).tar.gz -C bin/.download $(GOLANGCI_LINT_ARCHIVE)/golangci-lint
+	mv bin/.download/$(GOLANGCI_LINT_ARCHIVE)/golangci-lint $@
+	touch $@
+	rm -rf bin/.download
+	ln -sf $(notdir $@) bin/golangci-lint
+
+.PHONY: clean
+clean:
+	rm -rf bin
