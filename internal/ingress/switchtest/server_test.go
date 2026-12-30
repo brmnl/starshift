@@ -121,24 +121,41 @@ type server struct {
 	// writes the file of the requests it received.
 	program string
 	records string
-	// ingress is the identifier of the ingress container, and address its
-	// address on the network, in the address family of the run.
+	// ingress is the identifier of the ingress container, and address the
+	// address on the network to which the clients connect, in the address
+	// family of the run: that of the ingress container or, where the
+	// mechanism has one, of the second instance.
 	ingress string
 	address netip.Addr
 	// generation is the number of the live generation.
 	generation int
+
+	// mechanism is the way in which the upstream of a route is changed.
+	mechanism mechanism
+	// sites holds the sites that the ingress serves.
+	sites []site
+	// dials holds, for the mechanism byAdmin, the configuration path of
+	// the dial address of each site, by host name.
+	dials map[string]string
+	// front is the identifier of the container of the second instance,
+	// where the mechanism has one.
+	front string
 }
 
 // startServer creates the network and the ingress container, which serves
 // generation 1 without a site, and builds the program of the applications.
+// Where the mechanism has a second instance, it is started as well.
 // Everything it creates is removed when the test ends.
-func startServer(ctx context.Context, t *testing.T, ipv6 bool) *server {
+func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *server {
 	t.Helper()
 	suffix := make([]byte, 4)
 	if _, err := rand.Read(suffix); err != nil {
 		t.Fatalf("random name: %v", err)
 	}
-	s := &server{name: namePrefix + hex.EncodeToString(suffix), dir: t.TempDir(), program: t.TempDir(), records: t.TempDir()}
+	s := &server{
+		name: namePrefix + hex.EncodeToString(suffix), dir: t.TempDir(), program: t.TempDir(), records: t.TempDir(),
+		mechanism: m, dials: map[string]string{},
+	}
 
 	var err error
 	if s.config, err = os.OpenRoot(s.dir); err != nil {
@@ -155,7 +172,10 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool) *server {
 	if s.roots, err = writeCertificate(s.config); err != nil {
 		t.Fatalf("certificate: %v", err)
 	}
-	if err := s.write(1, nil); err != nil {
+	if err := s.config.Mkdir(pointerDir, 0o750); err != nil {
+		t.Fatalf("directory of the upstream files: %v", err)
+	}
+	if err := s.write(1, nil, m.options()...); err != nil {
 		t.Fatalf("generation 1: %v", err)
 	}
 	if err := s.promote(1); err != nil {
@@ -207,9 +227,6 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool) *server {
 	}
 	s.ingress = strings.TrimSpace(id)
 
-	if err := s.inspect(ctx, ipv6); err != nil {
-		t.Fatalf("address of the ingress: %v", err)
-	}
 	deadline := time.Now().Add(startTimeout)
 	for {
 		err := s.reload(ctx, 1)
@@ -222,6 +239,14 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool) *server {
 		if !sleep(ctx, 200*time.Millisecond) {
 			t.Fatalf("interrupted while the ingress started: %v", context.Cause(ctx))
 		}
+	}
+	entry := s.ingress
+	if m.relayed() {
+		s.startFront(ctx, t)
+		entry = s.front
+	}
+	if err := s.inspect(ctx, entry, ipv6); err != nil {
+		t.Fatalf("address for the clients: %v", err)
 	}
 	return s
 }
@@ -274,10 +299,10 @@ func (s *server) stopApp(ctx context.Context, release string) error {
 	return err
 }
 
-// inspect reads the address of the ingress container on the network of
-// the harness.
-func (s *server) inspect(ctx context.Context, ipv6 bool) error {
-	out, err := docker(ctx, commandTimeout, "inspect", "--format", "{{json .NetworkSettings.Networks}}", "--", s.ingress)
+// inspect reads the address of a container on the network of the harness.
+// The clients connect to it.
+func (s *server) inspect(ctx context.Context, container string, ipv6 bool) error {
+	out, err := docker(ctx, commandTimeout, "inspect", "--format", "{{json .NetworkSettings.Networks}}", "--", container)
 	if err != nil {
 		return err
 	}
@@ -306,7 +331,7 @@ type site struct {
 
 // write writes generation n with the given sites and options of the
 // global section. It follows the outline of docs/design/ingress.md,
-// section 2; the certificate of the harness is added to each site.
+// section 2; siteText gives the text of each site.
 func (s *server) write(n int, sites []site, options ...string) error {
 	dir := filepath.Join("gen", strconv.Itoa(n))
 	if err := s.config.MkdirAll(filepath.Join(dir, "sites"), 0o750); err != nil {
@@ -322,9 +347,7 @@ func (s *server) write(n int, sites []site, options ...string) error {
 		return err
 	}
 	for _, entry := range sites {
-		text := fmt.Sprintf("# starshift generation %d; %s switchtest\n%s {\n\ttls %s/tls/cert.pem %s/tls/key.pem\n\treverse_proxy %s\n}\n",
-			n, entry.name, entry.host, configDir, configDir, entry.upstream)
-		if err := s.config.WriteFile(filepath.Join(dir, "sites", entry.name+"-switchtest.caddy"), []byte(text), 0o600); err != nil {
+		if err := s.config.WriteFile(filepath.Join(dir, "sites", entry.name+"-switchtest.caddy"), []byte(s.siteText(n, entry)), 0o600); err != nil {
 			return err
 		}
 	}
@@ -376,7 +399,8 @@ func (s *server) promote(n int) error {
 
 // activate makes the given sites the configuration of the ingress, in the
 // order of the activation of the design: write, adapt, reload, record. It
-// returns the reported time of the switch.
+// returns the reported time of the switch. The method change calls it for
+// the mechanism of the run.
 func (s *server) activate(ctx context.Context, sites []site, options ...string) (time.Time, error) {
 	n := s.generation + 1
 	if err := s.write(n, sites, options...); err != nil {

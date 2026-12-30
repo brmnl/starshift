@@ -17,6 +17,10 @@
 // switch_test.go names the other variables. The race detector slows the
 // clients, which raises the number of requests that fail before they
 // reach an upstream: a measured value is taken without it.
+//
+// The variable STARSHIFT_SWITCHTEST_MECHANISM selects another way of
+// changing the upstream, for comparison with the reload. The file
+// mechanism_test.go names the values.
 package switchtest
 
 import (
@@ -131,7 +135,8 @@ type switchTime struct {
 	// ready is the time at which the readiness check of the new
 	// application passed.
 	ready time.Time
-	// reported is the reported time of the switch: the reload returned.
+	// reported is the reported time of the switch: the reload, or the
+	// change of another mechanism, returned.
 	reported time.Time
 }
 
@@ -265,6 +270,16 @@ type summary struct {
 	other other
 	// causes counts the failed requests by row, class and failure.
 	causes map[string]int
+	// delivered counts the requests that an application recorded more
+	// often than the client wrote them: something between the client and
+	// the application sent them again. ING-036 does not name this case, so
+	// it is a measured value and no failure of the test. With the reload
+	// of the design nothing sends a request again.
+	delivered int
+	// closed counts the WebSocket connections of B that the ingress closed
+	// with a close frame after a change of its configuration, as ING-034
+	// states. It is no failure. The harness sets it.
+	closed int
 }
 
 // summarise classifies the requests of one period of load. The fields
@@ -278,6 +293,9 @@ func summarise(requests []request, switches []switchTime, o other) summary {
 		c.sent++
 		if stale(r, switches) {
 			s.other.stale++
+		}
+		if r.attempts > 0 && r.recorded > r.attempts {
+			s.delivered++
 		}
 		if r.failed() {
 			c.failed++
@@ -358,6 +376,8 @@ func (s summary) table() string {
 		"repeated: of the failed requests, those that the client library wrote more than once\n")
 	fmt.Fprintf(&text, "other failures: %d received before readiness, %d answered by an old release after a switch, %d event streams of B closed, %d WebSocket connections of B failed\n",
 		s.other.early, s.other.stale, s.other.streams, s.other.sockets)
+	fmt.Fprintf(&text, "sent again on the way: %d requests that an application recorded more often than the client wrote them\n", s.delivered)
+	fmt.Fprintf(&text, "closed at a change: %d WebSocket connections of B that the ingress closed with a close frame\n", s.closed)
 	causes := make([]string, 0, len(s.causes))
 	for cause, n := range s.causes {
 		causes = append(causes, fmt.Sprintf("%6d  %s", n, cause))

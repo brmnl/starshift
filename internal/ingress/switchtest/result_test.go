@@ -132,6 +132,9 @@ func TestSummarise(t *testing.T) {
 		wantPassed   int
 		wantOther    int
 		wantFailures int
+		// wantDelivered is the number of requests that an application
+		// recorded more often than the client wrote them.
+		wantDelivered int
 	}{
 		{
 			name:     "no_failure",
@@ -173,6 +176,17 @@ func TestSummarise(t *testing.T) {
 			wantFailures: 1,
 		},
 		{
+			name: "a_request_is_sent_again_on_the_way",
+			requests: []request{
+				ok,
+				{target: targetA, kind: http1Kept, sent: at(100 * time.Second), release: "r1", attempts: 1, recorded: 2},
+				{target: targetA, kind: http1Kept, sent: at(100 * time.Second), release: "r1", attempts: 2, recorded: 2},
+			},
+			wantPassed:    1,
+			wantFailures:  1,
+			wantDelivered: 1,
+		},
+		{
 			name:         "other_failures_are_kept",
 			requests:     []request{ok},
 			other:        other{early: 2, streams: 1, sockets: 1},
@@ -198,6 +212,9 @@ func TestSummarise(t *testing.T) {
 			if got := s.failures(); got != tt.wantFailures {
 				t.Errorf("failures of every kind: got %d, want %d", got, tt.wantFailures)
 			}
+			if got := s.delivered; got != tt.wantDelivered {
+				t.Errorf("sent again on the way: got %d, want %d", got, tt.wantDelivered)
+			}
 		})
 	}
 }
@@ -215,6 +232,8 @@ func TestSummary_Table(t *testing.T) {
 		"HTTP/2",
 		"failed before it reached an upstream",
 		"1 event streams of B closed",
+		"sent again on the way: 0 requests",
+		"closed at a change: 0 WebSocket connections",
 		"A, HTTP/1.1, new connection, before an upstream: reset",
 	} {
 		if !strings.Contains(got, want) {
