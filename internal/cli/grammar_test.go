@@ -186,7 +186,7 @@ func TestScan_ValuesOfGlobalOptions(t *testing.T) {
 		{option: optionLogFile, value: "/var/tmp/run.jsonl"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.option+"_"+tt.value, func(t *testing.T) {
+		t.Run(tt.option+"_"+label(tt.value), func(t *testing.T) {
 			for _, args := range [][]string{
 				{"probe", "--" + tt.option, tt.value},
 				{"probe", "--" + tt.option + "=" + tt.value},

@@ -47,6 +47,7 @@ func failures() []failure {
 		{name: "short_with_json", args: []string{"version", "--short", "--output", "json"}, wantCode: "usage.conflicting_options"},
 		{name: "option_that_does_not_apply", args: []string{"version", "--servers", "web-1"}, wantCode: "usage.option_not_applicable"},
 		{name: "invalid_environment_variable", args: []string{"version"}, env: map[string]string{"STARSHIFT_OUTPUT": "xml"}, jsonByOption: true, wantCode: "usage.invalid_environment_variable"},
+		{name: "invalid_environment_variable_of_a_setting_that_the_command_does_not_use", args: []string{"version"}, env: map[string]string{"STARSHIFT_LOG_FILES": "maybe"}, wantCode: "usage.invalid_environment_variable"},
 		{name: "result_that_cannot_be_written", args: []string{"version"}, stdoutFailsOnce: true, wantCode: "internal.unexpected"},
 	}
 }
@@ -240,7 +241,7 @@ func findCommandOf(args []string) *command {
 }
 
 // Spec: CLI-030
-func TestWriteError_Layout(t *testing.T) {
+func TestWriteErrors_Layout(t *testing.T) {
 	tests := []struct {
 		name string
 		err  *exit.StructuredError
@@ -305,11 +306,11 @@ func TestWriteError_Layout(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got bytes.Buffer
-			if err := writeError(&got, tt.err, nil); err != nil {
-				t.Fatalf("writeError: got error %v, want none", err)
+			if err := writeErrors(&got, []*exit.StructuredError{tt.err}, nil); err != nil {
+				t.Fatalf("writeErrors: got error %v, want none", err)
 			}
 			if got.String() != tt.want {
-				t.Errorf("writeError:\n got %q\nwant %q", got.String(), tt.want)
+				t.Errorf("writeErrors:\n got %q\nwant %q", got.String(), tt.want)
 			}
 			document := mustJSON(t, tt.err)
 			var element map[string]any

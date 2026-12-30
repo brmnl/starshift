@@ -69,10 +69,6 @@ func runVersion(a *app, cmd *cobra.Command) error {
 	if err != nil {
 		return fmt.Errorf("read the option --%s: %w", optionShort, err)
 	}
-	verbose, err := cmd.Flags().GetCount(optionVerbose)
-	if err != nil {
-		return fmt.Errorf("read the option --%s: %w", optionVerbose, err)
-	}
 	self := a.line.command
 	build := a.inv.Build
 
@@ -83,11 +79,6 @@ func runVersion(a *app, cmd *cobra.Command) error {
 		}
 		return conflictingOptions(self, "--short and JSON output contradict each other", cause)
 	}
-	if verbose > 0 && a.outputFromEnvironment {
-		// A note on standard error; a failure to write it changes nothing.
-		_, _ = fmt.Fprintf(a.inv.Stderr, "The form of the result, %s, is set by the environment variable %s.\n", a.output, environmentOutput)
-	}
-
 	if short {
 		if _, err := fmt.Fprintln(a.inv.Stdout, build.Version); err != nil {
 			return fmt.Errorf("write the version: %w", err)

@@ -51,10 +51,10 @@ CLI-008 partial
 CLI-009 partial
 CLI-010 partial
 CLI-011 partial
-CLI-012
+CLI-012 partial
 CLI-013
 CLI-014
-CLI-015
+CLI-015 partial
 CLI-016 partial
 CLI-017
 CLI-018

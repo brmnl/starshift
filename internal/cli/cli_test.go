@@ -41,12 +41,19 @@ type output interface {
 // runTo runs the command line as run does, with the given standard output.
 func runTo(t *testing.T, env map[string]string, stdout output, args ...string) result {
 	t.Helper()
+	return invoke(t, func(name string) string { return env[name] }, stdout, args...)
+}
+
+// invoke runs the command line with a fixed clock and build, with the given
+// source of environment variables and the given standard output.
+func invoke(t *testing.T, getenv func(name string) string, stdout output, args ...string) result {
+	t.Helper()
 	var stderr bytes.Buffer
 	start := time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC)
 	ticks := 0
 	err := Run(context.Background(), Invocation{
 		Args:   args,
-		Getenv: func(name string) string { return env[name] },
+		Getenv: getenv,
 		Stdout: stdout,
 		Stderr: &stderr,
 		Now: func() time.Time {
@@ -61,6 +68,30 @@ func runTo(t *testing.T, env map[string]string, stdout output, args ...string) r
 		},
 	})
 	return result{stdout: stdout.String(), stderr: stderr.String(), class: exit.ClassOf(err), err: err}
+}
+
+// same reports whether two runs ended with the same output, the same exit
+// class and the same error code.
+func same(a, b result) bool {
+	return a.stdout == b.stdout && a.stderr == b.stderr && a.class == b.class && codeOf(a.err) == codeOf(b.err)
+}
+
+// label returns a value as a part of the name of a subtest.
+func label(value string) string {
+	const maxLength = 32
+	name := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
+			return r
+		}
+		return '_'
+	}, value)
+	if len(name) > maxLength {
+		name = name[:maxLength]
+	}
+	if name == "" {
+		return "empty"
+	}
+	return name
 }
 
 // decode reads standard output as exactly one JSON document followed by a

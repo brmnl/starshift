@@ -204,19 +204,24 @@ func checkConnectParallel(value string) string {
 // digits, without a sign. It reports false for any other text and for a
 // number that is too large to hold.
 func wholeNumber(value string) (int, bool) {
-	if value == "" {
+	if !isDigits(value) {
 		return 0, false
-	}
-	for _, c := range []byte(value) {
-		if c < '0' || c > '9' {
-			return 0, false
-		}
 	}
 	n, err := strconv.Atoi(value)
 	if err != nil {
 		return 0, false
 	}
 	return n, true
+}
+
+// isDigits reports whether the value holds decimal digits and nothing else.
+func isDigits(value string) bool {
+	for _, c := range []byte(value) {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return value != ""
 }
 
 // line is a command line after it was read: the command it names, the

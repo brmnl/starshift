@@ -9,3 +9,4 @@ User-visible changes of `starshift`, newest first. The format follows [Keep a Ch
 - The `version` command, with `--short` and `--output json`.
 - The command overview with `starshift --help`, and the help of a command with `--help` after it.
 - The list of error codes, each with its exit class, its meaning and its typical next action, in [docs/reference/error-codes.md](docs/reference/error-codes.md).
+- The recognised environment variables are checked when a command starts: an invalid value is a usage error with the code `usage.invalid_environment_variable`, and every invalid variable is reported. With `--verbose`, a setting that an environment variable supplied is stated with the name of the variable.
