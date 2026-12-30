@@ -6,7 +6,12 @@ This list holds every code that this version of `starshift` can report, each wit
 
 | Code | Exit class | Meaning | Typical next action |
 |---|---|---|---|
+| `config.invalid` | 3 | The configuration is not valid | Correct the configuration and check it with `starshift config validate` |
 | `internal.unexpected` | 1 or 5 | An internal error occurred. The class is 1 when no server was changed before it | Run the command again. If the error persists, report it with the output of `starshift version` |
+| `runtime.directory` | 4 | The private directory of the invocation on the operator machine could not be created or used, or the folder of `starshift` that holds it grants access to the group or to others | Set the mode of the named folder to 0700, or make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to |
+| `ssh.client_missing` | 4 | No `ssh` program was found through the absolute entries of `PATH` | Install the OpenSSH client, version 8.9 or later, or add its folder to `PATH` |
+| `ssh.client_unsupported` | 4 | The `ssh` program is not the OpenSSH client, is older than version 8.9 or reports no version | Install the OpenSSH client, version 8.9 or later, and place its folder first in `PATH` |
+| `ssh.shared_address` | 4 | Two servers that the command contacts have the same address, so their connection settings cannot be kept apart | Limit the command with `--servers` to one of the two servers |
 | `usage.conflicting_options` | 2 | Two options contradict each other, or an option that takes one value was given more than once with different values | Give one of the options, or give the option once |
 | `usage.invalid_environment_variable` | 2 | A recognised environment variable has a value that is not valid | Set the variable to a valid value, or unset it |
 | `usage.invalid_value` | 2 | The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take | Correct the value as the help of the command states |

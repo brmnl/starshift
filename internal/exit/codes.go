@@ -10,7 +10,12 @@ type Code string
 // without a description and for an error that is created with another
 // value. A package that reports a new condition adds its code here.
 const (
+	ConfigInvalid                   Code = "config.invalid"
 	InternalUnexpected              Code = "internal.unexpected"
+	RuntimeDirectory                Code = "runtime.directory"
+	SSHClientMissing                Code = "ssh.client_missing"
+	SSHClientUnsupported            Code = "ssh.client_unsupported"
+	SSHSharedAddress                Code = "ssh.shared_address"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
@@ -38,10 +43,40 @@ type CodeDeclaration struct {
 func Codes() []CodeDeclaration {
 	return []CodeDeclaration{
 		{
+			Code:    ConfigInvalid,
+			Classes: []Class{InvalidConfiguration},
+			Meaning: "The configuration is not valid",
+			Next:    "Correct the configuration and check it with `starshift config validate`",
+		},
+		{
 			Code:    InternalUnexpected,
 			Classes: []Class{Failed, Partial},
 			Meaning: "An internal error occurred. The class is 1 when no server was changed before it",
 			Next:    "Run the command again. If the error persists, report it with the output of `starshift version`",
+		},
+		{
+			Code:    RuntimeDirectory,
+			Classes: []Class{Refused},
+			Meaning: "The private directory of the invocation on the operator machine could not be created or used, or the folder of `starshift` that holds it grants access to the group or to others",
+			Next:    "Set the mode of the named folder to 0700, or make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to",
+		},
+		{
+			Code:    SSHClientMissing,
+			Classes: []Class{Refused},
+			Meaning: "No `ssh` program was found through the absolute entries of `PATH`",
+			Next:    "Install the OpenSSH client, version 8.9 or later, or add its folder to `PATH`",
+		},
+		{
+			Code:    SSHClientUnsupported,
+			Classes: []Class{Refused},
+			Meaning: "The `ssh` program is not the OpenSSH client, is older than version 8.9 or reports no version",
+			Next:    "Install the OpenSSH client, version 8.9 or later, and place its folder first in `PATH`",
+		},
+		{
+			Code:    SSHSharedAddress,
+			Classes: []Class{Refused},
+			Meaning: "Two servers that the command contacts have the same address, so their connection settings cannot be kept apart",
+			Next:    "Limit the command with `--servers` to one of the two servers",
 		},
 		{
 			Code:    UsageConflictingOptions,
