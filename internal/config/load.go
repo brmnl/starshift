@@ -1,0 +1,185 @@
+package config
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/brmnl/starshift/internal/version"
+)
+
+// Options states what a command knows before it loads the configuration.
+type Options struct {
+	// Dir is the current working directory. An empty Dir is that of the
+	// process.
+	Dir string
+	// Path is the path given with --config or STARSHIFT_CONFIG. With an
+	// empty Path the file is looked for in Dir.
+	Path string
+	// ToolVersion is the version of the running starshift, without a
+	// leading "v". An empty ToolVersion is the version of the build.
+	ToolVersion string
+}
+
+// Config is a configuration that was loaded without an error.
+type Config struct {
+	// Source is the file that the configuration was read from.
+	Source Source
+	// Version is the format version of the file.
+	Version int
+	// Project is the project name.
+	Project string
+	// Document is the top-level map of the file after the expansion of
+	// aliases and merge keys.
+	Document *Node
+	// Warnings holds the warnings in the order of the file. A command
+	// prints them once, on standard error.
+	Warnings Diagnostics
+}
+
+// Load finds, reads and checks the configuration file. It returns the
+// configuration, or one of two errors, for each of which a command ends
+// with the exit class 3:
+//
+//   - a *SourceError when the file cannot be found or read;
+//   - an *InvalidError with every diagnostic when the file was read and is
+//     not valid.
+//
+// Loading has no side effects: Load starts no program, opens no network
+// connection, resolves no host name and no secret, and writes no file. It
+// reads the candidate names in Dir and in its parent directories, and the
+// configuration file.
+func Load(ctx context.Context, opts Options) (*Config, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	source, err := Locate(opts.Dir, opts.Path)
+	if err != nil {
+		return nil, err
+	}
+	if source.Template {
+		return nil, &SourceError{
+			Message:  fmt.Sprintf("the configuration file %s is a template file, which this version of starshift does not render", source.Name),
+			Cause:    "a file whose name ends in " + templateSuffix + " is a template file",
+			Observed: nothingLoaded,
+			Next:     "use a plain configuration file",
+		}
+	}
+	data, tooLarge, err := read(source)
+	if err != nil {
+		return nil, err
+	}
+	if tooLarge != nil {
+		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*tooLarge}}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	tool := opts.ToolVersion
+	if tool == "" {
+		tool = version.Current().Version
+	}
+	return decode(source, data, tool)
+}
+
+// decode checks the text of a configuration file: the YAML subset and the
+// limits, then the minimum tool version and the format version, then the
+// project name.
+func decode(source Source, data []byte, tool string) (*Config, error) {
+	root, diags := Parse(source.Name, data)
+	if root == nil {
+		return nil, &InvalidError{Source: source, Diagnostics: diags}
+	}
+	cfg := &Config{Source: source, Version: FormatVersion, Document: root}
+	h := &header{file: source.Name, root: root, tool: tool}
+	// An unmet minimum tool version and an unsupported format version are
+	// each reported alone: a file for another version of starshift is not
+	// judged by the rules of this one.
+	if alone := h.minimumToolVersion(); alone != nil {
+		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*alone}}
+	}
+	formatVersion, alone := h.formatVersion()
+	if alone != nil {
+		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*alone}}
+	}
+	cfg.Version = formatVersion
+	cfg.Project = h.project()
+
+	diags = append(diags, h.diags...)
+	diags.sortByPosition()
+	if diags.HasErrors() {
+		return nil, &InvalidError{Source: source, Diagnostics: diags}
+	}
+	cfg.Warnings = diags
+	return cfg, nil
+}
+
+// SourceError reports a configuration file that cannot be found, is
+// ambiguous or cannot be read. Its fields are those of the error that a
+// command reports for it, with the exit class 3 and the code
+// config.invalid.
+type SourceError struct {
+	// Message is one sentence that summarises the error.
+	Message string
+	// Cause states why it happened.
+	Cause string
+	// Observed states what was found and what was done.
+	Observed string
+	// Next is the next action.
+	Next string
+}
+
+// Error returns the message.
+func (e *SourceError) Error() string {
+	return e.Message
+}
+
+// InvalidError reports a configuration file that was read and is not
+// valid. A command reports it with the exit class 3, and with the code
+// config.unsupported_version when UnsupportedVersion reports true and
+// config.invalid otherwise.
+type InvalidError struct {
+	// Source is the file concerned.
+	Source Source
+	// Diagnostics holds every error and warning in the order of the file.
+	Diagnostics Diagnostics
+}
+
+// Error returns the first error of the file and the number of the others.
+func (e *InvalidError) Error() string {
+	first, more := e.firstError()
+	switch more {
+	case 0:
+		return first.String()
+	case 1:
+		return first.String() + " (and 1 more error)"
+	default:
+		return fmt.Sprintf("%s (and %d more errors)", first.String(), more)
+	}
+}
+
+// UnsupportedVersion reports whether the file is not valid because its
+// format version is newer than the versions that this starshift supports.
+func (e *InvalidError) UnsupportedVersion() bool {
+	first, _ := e.firstError()
+	return first.Code == codeUnsupportedVersion
+}
+
+// firstError returns the first diagnostic of the severity error and the
+// number of further ones.
+func (e *InvalidError) firstError() (first Diagnostic, more int) {
+	found := false
+	for _, d := range e.Diagnostics {
+		if d.Severity != SeverityError {
+			continue
+		}
+		if found {
+			more++
+			continue
+		}
+		first, found = d, true
+	}
+	if !found {
+		first = Diagnostic{Severity: SeverityError, Code: codeNotValid, File: e.Source.Name, Message: "the configuration is not valid"}
+	}
+	return first, more
+}
