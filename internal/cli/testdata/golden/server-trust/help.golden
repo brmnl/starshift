@@ -1,0 +1,53 @@
+Record the host keys of servers
+
+Usage:
+  starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+
+Records the host keys of servers in the file .starshift/known_hosts of
+the project, after they were confirmed. For each selected server the
+command reads the host keys that the server offers, without
+authenticating and without sending a credential. A server that the file
+already trusts needs no confirmation and is reported as trusted. For
+every other server the command shows the name, the address, the port and
+the type and SHA-256 fingerprint of each offered key. These fingerprints
+are what the network presented: compare them with values obtained
+through a trusted channel. On a terminal the keys are recorded only on
+the typed answer yes. Without a terminal the command asks nothing and
+records keys only with --fingerprint or --accept-new. A host key that
+differs from every recorded key is refused unless --replace is given.
+The command changes no server: it changes only files in the folder
+.starshift of the project, which are meant to be committed. This version
+does not read the engine identity of a server: the first command that
+reaches the engine records it.
+
+Options:
+  --fingerprint <fingerprint>  Record the offered keys that have this SHA-256 fingerprint, obtained from a trusted source, and ask no question; can be repeated; not with --accept-new; counts only when typed on the command line. Default: none.
+  --accept-new                 Record the keys of a server that no trust source knows, without comparison; not with --fingerprint or --replace; counts only when typed on the command line. Default: off.
+  --replace                    Permit recorded host keys to be replaced by the confirmed keys; counts only when typed on the command line. Default: off.
+
+Global options:
+  --config <file>                    Select the configuration file. Default: STARSHIFT_CONFIG, otherwise the file found in the current directory.
+  --environment <name>               Select the environment. Default: the only environment of the configuration, unless it is named production.
+  --servers <selection>              Limit the command to the selected servers. Default: the whole inventory.
+  --output <text|json>               Select the form of the result. Default: STARSHIFT_OUTPUT, otherwise text.
+  --verbose, -v                      Show more detail; can be given twice. Default: off.
+  --quiet, -q                        Show warnings and errors only. Default: off.
+  --no-color                         Turn colour off. Default: off.
+  --timeout <duration>               Limit the work of the invocation. Default: none.
+  --connect-timeout <duration>       Limit the time to establish a connection, from 1s to 5m. Default: 15s.
+  --ssh-profile <operator|isolated>  Select the SSH profile. Default: STARSHIFT_SSH_PROFILE, otherwise operator.
+  --connect-parallel <number>        Set the number of connections established at the same time, from 1 to 64. Default: 8.
+  --help, -h                         Print help. Default: off.
+
+Examples:
+  starshift server trust
+  starshift server trust --servers web1 --fingerprint SHA256:wUG3LB6bLGIOiS7R4JdBBeEtTAKMUSy4qRgjaXLxXkc
+  starshift server trust --servers web --ssh-profile isolated --output json
+  starshift server trust --servers web1 --replace
+
+Exit classes:
+  0    The project file trusts every selected server
+  1    The limit of --timeout was reached
+  2    The command line or the selection of servers is not valid
+  3    The configuration file cannot be found or read, or it is not valid
+  4    A confirmation was declined or could not be asked for, no fingerprint matched, a recorded key differs and --replace is absent, a server could not be reached, or the OpenSSH client is missing or too old

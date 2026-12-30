@@ -27,6 +27,10 @@ type Invocation struct {
 	// these variables are read through Getenv, and a variable with an
 	// empty value then counts as not set.
 	LookupEnv func(name string) (value string, set bool)
+	// Stdin holds the answers to the questions that a command asks. It is
+	// read only when standard input and standard error are terminals, and
+	// only for a question; a nil Stdin holds no answer.
+	Stdin io.Reader
 	// Stdout receives the result of the command.
 	Stdout io.Writer
 	// Stderr receives everything else.
@@ -36,6 +40,16 @@ type Invocation struct {
 	Terminals output.Terminals
 	// Now returns the current time.
 	Now func() time.Time
+	// Sleep waits for a duration, or until ctx ends, which is an error. A
+	// command that contacts servers waits through it before it tries a
+	// connection again and while another invocation holds the lock of the
+	// project file. With a nil Sleep these waits pass on the clock.
+	Sleep func(ctx context.Context, wait time.Duration) error
+	// AccountHome is the home directory of the account that runs
+	// starshift, as the account database states it. The OpenSSH client
+	// takes its own files from that directory, whatever the variable HOME
+	// holds. It is empty when the directory is not known.
+	AccountHome string
 	// Build describes the running program.
 	Build version.Build
 }
@@ -53,6 +67,10 @@ type app struct {
 	// when neither names a file, and for a command that reads no
 	// configuration.
 	configFile string
+	// profile is the name of the SSH profile of a command that contacts
+	// servers: the value of --ssh-profile, otherwise that of the
+	// environment variable, otherwise operator.
+	profile string
 	// supplied holds the settings that environment variables supplied.
 	supplied []supplied
 	line     line
@@ -87,6 +105,7 @@ func Run(ctx context.Context, inv Invocation) error {
 		return a.report(errs)
 	}
 	a.selectConfig()
+	a.selectProfile(values[environmentSSHProfile])
 	a.noteEnvironment()
 
 	root := a.newRoot(all)
@@ -170,6 +189,27 @@ func (a *app) selectConfig() {
 	if value := a.inv.Getenv(environmentConfig); value != "" {
 		a.configFile = value
 		a.supplied = append(a.supplied, supplied{setting: "The configuration file", value: value, variable: environmentConfig})
+	}
+}
+
+// selectProfile determines the SSH profile, for a command that accepts
+// --ssh-profile: the value of the option, otherwise the valid value of
+// the environment variable, otherwise operator. Neither the variable CI
+// nor the project configuration selects the profile. The command line was
+// checked before, so the option has one valid value.
+func (a *app) selectProfile(fromEnvironment string) {
+	cmd := a.line.command
+	if cmd == nil || !cmd.accepts(globalOption(optionSSHProfile)) {
+		return
+	}
+	a.profile = profileOperator
+	if values := a.line.given[optionSSHProfile]; len(values) > 0 {
+		a.profile = values[0]
+		return
+	}
+	if fromEnvironment != "" {
+		a.profile = fromEnvironment
+		a.supplied = append(a.supplied, supplied{setting: "The SSH profile", value: fromEnvironment, variable: environmentSSHProfile})
 	}
 }
 

@@ -96,18 +96,13 @@ func FuzzConfiguration(f *testing.F) {
 			t.Error("accepted server without user: want none with the isolated profile")
 		}
 
-		for _, purpose := range []Purpose{PurposeResolve, PurposeConnect} {
-			arguments, err := configuration.Arguments(exampleFile, name, purpose)
-			if err != nil {
-				t.Fatalf("Arguments: got the error %v, want none", err)
-			}
-			fixed := append([]string{"-F", exampleFile}, wantCommandLine(false)...)
-			if purpose == PurposeResolve {
-				fixed = append([]string{"-G"}, fixed...)
-			}
-			if want := append(fixed, "--", host); !slices.Equal(arguments, want) {
-				t.Fatalf("arguments for %+v: got %q, want %q", server, arguments, want)
-			}
+		arguments, err := configuration.ResolveArguments(exampleFile, name)
+		if err != nil {
+			t.Fatalf("ResolveArguments: got the error %v, want none", err)
+		}
+		fixed := append([]string{"-G", "-F", exampleFile}, wantCommandLine(false)...)
+		if want := append(fixed, "--", host); !slices.Equal(arguments, want) {
+			t.Fatalf("arguments for %+v: got %q, want %q", server, arguments, want)
 		}
 	})
 }
@@ -163,15 +158,15 @@ func FuzzArgumentsFile(f *testing.F) {
 		f.Fatalf("NewConfiguration: got the error %v, want none", err)
 	}
 	f.Fuzz(func(t *testing.T, file string) {
-		arguments, err := configuration.Arguments(file, "web1", PurposeConnect)
+		arguments, err := configuration.ResolveArguments(file, "web1")
 		if err != nil {
 			return
 		}
 		if !strings.HasPrefix(file, "/") || strings.ContainsRune(file, 0) {
 			t.Fatalf("accepted file %q: want only an absolute path without a NUL character", file)
 		}
-		if i := slices.Index(arguments, "-F"); i != 0 || arguments[1] != file {
-			t.Fatalf("arguments for the file %q: got %q, want -F and the file first", file, arguments)
+		if i := slices.Index(arguments, "-F"); i != 1 || arguments[2] != file {
+			t.Fatalf("arguments for the file %q: got %q, want -F and the file after -G", file, arguments)
 		}
 		if n := len(arguments); arguments[n-2] != "--" || arguments[n-1] != "203.0.113.10" {
 			t.Fatalf("arguments for the file %q: got %q, want them to end with -- and the destination", file, arguments)

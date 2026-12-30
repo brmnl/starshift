@@ -50,6 +50,20 @@ func quietPackages() []quiet {
 				"the package reaches internal/config, so the packages and the module that are allowed there are allowed here",
 		},
 		{
+			pkg: "internal/cli/static",
+			// The package syscall is not forbidden here: internal/output
+			// takes the lock of a log file through it. The checks of the
+			// programs and of the connections report the members of that
+			// package that start a process or open a socket, in every
+			// package of the product.
+			forbidden: []string{"net", "net/", "os/exec", "os/signal", "plugin"},
+			permitted: []string{"net/netip"},
+			modules:   []string{"go.yaml.in/yaml/", "golang.org/x/term"},
+			reason: "a static command contacts no server, resolves no secret and runs no hook (rule 7; SEC-010): the package holds the code of the static commands, " +
+				"apart from the package of the command line, which holds the commands that contact servers; " +
+				"it reaches internal/config and internal/output, so what is allowed there is allowed here; the terminal library only reads whether a stream is a terminal",
+		},
+		{
 			pkg:       "internal/planner",
 			forbidden: append(slices.Clone(acts), "io/ioutil", "log", "log/", "os", "os/"),
 			permitted: []string{"net/netip"},
@@ -61,9 +75,10 @@ func quietPackages() []quiet {
 
 func quietRule() rule {
 	return rule{
-		text: "the planner performs no input or output, loading a configuration has no side effects, and a selection is evaluated before a server is contacted: " +
+		text: "the planner performs no input or output, loading a configuration has no side effects, a selection is evaluated before a server is contacted, " +
+			"and a static command contacts no server: " +
 			"none of these packages reaches, through the imports of the module, a package that starts a process or opens a connection",
-		written: "CONTRIBUTING.md, \"Rules specific to this project\", rule 5; docs/spec/01-configuration.md, CFG-036; " +
+		written: "CONTRIBUTING.md, \"Rules specific to this project\", rules 5 and 7; docs/spec/01-configuration.md, CFG-036; " +
 			"docs/spec/02-servers-and-ssh.md, HST-007; docs/spec/16-security.md, SEC-010; docs/plans/0002-implementation-and-tests.md, \"Packages\"",
 		exception: "a package that only reads text, or a module that only parses, goes into the entry of quietPackages() in internal/rules/imports_test.go, " +
 			"under permitted or modules, with the reason; a package that acts has no exception: move the code that needs it out of the package",
@@ -73,15 +88,17 @@ func quietRule() rule {
 // The check covers this row in part:
 //
 //   - SEC-027, row "Static commands execute nothing (SEC-010)", the
-//     structural check: the code that loads and validates a
-//     configuration, which every static command runs, cannot reach a
-//     package that starts programs or opens connections.
+//     structural check: the code of the static commands, which lies in
+//     internal/cli/static, and the code that loads and validates a
+//     configuration cannot reach a package that starts programs or opens
+//     connections.
 //
 // It follows the imports of the files that are no tests, package by
 // package. It cannot see what a function does with a package that is
-// allowed, such as os, what another module does, or which code of
-// internal/cli a static command reaches: that package holds every
-// command, and the test of the trace covers it.
+// allowed, such as os, what another module does, or what the package of
+// the command line does before it calls a static command: that package
+// holds the commands that contact servers as well, and the test of the
+// trace covers it.
 //
 // Spec: CFG-036, HST-007, SEC-010, SEC-027
 func TestProductCode_QuietPackagesReachNothingThatActs(t *testing.T) {

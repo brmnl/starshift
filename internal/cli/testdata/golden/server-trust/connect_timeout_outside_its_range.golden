@@ -1,0 +1,11 @@
+$ starshift server trust --connect-timeout 0s
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: "0s" is not a value of --connect-timeout (usage.invalid_value)
+  Cause:     the duration is outside the range from 1s to 5m; the option takes <duration>
+  Observed:  the command line was rejected before a configuration was loaded or a server was contacted; nothing was changed
+  Next:      see the help of the command
+               starshift server trust --help
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

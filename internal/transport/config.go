@@ -331,27 +331,17 @@ func (c *Configuration) Write(directory *RuntimeDir) (string, error) {
 	return directory.WriteFile(configurationName, c.content)
 }
 
-// Purpose states what an ssh process is started for.
-type Purpose int
-
-// The purposes. The zero value is no purpose.
-const (
-	// PurposeResolve prints the effective configuration of a server with
-	// "ssh -G" and opens no connection.
-	PurposeResolve Purpose = iota + 1
-	// PurposeConnect opens a connection to a server.
-	PurposeConnect
-)
-
-// Arguments returns the complete argument list of an ssh process for one
-// server of the configuration, without the name of the program. The file
-// is the path that Write returned.
+// ResolveArguments returns the complete argument list of an ssh process
+// that prints the effective configuration of one server of the
+// configuration with "ssh -G" and opens no connection, without the name
+// of the program. The file is the path that Write returned.
 //
-// Every list names the generated file with -F, repeats the marked
-// enforced options with -o, and places "--" before the destination, so
-// that the destination is never read as an option. The remote command of
-// a session, a constant of starshift, follows the destination.
-func (c *Configuration) Arguments(file, server string, purpose Purpose) ([]string, error) {
+// The list names the generated file with -F, repeats the marked enforced
+// options with -o, and places "--" before the destination, so that the
+// destination is never read as an option. The argument lists of the
+// processes that open a connection are built by the Dialer, which adds
+// the trust sources of the invocation to each.
+func (c *Configuration) ResolveArguments(file, server string) ([]string, error) {
 	if !filepath.IsAbs(file) || strings.ContainsRune(file, 0) {
 		return nil, errors.New("transport: the path of the generated configuration file is not absolute")
 	}
@@ -359,15 +349,7 @@ func (c *Configuration) Arguments(file, server string, purpose Purpose) ([]strin
 	if !known {
 		return nil, errors.New("transport: the server has no section in the generated configuration")
 	}
-	var arguments []string
-	switch purpose {
-	case PurposeResolve:
-		arguments = append(arguments, "-G")
-	case PurposeConnect:
-	default:
-		return nil, errors.New("transport: the ssh process has no purpose")
-	}
-	arguments = append(arguments, c.enforced(file)...)
+	arguments := append([]string{"-G"}, c.enforced(file)...)
 	return append(arguments, "--", target.destination()), nil
 }
 

@@ -60,6 +60,8 @@ type ProjectTrust struct {
 	// wait and pause are the times of the lock, which tests shorten.
 	wait  time.Duration
 	pause time.Duration
+	// sleep waits between two attempts to take the lock.
+	sleep func(ctx context.Context, wait time.Duration) error
 }
 
 // NewProjectTrust returns the record of the project whose root is the
@@ -69,7 +71,21 @@ func NewProjectTrust(root string) (*ProjectTrust, error) {
 	if !filepath.IsAbs(root) || !utf8.ValidString(root) || strings.ContainsFunc(root, unicode.IsControl) {
 		return nil, errors.New("transport: the project root is not an absolute path without control characters")
 	}
-	return &ProjectTrust{root: filepath.Clean(root), wait: trustLockWait, pause: trustLockPause}, nil
+	return &ProjectTrust{root: filepath.Clean(root), wait: trustLockWait, pause: trustLockPause, sleep: sleep}, nil
+}
+
+// WithSleep returns the record of the same project with another way to
+// wait between two attempts to take its lock: a function that waits for
+// the duration, or until ctx ends, which is an error. The time that a
+// writer waits for the lock is counted in these waits. A nil function
+// leaves the wait on the clock.
+func (p *ProjectTrust) WithSleep(wait func(ctx context.Context, wait time.Duration) error) *ProjectTrust {
+	if wait == nil {
+		return p
+	}
+	other := *p
+	other.sleep = wait
+	return &other
 }
 
 // File returns the absolute path of the project file. The file need not
@@ -254,9 +270,7 @@ func (p *ProjectTrust) lock(ctx context.Context, root *os.Root) (*os.File, error
 		}
 		return nil, errors.Join(p.failure("the lock file "+name+" cannot be used", err), file.Close())
 	}
-	deadline := time.NewTimer(p.wait)
-	defer deadline.Stop()
-	for {
+	for waited := time.Duration(0); ; waited += p.pause {
 		free, err := lockExclusive(file)
 		if err != nil {
 			return nil, errors.Join(p.failure("the lock file "+name+" cannot be locked", err), file.Close())
@@ -264,13 +278,7 @@ func (p *ProjectTrust) lock(ctx context.Context, root *os.Root) (*os.File, error
 		if free {
 			return file, nil
 		}
-		pause := time.NewTimer(p.pause)
-		select {
-		case <-ctx.Done():
-			pause.Stop()
-			return nil, errors.Join(fmt.Errorf("waiting for the lock of the project file: %w", ctx.Err()), file.Close())
-		case <-deadline.C:
-			pause.Stop()
+		if waited >= p.wait {
 			return nil, errors.Join(&exit.StructuredError{
 				Class:    exit.Refused,
 				Code:     exit.TrustLock,
@@ -279,7 +287,9 @@ func (p *ProjectTrust) lock(ctx context.Context, root *os.Root) (*os.File, error
 				Observed: "nothing was recorded, and the files of the project are unchanged",
 				Next:     []exit.Action{{Action: "run the command again when the other invocation has ended"}},
 			}, file.Close())
-		case <-pause.C:
+		}
+		if err := p.sleep(ctx, p.pause); err != nil {
+			return nil, errors.Join(fmt.Errorf("waiting for the lock of the project file: %w", err), file.Close())
 		}
 	}
 }

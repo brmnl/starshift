@@ -51,7 +51,7 @@ func forwardings(arguments []string) []string {
 	return found
 }
 
-// Spec: HST-011, HST-012, HST-016, HST-017, HST-018, HST-023
+// Spec: HST-011, HST-012, HST-016, HST-017, HST-018, HST-023, SEC-016
 func TestConnect_Arguments(t *testing.T) {
 	servers := []Server{
 		{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: "/home/operator/.ssh/deploy"},
@@ -125,6 +125,16 @@ func TestConnect_Arguments(t *testing.T) {
 			destination := f.dialer.configuration.servers[test.server].Host
 			if n := len(got.Args); got.Args[n-2] != "--" || got.Args[n-1] != destination {
 				t.Errorf("end of the arguments: got %q, want \"--\" and the destination %s", got.Args[n-2:], destination)
+			}
+			// The destination stands after the separator only, where it is
+			// never read as an option.
+			if separator := slices.Index(got.Args, "--"); separator != len(got.Args)-2 {
+				t.Errorf("arguments: got -- at %d of %q, want it once, before the destination", separator, got.Args)
+			}
+			for _, argument := range got.Args[:len(got.Args)-2] {
+				if strings.Contains(argument, destination) {
+					t.Errorf("argument %q before --: want no address of the server", argument)
+				}
 			}
 			if found := forwardings(got.Args); len(found) != 0 {
 				t.Errorf("forwardings: got %q, want none", found)

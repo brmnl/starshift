@@ -1,0 +1,10 @@
+$ starshift server trust --accept-new
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: the environment variable STARSHIFT_KNOWN_HOSTS has an invalid value: line 2 is no line of a known hosts file (usage.invalid_environment_variable)
+  Cause:     line 2: the key is not base64 with its padding
+  Observed:  no connection was opened and no server was changed
+  Next:      set STARSHIFT_KNOWN_HOSTS to the content of a known hosts file in the format of OpenSSH, with keys that were compared with fingerprints obtained through a trusted channel, or unset it
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

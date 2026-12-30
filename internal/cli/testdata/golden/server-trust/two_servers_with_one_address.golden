@@ -1,0 +1,10 @@
+$ starshift server trust --accept-new
+exit class: 4
+--- standard output ---
+--- standard error ---
+Error: the servers web1 and web2 have the same address and cannot be contacted by one invocation (ssh.shared_address)
+  Scope:     server web2
+  Cause:     the connection settings of a server apply to its address, so two servers with one address would each receive the settings of both
+  Observed:  no connection was opened and no server was changed
+  Next:      select one of the two servers with --servers, for example --servers all,-web2
+--- no .starshift/known_hosts ---

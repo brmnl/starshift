@@ -1,0 +1,16 @@
+$ starshift server trust --servers web1 --accept-new
+exit class: 4
+--- standard output ---
+web1: not trusted (ssh.host_key_changed)
+  offered   ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Error: the host key of the server web1 has changed (ssh.host_key_changed)
+  Scope:     server web1
+  Cause:     the server web1 at 192.0.2.11 port 22 offers ssh-ed25519 SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA, which differs from every key recorded for it: the ssh-ed25519 key with the fingerprint SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA in the variable STARSHIFT_KNOWN_HOSTS, line 1; either the server was replaced or reinstalled, or the connection is intercepted
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      obtain the fingerprint of the new key through a trusted channel and compare it with the offered one, which is only what the network presented; then record the key in place of the recorded ones with --replace
+               starshift server trust --servers web1 --replace
+             remove the stale key from every other trust source by hand: starshift changes the project file only
+--- no .starshift/known_hosts ---

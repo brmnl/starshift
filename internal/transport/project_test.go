@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -378,6 +379,31 @@ func TestProjectTrust_Lock(t *testing.T) {
 		}
 		if got := strings.Join(entries(t, root), " "); got != "trust.lock" {
 			t.Errorf("folder of the project: got %q, want the lock file only", got)
+		}
+	})
+
+	t.Run("wait_counted_in_the_waits_that_are_given", func(t *testing.T) {
+		project, root := newProject(t)
+		var waits []time.Duration
+		other := project.WithSleep(func(_ context.Context, wait time.Duration) error {
+			waits = append(waits, wait)
+			return nil
+		})
+		if project.WithSleep(nil) != project || other == project || other.File() != project.File() {
+			t.Fatalf("WithSleep: want the same record without a function, and another record of the same project with one")
+		}
+		defer hold(t, root)()
+		started := time.Now()
+		_, err := other.Add(context.Background(), "web1.example.com", []HostKey{key}, "web1")
+		if e := structured(t, err); e.Code != exit.TrustLock || !strings.Contains(e.Message, "30s") {
+			t.Errorf("error: got %+v, want the code %s and the wait of 30s in the message", e, exit.TrustLock)
+		}
+		// The wait of 30s is made of 300 waits of 100ms, none on the clock.
+		if len(waits) != 300 || slices.ContainsFunc(waits, func(wait time.Duration) bool { return wait != 100*time.Millisecond }) {
+			t.Errorf("waits: got %d, want 300 of 100ms each", len(waits))
+		}
+		if elapsed := time.Since(started); elapsed > 10*time.Second {
+			t.Errorf("Add: got the refusal after %s, want it without a wait on the clock", elapsed.Round(time.Millisecond))
 		}
 	})
 

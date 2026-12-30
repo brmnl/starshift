@@ -356,7 +356,7 @@ func commandLines() [][]string {
 		{"config", "show", "--config", "broken.yaml", "--output", "json"},
 	}
 	for _, f := range failures() {
-		if f.env == nil && f.files == nil && !f.stdoutFailsOnce {
+		if f.env == nil && f.files == nil && f.remote == nil && !f.stdoutFailsOnce {
 			lines = append(lines, f.args)
 		}
 	}
@@ -389,7 +389,7 @@ func TestEnvironment_NoVariableStandsForAnOption(t *testing.T) {
 	// Options of the specification that confirm, grant trust, state an
 	// outcome, skip a check or select what a command acts on, and that no
 	// command of this version has.
-	for _, name := range []string{"fingerprint", "accept-new", "hooks", "skip-hook", "update-stateful", "allow-dirty", "skip-capacity-check", "apply", "release"} {
+	for _, name := range []string{"hooks", "skip-hook", "update-stateful", "allow-dirty", "skip-capacity-check", "apply", "release"} {
 		options = append(options, option{name: name})
 	}
 	for _, opt := range options {

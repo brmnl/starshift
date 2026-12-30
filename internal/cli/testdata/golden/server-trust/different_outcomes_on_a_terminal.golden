@@ -1,0 +1,36 @@
+$ starshift server trust
+exit class: 4
+--- standard output ---
+web1: recorded, confirmed by the typed answer
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  engine identity: not recorded; the first command that reaches the engine records it
+web2: not trusted (confirmation.declined)
+  offered   ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+db1: not trusted (ssh.name_unresolved)
+tools: trusted
+  trusted   ssh-ed25519  SHA256:v56LLWsNzmslc8ACmJ+JqO4DU592MxGavqfSqKZS8jI  the project file .starshift/known_hosts, line 1
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 2 of 4 selected servers.
+--- standard error ---
+Reading the host keys of 4 servers of the environment default: web1, web2, db1, tools.
+Server web1 at 192.0.2.11 port 22 offers these host keys:
+  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for web1 in .starshift/known_hosts? Type "yes" to confirm: Server web2 at 192.0.2.12 port 2222 offers these host keys:
+  ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for web2 in .starshift/known_hosts? Type "yes" to confirm: [31mError[0m: the host keys of the server web2 were not confirmed (confirmation.declined)
+  Scope:     server web2
+  Cause:     the answer to the question was not yes; an empty answer and the end of input decline as well
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      compare the fingerprints with values obtained through a trusted channel, then run the command again and type yes
+               starshift server trust --servers web2
+[31mError[0m: the name of the server db1 does not exist (ssh.name_unresolved)
+  Scope:     server db1
+  Cause:     the name of the server does not exist
+  Observed:  no connection was opened and no server was changed
+  Next:      correct servers.db1.host in the configuration
+               starshift config validate
+--- .starshift/known_hosts ---
+192.0.2.14 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE tools
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

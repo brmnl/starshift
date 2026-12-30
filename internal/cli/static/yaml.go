@@ -1,4 +1,4 @@
-package cli
+package static
 
 import (
 	"bytes"
@@ -179,15 +179,15 @@ func looksLikeNumber(text string) bool {
 	return true
 }
 
-// shownJSON is a value of an effective configuration as a JSON document
+// ShownJSON is a value of an effective configuration as a JSON document
 // writes it: a map as an object with its members in the order of the
 // configuration, a list as a list, and a scalar with the type of its key.
-type shownJSON struct {
+type ShownJSON struct {
 	value config.Shown
 }
 
 // MarshalJSON writes the value.
-func (s shownJSON) MarshalJSON() ([]byte, error) {
+func (s ShownJSON) MarshalJSON() ([]byte, error) {
 	var b bytes.Buffer
 	if err := encodeShown(&b, s.value); err != nil {
 		return nil, err

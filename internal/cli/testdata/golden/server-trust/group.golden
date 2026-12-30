@@ -1,0 +1,16 @@
+$ starshift server trust --servers web --accept-new --quiet
+exit class: 0
+--- standard output ---
+web1: recorded, not verified
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  engine identity: not recorded; the first command that reaches the engine records it
+web2: recorded, not verified
+  recorded  ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 2 of 2 selected servers.
+--- standard error ---
+Warning: the host keys of the server web1 were recorded without verification: ssh-ed25519 SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA; compare these fingerprints with values obtained through a trusted channel
+Warning: the host keys of the server web2 were recorded without verification: ssh-ed25519 SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA; compare these fingerprints with values obtained through a trusted channel
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1
+[192.0.2.12]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC web2

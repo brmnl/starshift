@@ -1,0 +1,10 @@
+$ starshift server trust --servers=-db1 --accept-new
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: the selection of --servers holds only exclusions: one term must select servers; write all,-db1 for every server without the excluded ones (usage.empty_selection)
+  Cause:     an exclusion removes from what the other terms select and selects nothing itself
+  Observed:  no server was contacted and nothing was changed
+  Next:      give --servers the value all,-db1
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

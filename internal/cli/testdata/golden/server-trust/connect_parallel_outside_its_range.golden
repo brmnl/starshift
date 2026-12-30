@@ -1,0 +1,11 @@
+$ starshift server trust --connect-parallel 65
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: "65" is not a value of --connect-parallel (usage.invalid_value)
+  Cause:     the value is not a whole number from 1 to 64; the option takes <number>
+  Observed:  the command line was rejected before a configuration was loaded or a server was contacted; nothing was changed
+  Next:      see the help of the command
+               starshift server trust --help
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

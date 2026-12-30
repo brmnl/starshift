@@ -1,0 +1,13 @@
+$ starshift server trust --accept-new --quiet
+exit class: 4
+--- standard output ---
+web1: not trusted (trust.lock)
+  offered   ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Error: the lock of the file .starshift/known_hosts was not obtained within 30s (trust.lock)
+  Scope:     server web1
+  Cause:     another invocation holds the lock on .starshift/trust.lock while it records trust in this project
+  Observed:  nothing was recorded, and the files of the project are unchanged
+  Next:      run the command again when the other invocation has ended
+--- no .starshift/known_hosts ---

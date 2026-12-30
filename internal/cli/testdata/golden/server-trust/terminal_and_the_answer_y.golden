@@ -1,0 +1,20 @@
+$ starshift server trust --servers web1
+exit class: 4
+--- standard output ---
+web1: not trusted (confirmation.declined)
+  offered   ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  offered   ssh-rsa  SHA256:9Ia99mMGOur4x9HI4uAadC757aHtDK01+SZXQlatqjk
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Server web1 at 192.0.2.11 port 22 offers these host keys:
+  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  ssh-rsa  SHA256:9Ia99mMGOur4x9HI4uAadC757aHtDK01+SZXQlatqjk
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for web1 in .starshift/known_hosts? Type "yes" to confirm: [31mError[0m: the host keys of the server web1 were not confirmed (confirmation.declined)
+  Scope:     server web1
+  Cause:     the answer to the question was not yes; an empty answer and the end of input decline as well
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      compare the fingerprints with values obtained through a trusted channel, then run the command again and type yes
+               starshift server trust --servers web1
+--- no .starshift/known_hosts ---

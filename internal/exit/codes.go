@@ -39,6 +39,7 @@ const (
 	SSHHostKeyChanged               Code = "ssh.host_key_changed"
 	SSHHostKeyRevoked               Code = "ssh.host_key_revoked"
 	SSHHostKeyUnknown               Code = "ssh.host_key_unknown"
+	SSHJumpUnsupported              Code = "ssh.jump_unsupported"
 	SSHNameTemporary                Code = "ssh.name_temporary"
 	SSHNameUnresolved               Code = "ssh.name_unresolved"
 	SSHRefused                      Code = "ssh.refused"
@@ -50,6 +51,7 @@ const (
 	StateUnsupportedFormat          Code = "state.unsupported_format"
 	TimeoutInvocation               Code = "timeout.invocation"
 	TrustFile                       Code = "trust.file"
+	TrustFingerprintMismatch        Code = "trust.fingerprint_mismatch"
 	TrustLock                       Code = "trust.lock"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
 	UsageEmptySelection             Code = "usage.empty_selection"
@@ -96,14 +98,14 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    ConfirmationDeclined,
 			Classes: []Class{Refused},
-			Meaning: "A confirmation was declined: by an answer other than the confirming one, by an empty answer or by the end of the input. Nothing was changed",
-			Next:    "Run the command again and confirm, or give `--yes` after reading the impact",
+			Meaning: "A confirmation was declined: by an answer other than the confirming one, by an empty answer or by the end of the input. Nothing was changed for what the question named",
+			Next:    "Run the command again and confirm, or give the option that answers the question in advance, such as `--yes`, after reading what the command printed",
 		},
 		{
 			Code:    ConfirmationRequired,
 			Classes: []Class{Refused},
-			Meaning: "A confirmation was needed and could not be asked for, because standard input and standard error are not both terminals. Nothing was changed",
-			Next:    "Read the impact that the command printed, then run it again with `--yes`",
+			Meaning: "A confirmation was needed and could not be asked for, because standard input and standard error are not both terminals. Nothing was changed for what needed it",
+			Next:    "Read what the command printed, then run it again with the option that the message names, such as `--yes`",
 		},
 		{
 			Code:    ContainerNotRemoved,
@@ -256,6 +258,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Compare the fingerprint with a value obtained through a trusted channel, then record the key with `starshift server trust`",
 		},
 		{
+			Code:    SSHJumpUnsupported,
+			Classes: []Class{Refused},
+			Meaning: "A server is reached through jump servers, which this version of `starshift` does not support. No connection to the server was attempted",
+			Next:    "Leave the server out with `--servers`, or reach it directly",
+		},
+		{
 			Code:    SSHNameTemporary,
 			Classes: []Class{Refused},
 			Meaning: "The resolution of the name of a server failed temporarily on every attempt",
@@ -320,6 +328,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The file `.starshift/known_hosts` of the project, its folder or its lock file cannot be read or written, or is not a regular file below the project root",
 			Next:    "Make sure that the folder `.starshift` of the project can be written to and that `known_hosts` and `trust.lock` in it are regular files",
+		},
+		{
+			Code:    TrustFingerprintMismatch,
+			Classes: []Class{Refused},
+			Meaning: "None of the fingerprints given with `--fingerprint` is the fingerprint of a host key that the server offers. Nothing was recorded for the server",
+			Next:    "Obtain the fingerprint of a host key of the server through a trusted channel and compare it with the offered ones, which the message lists",
 		},
 		{
 			Code:    TrustLock,

@@ -1,0 +1,11 @@
+$ starshift server trust --ssh-profile private
+exit class: 2
+--- standard output ---
+--- standard error ---
+Error: "private" is not a value of --ssh-profile (usage.invalid_value)
+  Cause:     the value is neither operator nor isolated; the option takes <operator|isolated>
+  Observed:  the command line was rejected before a configuration was loaded or a server was contacted; nothing was changed
+  Next:      see the help of the command
+               starshift server trust --help
+Usage: starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+--- no .starshift/known_hosts ---

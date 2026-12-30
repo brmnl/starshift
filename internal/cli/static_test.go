@@ -117,6 +117,10 @@ func staticCommandLines() [][]string {
 		{"config", "show", "--environment", "production", "--output", "json"},
 		{"config", "show", "secrets", "--environment", "staging", "-vv"},
 		{"config", "show", "--help"},
+		// The help of a command that contacts servers is static as well.
+		{"server", "--help"},
+		{"server", "trust", "--help"},
+		{"server", "trust", "--servers", "web-1", "--accept-new", "-h"},
 	}
 }
 
@@ -324,13 +328,17 @@ func TestStaticCommands_DoNotOpenTheFileOfASecret(t *testing.T) {
 }
 
 // importsOf returns the import paths of the product files of a package of
-// the module, given by its directory below the root of the module.
-func importsOf(t *testing.T, directory string) []string {
+// the module, given by its directory below the root of the module. With
+// names it reads those files of the package only.
+func importsOf(t *testing.T, directory string, names ...string) []string {
 	t.Helper()
 	folder := os.DirFS(filepath.Join(moduleRoot, filepath.FromSlash(directory)))
-	names, err := fs.Glob(folder, "*.go")
-	if err != nil || len(names) == 0 {
-		t.Fatalf("list the files of %s: got %d files and error %v, want the files", directory, len(names), err)
+	if len(names) == 0 {
+		var err error
+		names, err = fs.Glob(folder, "*.go")
+		if err != nil || len(names) == 0 {
+			t.Fatalf("list the files of %s: got %d files and error %v, want the files", directory, len(names), err)
+		}
 	}
 	var imports []string
 	for _, name := range names {
@@ -358,15 +366,31 @@ func importsOf(t *testing.T, directory string) []string {
 	return imports
 }
 
-// Every command of this version is a static command, so the whole package
-// and every package of the module that it reaches is checked. When a
-// command that contacts servers is added, the check follows the code of
-// the static commands only.
+// acts reports whether a package of the standard library starts a
+// program, handles signals, loads code or opens a connection. The package
+// net/netip only reads the text of an address.
+func acts(path string) bool {
+	if path == "net/netip" {
+		return false
+	}
+	return path == "os/exec" || path == "os/signal" || path == "plugin" || path == "net" || strings.HasPrefix(path, "net/")
+}
+
+// staticPackage is the package that holds the code of the static
+// commands, as a directory below the root of the module.
+const staticPackage = "internal/cli/static"
+
+// The package of the command line holds every command, also the commands
+// that contact servers. The code of the static commands therefore lies in
+// a package of its own, and the check follows that code only: the package
+// and every package of the module that it reaches. That package cannot
+// reach the package of the command line, so no static command can call
+// the code of a command that contacts servers.
 //
 // Spec: SEC-010
 func TestStaticCommands_ReachNoCodeThatStartsProgramsOrOpensConnections(t *testing.T) {
 	checked := map[string]bool{}
-	pending := []string{"internal/cli"}
+	pending := []string{staticPackage}
 	for len(pending) > 0 {
 		directory := pending[0]
 		pending = pending[1:]
@@ -380,23 +404,65 @@ func TestStaticCommands_ReachNoCodeThatStartsProgramsOrOpensConnections(t *testi
 					pending = append(pending, inModule)
 					continue
 				}
-				// The package net/netip only reads the text of an address.
-				switch {
-				case path == "net/netip":
-				case path == "os/exec", path == "os/signal", path == "plugin", path == "net", strings.HasPrefix(path, "net/"):
+				if acts(path) {
 					t.Errorf("import of %s: got %q, want no package that starts a program or opens a connection", directory, path)
 				}
 			}
 		})
 	}
-	for _, directory := range []string{"internal/cli", "internal/config", "internal/output", "internal/exit"} {
+	for _, directory := range []string{staticPackage, "internal/config", "internal/output", "internal/exit"} {
 		if !checked[directory] {
 			t.Errorf("packages checked: got %v, want %s among them", checked, directory)
 		}
 	}
-	for _, directory := range []string{"internal/transport", "internal/script", "internal/lock"} {
+	for _, directory := range []string{"internal/cli", "internal/transport", "internal/script", "internal/lock"} {
 		if checked[directory] {
-			t.Errorf("packages that the static commands reach: got %s among them, want no package that contacts a server", directory)
+			t.Errorf("packages that the static commands reach: got %s among them, want neither the package of the command line nor a package that contacts a server", directory)
 		}
+	}
+}
+
+// staticCommandFiles returns the files of this package that define the
+// static commands: each holds the definition of its command and the
+// function that reads the options and calls the package of the static
+// commands.
+func staticCommandFiles() map[string]string {
+	return map[string]string{
+		commandVersion:        "version.go",
+		commandConfigValidate: "config_validate.go",
+		commandConfigShow:     "config_show.go",
+	}
+}
+
+// The file of a static command in this package holds no work of its own:
+// it imports the package of the static commands and, of the module,
+// nothing but the packages of the exit classes and of the output.
+//
+// Spec: SEC-010
+func TestStaticCommands_AreRunByThePackageOfTheStaticCommands(t *testing.T) {
+	allowed := []string{modulePath + "/" + staticPackage, modulePath + "/internal/exit", modulePath + "/internal/output"}
+	// Every command is a static command of the table or a command that
+	// contacts servers, which accepts the options of the connections.
+	for _, cmd := range commands() {
+		if _, static := staticCommandFiles()[cmd.name]; static == contactsServers(cmd) {
+			t.Errorf("command %s: got it in the table of the static commands: %t, and as a command that contacts servers: %t, want exactly one of the two", cmd.name, static, contactsServers(cmd))
+		}
+	}
+	for name, file := range staticCommandFiles() {
+		t.Run(label(name), func(t *testing.T) {
+			if _, found := commandNamed(commands(), name); !found {
+				t.Fatalf("command %s: got none of that name, want the table of the static commands to name commands", name)
+			}
+			imports := importsOf(t, "internal/cli", file)
+			if !slices.Contains(imports, allowed[0]) {
+				t.Errorf("imports of %s: got %q, want the package of the static commands among them", file, imports)
+			}
+			for _, path := range imports {
+				inModule := strings.HasPrefix(path, modulePath+"/")
+				if acts(path) || (inModule && !slices.Contains(allowed, path)) {
+					t.Errorf("import of %s: got %q, want of the module only %q, and no package that starts a program or opens a connection", file, path, allowed)
+				}
+			}
+		})
 	}
 }
