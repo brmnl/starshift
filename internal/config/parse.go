@@ -70,8 +70,7 @@ type segment struct {
 // document checks the text and builds the top-level map.
 func (b *builder) document(data []byte) *Node {
 	if len(data) > maxSize {
-		b.fail(b.diagnostic(codeLimitSize, Position{},
-			fmt.Sprintf("the file has %d bytes; the limit on the size of a configuration file is 1 MiB", len(data))))
+		b.fail(sizeExceeded(b.file, int64(len(data))))
 		return nil
 	}
 	if at, found := invalidUTF8(data); found {
@@ -515,6 +514,17 @@ func (b *builder) count(n int, at Position) bool {
 		return false
 	}
 	return true
+}
+
+// sizeExceeded returns the diagnostic for a file of the given size in
+// bytes, which is larger than the limit.
+func sizeExceeded(file string, size int64) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		Code:     codeLimitSize,
+		File:     file,
+		Message:  fmt.Sprintf("the file has %d bytes; the limit on the size of a configuration file is 1 MiB", size),
+	}
 }
 
 func (b *builder) depthExceeded(at Position) Diagnostic {

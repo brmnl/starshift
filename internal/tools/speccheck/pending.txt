@@ -5,20 +5,20 @@
 # in docs/cases are covered. An entry is removed when all cases of its
 # requirement are covered. The list only shrinks: speccheck fails when an
 # entry is added for an existing requirement or loses its mark "partial".
-CFG-001
-CFG-002
-CFG-003
-CFG-004
+CFG-001 partial
+CFG-002 partial
+CFG-003 partial
+CFG-004 partial
 CFG-005 partial
 CFG-006 partial
 CFG-007
 CFG-008 partial
 CFG-009 partial
 CFG-010
-CFG-011
-CFG-012
-CFG-014
-CFG-015
+CFG-011 partial
+CFG-012 partial
+CFG-014 partial
+CFG-015 partial
 CFG-016
 CFG-017
 CFG-018
@@ -33,7 +33,7 @@ CFG-032
 CFG-033 partial
 CFG-034 partial
 CFG-035
-CFG-036
+CFG-036 partial
 CFG-037
 CFG-038
 CFG-039
