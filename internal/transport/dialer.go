@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/stop"
 )
 
 const (
@@ -212,6 +213,12 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	}, nil
 }
 
+// Parallel returns the number of connections that the dialer establishes
+// at the same time, over all servers.
+func (d *Dialer) Parallel() int {
+	return cap(d.establishing)
+}
+
 // ConnectResult is the result of ConnectAll for one server.
 type ConnectResult struct {
 	// Server is the name of the server.
@@ -265,7 +272,8 @@ func (d *Dialer) ConnectAll(ctx context.Context, targets []Target) []ConnectResu
 // An error is a structured error with the diagnostic of the last attempt,
 // or an error that wraps the error of ctx when the caller ended the call.
 // When ctx ends at the limit of the option --timeout, the error has the
-// code timeout.invocation.
+// code timeout.invocation. When a signal ends ctx, the error wraps the
+// reason of ctx, a *stop.EndError.
 func (d *Dialer) Connect(ctx context.Context, target Target) (*Connection, error) {
 	connection, _, err := d.connect(ctx, target)
 	return connection, err
@@ -425,15 +433,24 @@ func (d *Dialer) next() string {
 }
 
 // ended returns the error for work that the context of the caller or the
-// closing of the dialer ended. At the limit of the option --timeout it is
-// the error timeout.invocation; otherwise it wraps ErrDialerClosed or the
+// closing of the dialer ended. The reason of the context tells a signal
+// and the limit of the option --timeout apart: after a signal the error
+// wraps the reason, a *stop.EndError, and at the limit of --timeout it is
+// the error timeout.invocation. Otherwise it wraps ErrDialerClosed or the
 // error of the context.
 func (d *Dialer) ended(ctx context.Context, server string) error {
 	if errors.Is(context.Cause(ctx), ErrDialerClosed) {
 		return fmt.Errorf("connecting to the server %s: %w", server, ErrDialerClosed)
 	}
+	reason, stopped := stop.Reason(ctx)
+	if stopped && reason.Signal != 0 {
+		return fmt.Errorf("connecting to the server %s: %w", server, reason)
+	}
 	limit := d.configuration.settings.Timeout
-	if limit > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if stopped {
+		limit = reason.Limit
+	}
+	if limit > 0 && (stopped || errors.Is(ctx.Err(), context.DeadlineExceeded)) {
 		return &exit.StructuredError{
 			Class:    exit.Failed,
 			Code:     exit.TimeoutInvocation,

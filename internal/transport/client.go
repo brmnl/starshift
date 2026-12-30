@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/stop"
 )
 
 const (
@@ -199,7 +200,7 @@ func readVersion(ctx context.Context, path string, env Environment, timeout time
 	cmd := command(ctx, path, []string{"-V"}, env.Client(false, false))
 	cmd.Stdout = output
 	cmd.Stderr = output
-	if err := cmd.Run(); err != nil {
+	if err := run(ctx, cmd); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", fmt.Errorf("no answer within %s", timeout)
 		}
@@ -220,6 +221,30 @@ func command(ctx context.Context, path string, arguments, environment []string) 
 	cmd.Env = environment
 	cmd.WaitDelay = waitDelay
 	return cmd
+}
+
+// start starts the client process that cmd describes as a child process
+// of the invocation, so that it is ended when the invocation ends at
+// once. The caller calls the returned function when it has waited for the
+// process. After the invocation has ended at once, nothing is started.
+func start(ctx context.Context, cmd *exec.Cmd) (forget func(), err error) {
+	return stop.Start(ctx, func() (*os.Process, error) {
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		return cmd.Process, nil
+	})
+}
+
+// run starts the client process that cmd describes, as start does, and
+// waits for it.
+func run(ctx context.Context, cmd *exec.Cmd) error {
+	forget, err := start(ctx, cmd)
+	if err != nil {
+		return err
+	}
+	defer forget()
+	return cmd.Wait()
 }
 
 // limitedBuffer keeps the first bytes written to it, up to its limit, and
