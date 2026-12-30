@@ -77,7 +77,7 @@ Set on 30 December 2026:
 - [x] Wikis, Projects and Discussions are off. Issues are on. A question is asked through an issue form.
 - [x] Only squash merging is allowed, with the title and the description of the pull request as the message.
 - [x] Head branches are deleted automatically. Auto-merge is allowed.
-- [x] Sign-off is required on web-based commits. A squash merge in the web interface then carries the `Signed-off-by` line of the person who merges; the first merge showed it.
+- [x] Sign-off is required on web-based commits. The commit of the first squash merge carries the `Signed-off-by` line of the person who merged, which GitHub added.
 - [x] Releases are immutable.
 - [x] Ruleset `main`: deletion and force pushes are blocked; a linear history is required; a pull request is required, with no required approval while there is one maintainer and with resolved conversations; the status checks `required` (workflow `ci.yml`) and `policy` (workflow `pr-policy.yml`) are required; code scanning results of CodeQL are required; administrators may bypass, for pull requests only.
 - [x] Ruleset `tags v*: creation`: only administrators create a tag `v*`.
