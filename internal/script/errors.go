@@ -30,10 +30,13 @@ func (e *LockLostError) Error() string {
 	return fmt.Sprintf("the lock %q is lost (%s); nothing was changed", e.Lock.File, e.Reason)
 }
 
-// StepLockBusyError reports that a script did not obtain the shared step
-// lock within 5 seconds: an acquisition or the end of a lock session holds
-// it. The script changed nothing, and whether the lock is still held is
-// not known.
+// StepLockBusyError reports that a script did not obtain the step lock.
+// For a fixed script that changes a file, the shared step lock was not
+// obtained within 5 seconds: an acquisition or the end of a lock session
+// holds it, and whether the lock is still held is not known. For a lock
+// session, the exclusive step lock was not obtained within 60 seconds: a
+// file change of an earlier operation is still in progress. In both cases
+// nothing was changed.
 type StepLockBusyError struct {
 	// Lock is the lock whose step lock was not obtained.
 	Lock Lock
@@ -61,6 +64,9 @@ const (
 	RefusedDirectory = "directory"
 	// RefusedFile means that the target exists and is no regular file.
 	RefusedFile = "file"
+	// RefusedSetup means that the directory of the lock files is missing:
+	// the state directory was not set up.
+	RefusedSetup = "setup"
 )
 
 // RefusedError reports a path that a script refused. The script changed
@@ -76,6 +82,75 @@ type RefusedError struct {
 // Error names the path in quoted form and the reason.
 func (e *RefusedError) Error() string {
 	return fmt.Sprintf("the path %q was refused (%s); nothing was changed", e.Path, e.Reason)
+}
+
+// HeldError reports that a lock session did not take its lock, because
+// another session holds it. Nothing was changed.
+type HeldError struct {
+	// Lock is the lock that is held.
+	Lock Lock
+	// Holder is the content of the holder file, cut after 65536 bytes or
+	// at its first NUL byte. It comes from a server and is data.
+	Holder []byte
+}
+
+// Error names the lock file.
+func (e *HeldError) Error() string {
+	return fmt.Sprintf("the lock %q is held by another operation", e.Lock.File)
+}
+
+// FrozenError reports that a lock session did not take its lock, because
+// a freeze applies. Nothing was changed.
+type FrozenError struct {
+	// File is the freeze file that applies.
+	File string
+	// ServerWide is true for the freeze of the whole server.
+	ServerWide bool
+	// Content is the content of the freeze file, cut as the holder file
+	// of a HeldError. It comes from a server and is data, and it is empty
+	// for a file that cannot be read.
+	Content []byte
+}
+
+// Error names the freeze file.
+func (e *FrozenError) Error() string {
+	return fmt.Sprintf("the freeze %q applies", e.File)
+}
+
+// The reasons for which a lock session ends.
+const (
+	// EndReleased means that the session was told to release the lock.
+	EndReleased = "released"
+	// EndInput means that the input of the session ended, or that it could
+	// not write a line.
+	EndInput = "input"
+	// EndExpired means that no heartbeat arrived for the lifetime.
+	EndExpired = "expired"
+	// EndEvicted means that the eviction file named the operation.
+	EndEvicted = "evicted"
+	// EndProtocol means that the session read a line that it does not
+	// know.
+	EndProtocol = "protocol"
+)
+
+// SessionEndedError reports that a lock session has ended in an orderly
+// way. The lock is free.
+type SessionEndedError struct {
+	// Lock is the lock of the session.
+	Lock Lock
+	// Reason is one of the reasons EndReleased to EndProtocol.
+	Reason string
+	// Stale is true when the session did not obtain the step lock at its
+	// end: the holder file still names the operation.
+	Stale bool
+}
+
+// Error names the lock file and the reason.
+func (e *SessionEndedError) Error() string {
+	if e.Stale {
+		return fmt.Sprintf("the session of the lock %q has ended (%s) and left a stale holder file", e.Lock.File, e.Reason)
+	}
+	return fmt.Sprintf("the session of the lock %q has ended (%s)", e.Lock.File, e.Reason)
 }
 
 // The stages at which a script can fail.
@@ -130,8 +205,11 @@ func (e *FailedError) Error() string {
 // was started.
 type ValueError struct {
 	// Name is "operation" for an operation identifier that has not its
-	// form, "locks" for a number of locks other than one or two, and
-	// "value" for a value that holds a NUL byte.
+	// form, "locks" for a number of locks other than one or two, "info"
+	// for lines of a holder file that hold a line feed or are too long,
+	// "seconds" for a time of a lock session that is no number of whole
+	// seconds in its range, "directories" for too many directories to
+	// flush, and "value" for a value that holds a NUL byte.
 	Name string
 }
 
@@ -142,6 +220,12 @@ func (e *ValueError) Error() string {
 		return "the operation identifier does not have 32 lower-case hexadecimal characters"
 	case "locks":
 		return "a change needs one lock or two"
+	case "info":
+		return "the lines of the holder file hold a line feed or more than 4096 bytes"
+	case "seconds":
+		return "a time of the lock session is no number of whole seconds in its range"
+	case "directories":
+		return "a lock session flushes at most 16 directories"
 	default:
 		return "a value holds a NUL byte, which the framing cannot carry"
 	}

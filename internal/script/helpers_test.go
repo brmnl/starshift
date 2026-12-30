@@ -5,8 +5,10 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/brmnl/starshift/internal/state"
 )
@@ -45,6 +47,18 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	f := bareFixture(t)
+	f.mkdir(f.namespace.LockDir())
+	f.mkdir(f.namespace.Dir())
+	f.release = f.prepareLock(f.lock, operation)
+	return f
+}
+
+// bareFixture returns a fixture as "server setup" leaves a state
+// directory: with the directory of the lock files and nothing else. Nobody
+// holds a lock.
+func bareFixture(t *testing.T) *fixture {
+	t.Helper()
 	requireTools(t)
 	namespace, err := state.NewNamespace("shop", "production")
 	if err != nil {
@@ -55,15 +69,17 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatalf("open the fixture: got %v, want no error", err)
 	}
+	// This function is registered first and so runs last, after the test
+	// has ended what it started.
 	t.Cleanup(func() {
+		noProcessIn(t, root)
 		if err := files.Close(); err != nil {
 			t.Errorf("close the fixture: got %v, want no error", err)
 		}
 	})
 	f := &fixture{t: t, root: root, files: files, namespace: namespace, lock: lockOf(namespace.Lock())}
-	f.mkdir(namespace.LockDir())
-	f.mkdir(namespace.Dir())
-	f.release = f.prepareLock(f.lock, operation)
+	f.mkdir(state.LocksDir)
+	f.release = func() {}
 	f.dir = Directory{
 		Runner:    LocalRunner{Path: os.Getenv("PATH")},
 		Root:      f.root,
@@ -231,4 +247,52 @@ func (f *fixture) unchanged(before map[string]string) {
 			f.t.Errorf("%q: got no such file, want it as before", path)
 		}
 	}
+}
+
+// noProcessIn fails the test unless every process whose working directory
+// is the given directory, or lies below it, has ended. Every script makes
+// the state directory its working directory, and the utilities that it
+// starts inherit it, so a process that survives a script is found here.
+// On a system without /proc nothing is checked.
+func noProcessIn(t *testing.T, directory string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		found := processesIn(directory)
+		if len(found) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("got the processes %v with a working directory in %s after 10 seconds, want none left", found, directory)
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// processesIn returns the identifiers of the processes whose working
+// directory is the given directory or lies below it.
+func processesIn(directory string) []string {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	var found []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if name[0] < '0' || name[0] > '9' {
+			continue
+		}
+		// A process of another account, and one that has just ended, cannot
+		// be read; neither is a process of this test.
+		cwd, err := os.Readlink("/proc/" + name + "/cwd")
+		if err != nil {
+			continue
+		}
+		cwd = strings.TrimSuffix(cwd, " (deleted)")
+		if cwd == directory || strings.HasPrefix(cwd, directory+"/") {
+			found = append(found, name)
+		}
+	}
+	return found
 }

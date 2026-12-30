@@ -12,6 +12,10 @@ type Code string
 const (
 	ConfigInvalid                   Code = "config.invalid"
 	InternalUnexpected              Code = "internal.unexpected"
+	LockChangeInProgress            Code = "lock.change_in_progress"
+	LockFrozen                      Code = "lock.frozen"
+	LockHeld                        Code = "lock.held"
+	LockSessionFailed               Code = "lock.session_failed"
 	RuntimeDirectory                Code = "runtime.directory"
 	SSHAuthentication               Code = "ssh.authentication"
 	SSHClientMissing                Code = "ssh.client_missing"
@@ -69,6 +73,30 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial},
 			Meaning: "An internal error occurred. The class is 1 when no server was changed before it",
 			Next:    "Run the command again. If the error persists, report it with the output of `starshift version`",
+		},
+		{
+			Code:    LockChangeInProgress,
+			Classes: []Class{Refused},
+			Meaning: "A lock could not be taken, because a file change of an earlier operation was still in progress on a server after `60s`",
+			Next:    "Run the command again. If it is refused again, look on the server for the process that holds the step lock",
+		},
+		{
+			Code:    LockFrozen,
+			Classes: []Class{Refused},
+			Meaning: "A freeze of the project and environment, or of the whole server, refuses every command that takes a lock",
+			Next:    "Remove the freeze with `starshift lock unfreeze` when its reason has ended",
+		},
+		{
+			Code:    LockHeld,
+			Classes: []Class{Refused},
+			Meaning: "Another operation holds the lock of the project and environment, or the server-wide lock, on a server",
+			Next:    "Run the command again when the operation has ended, or let it wait with `--lock-wait`; `starshift lock status` shows the holder",
+		},
+		{
+			Code:    LockSessionFailed,
+			Classes: []Class{Refused},
+			Meaning: "The session that takes a lock on a server could not be started or failed before it held the lock",
+			Next:    "Check the server with `starshift server check`",
 		},
 		{
 			Code:    RuntimeDirectory,

@@ -8,6 +8,10 @@ This list holds every code that this version of `starshift` can report, each wit
 |---|---|---|---|
 | `config.invalid` | 3 | The configuration is not valid | Correct the configuration and check it with `starshift config validate` |
 | `internal.unexpected` | 1 or 5 | An internal error occurred. The class is 1 when no server was changed before it | Run the command again. If the error persists, report it with the output of `starshift version` |
+| `lock.change_in_progress` | 4 | A lock could not be taken, because a file change of an earlier operation was still in progress on a server after `60s` | Run the command again. If it is refused again, look on the server for the process that holds the step lock |
+| `lock.frozen` | 4 | A freeze of the project and environment, or of the whole server, refuses every command that takes a lock | Remove the freeze with `starshift lock unfreeze` when its reason has ended |
+| `lock.held` | 4 | Another operation holds the lock of the project and environment, or the server-wide lock, on a server | Run the command again when the operation has ended, or let it wait with `--lock-wait`; `starshift lock status` shows the holder |
+| `lock.session_failed` | 4 | The session that takes a lock on a server could not be started or failed before it held the lock | Check the server with `starshift server check` |
 | `runtime.directory` | 4 | The private directory of the invocation on the operator machine could not be created or used, or the folder of `starshift` that holds it grants access to the group or to others | Set the mode of the named folder to 0700, or make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to |
 | `ssh.authentication` | 4 | A server accepted none of the identities that the OpenSSH client offered, or none could be offered. Only public key authentication is used | Make sure that the account exists on the server and accepts a key that the client can offer |
 | `ssh.client_missing` | 4 | No `ssh` program was found through the absolute entries of `PATH` | Install the OpenSSH client, version 8.9 or later, or add its folder to `PATH` |
