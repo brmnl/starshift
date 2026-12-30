@@ -1,0 +1,97 @@
+package config
+
+// Kind is the kind of a value of the document.
+type Kind int
+
+// The kinds of values.
+const (
+	KindScalar Kind = iota + 1
+	KindMap
+	KindList
+)
+
+// Style is the way a scalar is written. The type of a value follows from
+// the definition of its key; the style matters only where that definition
+// says so.
+type Style int
+
+// The styles of scalars.
+const (
+	// StylePlain is a scalar without quotes.
+	StylePlain Style = iota + 1
+	// StyleQuoted is a scalar in single or double quotes.
+	StyleQuoted
+	// StyleBlock is a literal or folded block scalar.
+	StyleBlock
+)
+
+// Position is a place in the configuration file, counted from 1. The zero
+// value means that there is no position.
+type Position struct {
+	Line   int
+	Column int
+}
+
+// Node is a value of the document after the expansion of aliases and merge
+// keys. Values that stand for the same anchor share their content, so a
+// node is never changed after loading.
+type Node struct {
+	Kind Kind
+	// Pos is the place of the value. For a value that an alias stands for,
+	// it is the place of the alias.
+	Pos Position
+	// Anchor is the place of the anchored value that an alias stands for.
+	// It is zero for a value that is written in place. The content below
+	// such a node has the positions of the anchored value.
+	Anchor Position
+	// Text is the content of a scalar, exactly as written and without its
+	// quotes.
+	Text string
+	// Style is the style of a scalar.
+	Style Style
+	// Entries holds the entries of a map: those written in the map in
+	// their order, followed by those that a merge key brought.
+	Entries []Entry
+	// Items holds the items of a list.
+	Items []*Node
+
+	// size is the number of values of the node and its content. height is
+	// the number of levels of maps and lists that the node spans.
+	size   int
+	height int
+}
+
+// Entry is one entry of a map.
+type Entry struct {
+	// Key is the key, taken as a string exactly as written.
+	Key    string
+	KeyPos Position
+	Value  *Node
+	// Merge is the place of the alias of the merge key that brought the
+	// entry. It is zero for an entry that is written in the map.
+	Merge Position
+}
+
+// Entry returns the entry of a map with the given key.
+func (n *Node) Entry(key string) (Entry, bool) {
+	for _, e := range n.Entries {
+		if e.Key == key {
+			return e, true
+		}
+	}
+	return Entry{}, false
+}
+
+// add appends an entry to a map.
+func (n *Node) add(e Entry) {
+	n.Entries = append(n.Entries, e)
+	n.grow(e.Value)
+}
+
+// grow accounts for a value that became part of the content of n.
+func (n *Node) grow(child *Node) {
+	n.size += child.size
+	if child.height+1 > n.height {
+		n.height = child.height + 1
+	}
+}

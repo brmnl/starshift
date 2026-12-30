@@ -235,7 +235,7 @@ The section "Open points" of [docs/design/assumptions.md](../design/assumptions.
 | Caddy (11) | M6 | F-311 to F-314 and F-630 by task S1 |
 | ACME and certificates (3) | M6 | |
 | Linux (11) | M4 | The apt points F-641 to F-646 and the key F-419 with `server setup`, on every Tier 1 distribution (HST-047); F-702 in M6 |
-| Go and release tooling (7) | M12 | F-450 in M2; F-448 in M3 |
+| Go and release tooling (7) | M12 | F-448 in M3 |
 
 ### Acceptance suite on the Tier 1 platforms
 
@@ -271,3 +271,5 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 **30 December 2026.** The twelve milestones exist on GitHub, with the issues of M1 and M2 and of task S1 (#3 to #17).
 
 **30 December 2026.** The decisions above were taken. The first streams started: the measurement of the traffic switch (#8), the grammar, the error codes and the environment variables of M1 (#3, #6, #7), the YAML library and file discovery of M2 (#9, #10), the threat model, and the decision records for the decisions of the design.
+
+**30 December 2026.** Issue #9. The configuration file is read with `go.yaml.in/yaml/v4` ([decision 0002](../decisions/0002-yaml-library.md)). The default limits of its loader were read in its source and are recorded in F-450; the project enforces its own limits and relies on none of them. `internal/config` parses a text within the subset of CFG-005 and the limits of CFG-006. It also expands aliases and merge keys, because the limit on values counts the expanded document. CFG-005, CFG-006, CFG-009, CFG-033 and CFG-034 are marked `partial`: their cases name commands that issue #16 adds, and typing, the diagnostics about values from anchors and the output formats belong to later issues. The open point on F-450 now concerns the time that the library needs for a text of 1 MiB, which is at the bound of CFG-006 for one shape of input. It is settled with the other points of its area.
