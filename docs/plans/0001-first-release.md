@@ -11,7 +11,7 @@ Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-d
 - [x] 1. Initial project setup: the Go module, the root command and `version`, the checks of `make check`, the workflows, and the folders for decisions, proposals and plans.
 - [x] 2. The implementation and test plan: the order in which the Core requirements are built, the test levels, how fault-injection tests interrupt an operation at every step boundary, milestones and issues. It is [plan 0002](0002-implementation-and-tests.md).
 - [ ] 3. The threat model and the security design.
-- [ ] 4. Decision records for the decisions that the design already contains.
+- [x] 4. Decision records for the decisions that the design already contains.
 - [ ] 5. Implementation of the Core tier, then of the Release 1 tier.
 - [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1. The description of the repository is checked against the result.
 - [ ] 7. After the first release, in this order: macOS as a platform of the operator machine; Windows as a platform of the operator machine; the other rows of [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md), section 1.
@@ -91,3 +91,26 @@ When a second maintainer joins, the ruleset `main` requires one approval.
 EOF
 
 **30 December 2026.** Step 2 is complete: plan 0002 holds the order of the work, the test levels, the fault-injection method and the milestones. The measurement of the traffic switch is its task S1 and comes before the ingress is built, so that the gate of step 6 is not met late.
+
+**30 December 2026.** Step 4 is complete. The decisions that the design already contains are recorded in [docs/decisions/](../decisions/README.md):
+
+- [0004](../decisions/0004-go-and-one-static-binary-per-platform.md): Go, and one static binary per platform.
+- [0005](../decisions/0005-no-resident-component-on-servers.md): no resident component on servers.
+- [0006](../decisions/0006-the-system-openssh-client.md): the system OpenSSH client.
+- [0007](../decisions/0007-the-engine-api-over-ssh-and-fixed-scripts.md): the Docker Engine API over the SSH connection, and fixed scripts.
+- [0008](../decisions/0008-convergence-from-observation.md): convergence from observation, without a journal.
+- [0009](../decisions/0009-one-current-container-changed-by-one-durable-write.md): one current container per service, changed by one durable write.
+- [0010](../decisions/0010-the-state-directory.md): the state directory as the only memory outside Docker.
+- [0011](../decisions/0011-kernel-locks-held-by-ssh-sessions.md): locks as kernel locks held by a session of the SSH connection.
+- [0012](../decisions/0012-one-shared-caddy-container-per-server.md): one shared Caddy container per server as the ingress.
+- [0013](../decisions/0013-ingress-changes-as-activations-of-generations.md): every change of the ingress as one activation of a configuration generation.
+- [0014](../decisions/0014-stateful-services-change-only-through-an-explicit-update.md): stateful services change only through an explicit update, and only one command deletes a volume.
+- [0015](../decisions/0015-images-by-digest-and-version-tags-never-moved.md): images by digest, and version tags that are never moved.
+- [0016](../decisions/0016-delivery-without-a-registry.md): delivery without a registry.
+- [0017](../decisions/0017-hook-entries-recorded-in-a-gate.md): hook entries recorded in a gate.
+- [0018](../decisions/0018-keyless-signing-of-release-artefacts.md): keyless signing of release artefacts.
+- [0019](../decisions/0019-developer-certificate-of-origin.md): contributions under the Developer Certificate of Origin.
+- [0020](../decisions/0020-pinned-tools-for-the-checks.md): the linter as the released binary, the other tools through `go tool`.
+- [0021](../decisions/0021-requirement-coverage-through-a-list-that-only-shrinks.md): requirement coverage through a list that only shrinks.
+
+The numbers 0002 and 0003 belong to the records of the YAML library and the terminal library.

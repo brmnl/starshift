@@ -49,3 +49,21 @@ An accepted record is never edited, apart from its status line. A decision is ch
 | Record | Decision |
 |---|---|
 | [0001](0001-cobra-for-the-command-line.md) | The command line is built with cobra |
+| [0004](0004-go-and-one-static-binary-per-platform.md) | `starshift` is written in Go and built with CGO disabled, as one static binary per platform |
+| [0005](0005-no-resident-component-on-servers.md) | No agent, daemon or helper program is installed on servers |
+| [0006](0006-the-system-openssh-client.md) | Servers are reached through the system OpenSSH client, with a generated configuration and enforced options |
+| [0007](0007-the-engine-api-over-ssh-and-fixed-scripts.md) | Docker is driven through the Engine API over the SSH connection, and everything else on a server is done by fixed scripts |
+| [0008](0008-convergence-from-observation.md) | Every changing command converges from what it observes; there is no journal of steps |
+| [0009](0009-one-current-container-changed-by-one-durable-write.md) | A service has one current container, which changes by one durable write; containers are found by label and started once |
+| [0010](0010-the-state-directory.md) | The state directory is the only memory outside Docker, and its files are replaced durably |
+| [0011](0011-kernel-locks-held-by-ssh-sessions.md) | Locks are kernel locks held by a session of the SSH connection; there is no lock service |
+| [0012](0012-one-shared-caddy-container-per-server.md) | The ingress is one shared Caddy container per server |
+| [0013](0013-ingress-changes-as-activations-of-generations.md) | Every change of the ingress is one activation of a configuration generation, and the traffic switch is behind one internal interface |
+| [0014](0014-stateful-services-change-only-through-an-explicit-update.md) | Stateful services change only through an explicit update, and only `volume remove` deletes a volume |
+| [0015](0015-images-by-digest-and-version-tags-never-moved.md) | Images are pulled by digest, and a version tag is never moved |
+| [0016](0016-delivery-without-a-registry.md) | Without a registry, images are delivered through a temporary local registry and one reverse forwarding |
+| [0017](0017-hook-entries-recorded-in-a-gate.md) | Hook entries are recorded in a gate, and an unknown outcome is settled only by the operator |
+| [0018](0018-keyless-signing-of-release-artefacts.md) | Release artefacts are signed with Sigstore keyless signing; the project holds no long-lived signing key |
+| [0019](0019-developer-certificate-of-origin.md) | Contributions are accepted under the Developer Certificate of Origin, without a contributor licence agreement |
+| [0020](0020-pinned-tools-for-the-checks.md) | The linter runs as the released binary verified against committed checksums; the other tools are pinned in `tools/go.mod` |
+| [0021](0021-requirement-coverage-through-a-list-that-only-shrinks.md) | Requirement coverage is enforced through a list of incomplete requirements that only shrinks |
