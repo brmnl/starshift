@@ -1,0 +1,172 @@
+// Package deploy holds the procedures that change one application service
+// on one server, as docs/design/design.md, section 5, states them: the
+// replacement of the container of a service without a route, start-first
+// (section 5.2) and stop-first (section 5.3), and the stop and the removal
+// of a service (section 5.6).
+//
+// # What a procedure does
+//
+// A procedure converges a service towards a wanted state from what it
+// observes. Nothing records how far a run came: a procedure that runs
+// after an interruption starts with the observation and continues from
+// whatever is there (design, section 5.7). Its steps follow the rules for
+// every request of the design, section 4.3, and each rule is written once
+// in this package: the removal of a leftover (R2), the creation of a
+// container with its start and its readiness check (R3), and the
+// retirement of a container that is no longer current (R4). The current
+// container of a service changes only by one durable write of its record.
+//
+// # How a procedure reaches a server
+//
+// A procedure reaches a server through the fields of Server and through
+// nothing else: the engine interface, the changes of the state directory
+// that the fixed scripts make, the reader of the state directory, the
+// check of the lock and the clock. It starts no program and opens no file
+// and no connection. It asks the lock before every changing request to the
+// engine; a fixed script makes the check of the lock itself.
+//
+// # What a procedure returns
+//
+// A procedure returns an Outcome and an error. The error is an
+// *exit.StructuredError when the service has failed or the procedure was
+// refused, with the exit class that the failure leads to on its own. It is
+// an *UnknownError when the procedure stopped before its end and made no
+// further change on the server, because the connection, the lock or a
+// change of the state directory was lost. A missing or unreadable record
+// and a wrong input have error types of their own.
+//
+// # Not in this package yet
+//
+// The procedures for a service with a route and for a stateful service
+// (design, sections 5.1, 5.4 and 5.5), the files of a container (R3, step
+// 3), the plan and the run of a command (design, section 7), and the
+// orderly stop after a signal.
+package deploy
+
+import (
+	"context"
+	"crypto/rand"
+	"io"
+	"time"
+
+	"github.com/brmnl/starshift/internal/engine"
+)
+
+// Clock is the time of a procedure. Every deadline and every pause of a
+// procedure comes from it, so that a test moves the time itself.
+type Clock interface {
+	// Now returns the time.
+	Now() time.Time
+	// Sleep waits for d. It returns nil after the full time and the cause
+	// of the end of ctx otherwise.
+	Sleep(ctx context.Context, d time.Duration) error
+	// WithTimeout returns a context that ends after d, with the cause
+	// context.DeadlineExceeded. The returned function releases the
+	// deadline and must be called.
+	WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc)
+}
+
+// Lock is the lock of the operation on one server. A *lock.Guard is one.
+type Lock interface {
+	// Check returns nil when the operation may send a changing request to
+	// the server: it holds its locks there. A nil result proves nothing
+	// about requests that were sent earlier.
+	Check(ctx context.Context) error
+}
+
+// Directory changes the files of the state directory of one server for
+// the operation. Every change is durable and is made only after the check
+// of every file change (docs/design/locking.md, section 5). A path is
+// relative to the state directory. A *lock.Guard is one, and so is a
+// script.Directory.
+type Directory interface {
+	// WriteFile creates the file or replaces it as a whole.
+	WriteFile(ctx context.Context, path string, content []byte) error
+	// RemoveFile deletes the file. A file that is missing counts as
+	// deleted.
+	RemoveFile(ctx context.Context, path string) error
+}
+
+// Reader reads the files of the state directory of one server. A path is
+// relative to the state directory. A file that is missing is an error that
+// wraps fs.ErrNotExist.
+type Reader interface {
+	ReadFile(ctx context.Context, path string) ([]byte, error)
+}
+
+// Server is one server as a procedure reaches it, for one operation.
+type Server struct {
+	// Name names the server in errors.
+	Name string
+	// Engine is the Docker Engine of the server.
+	Engine engine.Engine
+	// Lock is the lock of the operation on the server.
+	Lock Lock
+	// Directory changes the state directory of the server.
+	Directory Directory
+	// Reader reads the state directory of the server.
+	Reader Reader
+	// Clock is the time of the procedures.
+	Clock Clock
+	// Operation is the operation identifier. Every container and every
+	// record that a procedure writes carries it.
+	Operation string
+
+	// random is the source of the suffix of a container name. Nil means
+	// the random source of the system. Only the tests of this package set
+	// it.
+	random io.Reader
+}
+
+// The times and limits of the procedures.
+const (
+	// requestTimeout is the deadline of one request to the engine that
+	// does not stream (docs/spec/02-servers-and-ssh.md, HST-038). A forced
+	// removal ends within it: the daemon waits at most 10 s and a further
+	// 2 s for the end of the process (F-658).
+	requestTimeout = 30 * time.Second
+	// readyPause is the time between two observations of a container that
+	// is not ready yet.
+	readyPause = time.Second
+	// removeAttempts is the number of attempts after which a removal that
+	// was not confirmed fails (design, rule R2), and removePause the time
+	// between two attempts.
+	removeAttempts = 3
+	removePause    = time.Second
+	// logTail is the number of lines of a kept log tail (design, section
+	// 3.3).
+	logTail = 200
+)
+
+// entropy returns the source of the suffix of a container name.
+func (s *Server) entropy() io.Reader {
+	if s.random != nil {
+		return s.random
+	}
+	return rand.Reader
+}
+
+// SystemClock is the Clock of the product: the time of the system.
+type SystemClock struct{}
+
+var _ Clock = SystemClock{}
+
+// Now returns the time of the system.
+func (SystemClock) Now() time.Time { return time.Now() }
+
+// Sleep waits for d or until ctx ends, whichever comes first.
+func (SystemClock) Sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
+// WithTimeout returns a context that ends after d.
+func (SystemClock) WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, d)
+}

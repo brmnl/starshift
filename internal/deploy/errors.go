@@ -1,0 +1,187 @@
+package deploy
+
+import (
+	"fmt"
+
+	"github.com/brmnl/starshift/internal/exit"
+)
+
+// The steps of a procedure, as an error names them. They are the step
+// names of the operation log (docs/spec/15-cli-and-output.md, CLI-025).
+const (
+	stepObserve = "observe"
+	stepPull    = "pull_image"
+	stepCreate  = "create_container"
+	stepStart   = "start_container"
+	stepReady   = "wait_ready"
+	stepStop    = "stop_container"
+	stepRemove  = "remove_container"
+	stepRecord  = "write_record"
+)
+
+// UnknownError reports that a procedure stopped before its end and made no
+// further change on the server: the connection to the server or the lock
+// on it was lost, or a change of the state directory was not confirmed.
+// What the server holds for the service is not known; a request that the
+// server had already received is not held back, and the next run finds
+// what it left (docs/spec/05-state-locking-and-recovery.md, STA-012 and
+// STA-020).
+type UnknownError struct {
+	// Server and Service name the server and the service.
+	Server  string
+	Service string
+	// Step names the step that was not completed.
+	Step string
+	// Changed states that the procedure had sent a changing request to
+	// the server, or had made a change of its state directory that was
+	// not refused, before it stopped. Without it the procedure changed
+	// nothing.
+	Changed bool
+	// Cause is the error of the lock, of the request or of the fixed
+	// script.
+	Cause error
+}
+
+// Error names the server, the service, the step and the cause.
+func (e *UnknownError) Error() string {
+	changed := "nothing was changed before"
+	if e.Changed {
+		changed = "the server was changed before"
+	}
+	return fmt.Sprintf("the work on %s of %s stopped at the step %s, and no further change is made; %s: %v", e.Service, e.Server, e.Step, changed, e.Cause)
+}
+
+// Unwrap returns the cause.
+func (e *UnknownError) Unwrap() error { return e.Cause }
+
+// MissingRecordError reports a service that has containers on the server
+// and no record. The containers are not cleared, and a procedure that
+// handles the service is refused with nothing changed (design, section
+// 3.4).
+type MissingRecordError struct {
+	// Server and Service name the server and the service.
+	Server  string
+	Service string
+	// File is the path of the missing record, relative to the state
+	// directory.
+	File string
+	// Containers is the number of containers of the service on the
+	// server.
+	Containers int
+}
+
+// Error names the service, the server and the file.
+func (e *MissingRecordError) Error() string {
+	return fmt.Sprintf("the record %q of %s is missing on %s while %d containers of the service exist; nothing was changed", e.File, e.Service, e.Server, e.Containers)
+}
+
+// The kinds of a failed step, each with the error code of its own.
+const (
+	failedCreate = iota + 1
+	failedReady
+	failedCollision
+	failedRemoval
+)
+
+// failure states why a step of a rule failed, before the procedure that
+// applied the rule gives the failure its exit class.
+type failure struct {
+	kind int
+	// text states what went wrong, with the message of the engine where
+	// there is one.
+	text string
+	// note states what became of the new container, for a failure of
+	// rule R3.
+	note string
+}
+
+// Error returns the text.
+func (f *failure) Error() string { return f.text }
+
+// failed returns the error of a service that has failed in a procedure,
+// with the code of the failed step. class is the exit class that the
+// failure leads to on its own, and observed states what is serving now.
+func (r *run) failed(f *failure, class exit.Class, observed string, next []exit.Action) *exit.StructuredError {
+	switch f.kind {
+	case failedReady:
+		return &exit.StructuredError{
+			Class:    class,
+			Code:     exit.RolloutNotReady,
+			Message:  "the new container of " + r.target.Name + " did not become ready",
+			Scope:    r.scope(),
+			Cause:    f.text,
+			Observed: observed,
+			Next:     next,
+		}
+	case failedCollision:
+		return &exit.StructuredError{
+			Class:    class,
+			Code:     exit.NameCollision,
+			Message:  "a name that the new container of " + r.target.Name + " needs is in use",
+			Scope:    r.scope(),
+			Cause:    f.text,
+			Observed: observed,
+			Next:     []exit.Action{{Action: "remove or rename the named container on the server, then run the command again"}},
+		}
+	case failedRemoval:
+		return &exit.StructuredError{
+			Class:    class,
+			Code:     exit.ContainerNotRemoved,
+			Message:  "the removal of a container of " + r.target.Name + " was not confirmed",
+			Scope:    r.scope(),
+			Cause:    f.text,
+			Observed: observed,
+			Next:     next,
+		}
+	default:
+		return &exit.StructuredError{
+			Class:    class,
+			Code:     exit.RolloutCreateFailed,
+			Message:  "the new container of " + r.target.Name + " could not be created or started",
+			Scope:    r.scope(),
+			Cause:    f.text,
+			Observed: observed,
+			Next:     next,
+		}
+	}
+}
+
+// scope returns the scope of the errors of the run.
+func (r *run) scope() exit.Scope {
+	return exit.Scope{Server: r.server.Name, Service: r.target.Name, Release: r.release, Operation: r.server.Operation}
+}
+
+// again returns the next actions after a failure that left what is served
+// as it was: the kept log tail of the failed container, where one was
+// kept, and the next deployment.
+func (r *run) again() []exit.Action {
+	var next []exit.Action
+	if len(r.out.KeptLogs) > 0 {
+		next = append(next, exit.Action{Action: "read the kept log tail of the removed container", Command: "starshift logs " + r.target.Name + " --kept"})
+	}
+	return append(next, exit.Action{Action: "correct the cause and deploy again", Command: "starshift deploy"})
+}
+
+// withoutContainer returns the next actions for a service that a
+// stop-first replacement left without a container: the three commands
+// that the message must name (design, section 12, item 12).
+func (r *run) withoutContainer() []exit.Action {
+	var next []exit.Action
+	if len(r.out.KeptLogs) > 0 {
+		next = append(next, exit.Action{Action: "read the kept log tail of the removed container", Command: "starshift logs " + r.target.Name + " --kept"})
+	}
+	return append(next,
+		exit.Action{Action: "create a container of the recorded release", Command: "starshift service start " + r.target.Name},
+		exit.Action{Action: "or return to the previous release", Command: "starshift rollback"},
+		exit.Action{Action: "or continue the interrupted replacement", Command: "starshift recover --resume"},
+	)
+}
+
+// removeFirst returns the next actions after a removal that was not
+// confirmed.
+func removeFirst() []exit.Action {
+	return []exit.Action{
+		{Action: "see what the server holds", Command: "starshift status"},
+		{Action: "run the command again: it removes the container first"},
+	}
+}
