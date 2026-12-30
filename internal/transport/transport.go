@@ -1,0 +1,222 @@
+// Package transport prepares the OpenSSH client of the operator machine,
+// the only way by which starshift reaches a server. It finds the client
+// and checks its version, creates the runtime directory of an invocation,
+// generates the configuration file that every ssh process receives with
+// -F, and builds the argument list and the environment of an ssh process.
+//
+// Every program is started with an argument list, never through a shell.
+// Every value that enters the generated file or an argument list is
+// validated first, so that none is read as an option or adds a directive.
+package transport
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/brmnl/starshift/internal/exit"
+)
+
+// Limits of the values of a server entry.
+const (
+	maxNameLength = 63
+	maxHostLength = 253
+	maxUserLength = 32
+	maxPort       = 65535
+)
+
+// commandValidate is the command that checks a configuration.
+const commandValidate = "starshift config validate"
+
+// notStarted is the observed state of every refusal of this package: it
+// refuses before an ssh process that opens a connection exists.
+const notStarted = "no connection was opened and no server was changed"
+
+// Server holds the connection settings of one server of the inventory, as
+// the project configuration supplies them.
+type Server struct {
+	// Name is the name of the server in the inventory.
+	Name string
+	// Host is the address: a host name, an IP address without brackets or,
+	// with the operator profile, an alias of the SSH configuration of the
+	// operator.
+	Host string
+	// User is the account. It is empty when the configuration names none.
+	User string
+	// Port is the SSH port. It is zero when the configuration names none.
+	Port int
+	// IdentityFile is the path of the private key file of the identity: an
+	// absolute path or one that begins with "~/". It is empty when the
+	// configuration names no identity file. The file is never opened here.
+	IdentityFile string
+}
+
+// validate checks every value of the server against its grammar and
+// against what the profile requires.
+func (s Server) validate(profile Profile) error {
+	if !validName(s.Name) {
+		return &exit.StructuredError{
+			Class:    exit.InvalidConfiguration,
+			Code:     exit.ConfigInvalid,
+			Message:  "a server name is not valid",
+			Cause:    "a server name is 1 to 63 characters long, consists of lower-case letters, digits and hyphens, and begins and ends with a letter or a digit",
+			Observed: notStarted,
+			Next:     []exit.Action{{Action: "correct the name under servers in the configuration", Command: commandValidate}},
+		}
+	}
+	if !validHost(s.Host) {
+		return invalidValue(s.Name, "host", "host is 1 to 253 characters from letters, digits, '.', '-', '_' and ':', and does not begin with '-'")
+	}
+	if s.User != "" && !validUser(s.User) {
+		return invalidValue(s.Name, "user", "user is 1 to 32 characters from letters, digits, '_', '.' and '-', and begins with a letter, a digit or '_'")
+	}
+	if s.User == "" && profile == ProfileIsolated {
+		return invalidValue(s.Name, "user", "the isolated profile needs user for every server, because no other configuration can supply the account")
+	}
+	if s.Port < 0 || s.Port > maxPort {
+		return invalidValue(s.Name, "port", "port is a whole number from 1 to 65535")
+	}
+	if s.IdentityFile != "" {
+		if rule := identityFileRule(s.IdentityFile); rule != "" {
+			return invalidValue(s.Name, "identity.file", rule)
+		}
+	}
+	return nil
+}
+
+// destination returns the operand that names the server on an ssh command
+// line. It is the address as the configuration states it, so that the
+// section of the generated file and, with the operator profile, an alias
+// of the SSH configuration of the operator apply to it.
+func (s Server) destination() string {
+	return s.Host
+}
+
+// invalidValue reports a value of a server entry that fails its rule. The
+// value itself is not repeated.
+func invalidValue(server, key, rule string) *exit.StructuredError {
+	path := "servers." + server + "." + key
+	return &exit.StructuredError{
+		Class:    exit.InvalidConfiguration,
+		Code:     exit.ConfigInvalid,
+		Message:  fmt.Sprintf("the value of %s is not valid", path),
+		Scope:    exit.Scope{Server: server},
+		Cause:    rule,
+		Observed: notStarted,
+		Next:     []exit.Action{{Action: fmt.Sprintf("correct %s in the configuration", path), Command: commandValidate}},
+	}
+}
+
+// validName reports whether s is a server name: 1 to 63 lower-case
+// letters, digits and hyphens, with a letter or a digit at both ends.
+func validName(s string) bool {
+	if s == "" || len(s) > maxNameLength {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case isLower(c), isDigit(c):
+		case c == '-' && i > 0 && i < len(s)-1:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validHost reports whether s is an address: 1 to 253 letters, digits and
+// the characters '.', '-', '_' and ':', the first not '-'. No character of
+// this set has a meaning in a pattern of a Host line or ends an argument
+// of a configuration line.
+func validHost(s string) bool {
+	if s == "" || len(s) > maxHostLength || s[0] == '-' {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if !isLetter(c) && !isDigit(c) && c != '.' && c != '-' && c != '_' && c != ':' {
+			return false
+		}
+	}
+	return true
+}
+
+// validUser reports whether s is an account name: 1 to 32 letters, digits
+// and the characters '_', '.' and '-', the first a letter, a digit or '_'.
+func validUser(s string) bool {
+	if s == "" || len(s) > maxUserLength {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case isLetter(c), isDigit(c), c == '_':
+		case (c == '.' || c == '-') && i > 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// identityFileRule returns the rule that the path of an identity file
+// breaks, or the empty string for a path that is accepted.
+//
+// OpenSSH replaces "${NAME}" in the path of an identity file with the
+// value of an environment variable and has no way to write these two
+// characters literally. A path that holds them is therefore refused.
+func identityFileRule(path string) string {
+	switch {
+	case !strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "~/"):
+		return "identity.file is an absolute path or begins with '~/'"
+	case !utf8.ValidString(path) || strings.ContainsFunc(path, unicode.IsControl):
+		return "identity.file holds no control character and is valid UTF-8"
+	case strings.Contains(path, "${"):
+		return "identity.file does not hold the characters '${', which the OpenSSH client would replace with the value of an environment variable"
+	default:
+		return ""
+	}
+}
+
+// quoteArgument writes s as one argument of a line of an OpenSSH
+// configuration file: in double quotes, with a backslash before every
+// backslash and every double quote. OpenSSH removes exactly these
+// escapes, and inside the quotes neither a space nor '#' ends the
+// argument. The caller excludes control characters.
+func quoteArgument(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for i := range len(s) {
+		if s[i] == '\\' || s[i] == '"' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// literalPath writes a path so that OpenSSH takes every '%' in it
+// literally: OpenSSH expands tokens that begin with '%' in the path of an
+// identity file, and "%%" stands for one '%'.
+func literalPath(path string) string {
+	return strings.ReplaceAll(path, "%", "%%")
+}
+
+// visible returns text of an external program in a form that is safe to
+// show: shortened, and quoted with every control character escaped.
+func visible(text string) string {
+	const limit = 120
+	if len(text) > limit {
+		text = strings.ToValidUTF8(text[:limit], "") + "..."
+	}
+	return strconv.Quote(text)
+}
+
+func isLower(c byte) bool  { return c >= 'a' && c <= 'z' }
+func isLetter(c byte) bool { return isLower(c) || (c >= 'A' && c <= 'Z') }
+func isDigit(c byte) bool  { return c >= '0' && c <= '9' }

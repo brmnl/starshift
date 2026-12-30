@@ -221,12 +221,48 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			}
 		})
 	}
+	waiting := notYetReachable()
 	for _, declaration := range exit.Codes() {
 		t.Run("reported_"+string(declaration.Code), func(t *testing.T) {
-			if !reported[declaration.Code] {
+			issue, waits := waiting[declaration.Code]
+			switch {
+			case waits && reported[declaration.Code]:
+				t.Errorf("failures that report %q: got one, want the code removed from the list of codes that no command reaches yet (%s)", declaration.Code, issue)
+			case !waits && !reported[declaration.Code]:
 				t.Errorf("failures that report %q: got none, want one or more in the test", declaration.Code)
 			}
 		})
+	}
+	for code, issue := range waiting {
+		t.Run("waiting_"+string(code), func(t *testing.T) {
+			if _, declared := exit.LookupCode(code); !declared {
+				t.Errorf("code %q of the list of codes that no command reaches yet: got no declaration, want the entry removed", code)
+			}
+			if !regexp.MustCompile(`^#[1-9][0-9]*$`).MatchString(issue) {
+				t.Errorf("issue of %q: got %q, want the number of the issue that makes the code reachable", code, issue)
+			}
+		})
+	}
+}
+
+// notYetReachable returns the declared codes that no command line can
+// reach yet, each with the issue whose work makes it reachable. A package
+// can report a condition before a command uses the package. The list only
+// shrinks: the test fails when a listed code is reported by a failure of
+// this file, and when a listed code is no longer declared. A code that is
+// not listed needs a failure that reports it.
+func notYetReachable() map[exit.Code]string {
+	return map[exit.Code]string{
+		// The configuration is validated by the commands of the
+		// configuration; internal/transport reports the code for a value
+		// of a server entry that it refuses.
+		exit.ConfigInvalid: "#16",
+		// internal/transport reports these codes. The first command that
+		// contacts a server reaches them.
+		exit.RuntimeDirectory:     "#23",
+		exit.SSHClientMissing:     "#23",
+		exit.SSHClientUnsupported: "#23",
+		exit.SSHSharedAddress:     "#23",
 	}
 }
 

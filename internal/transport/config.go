@@ -1,0 +1,327 @@
+package transport
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/brmnl/starshift/internal/exit"
+)
+
+const (
+	// DefaultConnectTimeout limits the connection to each hop when the
+	// option --connect-timeout is not given.
+	DefaultConnectTimeout = 15 * time.Second
+	// The range of the option --connect-timeout, and how it is written.
+	minConnectTimeout = time.Second
+	maxConnectTimeout = 5 * time.Minute
+	connectTimeoutMin = "1s"
+	connectTimeoutMax = "5m"
+
+	// The keep-alive settings: a connection counts as lost after three
+	// unanswered keep-alives, which is 45 seconds.
+	keepAliveInterval = 15
+	keepAliveCountMax = 3
+
+	// configurationName is the name of the generated file in the runtime
+	// directory.
+	configurationName = "ssh_config"
+
+	// The files that the operator profile includes. OpenSSH resolves "~"
+	// to the home directory of the user that runs it.
+	userConfiguration   = "~/.ssh/config"
+	systemConfiguration = "/etc/ssh/ssh_config"
+
+	indent = "    "
+)
+
+// Settings holds what an invocation decides for all its connections.
+type Settings struct {
+	// Profile is the SSH profile in use.
+	Profile Profile
+	// Interactive states that a terminal is attached and that interaction
+	// is not disabled, so that the client may ask for a passphrase or for
+	// the touch of a hardware key. Without it the client runs in batch
+	// mode and asks no question.
+	Interactive bool
+	// ConnectTimeout limits the connection to each hop. Zero stands for
+	// DefaultConnectTimeout; another value lies between 1s and 5m.
+	ConnectTimeout time.Duration
+	// UserConfiguration states that the file ~/.ssh/config of the operator
+	// exists. It has an effect with the operator profile only.
+	UserConfiguration bool
+}
+
+// UserConfigurationExists reports whether the SSH configuration of the
+// operator exists: the file .ssh/config in the given home directory.
+// OpenSSH takes the home directory from the account of the user and not
+// from the variable HOME, so the caller passes that directory. The file
+// is not read.
+func UserConfigurationExists(home string) (bool, error) {
+	if !filepath.IsAbs(home) {
+		return false, errors.New("transport: the home directory is not an absolute path")
+	}
+	_, err := os.Stat(filepath.Join(home, ".ssh", "config"))
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, fmt.Errorf("looking for the SSH configuration of the operator: %w", err)
+	}
+}
+
+// validate checks the settings.
+func (s Settings) validate() error {
+	if !s.Profile.valid() {
+		return errors.New("transport: the settings name no SSH profile")
+	}
+	if s.ConnectTimeout != 0 && (s.ConnectTimeout < minConnectTimeout || s.ConnectTimeout > maxConnectTimeout) {
+		return &exit.StructuredError{
+			Class:    exit.Usage,
+			Code:     exit.UsageInvalidValue,
+			Message:  fmt.Sprintf("--connect-timeout accepts a duration from %s to %s", connectTimeoutMin, connectTimeoutMax),
+			Cause:    "the time limit for establishing a connection is outside the accepted range",
+			Observed: notStarted,
+			Next:     []exit.Action{{Action: fmt.Sprintf("give --connect-timeout a duration from %s to %s, or leave the option out for %s", connectTimeoutMin, connectTimeoutMax, DefaultConnectTimeout)}},
+		}
+	}
+	return nil
+}
+
+// connectTimeoutSeconds returns the time limit in whole seconds, the unit
+// of OpenSSH. A part of a second counts as a whole one, so the limit is
+// never shorter than the one asked for.
+func (s Settings) connectTimeoutSeconds() int {
+	timeout := s.ConnectTimeout
+	if timeout == 0 {
+		timeout = DefaultConnectTimeout
+	}
+	return int((timeout + time.Second - 1) / time.Second)
+}
+
+// option is one option of OpenSSH with the value that starshift enforces.
+type option struct {
+	name  string
+	value string
+	// commandLine marks the options that every ssh command line repeats
+	// with -o.
+	commandLine bool
+}
+
+// enforcedOptions returns the options that hold for every hop, in the
+// order of the generated file. No key, option or variable of starshift
+// changes a value of this list; the settings decide only whether the
+// client runs in batch mode and how long it waits for a connection.
+//
+// Connection sharing is off in the generated file. The command line of a
+// shared connection and of each of its sessions names the control socket
+// in the runtime directory, and a command line takes precedence over the
+// file. A process that the client starts for a jump server reads only the
+// file and so shares no connection and uses no socket that another
+// configuration names.
+func enforcedOptions(s Settings) []option {
+	options := []option{
+		{name: "StrictHostKeyChecking", value: "yes", commandLine: true},
+		{name: "UpdateHostKeys", value: "no", commandLine: true},
+		{name: "CheckHostIP", value: "no", commandLine: true},
+		{name: "VerifyHostKeyDNS", value: "no"},
+		{name: "PreferredAuthentications", value: "publickey", commandLine: true},
+		{name: "PubkeyAuthentication", value: "yes", commandLine: true},
+		{name: "PasswordAuthentication", value: "no"},
+		{name: "KbdInteractiveAuthentication", value: "no"},
+		{name: "GSSAPIAuthentication", value: "no"},
+		{name: "HostbasedAuthentication", value: "no"},
+		{name: "GSSAPIDelegateCredentials", value: "no"},
+	}
+	if !s.Interactive {
+		options = append(options, option{name: "BatchMode", value: "yes", commandLine: true})
+	}
+	return append(options,
+		option{name: "ForwardAgent", value: "no"},
+		option{name: "ForwardX11", value: "no"},
+		option{name: "Tunnel", value: "no"},
+		option{name: "ClearAllForwardings", value: "yes", commandLine: true},
+		option{name: "PermitLocalCommand", value: "no", commandLine: true},
+		option{name: "RemoteCommand", value: "none"},
+		option{name: "RequestTTY", value: "no"},
+		option{name: "EscapeChar", value: "none"},
+		option{name: "ServerAliveInterval", value: strconv.Itoa(keepAliveInterval)},
+		option{name: "ServerAliveCountMax", value: strconv.Itoa(keepAliveCountMax)},
+		option{name: "ConnectTimeout", value: strconv.Itoa(s.connectTimeoutSeconds())},
+		option{name: "ConnectionAttempts", value: "1"},
+		option{name: "ControlMaster", value: "no"},
+		option{name: "ControlPath", value: "none"},
+		option{name: "ControlPersist", value: "no"},
+	)
+}
+
+// Configuration is the generated SSH configuration of one invocation: the
+// text of the file that every ssh process receives with -F, and the
+// servers that have a section in it.
+type Configuration struct {
+	settings Settings
+	servers  map[string]Server
+	content  []byte
+}
+
+// NewConfiguration validates the settings and every value of the servers
+// and generates the configuration. It reads and writes nothing.
+//
+// The file has three parts, and each takes precedence over the parts
+// after it, because OpenSSH uses the first value it obtains: the enforced
+// options for every host, one section for each server with the values of
+// the project configuration, and, with the operator profile only, the SSH
+// configuration of the operator and of the system.
+//
+// A section applies to the address of its server. Two servers with the
+// same address would therefore receive the values of both sections, and
+// the error ssh.shared_address refuses such a set.
+func NewConfiguration(settings Settings, servers []Server) (*Configuration, error) {
+	if err := settings.validate(); err != nil {
+		return nil, err
+	}
+	byName := make(map[string]Server, len(servers))
+	byAddress := make(map[string]string, len(servers))
+	for _, server := range servers {
+		if err := server.validate(settings.Profile); err != nil {
+			return nil, err
+		}
+		if _, twice := byName[server.Name]; twice {
+			return nil, fmt.Errorf("transport: the server %s is given twice", server.Name)
+		}
+		byName[server.Name] = server
+		address := strings.ToLower(server.Host)
+		if other, shared := byAddress[address]; shared {
+			return nil, sharedAddress(other, server.Name)
+		}
+		byAddress[address] = server.Name
+	}
+	return &Configuration{
+		settings: settings,
+		servers:  byName,
+		content:  render(settings, servers),
+	}, nil
+}
+
+func sharedAddress(first, second string) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.SSHSharedAddress,
+		Message:  fmt.Sprintf("the servers %s and %s have the same address and cannot be contacted by one invocation", first, second),
+		Scope:    exit.Scope{Server: second},
+		Cause:    "the connection settings of a server apply to its address, so two servers with one address would each receive the settings of both",
+		Observed: notStarted,
+		Next:     []exit.Action{{Action: fmt.Sprintf("select one of the two servers with --servers, for example --servers all,-%s", second)}},
+	}
+}
+
+// render writes the three parts of the file. Every value was validated.
+func render(settings Settings, servers []Server) []byte {
+	var b strings.Builder
+	b.WriteString("# Generated by starshift for one invocation. Changes have no effect.\n")
+	b.WriteString("# Profile: " + settings.Profile.String() + "\n")
+
+	b.WriteString("\nHost *\n")
+	for _, o := range enforcedOptions(settings) {
+		line(&b, o.name, o.value)
+	}
+
+	for _, server := range servers {
+		b.WriteString("\n# Server " + server.Name + "\n")
+		b.WriteString("Host " + server.Host + "\n")
+		if server.User != "" {
+			line(&b, "User", server.User)
+		}
+		if server.Port != 0 {
+			line(&b, "Port", strconv.Itoa(server.Port))
+		}
+		switch {
+		case server.IdentityFile != "":
+			// Only this identity is offered, whatever an agent holds.
+			line(&b, "IdentityFile", quoteArgument(literalPath(server.IdentityFile)))
+			line(&b, "IdentitiesOnly", "yes")
+		case settings.Profile == ProfileIsolated:
+			// The entry keeps the default key files out of the list of
+			// identities; the keys of the agent are still offered.
+			line(&b, "IdentityFile", "none")
+		}
+	}
+
+	if settings.Profile == ProfileOperator {
+		// "Match all" ends the section of the last server, so that the
+		// included files apply to every server.
+		b.WriteString("\nMatch all\n")
+		if settings.UserConfiguration {
+			line(&b, "Include", userConfiguration)
+		}
+		line(&b, "Include", systemConfiguration)
+	}
+	return []byte(b.String())
+}
+
+func line(b *strings.Builder, keyword, argument string) {
+	b.WriteString(indent + keyword + " " + argument + "\n")
+}
+
+// Content returns the text of the generated file.
+func (c *Configuration) Content() []byte {
+	return append([]byte(nil), c.content...)
+}
+
+// Write creates the generated file in the runtime directory and returns
+// its path, the value of -F for every ssh process of the invocation.
+func (c *Configuration) Write(directory *RuntimeDir) (string, error) {
+	return directory.WriteFile(configurationName, c.content)
+}
+
+// Purpose states what an ssh process is started for.
+type Purpose int
+
+// The purposes. The zero value is no purpose.
+const (
+	// PurposeResolve prints the effective configuration of a server with
+	// "ssh -G" and opens no connection.
+	PurposeResolve Purpose = iota + 1
+	// PurposeConnect opens a connection to a server.
+	PurposeConnect
+)
+
+// Arguments returns the complete argument list of an ssh process for one
+// server of the configuration, without the name of the program. The file
+// is the path that Write returned.
+//
+// Every list names the generated file with -F, repeats the marked
+// enforced options with -o, and places "--" before the destination, so
+// that the destination is never read as an option. The remote command of
+// a session, a constant of starshift, follows the destination.
+func (c *Configuration) Arguments(file, server string, purpose Purpose) ([]string, error) {
+	if !filepath.IsAbs(file) || strings.ContainsRune(file, 0) {
+		return nil, errors.New("transport: the path of the generated configuration file is not absolute")
+	}
+	target, known := c.servers[server]
+	if !known {
+		return nil, errors.New("transport: the server has no section in the generated configuration")
+	}
+	var arguments []string
+	switch purpose {
+	case PurposeResolve:
+		arguments = append(arguments, "-G")
+	case PurposeConnect:
+	default:
+		return nil, errors.New("transport: the ssh process has no purpose")
+	}
+	arguments = append(arguments, "-F", file)
+	for _, o := range enforcedOptions(c.settings) {
+		if o.commandLine {
+			arguments = append(arguments, "-o", o.name+"="+o.value)
+		}
+	}
+	return append(arguments, "--", target.destination()), nil
+}
