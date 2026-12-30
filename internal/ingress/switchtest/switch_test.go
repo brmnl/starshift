@@ -29,6 +29,10 @@ const (
 	// envLatency sets the delay that stands in for the added latency of
 	// the arrangement. The default is the 20ms of ING-036.
 	envLatency = "STARSHIFT_SWITCHTEST_LATENCY"
+	// envMechanism selects the way in which a switch changes the upstream
+	// of a route: "reload", the default and the mechanism of the design, or
+	// one of the other values that the file mechanism_test.go names.
+	envMechanism = "STARSHIFT_SWITCHTEST_MECHANISM"
 
 	// warmUp is the time of load before the first change of a period, and
 	// coolDown the time of load after the last. The cool-down is longer
@@ -65,18 +69,20 @@ type form struct {
 	interval time.Duration
 	ipv6     bool
 	latency  time.Duration
+	// mechanism is the way in which a switch changes the upstream.
+	mechanism mechanism
 }
 
 // readForm reads the parameters of the run from the environment.
 func readForm(t *testing.T) form {
 	t.Helper()
-	f := form{name: "short", switches: 10, interval: 15 * time.Second, latency: 20 * time.Millisecond}
+	f := form{name: "short", switches: 10, interval: 15 * time.Second, latency: 20 * time.Millisecond, mechanism: byReload}
 	switch value := os.Getenv(envForm); value {
 	case "":
 		t.Skipf("the measurement runs on request: set %s to \"short\" or \"full\"", envForm)
 	case "short":
 	case "full":
-		f = form{name: "full", switches: 100, interval: 45 * time.Second, latency: f.latency}
+		f.name, f.switches, f.interval = "full", 100, 45*time.Second
 	default:
 		t.Fatalf("%s: got %q, want \"short\" or \"full\"", envForm, value)
 	}
@@ -93,6 +99,12 @@ func readForm(t *testing.T) form {
 			t.Fatalf("%s: got %q, want a duration that is not negative", envLatency, value)
 		}
 		f.latency = latency
+	}
+	if value := os.Getenv(envMechanism); value != "" {
+		f.mechanism = mechanism(value)
+		if !slices.Contains(mechanisms(), f.mechanism) {
+			t.Fatalf("%s: got %q, want one of %q", envMechanism, value, mechanisms())
+		}
 	}
 	return f
 }
@@ -135,7 +147,7 @@ type bench struct {
 func newBench(ctx context.Context, t *testing.T, f form) *bench {
 	t.Helper()
 	b := &bench{form: f, admitted: map[string]time.Time{}}
-	b.server = startServer(ctx, t, f.ipv6)
+	b.server = startServer(ctx, t, f.ipv6, f.mechanism)
 	t.Cleanup(func() {
 		ctx := context.WithoutCancel(ctx)
 		for _, release := range slices.Clone(b.running) {
@@ -216,10 +228,10 @@ func (b *bench) await(ctx context.Context, release string) (time.Time, error) {
 	}
 }
 
-// activate makes the given release of A the upstream of its route and
-// returns the reported time of the switch.
+// activate makes the given release of A the upstream of its route, by the
+// mechanism of the run, and returns the reported time of the switch.
 func (b *bench) activate(ctx context.Context, release string) (time.Time, error) {
-	return b.server.activate(ctx, []site{
+	return b.server.change(ctx, []site{
 		{name: "a", host: hostA, upstream: upstreamOf(release)},
 		{name: "b", host: hostB, upstream: upstreamOf(releaseB)},
 	})
@@ -375,13 +387,18 @@ func (b *bench) period(ctx context.Context, name string, longLived bool, scenari
 	}
 	o := other{early: early, streams: len(l.streams), sockets: len(l.refused)}
 	notes := append(slices.Clone(l.streams), l.refused...)
+	closed := 0
 	for _, c := range l.connections {
-		if !c.regular(switches) {
-			o.sockets++
-			notes = append(notes, fmt.Sprintf("WebSocket connection ended at %s, close frame %t", c.ended.Format(time.TimeOnly), c.closeFrame))
+		if c.regular(switches) {
+			closed++
+			continue
 		}
+		o.sockets++
+		notes = append(notes, fmt.Sprintf("WebSocket connection ended at %s, close frame %t", c.ended.Format(time.TimeOnly), c.closeFrame))
 	}
-	return summarise(l.requests, switches, o), listFailures(l.requests, switches, notes), nil
+	sum := summarise(l.requests, switches, o)
+	sum.closed = closed
+	return sum, listFailures(l.requests, switches, notes), nil
 }
 
 // listFailures describes the first failed requests one by one, each with
@@ -451,7 +468,7 @@ func TestTrafficSwitch(t *testing.T) {
 		t.Fatalf("measurement: %v", err)
 	}
 	var result strings.Builder
-	fmt.Fprintf(&result, "traffic switch by a reload of %s\n%s\n%s%s", caddyImage, f, measured.table(), failures)
+	fmt.Fprintf(&result, "traffic switch by %s, with %s\n%s\n%s%s", f.mechanism, caddyImage, f, measured.table(), failures)
 
 	controls := []struct {
 		name string
