@@ -57,6 +57,9 @@ func (h *header) minimumToolVersion() *Diagnostic {
 	}
 	v := h.root.member(e)
 	const form = "the form MAJOR.MINOR or MAJOR.MINOR.PATCH, each part a decimal integer without leading zeros"
+	if h.reference(v) {
+		return nil
+	}
 	text, ok := h.report.text(v, "a version of "+form)
 	if !ok {
 		return nil
@@ -93,6 +96,9 @@ func (h *header) formatVersion() (int, *Diagnostic) {
 	}
 	v := h.root.member(e)
 	accepted := fmt.Sprintf("an integer: the format version %d", FormatVersion)
+	if h.reference(v) {
+		return FormatVersion, nil
+	}
 	text, ok := h.report.scalar(v, accepted)
 	if !ok {
 		return FormatVersion, nil
@@ -127,6 +133,9 @@ func (h *header) project() string {
 		return ""
 	}
 	v := h.root.member(e)
+	if h.reference(v) {
+		return ""
+	}
 	name, ok := h.report.text(v, "a string of "+nameRule)
 	if !ok {
 		return ""
@@ -140,6 +149,17 @@ func (h *header) project() string {
 		return ""
 	}
 	return name
+}
+
+// reference reports a variable reference in the value of one of the three
+// keys. Their values are never substituted, and a "${" in them is an
+// error.
+func (h *header) reference(v value) bool {
+	if v.node.Kind != KindScalar || !strings.Contains(v.node.Text, referenceStart) {
+		return false
+	}
+	h.report.fault(codeVariableNotAllowed, v, "variable substitution is not allowed in "+v.name(), "write the value itself")
+	return true
 }
 
 // missing reports a required key that the file does not hold. The

@@ -21,6 +21,13 @@
 // diagnostic has a severity, a code, the file, the line and column, and
 // the key path.
 //
+// Resolve then gives the effective configuration of a Config: it replaces
+// the variable references in the scalar values, after parsing, so that a
+// substituted value never changes the structure of the document. The
+// environment is passed in as a function; the package never reads the
+// environment of the process, and no diagnostic holds the value of a
+// variable.
+//
 // Reading has no side effects: the package starts no program, opens no
 // network connection, resolves no secret and writes no file.
 //

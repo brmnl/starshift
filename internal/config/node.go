@@ -51,6 +51,12 @@ type Node struct {
 	Text string
 	// Style is the style of a scalar.
 	Style Style
+	// Variables holds the names of the variables that a scalar of an
+	// effective configuration refers to, each once. Text is then the result
+	// of the substitution, and it is one scalar of the type of its key
+	// whatever it holds: it is never a null value. Variables is empty for a
+	// scalar without a reference.
+	Variables []string
 	// Entries holds the entries of a map: those written in the map in
 	// their order, followed by those that a merge key brought.
 	Entries []Entry
@@ -108,14 +114,20 @@ const extensionPrefix = "x-"
 // Their content was checked like every other part of the document, and the
 // values that their anchors name stay where aliases refer to them.
 func withoutExtensions(root *Node) *Node {
-	kept := &Node{Kind: KindMap, Pos: root.Pos, size: 1, height: 1}
-	for _, e := range root.Entries {
-		if !strings.HasPrefix(e.Key, extensionPrefix) {
+	return without(root, func(key string) bool { return strings.HasPrefix(key, extensionPrefix) })
+}
+
+// without returns a map without the entries whose keys are dropped. The map
+// itself is returned when it holds no such entry.
+func without(n *Node, dropped func(key string) bool) *Node {
+	kept := &Node{Kind: KindMap, Pos: n.Pos, Anchor: n.Anchor, size: 1, height: 1}
+	for _, e := range n.Entries {
+		if !dropped(e.Key) {
 			kept.add(e)
 		}
 	}
-	if len(kept.Entries) == len(root.Entries) {
-		return root
+	if len(kept.Entries) == len(n.Entries) {
+		return n
 	}
 	return kept
 }

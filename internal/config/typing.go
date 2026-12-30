@@ -16,8 +16,14 @@ import (
 // states what the key requires and ends the message; with an empty accepted
 // the message names the type only.
 //
+// A scalar that held a variable reference is one scalar of the type of its
+// key whatever the substitution gave: it is never a null value, and a
+// string field takes it as it is. When it does not fit the type, the
+// message names the variables and not the value.
+//
 // No message quotes the value, apart from the reasons of durations and
-// sizes and the fixed words that a string field does not take.
+// sizes that are written in the file and the fixed words that a string
+// field does not take.
 
 // What a message names as required when the caller states nothing.
 const (
@@ -42,7 +48,7 @@ func (r *report) text(v value, accepted string) (string, bool) {
 	case n.Kind != KindScalar:
 		r.wrongKind(v, orType(accepted, typeString))
 		return "", false
-	case n.Style != StylePlain:
+	case n.Style != StylePlain || len(n.Variables) > 0:
 		return n.Text, true
 	case isNull(n):
 		empty := `""`
@@ -134,9 +140,9 @@ func (r *report) duration(v value, limits span, accepted string) (time.Duration,
 	}
 	d, err := duration.Parse(text)
 	if err != nil {
-		fault := "a duration is one or more pairs of a whole number and one of the units h, m, s and ms"
+		fault := "a duration is one or more pairs of a whole number and one of the units h, m, s and ms, such as 30s or 1m30s"
 		var syntax *duration.SyntaxError
-		if errors.As(err, &syntax) {
+		if errors.As(err, &syntax) && len(v.node.Variables) == 0 {
 			fault = syntax.Reason
 		}
 		r.mistyped(v, "duration", fault, accepted)
@@ -165,9 +171,9 @@ func (r *report) size(v value, accepted string) (int64, bool) {
 	}
 	bytes, err := size.Parse(text)
 	if err != nil {
-		fault := "a size is a whole number and one of the units B, KiB, MiB, GiB and TiB"
+		fault := "a size is a whole number and one of the units B, KiB, MiB, GiB and TiB, such as 512MiB"
 		var syntax *size.SyntaxError
-		if errors.As(err, &syntax) {
+		if errors.As(err, &syntax) && len(v.node.Variables) == 0 {
 			fault = syntax.Reason
 		}
 		r.mistyped(v, "size", fault, accepted)
@@ -261,9 +267,18 @@ func (r *report) noValue(v value, accepted, empty string) {
 }
 
 // mistyped reports a scalar whose text is not of the type of its key.
-// what names the type and fault states what is wrong with the text.
+// what names the type and fault states what is wrong with the text. For a
+// scalar that held a variable reference the message names the variables.
 func (r *report) mistyped(v value, what, fault, accepted string) {
-	message := "the value is no " + what + ": " + fault
+	subject := "the value"
+	switch names := v.node.Variables; len(names) {
+	case 0:
+	case 1:
+		subject = "the value that the reference to the variable " + names[0] + " gives"
+	default:
+		subject = "the value that the references to the variables " + list(names) + " give"
+	}
+	message := subject + " is no " + what + ": " + fault
 	if accepted != "" {
 		message += "; required is " + accepted
 	}
@@ -280,9 +295,10 @@ func orType(accepted, name string) string {
 }
 
 // isNull reports whether a value is a null value: a key without a value,
-// "~" or "null", written without quotes.
+// "~" or "null", written without quotes. What a substitution gave is never
+// a null value.
 func isNull(n *Node) bool {
-	if n.Kind != KindScalar || n.Style != StylePlain {
+	if n.Kind != KindScalar || n.Style != StylePlain || len(n.Variables) > 0 {
 		return false
 	}
 	return n.Text == "" || n.Text == "~" || strings.EqualFold(n.Text, "null")

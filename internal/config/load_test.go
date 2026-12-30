@@ -303,7 +303,13 @@ func TestLoad_Project(t *testing.T) {
 		{name: "space", value: "my app", want: invalid},
 		{name: "letter_outside_a_to_z", value: "zürich", want: invalid},
 		{name: "line_break", value: "|\n  app", want: invalid},
-		{name: "variable_reference", value: "${NAME}", want: invalid},
+		{
+			name: "variable_reference", value: "${NAME}",
+			want: []expected{{
+				severity: SeverityError, code: codeVariableNotAllowed, path: "project", line: 2,
+				contains: []string{"variable substitution is not allowed in project"},
+			}},
+		},
 		{
 			name: "reserved_name", value: "starshift",
 			want: []expected{{severity: SeverityError, code: codeValueInvalid, path: "project", line: 2, contains: []string{"starshift", "reserved"}}},
@@ -759,6 +765,8 @@ func FuzzDecode(f *testing.F) {
 		"version: 99999999999999999999\nproject: " + strings.Repeat("a", 33) + "\n",
 		nestedFlow(33),
 		aliasBomb(),
+		minimal + "x-env: &env {A: \"${A}\", B: \"${BB:-b}\"}\nlabels: *env\nhooks:\n  pre-deploy:\n    - echo ${HOME} $$\n",
+		minimal + "image: \"${\"\naliases: {tail: \"logs ${SVC}\"}\nenvironments:\n  staging:\n    image: \"${IMAGE}\"\n",
 	}
 	for _, seed := range seeds {
 		f.Add([]byte(seed))
@@ -787,8 +795,48 @@ func FuzzDecode(f *testing.F) {
 		if cfg.Version != FormatVersion || !isName(cfg.Project) || cfg.Project == reservedProjectName {
 			t.Fatalf("configuration: got version %d and project %q, want version %d and a valid name", cfg.Version, cfg.Project, FormatVersion)
 		}
-		if values, depth := measure(cfg.Document); values > maxValues || depth > maxDepth {
+		values, depth := measure(cfg.Document)
+		if values > maxValues || depth > maxDepth {
 			t.Fatalf("document: got %d values and %d levels, want at most %d and %d", values, depth, maxValues, maxDepth)
 		}
+
+		// The effective configuration has the structure of the document,
+		// whatever the variables hold.
+		effective, err := cfg.Resolve(func(name string) (string, bool) { return "a: [b]\n- " + name, len(name)%2 == 0 })
+		if err != nil {
+			var invalid *InvalidError
+			if effective != nil || !errors.As(err, &invalid) || !invalid.Diagnostics.HasErrors() {
+				t.Fatalf("Resolve: got configuration %t and error %v, want only an *InvalidError with an error", effective != nil, err)
+			}
+			return
+		}
+		if effective == nil || effective.Document == nil || effective.Warnings.HasErrors() {
+			t.Fatalf("Resolve: got neither an effective configuration without errors nor an error")
+		}
+		base := without(cfg.Document, func(key string) bool { return key == keyEnvironments })
+		if got, want := shape(effective.Document), shape(base); got != want {
+			t.Fatalf("structure of the effective configuration:\n got %s\nwant %s", got, want)
+		}
 	})
+}
+
+// shape writes the structure of a value: its keys and the kinds of its
+// values, without the text of a scalar.
+func shape(n *Node) string {
+	switch n.Kind {
+	case KindMap:
+		parts := make([]string, 0, len(n.Entries))
+		for _, e := range n.Entries {
+			parts = append(parts, strconv.Quote(e.Key)+": "+shape(e.Value))
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case KindList:
+		parts := make([]string, 0, len(n.Items))
+		for _, item := range n.Items {
+			parts = append(parts, shape(item))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	default:
+		return "scalar"
+	}
 }
