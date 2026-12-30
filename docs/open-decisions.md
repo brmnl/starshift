@@ -8,6 +8,8 @@ An entry is added when a question arises and removed when it is answered. The an
 
 Each entry has a number, the options and a recommendation. An answer names the number and the option, for example "D-003: a".
 
+Where the recommendation is the reading that the code already holds, a yes is enough. The answer "all as recommended" settles every entry at once.
+
 ## Questions on the specification
 
 | No. | Requirement | Question | Options | Recommendation | Reading in the code |
@@ -19,6 +21,19 @@ Each entry has a number, the options and a recommendation. An answer names the n
 | D-005 | CLI-010 | Is an invalid value of `STARSHIFT_OUTPUT` an error when `--output` is given on the command line? | a: an error. b: ignored, because the option takes precedence | a | a |
 | D-006 | CLI-016, CLI-030 | With JSON output, is an error also written as text to standard error? | a: to both. b: only into the JSON document | a | a |
 | D-007 | CLI-004, CLI-039 | The completion scripts of cobra request candidates through a hidden command. CLI-004 allows no hidden command | a: CLI-004 names this one command as the exception. b: completion scripts written for the project, without a hidden command | a | The hidden command cannot be reached. Needed before CLI-039, which is Release 1 |
+| D-021 | CLI-006, CFG-008 | CLI-006 calls a duration "a whole number with a unit". CFG-008 allows several pairs, such as `1m30s`. Which holds for options? | a: the syntax of CFG-008. b: one number and one unit | a | a: `--timeout 1m30s` is accepted |
+| D-022 | CLI-006, CLI-009, STA-010 | Do `--timeout` and `--lock-wait` have a range, and is `--lock-wait 0s` valid? | a: any duration above zero, no upper limit. b: the range `1s` to `24h` of CFG-008 | a | a; `--lock-wait 0s` is a usage error |
+| D-023 | CLI-001 | An option that takes one value is given twice with "different values". Are values compared as typed or by meaning? | a: as typed. b: by meaning, so that `10m` equals `600s` | a | a: `--timeout 10m --timeout 600s` is a usage error |
+| D-024 | CLI-006, CFG-008 | How is a whole number written? | a: decimal digits without a sign; leading zeros are accepted. b: leading zeros are refused | a | a |
+| D-025 | CLI-001, HST-007 | What does the command line do with an empty or a repeated value of a list, such as `web,,db1`? | a: both stay in the list, and the check of the selection reports them. b: a usage error at once | a | a |
+| D-026 | CLI-006 | Is an empty value of `--config`, `--log-file` or `--environment` a usage error, or left to the command? | a: left to the command. b: a usage error | a | a |
+| D-027 | CLI-010 | Is an invalid value of a variable an error for a command that does not use the setting? This widens D-005 | a: an error for every command, except with `--help`. b: only for a command that uses it | a | a |
+| D-028 | CLI-010, CLI-030 | With several invalid variables, or one and an invalid command line, is each reported? | a: each, the variables first. b: only the first | a | a |
+| D-029 | CLI-010 | What makes `STARSHIFT_LOG_DIR` invalid at the start? | a: a path that is not absolute; its existence is not checked. b: also a directory that does not exist | a | a. `STARSHIFT_CONFIG` and `STARSHIFT_KNOWN_HOSTS` are checked when they are used |
+| D-030 | CLI-010, CLI-035 | May the error for an invalid variable show its value? CLI-035 keeps such values out of log files | a: the message quotes the value. b: it names the variable only | b | a |
+| D-031 | CLI-011 | When is the note of `--verbose` on the source of a setting written? | a: on standard error before the command runs, also when the command then fails. b: with the result | a | a |
+| D-032 | CLI-031 | Does the published list of error codes hold every code of the specification, or those that the build can report? | a: those that the build can report. b: every code of the specification | a | a |
+| D-033 | CLI-006, CLI-008 | CLI-006 says that payload commands do not accept `--output`. CLI-008 rejects only `--output json`. Is `--output text` accepted there? | a: both values are rejected. b: `--output text` is accepted | b | Not decided; no such command exists yet |
 
 ## Questions on the project
 
@@ -51,3 +66,6 @@ They were found while the decision records were written. Each needs a correction
 | D-018 | The accepted limits are numbered differently in `spec/00-overview.md`, section 6.5 (13 items), and `design/design.md`, section 11 (11 items). Section 6 of the design writes "limit 7" for a subject that is limit 6 in the overview |
 | D-019 | ING-002 names Caddy 2.11.9 as the tested version, while the acceptance test of ING-036 has not run yet |
 | D-020 | `spec/00-overview.md`, section 2, and the table "How work is organised" of `CONTRIBUTING.md` list the design documents without the threat model |
+| D-034 | CLI-010 lists `STARSHIFT_SSH_LOG_LEVEL` in a Core requirement, while its owner HST-053 is Release 1 |
+| D-035 | CLI-010 says that the variables of its two tables are read "and no others", and its own text gives `STARSHIFT_HOOK` with `STARSHIFT_OPERATION_ID` an effect. Neither is in a table |
+| D-036 | CLI-009 names "a duration of zero or less" a usage error. Under CFG-008 a duration below zero cannot be written |
