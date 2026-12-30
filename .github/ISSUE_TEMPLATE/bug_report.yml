@@ -1,0 +1,54 @@
+name: Bug report
+description: Something does not behave as the documentation or the specification says.
+labels: ["bug", "needs-triage"]
+body:
+  - type: textarea
+    id: version
+    attributes:
+      label: Version
+      description: Output of `starshift version`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: operator-machine
+    attributes:
+      label: Operator machine
+      description: Operating system and architecture of the machine that runs the tool.
+      placeholder: Ubuntu 24.04, amd64
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server
+      description: Operating system and Docker Engine version of the affected server, if a server is involved.
+      placeholder: Debian 13, Docker Engine 29.10.2
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command that was run.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the output. Remove secrets, host names and addresses that should stay private.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+    validations:
+      required: true
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Configuration
+      description: The relevant part of the configuration file, with private values removed.
+      render: yaml

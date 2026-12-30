@@ -1,0 +1,164 @@
+# Contributing to StarShift
+
+## How to take part
+
+**Open an issue.** Bug reports, questions about behaviour and feature requests are welcome from everyone. Use the issue templates. For a bug, include the output of `starshift version` and the command that failed.
+
+**Report security vulnerabilities privately.** Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
+
+**Pull requests are accepted only for issues labelled `help wanted`.** This keeps review time on work the project has agreed to take.
+
+1. Find an issue with the [`help wanted`](https://github.com/brmnl/starshift/labels/help%20wanted) label.
+2. Comment on the issue to say that you will work on it, and wait until it is assigned to you.
+3. Open a pull request that references the issue, for example `Fixes #123`.
+
+A pull request that does not reference an assigned `help wanted` issue is closed without review. This includes small fixes and documentation changes: open an issue instead. If you think an issue should be open to contributions, say so on the issue.
+
+Project members are not bound by this rule.
+
+## For people writing code
+
+The rest of this document is for project members and for contributors working on an assigned `help wanted` issue. It describes how work is organised and the rules that code and text in this repository follow. Rules that a tool can check are enforced in continuous integration (CI). The rest are checked in review.
+
+## How work is organised
+
+| What | Where | Purpose |
+|---|---|---|
+| Specification | `docs/spec/` | The source of truth for behaviour. One file per area; every requirement has an identifier. |
+| Test cases | `docs/cases/` | One line per case, keyed to the requirements. Every requirement has at least one case. |
+| Design | `docs/design/` | How the engine achieves the specified behaviour, and the facts about external components that the documents rely on. |
+| Proposals | `docs/proposals/NNNN-title.md` | One short document per change in behaviour: the problem, the proposed behaviour, the specification changes, the alternatives considered. A proposal is merged before or together with the code. |
+| Decision records | `docs/decisions/NNNN-title.md` | One page per significant technical decision: context, decision, consequences. Never edited after acceptance; a later record supersedes an earlier one. |
+| Tasks | Issues, grouped into milestones | One issue per unit of work that can be reviewed on its own. |
+| Plans | `docs/plans/NNNN-title.md` | For work that spans several pull requests. A plan states the goal, lists the steps as a checklist, and records progress and decisions as the work proceeds. It is self-contained: someone new to the work can continue from the plan alone. It is removed when the work is complete. |
+
+## Pull requests
+
+A pull request is ready for review when all of the following hold:
+
+1. It has one purpose and, unless a project member opened it, references an assigned `help wanted` issue.
+2. `make check` passes locally.
+3. New or changed behaviour has tests, and each test names the requirement it covers (see "Testing").
+4. If behaviour changes, the specification changes in the same pull request.
+5. User-visible changes have an entry under `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
+6. Every commit is signed off (see below).
+
+A maintainer reviews and merges. Nothing is pushed directly to the main branch.
+
+### Commits
+
+- Subject line: `area: short description`, in lower case, without a full stop. The area is the package or document concerned, for example `ingress: validate configuration before reload`.
+- The body explains why, where the subject is not enough.
+- Each commit builds and passes the tests.
+- Every commit carries a `Signed-off-by` line (`git commit -s`), certifying the [Developer Certificate of Origin](https://developercertificate.org/). No other trailers or signatures are added.
+
+## Engineering rules
+
+### Go
+
+- The Go version is the one stated in `go.mod`. CI reads it from there.
+- The style reference is the [Google Go Style Guide](https://google.github.io/styleguide/go/). [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments) is the review checklist. Formatter output is not debated.
+- One module. `cmd/starshift/main.go` is thin; everything else lives under `internal/`. There is no `pkg/` directory and no public Go API. The public interface is the command line, its output, the configuration format and the state format.
+- Package names are short, lower case, single words. No `util` or `common` packages.
+- Errors are never discarded. Wrap with `%w` only where callers may inspect the cause. Compare with `errors.Is` and `errors.As`, never by text. Sentinel errors are named `ErrX`; error types are named `XError`. An error is returned or logged, not both.
+- No `panic` for ordinary errors.
+- `context.Context` is the first parameter, is never stored in a struct, and every cancel function is called.
+- Interfaces are small and defined where they are used. Functions return concrete types.
+- Every goroutine has an obvious exit condition, and the code that starts it waits for it.
+- No mutable package-level state and no `init` functions.
+
+### Naming
+
+| What | Rule | Example |
+|---|---|---|
+| Repository, module path, binary | One lower-case word, the same in all three places | `github.com/brmnl/starshift`, `starshift` |
+| Version tags | `vMAJOR.MINOR.PATCH`; release candidates `v1.0.0-rc.1`; a tag is never moved | `v1.4.0` |
+| Release files | Name, version without `v`, operating system, architecture, in Go's terms | `starshift_1.4.0_linux_arm64.tar.gz` |
+| Documentation files | Lower case with hyphens | `docs/spec/06-ingress.md` |
+| Workflow files | Lower case, named after their purpose | `ci.yml`, `release.yml` |
+| Packages | Lower case, one word, same as the directory; the package name is part of every name it exports | `ingress.Route`, not `ingress.IngressRoute` |
+| Go files | Lower case; `_test.go`; platform suffixes such as `_linux.go` | `reload_test.go` |
+| Identifiers | `MixedCaps`; initialisms keep one case; no `Get` prefix on getters; no upper-case constants with underscores | `serverID`, `parseYAML`, `maxRetries` |
+| Receivers | One or two letters, the same for every method of a type | `(c *Client)` |
+| Constructors | `New` for a package's one main type, otherwise `NewX` | `engine.New`, `NewPlanner` |
+| Errors | Values `ErrX`, types `XError`; messages in lower case without a full stop | `ErrLockHeld`, `ConfigError` |
+| Tests | `TestXxx`, with `_` to group cases; subtests named without spaces | `TestParse_EmptyFile` |
+| Doc comments | A sentence that starts with the name it documents | `// Planner turns ...` |
+| Commands and options | Lower case with hyphens; negative switches as `--no-x` | `server check`, `--dry-run`, `--no-color` |
+| Environment variables | Upper case with the tool's prefix | `STARSHIFT_OUTPUT` |
+| Configuration keys | Lower case with underscores, following Docker Compose; hook point names are the one exception and use hyphens | `stop_timeout`, `pre-build` |
+| Container labels | Reverse-DNS namespace under the project's domain | `dev.starshift.project` |
+
+**Spelling.** Prose is British English: documentation, the specification, comments and commit messages. Everything a program reads is spelt as the Go ecosystem spells it, which is American: identifiers, options, environment variables, configuration keys, output fields and file names. So the documentation says "colour" and "licence", while the option is `--no-color` and the file is `LICENSE`. There are no aliases in the other spelling.
+
+### Rules specific to this project
+
+1. **No value is ever interpolated into a shell command line.** External programs are started with `exec.CommandContext` and an argument slice, an explicit environment, a deadline, and `--` before operands.
+2. **A shell is used in exactly three places:** hook entries, secret commands, and the fixed scripts sent to servers. Each lives in one package. Values reach a script through its environment or standard input, never through its text.
+3. **All Docker access goes through one interface.** No other package talks to the Docker Engine.
+4. **Secrets are a distinct type** that redacts itself in logs, formatted output and serialisation. A secret never appears in an argument list, a log line or an error message.
+5. **The planner has no side effects.** It turns configuration and observed state into a list of operations and performs no input or output.
+6. **Paths that come from configuration or from a server** are validated with `filepath.IsLocal` and opened through `os.Root`.
+7. **Commands that only read or check** contact no server, resolve no secret and run no hook. A test enforces this for each such command.
+8. **Results go to standard output, diagnostics to standard error.** A command ends through the error type that carries the exit class; nothing else calls `os.Exit`.
+
+### Dependencies
+
+- The standard library comes first.
+- At most eight direct runtime dependencies. An allow-list in the linter configuration enforces the set.
+- Adding or replacing a dependency needs a decision record.
+
+### Testing
+
+- Tests are table-driven with `t.Run`, use the standard `testing` package only, and report failures as "got ..., want ...".
+- Every requirement in the specification has at least one test that names its identifier in a comment of the form `// Spec: ING-014`. CI fails when a Core requirement has no such test, unless `internal/tools/speccheck/pending.txt` lists it. That file holds the Core requirements that are not complete; an entry is marked `partial` when the requirement has tests and not all of its cases are covered, and is removed when they are. The list only shrinks: CI fails when an entry is added for an existing requirement.
+- Every parser has a fuzz test with seed inputs. Failing inputs are committed under `testdata/fuzz`.
+- Tests that need SSH, Docker or Caddy carry the build tag `integration` and run against real components.
+- Fault-injection tests interrupt an operation at every step boundary and check that the next run converges.
+- Golden files live in `testdata/` and are refreshed with the `-update` flag.
+
+### Command line
+
+The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
+
+- every option has a long form, written in lower case with hyphens;
+- machine-readable output is requested explicitly and is stable;
+- colour and progress animation are off when output is not a terminal or `NO_COLOR` is set;
+- nothing prompts without a terminal, and destructive commands need confirmation or `--yes`;
+- secrets are never accepted as options.
+
+### Security
+
+- Workflow actions are pinned to a commit hash and run with read-only permissions unless a job needs more.
+- `govulncheck` and dependency review run on every pull request.
+- Releases are signed and carry build provenance and a software bill of materials.
+
+## Checks
+
+`make check` runs everything CI runs except the integration tests:
+
+| Check | Command |
+|---|---|
+| Format | `bin/golangci-lint fmt --diff` |
+| Lint and vet | `bin/golangci-lint run` |
+| Tests | `go test -race ./...` |
+| Vulnerabilities | `go tool -modfile=tools/go.mod govulncheck ./...` |
+| Modules | `go mod tidy -diff` and `go mod verify`, for the module and for `tools/` |
+| Requirement coverage | `go run ./internal/tools/speccheck` |
+
+The tools run at pinned versions. `make tools` provides `golangci-lint` as the released binary in `bin/`, checked against the checksums in `tools/golangci-lint-checksums.txt`; `make fmt` formats the code with it. `govulncheck` and `actionlint` are pinned in `tools/go.mod`, a module of its own that holds no code, and run through `go tool`.
+
+`make integration` runs `go test -race -tags integration ./...` and needs Docker. `make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time.
+
+## Writing
+
+All text in the repository, including code comments, commit messages, documentation and the specification, follows these rules:
+
+- British English in prose; see "Naming" for the spelling of names.
+- Neutral, impersonal wording.
+- Short sentences. No filler and no promotional language.
+- No em dashes or en dashes.
+
+## Licence
+
+`starshift` is licensed under the Apache License 2.0. Contributions are accepted under the same licence.
