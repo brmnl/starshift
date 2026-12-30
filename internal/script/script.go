@@ -42,6 +42,16 @@
 // writes one line for the acquisition, for each answer and for its end.
 // A StreamRunner starts it, where a Runner runs every other script to its
 // end.
+//
+// # The audit log
+//
+// Two further scripts belong to the audit log, and AuditLog drives them.
+// One appends an entry and one prints the two files. They are the
+// exception to the check of every file change: the audit log is appended
+// under the audit lock only, which has neither a step lock nor a holder
+// file. The script that prints the files writes more than one line and is
+// therefore started through a StreamRunner as well; it reads nothing
+// after its values.
 package script
 
 import (
@@ -102,7 +112,7 @@ func (s Script) Input(values []byte) io.Reader {
 
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
-	return append(changeScripts(), LockSession())
+	return append(changeScripts(), LockSession(), AuditAppend(), AuditRead())
 }
 
 // changeScripts returns the scripts that change a file of the state

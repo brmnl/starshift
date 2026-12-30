@@ -185,8 +185,9 @@ func TestScripts_NeedOnlyTheStatedUtilities(t *testing.T) {
 
 // The texts use no feature of Bash that came after version 4.0. Of flock
 // they use the options -s, -x, -n, -w with whole seconds and -E, and none
-// that came later. The list holds the features that a script of this kind
-// could come to use; it is a guard, no proof.
+// that came later. Of date they use the option -u and a format, and of
+// head and tail the option -c. The list holds the features that a script
+// of this kind could come to use; it is a guard, no proof.
 //
 // Spec: HST-037
 func TestScripts_UseNothingNewer(t *testing.T) {
@@ -216,6 +217,11 @@ func TestScripts_UseNothingNewer(t *testing.T) {
 		{"whole array, unset under -u before Bash 4.4 if empty", `\$\{[A-Za-z_][A-Za-z0-9_]*\[[@*]\]\}`, `rm -- "${list[@]}"`},
 		{"long option of flock (util-linux 2.24 and later)", `flock[^\n]*--(fcntl|verbose|no-fork)`, `flock --verbose -s 8`},
 		{"fractional timeout of flock (not in every util-linux)", `flock[^\n]*-w\s*[0-9]*\.`, `flock -s -w 0.5 8`},
+		{"here-document or here-string, which a shell may keep in a temporary file", `<<`, `read -r line <<<"$value"`},
+		{"option of date other than -u", `\bdate\b[^\n]*\s--?[A-Za-tv-z]`, `stamp=$(date -u --iso-8601=seconds)`},
+		{"fraction of a second from date, which not every date has", `\bdate\b[^\n]*%[0-9]*N`, `stamp=$(date -u +%s.%N)`},
+		{"option of tail other than -c", `\btail\b[^\n]*\s--?[A-Zabd-z]`, `last=$(tail -n 1 <"$log")`},
+		{"option of head other than -c", `\bhead\b[^\n]*\s--?[A-Zabd-z]`, `head --bytes=-1 <"$log"`},
 	}
 	for _, n := range newer {
 		if !regexp.MustCompile(n.pattern).MatchString(n.example) {
