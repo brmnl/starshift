@@ -13,10 +13,25 @@ const (
 	ConfigInvalid                   Code = "config.invalid"
 	InternalUnexpected              Code = "internal.unexpected"
 	RuntimeDirectory                Code = "runtime.directory"
+	SSHAuthentication               Code = "ssh.authentication"
 	SSHClientMissing                Code = "ssh.client_missing"
 	SSHClientUnsupported            Code = "ssh.client_unsupported"
+	SSHClosedEarly                  Code = "ssh.closed_early"
+	SSHConnectionLost               Code = "ssh.connection_lost"
+	SSHControlSocket                Code = "ssh.control_socket"
+	SSHHostKeyChanged               Code = "ssh.host_key_changed"
+	SSHHostKeyRevoked               Code = "ssh.host_key_revoked"
+	SSHHostKeyUnknown               Code = "ssh.host_key_unknown"
+	SSHNameTemporary                Code = "ssh.name_temporary"
+	SSHNameUnresolved               Code = "ssh.name_unresolved"
+	SSHRefused                      Code = "ssh.refused"
+	SSHSessionLimit                 Code = "ssh.session_limit"
 	SSHSharedAddress                Code = "ssh.shared_address"
+	SSHTimeout                      Code = "ssh.timeout"
+	SSHUnclassified                 Code = "ssh.unclassified"
+	SSHUnreachable                  Code = "ssh.unreachable"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
+	TimeoutInvocation               Code = "timeout.invocation"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
@@ -62,6 +77,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Set the mode of the named folder to 0700, or make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to",
 		},
 		{
+			Code:    SSHAuthentication,
+			Classes: []Class{Refused},
+			Meaning: "A server accepted none of the identities that the OpenSSH client offered, or none could be offered. Only public key authentication is used",
+			Next:    "Make sure that the account exists on the server and accepts a key that the client can offer",
+		},
+		{
 			Code:    SSHClientMissing,
 			Classes: []Class{Refused},
 			Meaning: "No `ssh` program was found through the absolute entries of `PATH`",
@@ -74,16 +95,100 @@ func Codes() []CodeDeclaration {
 			Next:    "Install the OpenSSH client, version 8.9 or later, and place its folder first in `PATH`",
 		},
 		{
+			Code:    SSHClosedEarly,
+			Classes: []Class{Refused},
+			Meaning: "On every attempt the other side closed the connection before the SSH identification exchange completed",
+			Next:    "Check the SSH service of the server and its limits for new connections, then run the command again",
+		},
+		{
+			Code:    SSHConnectionLost,
+			Classes: []Class{Refused, Partial},
+			Meaning: "An established connection to a server ended. The class is 4 while nothing was changed on the server, and 5 afterwards",
+			Next:    "See what the server holds with `starshift status`; after a change that was in progress, complete it with `starshift recover`",
+		},
+		{
+			Code:    SSHControlSocket,
+			Classes: []Class{Refused},
+			Meaning: "The control socket of the shared connection to a server could not be created in the runtime directory",
+			Next:    "Make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to",
+		},
+		{
+			Code:    SSHHostKeyChanged,
+			Classes: []Class{Refused},
+			Meaning: "A server presented a host key that differs from every key recorded for it",
+			Next:    "Obtain the fingerprint of the new key through a trusted channel, then record the key with `starshift server trust --replace`",
+		},
+		{
+			Code:    SSHHostKeyRevoked,
+			Classes: []Class{Refused},
+			Meaning: "A server presented a host key that a trust source marks as revoked",
+			Next:    "Replace the host key of the server, or correct the line that revokes it",
+		},
+		{
+			Code:    SSHHostKeyUnknown,
+			Classes: []Class{Refused},
+			Meaning: "A server presented a host key that no trust source holds",
+			Next:    "Compare the fingerprint with a value obtained through a trusted channel, then record the key with `starshift server trust`",
+		},
+		{
+			Code:    SSHNameTemporary,
+			Classes: []Class{Refused},
+			Meaning: "The resolution of the name of a server failed temporarily on every attempt",
+			Next:    "Check the name resolution of the operator machine, then run the command again",
+		},
+		{
+			Code:    SSHNameUnresolved,
+			Classes: []Class{Refused},
+			Meaning: "The name of a server does not exist",
+			Next:    "Correct `host` of the server in the configuration",
+		},
+		{
+			Code:    SSHRefused,
+			Classes: []Class{Refused},
+			Meaning: "A server refused the connection on every attempt",
+			Next:    "Check that the SSH service of the server runs and that `port` names its port",
+		},
+		{
+			Code:    SSHSessionLimit,
+			Classes: []Class{Refused},
+			Meaning: "A server refused a session of the shared connection, although `starshift` opens at most 8 at the same time",
+			Next:    "Set `MaxSessions` of the SSH service of the server to 8 or more",
+		},
+		{
 			Code:    SSHSharedAddress,
 			Classes: []Class{Refused},
 			Meaning: "Two servers that the command contacts have the same address, so their connection settings cannot be kept apart",
 			Next:    "Limit the command with `--servers` to one of the two servers",
 		},
 		{
+			Code:    SSHTimeout,
+			Classes: []Class{Refused},
+			Meaning: "The connection to a server timed out on every attempt, or the authentication did not complete within its time limit",
+			Next:    "Check that the server can be reached, or give `--connect-timeout` a longer duration",
+		},
+		{
+			Code:    SSHUnclassified,
+			Classes: []Class{Refused},
+			Meaning: "The OpenSSH client failed for a reason that `starshift` does not recognise",
+			Next:    "Read the text of the client in the error, and check the server with `starshift server check`",
+		},
+		{
+			Code:    SSHUnreachable,
+			Classes: []Class{Refused},
+			Meaning: "No route leads to a server, or its address family is not available on the operator machine",
+			Next:    "Check the network of the operator machine and the address of the server",
+		},
+		{
 			Code:    StateUnsupportedFormat,
 			Classes: []Class{Refused},
 			Meaning: "The state directory of a server has a format that this version of `starshift` does not support",
 			Next:    "Run the command with the version of `starshift` that the message names, or a later one",
+		},
+		{
+			Code:    TimeoutInvocation,
+			Classes: []Class{Failed, Partial, LiveWithFailures},
+			Meaning: "The limit of `--timeout` for the work of the invocation was reached. The class follows from what was changed before",
+			Next:    "Run the command again with a longer `--timeout`, after `starshift status` where servers were changed",
 		},
 		{
 			Code:    UsageConflictingOptions,
