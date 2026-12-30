@@ -20,11 +20,14 @@ const (
 	stateFormat = 1
 )
 
-const optionShort = "short"
+const (
+	commandVersion = "version"
+	optionShort    = "short"
+)
 
 func versionCommand() command {
 	return command{
-		name:     "version",
+		name:     commandVersion,
 		group:    groupTool,
 		purpose:  "Print version information",
 		synopsis: "starshift version [--short] [--output text|json]",
@@ -36,7 +39,6 @@ func versionCommand() command {
 		options: []option{
 			{name: optionShort, kind: kindSwitch, def: "off", meaning: "Print only the version number"},
 		},
-		globals:  []string{optionOutput, optionVerbose, optionQuiet, optionNoColor},
 		examples: []string{"starshift version", "starshift version --short", "starshift version --output json"},
 		classes: []classNote{
 			{class: exit.Success, when: "The information was printed"},

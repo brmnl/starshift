@@ -12,7 +12,7 @@ CFG-004
 CFG-005
 CFG-006
 CFG-007
-CFG-008
+CFG-008 partial
 CFG-009
 CFG-010
 CFG-011
@@ -45,10 +45,10 @@ CLI-001 partial
 CLI-002 partial
 CLI-003 partial
 CLI-004 partial
-CLI-006
+CLI-006 partial
 CLI-007
 CLI-008 partial
-CLI-009
+CLI-009 partial
 CLI-010 partial
 CLI-011 partial
 CLI-012

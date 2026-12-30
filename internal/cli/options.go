@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/brmnl/starshift/internal/duration"
 	"github.com/brmnl/starshift/internal/exit"
 )
 
@@ -17,7 +21,15 @@ const (
 	kindCounter
 	// kindValue is an option that takes one value.
 	kindValue
+	// kindList is an option that takes a list: the values are separated by
+	// commas, and every further use of the option adds to the list.
+	kindList
 )
+
+// takesValue reports whether an option of the kind is followed by a value.
+func (k optionKind) takesValue() bool {
+	return k == kindValue || k == kindList
+}
 
 // option describes one option of the command line: how it is written, and
 // what the help says about it.
@@ -28,6 +40,8 @@ type option struct {
 	value   string
 	def     string
 	meaning string
+	// everywhere marks a global option that every command accepts.
+	everywhere bool
 	// check returns why a value is not valid, or the empty string.
 	check func(value string) string
 }
@@ -38,19 +52,31 @@ func (o option) form() string {
 	if o.short != "" {
 		s += ", -" + o.short
 	}
-	if o.kind == kindValue {
+	if o.kind.takesValue() {
 		s += " <" + o.value + ">"
 	}
 	return s
 }
 
-// Names of the global options that this version of the program gives a meaning.
+// Names of the global options.
 const (
-	optionOutput  = "output"
-	optionVerbose = "verbose"
-	optionQuiet   = "quiet"
-	optionNoColor = "no-color"
-	optionHelp    = "help"
+	optionConfig          = "config"
+	optionEnvironment     = "environment"
+	optionServers         = "servers"
+	optionServices        = "services"
+	optionOutput          = "output"
+	optionVerbose         = "verbose"
+	optionQuiet           = "quiet"
+	optionYes             = "yes"
+	optionTrust           = "trust"
+	optionNoColor         = "no-color"
+	optionTimeout         = "timeout"
+	optionConnectTimeout  = "connect-timeout"
+	optionSSHProfile      = "ssh-profile"
+	optionConnectParallel = "connect-parallel"
+	optionLockWait        = "lock-wait"
+	optionLogFile         = "log-file"
+	optionHelp            = "help"
 )
 
 // Output forms.
@@ -59,36 +85,138 @@ const (
 	outputJSON = "json"
 )
 
-// globalOptions returns every global option of starshift. A command accepts
-// the ones that its definition names; the others are known, so that their
-// use is reported as an option that does not apply.
+// SSH profiles.
+const (
+	profileOperator = "operator"
+	profileIsolated = "isolated"
+)
+
+// Limits of the values of global options.
+const (
+	minConnectTimeout  = time.Second
+	maxConnectTimeout  = 5 * time.Minute
+	minConnectParallel = 1
+	maxConnectParallel = 64
+)
+
+// globalOptions returns every global option of starshift, each with the
+// rule of its value. A command accepts the ones marked for every command
+// and the ones that the table of globalsByCommand names for it; the others
+// are known, so that their use is reported as an option that does not
+// apply.
 func globalOptions() []option {
 	return []option{
-		{name: "config", kind: kindValue, value: "file", def: "STARSHIFT_CONFIG, otherwise the file found in the current directory", meaning: "Select the configuration file"},
-		{name: "environment", kind: kindValue, value: "name", def: "the default environment of the configuration", meaning: "Select the environment"},
-		{name: "servers", kind: kindValue, value: "selection", def: "all servers that the command targets", meaning: "Limit the command to the selected servers"},
-		{name: "services", kind: kindValue, value: "selection", def: "all services that the command targets", meaning: "Limit the command to the selected services"},
+		{name: optionConfig, kind: kindValue, value: "file", def: "STARSHIFT_CONFIG, otherwise the file found in the current directory", meaning: "Select the configuration file"},
+		{name: optionEnvironment, kind: kindValue, value: "name", def: "the default environment of the configuration", meaning: "Select the environment"},
+		{name: optionServers, kind: kindList, value: "selection", def: "all servers that the command targets", meaning: "Limit the command to the selected servers"},
+		{name: optionServices, kind: kindList, value: "selection", def: "all services that the command targets", meaning: "Limit the command to the selected services"},
 		{name: optionOutput, kind: kindValue, value: "text|json", def: "STARSHIFT_OUTPUT, otherwise text", meaning: "Select the form of the result", check: checkOutput},
-		{name: optionVerbose, short: "v", kind: kindCounter, def: "off", meaning: "Show more detail; can be given twice"},
-		{name: optionQuiet, short: "q", kind: kindSwitch, def: "off", meaning: "Show warnings and errors only"},
-		{name: "yes", short: "y", kind: kindSwitch, def: "off", meaning: "Answer confirmation questions with yes"},
-		{name: "trust", kind: kindSwitch, def: "off", meaning: "Accept the declared commands of the configuration for this invocation"},
-		{name: optionNoColor, kind: kindSwitch, def: "off", meaning: "Turn colour off"},
-		{name: "timeout", kind: kindValue, value: "duration", def: "none", meaning: "Limit the work of the invocation"},
-		{name: "connect-timeout", kind: kindValue, value: "duration", def: "15s", meaning: "Limit the time to establish a connection"},
-		{name: "ssh-profile", kind: kindValue, value: "operator|isolated", def: "STARSHIFT_SSH_PROFILE, otherwise operator", meaning: "Select the SSH profile"},
-		{name: "connect-parallel", kind: kindValue, value: "number", def: "8", meaning: "Set the number of connections established at the same time"},
-		{name: "lock-wait", kind: kindValue, value: "duration", def: "none: a held lock refuses at once", meaning: "Try again for a held lock until the duration has passed"},
-		{name: "log-file", kind: kindValue, value: "file", def: "none", meaning: "Write the operation log of the invocation to the file"},
-		{name: optionHelp, short: "h", kind: kindSwitch, def: "off", meaning: "Print help"},
+		{name: optionVerbose, short: "v", kind: kindCounter, def: "off", meaning: "Show more detail; can be given twice", everywhere: true},
+		{name: optionQuiet, short: "q", kind: kindSwitch, def: "off", meaning: "Show warnings and errors only", everywhere: true},
+		{name: optionYes, short: "y", kind: kindSwitch, def: "off", meaning: "Answer confirmation questions with yes"},
+		{name: optionTrust, kind: kindSwitch, def: "off", meaning: "Accept the declared commands of the configuration for this invocation"},
+		{name: optionNoColor, kind: kindSwitch, def: "off", meaning: "Turn colour off", everywhere: true},
+		{name: optionTimeout, kind: kindValue, value: "duration", def: "none", meaning: "Limit the work of the invocation", check: checkPositiveDuration},
+		{name: optionConnectTimeout, kind: kindValue, value: "duration", def: "15s", meaning: "Limit the time to establish a connection, from 1s to 5m", check: checkConnectTimeout},
+		{name: optionSSHProfile, kind: kindValue, value: "operator|isolated", def: "STARSHIFT_SSH_PROFILE, otherwise operator", meaning: "Select the SSH profile", check: checkSSHProfile},
+		{name: optionConnectParallel, kind: kindValue, value: "number", def: "8", meaning: "Set the number of connections established at the same time, from 1 to 64", check: checkConnectParallel},
+		{name: optionLockWait, kind: kindValue, value: "duration", def: "none: a held lock refuses at once", meaning: "Try again for a held lock until the duration has passed", check: checkPositiveDuration},
+		{name: optionLogFile, kind: kindValue, value: "file", def: "none", meaning: "Write the operation log of the invocation to the file"},
+		{name: optionHelp, short: "h", kind: kindSwitch, def: "off", meaning: "Print help", everywhere: true},
+	}
+}
+
+// globalsByCommand returns the table that states which command accepts
+// which global option: for each command, the global options that it
+// accepts besides the ones that every command accepts. The grammar, the
+// help and the tests read this one table.
+func globalsByCommand() map[string][]string {
+	return map[string][]string{
+		commandVersion: {optionOutput},
+	}
+}
+
+// oneOf returns the check of a value that is one of a fixed set of words.
+func oneOf(words ...string) func(value string) string {
+	return func(value string) string {
+		for _, word := range words {
+			if value == word {
+				return ""
+			}
+		}
+		last := len(words) - 1
+		if last == 1 {
+			return "the value is neither " + words[0] + " nor " + words[1]
+		}
+		return "the value is none of " + strings.Join(words[:last], ", ") + " and " + words[last]
 	}
 }
 
 func checkOutput(value string) string {
-	if value == outputText || value == outputJSON {
-		return ""
+	return oneOf(outputText, outputJSON)(value)
+}
+
+func checkSSHProfile(value string) string {
+	return oneOf(profileOperator, profileIsolated)(value)
+}
+
+// parseDuration reads a duration and returns why the value is not one, or
+// the empty string.
+func parseDuration(value string) (time.Duration, string) {
+	d, err := duration.Parse(value)
+	if err == nil {
+		return d, ""
 	}
-	return "the value is neither text nor json"
+	var syntax *duration.SyntaxError
+	if errors.As(err, &syntax) {
+		return 0, syntax.Reason
+	}
+	return 0, err.Error()
+}
+
+// checkPositiveDuration is the check of a duration that states a limit:
+// zero limits nothing and is not accepted.
+func checkPositiveDuration(value string) string {
+	d, reason := parseDuration(value)
+	if reason == "" && d <= 0 {
+		return "the duration is zero; it must be greater than zero"
+	}
+	return reason
+}
+
+func checkConnectTimeout(value string) string {
+	d, reason := parseDuration(value)
+	if reason == "" && (d < minConnectTimeout || d > maxConnectTimeout) {
+		return "the duration is outside the range from 1s to 5m"
+	}
+	return reason
+}
+
+func checkConnectParallel(value string) string {
+	n, ok := wholeNumber(value)
+	if !ok || n < minConnectParallel || n > maxConnectParallel {
+		return fmt.Sprintf("the value is not a whole number from %d to %d", minConnectParallel, maxConnectParallel)
+	}
+	return ""
+}
+
+// wholeNumber reads a non-negative whole number that is written in decimal
+// digits, without a sign. It reports false for any other text and for a
+// number that is too large to hold.
+func wholeNumber(value string) (int, bool) {
+	if value == "" {
+		return 0, false
+	}
+	for _, c := range []byte(value) {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
 }
 
 // line is a command line after it was read: the command it names, the
@@ -102,6 +230,17 @@ type line struct {
 	// empty value for an option that takes none.
 	given     map[string][]string
 	arguments []string
+}
+
+// list returns the list of an option that takes one: the values of every
+// use of the option, in the order typed, each separated at its commas. An
+// empty value is kept, so that the check of the list can report its place.
+func (ln line) list(name string) []string {
+	var values []string
+	for _, given := range ln.given[name] {
+		values = append(values, strings.Split(given, ",")...)
+	}
+	return values
 }
 
 // scan reads a command line against the grammar of starshift. It returns
@@ -127,9 +266,9 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 			switch {
 			case !ok:
 				fail(unknownOption("--"+name, ln.command))
-			case opt.kind != kindValue && hasValue:
+			case !opt.kind.takesValue() && hasValue:
 				fail(invalidValue(ln.command, fmt.Sprintf("--%s takes no value", name), "the option is a switch and was given the value "+quote(value)))
-			case opt.kind != kindValue:
+			case !opt.kind.takesValue():
 				ln.given[name] = append(ln.given[name], "")
 			case hasValue:
 				ln.given[name] = append(ln.given[name], value)
@@ -174,7 +313,7 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 func check(ln line) *exit.StructuredError {
 	cmd := ln.command
 	for _, opt := range globalOptions() {
-		if len(ln.given[opt.name]) > 0 && !cmd.accepts(opt.name) {
+		if len(ln.given[opt.name]) > 0 && !cmd.accepts(opt) {
 			return &exit.StructuredError{
 				Class:    exit.Usage,
 				Code:     "usage.option_not_applicable",
