@@ -129,7 +129,7 @@ func TestFraming_ValuesArriveUnchanged(t *testing.T) {
 	})
 }
 
-// Spec: HST-036, SEC-015
+// Spec: HST-036, SEC-015, SEC-032
 func FuzzFraming(f *testing.F) {
 	requireTools(f)
 	for _, value := range hostileValues() {
