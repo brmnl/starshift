@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -261,6 +262,66 @@ func TestIntegrationServerTrust(t *testing.T) {
 		if !strings.Contains(replaced.stdout, "web1: replaced, confirmed by a given fingerprint\n") {
 			t.Errorf("standard output: got %q, want the server as replaced", replaced.stdout)
 		}
+		accepted(t, s, 2)
+	})
+
+	// Case HST-011-2, with the OpenSSH client of the machine: the server
+	// accepts no connection or answers nothing, the client waits for it,
+	// and the signal ends the wait. Nothing is left on the machine, and
+	// the project file is unchanged.
+	t.Run("signal_while_the_server_does_not_answer", func(t *testing.T) {
+		further := knownHostsLine("other.example.com", other, "other")
+		s := ts.site(t, further)
+		server.Pause(ctx, t)
+
+		// The client waits for the server when its log, which lies in the
+		// runtime directory of the invocation, states the connection.
+		ready, watched := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(watched)
+			deadline := time.Now().Add(time.Minute)
+			for time.Now().Before(deadline) {
+				logs, err := filepath.Glob(filepath.Join(s.runtime, "starshift", "*", "*.log"))
+				if err != nil {
+					break
+				}
+				for _, name := range logs {
+					content, err := os.ReadFile(name) //nolint:gosec // The file lies in a temporary directory of the test.
+					if err == nil && strings.Contains(string(content), "Connecting to "+server.Address) {
+						close(ready)
+						return
+					}
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			t.Errorf("log of the client: got no connection attempt within a minute, want one to the paused server")
+			close(ready)
+		}()
+		got := s.run(invocation{ //nolint:contextcheck // An invocation has a context of its own, as the main function gives it one.
+			args: []string{"server", "trust", "--accept-new", "--connect-timeout", "2m"}, clock: true,
+			signals: &signalPlan{at: whenReady, send: []os.Signal{syscall.SIGINT}, ready: ready},
+		})
+		<-watched
+		check(t, s, got, exit.Interrupted, exit.InterruptedSignal, further)
+		for _, want := range []string{
+			"SIGINT received: stopping in an orderly way; a second signal ends starshift at once\n",
+			"the signal SIGINT was received while the host keys of the server web1 were being read",
+		} {
+			if !strings.Contains(got.stderr, want) {
+				t.Errorf("standard error: got %q, want it to contain %q", got.stderr, want)
+			}
+		}
+		if want := "web1: not trusted (interrupted.signal)\n.starshift/known_hosts trusts 0 of 1 selected server.\n"; got.stdout != want {
+			t.Errorf("standard output: got %q, want %q", got.stdout, want)
+		}
+		if names, err := filepath.Glob(filepath.Join(s.project, ".starshift", "*")); err != nil || len(names) != 1 {
+			t.Errorf("folder .starshift: got %q and error %v, want the project file alone: no change was begun", names, err)
+		}
+
+		// The same command, run again when the server answers, completes.
+		server.Resume(ctx, t)
+		again := s.run(invocation{args: []string{"server", "trust", "--accept-new"}, clock: true}) //nolint:contextcheck // An invocation has a context of its own, as the main function gives it one.
+		check(t, s, again, exit.Success, "", further+line)
 		accepted(t, s, 2)
 	})
 

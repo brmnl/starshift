@@ -13,6 +13,7 @@ import (
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -53,10 +54,11 @@ type remote struct {
 	// the account and of the system with the operator profile, and none
 	// with the isolated profile.
 	operatorFiles []string
-	// limit is the value of --timeout.
-	limit timeLimit
 	// closed states that the command has closed the connections itself.
 	closed bool
+	// forget ends the note that removes the runtime directory when the
+	// invocation ends at once.
+	forget func()
 }
 
 // timeLimit is the value of --timeout: the limit for the work of the
@@ -73,7 +75,9 @@ type timeLimit struct {
 // command that did not.
 func (r *remote) close(ctx context.Context) error {
 	r.closed = true
-	return r.dialer.Close(context.WithoutCancel(ctx))
+	err := r.dialer.Close(context.WithoutCancel(ctx))
+	r.forget()
+	return err
 }
 
 // knownHostsFile returns the path of the project file as output shows it:
@@ -104,22 +108,39 @@ func (r *remote) knownHostsFile() string {
 //  6. It creates the runtime directory, prepares the trust sources and
 //     builds the dialer.
 //
-// The work receives a context that ends at the limit of --timeout. When
-// the work returns, on every path, the connections are closed and the
-// runtime directory is removed.
+// The work receives a context that ends on the first interrupt or
+// termination signal and at the limit of --timeout, with that reason
+// (stop.Reason). From its first step on the command ends in an orderly
+// way: when the context has ended, the work starts nothing new, gives
+// every server that it did not start the result not_started, and returns
+// what it has done. When the work returns, on every path, the connections
+// are closed and the runtime directory is removed, also after the context
+// has ended. The orderly stop is bounded: at its limit, and on a second
+// signal, the invocation ends at once, which ends the child processes and
+// removes the runtime directory without waiting for the work.
 func (a *app) withServers(ctx context.Context, work func(ctx context.Context, r *remote) error) (err error) {
 	limit, err := a.timeLimit()
 	if err != nil {
 		return err
 	}
+	if !a.ending.enter() {
+		return stop.ErrEnded
+	}
 	if limit.duration > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit.duration)
+		ctx, cancel = stop.WithTimeout(ctx, limit.duration, limit.text)
 		defer cancel()
+		// The stop that the limit begins is bounded as the stop after a
+		// signal is.
+		defer context.AfterFunc(ctx, func() {
+			if _, ended := stop.Reason(ctx); ended {
+				a.ending.begin()
+			}
+		})()
 	}
 	r, err := a.open(ctx, limit)
 	if err != nil {
-		return err
+		return stopped(ctx, err, "", "the command prepared its connections", "no server was contacted, and nothing was changed")
 	}
 	defer func() {
 		if r.closed {
@@ -164,7 +185,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		servers:     servers,
 		unsupported: map[string]*exit.StructuredError{},
 		profile:     settings.Profile,
-		limit:       limit,
+		forget:      func() {},
 	}
 	if settings.Profile == transport.ProfileOperator {
 		r.operatorFiles = transport.OperatorKnownHosts(a.inv.AccountHome)
@@ -198,7 +219,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 	environment := transport.NewEnvironment(a.inv.Getenv)
 	client, err := transport.FindClient(ctx, environment)
 	if err != nil {
-		return nil, limit.ended(ctx, err, "", "the version of the OpenSSH client was being read")
+		return nil, stopped(ctx, err, "", "the version of the OpenSSH client was being read", "no server was contacted, and nothing was changed")
 	}
 	_ = a.messages.Debug(fmt.Sprintf("OpenSSH client: %s, version %s.", client.Path, client.Version))
 
@@ -211,10 +232,16 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An invocation that ends at once removes the directory without
+	// waiting for the command. A directory that cannot be removed then is
+	// removed by a later invocation.
+	r.forget = stop.AtOnce(ctx, func() { _ = runtime.Remove() })
 	// From the dialer on, Close removes the runtime directory. Until then
 	// every failure removes it here.
 	abandon := func(err error) (*remote, error) {
-		return nil, errors.Join(err, runtime.Remove())
+		err = errors.Join(err, runtime.Remove())
+		r.forget()
+		return nil, err
 	}
 	// The project root is the folder of the configuration file, which the
 	// configuration names relative to the current working directory.
@@ -302,31 +329,6 @@ func (a *app) connectionSettings(limit timeLimit) (transport.Settings, error) {
 		settings.UserConfiguration = exists
 	}
 	return settings, nil
-}
-
-// ended returns the error of work that did not complete, as the error of
-// a server or, with an empty name, of no single server. An error that is
-// structured is returned as it is. When the limit of --timeout ended the
-// work, the result is the error timeout.invocation, which names the
-// option, its value and the step in progress. Every other error is
-// returned as it is, and is an internal error.
-func (l timeLimit) ended(ctx context.Context, err error, server, step string) error {
-	var structured *exit.StructuredError
-	if err == nil || errors.As(err, &structured) {
-		return err
-	}
-	if l.duration > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return &exit.StructuredError{
-			Class:    exit.Failed,
-			Code:     exit.TimeoutInvocation,
-			Message:  fmt.Sprintf("the time limit of the invocation was reached: --timeout %s", l.text),
-			Scope:    exit.Scope{Server: server},
-			Cause:    fmt.Sprintf("the limit of %s that --timeout sets for the work of the invocation ended it while %s", l.text, step),
-			Observed: "no server was changed",
-			Next:     []exit.Action{{Action: "run the command again with a longer --timeout, or without the option"}},
-		}
-	}
-	return err
 }
 
 // jumpUnsupported returns the error of a server that is reached through

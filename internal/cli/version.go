@@ -31,10 +31,10 @@ func versionCommand() command {
 			{name: optionShort, kind: kindSwitch, def: "off", meaning: "Print only the version number"},
 		},
 		examples: []string{"starshift version", "starshift version --short", "starshift version --output json"},
-		classes: []classNote{
+		classes: append([]classNote{
 			{class: exit.Success, when: "The information was printed"},
 			{class: exit.Usage, when: "The command line is not valid"},
-		},
+		}, signalClasses("the command")...),
 		documents: []output.Declaration{{
 			Schema:      static.SchemaVersion,
 			Description: "What the command version reports about the program itself.",

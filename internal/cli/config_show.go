@@ -36,11 +36,11 @@ func configShowCommand() command {
 			"starshift config show services.web --environment staging",
 			"starshift config show --environment production --output json",
 		},
-		classes: []classNote{
+		classes: append([]classNote{
 			{class: exit.Success, when: "The configuration was printed"},
 			{class: exit.Usage, when: "The command line is not valid, no environment is selected where one is required, the environment is not declared, or the key path does not exist"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
-		},
+		}, signalClasses("the command")...),
 		documents: []output.Declaration{{
 			Schema:      static.SchemaConfigShow,
 			Description: "The effective configuration of one environment, or the part of it at a key path.",

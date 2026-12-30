@@ -1,0 +1,70 @@
+$ starshift server trust --accept-new --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "server-trust/v1",
+  "tool_version": "1.4.2",
+  "command": "server trust",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [
+    {
+      "code": "trust.not_verified",
+      "message": "the host keys of the server web1 were recorded without verification: ssh-ed25519 SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA; compare these fingerprints with values obtained through a trusted channel",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      }
+    }
+  ],
+  "errors": [],
+  "log_file": null,
+  "ssh_profile": "isolated",
+  "known_hosts_file": ".starshift/known_hosts",
+  "changed": true,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "trusted": true,
+      "engine_identity_deferred": true,
+      "hops": [
+        {
+          "host": "192.0.2.11",
+          "lookup_name": "192.0.2.11",
+          "trusted": true,
+          "change": "recorded",
+          "confirmed_by": "not_verified",
+          "offered": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA"
+            }
+          ],
+          "known": [],
+          "recorded": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Warning: the host keys of the server web1 were recorded without verification: ssh-ed25519 SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA; compare these fingerprints with values obtained through a trusted channel
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

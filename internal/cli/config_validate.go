@@ -42,11 +42,11 @@ func configValidateCommand() command {
 			"starshift config validate --environment staging --strict",
 			"starshift config validate --config deploy/app.yaml --output json",
 		},
-		classes: []classNote{
+		classes: append([]classNote{
 			{class: exit.Success, when: "The configuration is valid"},
 			{class: exit.Usage, when: "The command line is not valid, or the environment is not declared"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid; with --strict also when it has a warning"},
-		},
+		}, signalClasses("the command")...),
 		documents: []output.Declaration{{
 			Schema:      static.SchemaConfigValidate,
 			Description: "The result of the static validation of a configuration file, written for a valid file and for one that is not valid.",

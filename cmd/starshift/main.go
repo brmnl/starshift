@@ -5,7 +5,9 @@ package main
 import (
 	"context"
 	"os"
+	"os/signal"
 	"os/user"
+	"syscall"
 	"time"
 
 	"github.com/brmnl/starshift/internal/cli"
@@ -15,6 +17,13 @@ import (
 )
 
 func main() {
+	// The interrupt and termination signals reach the program here and
+	// nowhere else. The invocation takes them from the channel: the first
+	// begins its orderly end, and the second ends it at once. The channel
+	// has room for more than two signals, so that none of them is lost.
+	signals := make(chan os.Signal, 4)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+
 	err := cli.Run(context.Background(), cli.Invocation{
 		Args:        os.Args[1:],
 		Getenv:      os.Getenv,
@@ -24,11 +33,14 @@ func main() {
 		Stderr:      os.Stderr,
 		Terminals:   output.Detect(output.Files{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}),
 		Now:         time.Now,
+		Signals:     signals,
 		AccountHome: accountHome(),
 		Build:       version.Current(),
 	})
 	// The command has reported its error. Its exit class is the exit
-	// status, and this is the only place that ends the process.
+	// status, and this is the only place that ends the process. After a
+	// second signal the invocation returns without waiting for its
+	// command, and the process ends here at once.
 	os.Exit(int(exit.ClassOf(err)))
 }
 

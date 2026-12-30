@@ -18,6 +18,7 @@ const (
 	ContainerNotStopped             Code = "container.not_stopped"
 	EngineRequestFailed             Code = "engine.request_failed"
 	InternalUnexpected              Code = "internal.unexpected"
+	InterruptedSignal               Code = "interrupted.signal"
 	LockChangeInProgress            Code = "lock.change_in_progress"
 	LockFrozen                      Code = "lock.frozen"
 	LockHeld                        Code = "lock.held"
@@ -142,6 +143,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial},
 			Meaning: "An internal error occurred. The class is 1 when no server was changed before it",
 			Next:    "Run the command again. If the error persists, report it with the output of `starshift version`",
+		},
+		{
+			Code:    InterruptedSignal,
+			Classes: []Class{Interrupted, Terminated},
+			Meaning: "An interrupt or termination signal ended the command before its work was complete. The class is 130 after SIGINT and 143 after SIGTERM or SIGHUP",
+			Next:    "Run the command again; after a second signal, or where servers were changed, look at `starshift status` first",
 		},
 		{
 			Code:    LockChangeInProgress,

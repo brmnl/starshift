@@ -1,0 +1,334 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/stop"
+)
+
+const (
+	// stopLimit is the time that the orderly stop may take. At the limit
+	// the invocation ends as after a second signal.
+	stopLimit = 60 * time.Second
+	// lineLimit is the time that the frame waits for a line about a signal
+	// to be written, so that a standard error that takes nothing does not
+	// keep the invocation from ending.
+	lineLimit = time.Second
+)
+
+// frameHooks lets a test follow the frame of an invocation and take the
+// place of its clock.
+type frameHooks struct {
+	// noted is called each time the frame has taken a signal: the line of
+	// the signal is written and, for the signal that begins the orderly
+	// stop, the context of the work has ended.
+	noted func()
+	// ended is called when the goroutine of the command has ended, also
+	// after Run has returned without waiting for it.
+	ended func()
+	// after returns the channel that states that the limit of the orderly
+	// stop is reached.
+	after func(limit time.Duration) <-chan time.Time
+}
+
+// ending is the state of the end of one invocation. The frame, which
+// receives the signals, and the command share it.
+type ending struct {
+	// emit writes the line of an event of the stop. An invocation that
+	// presents itself through an output.Run gives its events to that Run
+	// instead.
+	emit func(output.Event)
+
+	mu sync.Mutex
+	// orderly states that the command ends in an orderly way: the first
+	// signal ends the context of its work, and the frame waits for it.
+	orderly bool
+	// atOnce states that the invocation has ended at once.
+	atOnce bool
+
+	// begun is closed when the orderly stop has begun.
+	begun     chan struct{}
+	beginOnce sync.Once
+}
+
+// enter states that the command ends in an orderly way from now on. It
+// reports false when the invocation has ended at once: the command then
+// starts nothing.
+func (e *ending) enter() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.orderly = !e.atOnce
+	return e.orderly
+}
+
+// stops reports whether the command ends in an orderly way. When it does
+// not, the invocation has ended at once from here on.
+func (e *ending) stops() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.atOnce = !e.orderly
+	return e.orderly
+}
+
+// giveUp states that the invocation has ended at once.
+func (e *ending) giveUp() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.atOnce = true
+}
+
+// begin states that the orderly stop has begun.
+func (e *ending) begin() {
+	e.beginOnce.Do(func() { close(e.begun) })
+}
+
+// gate is a standard stream of an invocation. It passes one write at a
+// time to the stream, and none after it was shut: an invocation that has
+// ended at once writes nothing more, whatever its command still does.
+type gate struct {
+	w    io.Writer
+	mu   sync.Mutex
+	shut atomic.Bool
+}
+
+// Write writes to the stream, or drops what was written to a shut gate.
+func (g *gate) Write(p []byte) (int, error) {
+	if g.shut.Load() {
+		return len(p), nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.shut.Load() {
+		return len(p), nil
+	}
+	return g.w.Write(p)
+}
+
+// guard prepares the invocation for its end: the standard streams pass
+// through gates, and the lines about signals are written to standard
+// error at every verbosity.
+func (a *app) guard() {
+	a.stdout, a.stderr = &gate{w: a.inv.Stdout}, &gate{w: a.inv.Stderr}
+	a.inv.Stdout, a.inv.Stderr = a.stdout, a.stderr
+	lines := output.NewMessages(a.stderr, output.Settings{})
+	terminal := a.inv.Terminals.Stderr
+	a.ending = &ending{
+		begun: make(chan struct{}),
+		emit: func(e output.Event) {
+			// A line that cannot be written changes nothing: the invocation
+			// ends as the signal demands. This invocation has no operation
+			// identifier.
+			_ = lines.Stopping(e, "", terminal)
+		},
+	}
+}
+
+// supervise runs the work of the invocation and ends it as the signals
+// demand. It is the one place that receives the signals of the
+// invocation.
+//
+// The work runs with a context that carries the child processes of the
+// invocation. Until the command states that it ends in an orderly way,
+// which a command that contacts servers does before it creates anything,
+// the first signal ends the invocation at once: such a command has
+// nothing to bring to an end. From then on the first signal is stated on
+// standard error and ends the context of the work with the signal as its
+// reason, and the frame waits for the command, which reports what it has
+// done and returns its exit class. A second signal, and the limit of the
+// orderly stop, end the invocation at once: one line is written, the
+// standard streams are shut, the child processes are ended with SIGKILL,
+// and supervise returns the exit class of the first signal without
+// waiting for the command. The caller ends the process.
+func (a *app) supervise(ctx context.Context, work func(ctx context.Context) error) error {
+	ctx, control := stop.NewContext(ctx)
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+
+	done := make(chan error, 1)
+	// The frame waits for this goroutine on every path but the end at
+	// once, after which the process ends.
+	go func() {
+		done <- work(ctx)
+		if a.inv.hooks.ended != nil {
+			a.inv.hooks.ended()
+		}
+	}()
+
+	var first stop.Signal
+	received := 0
+	begun := a.ending.begun
+	var limit <-chan time.Time
+	// take takes one signal. It reports true when the invocation ends at
+	// once.
+	take := func(incoming os.Signal) bool {
+		signal, known := stop.FromOS(incoming)
+		if !known {
+			return false
+		}
+		received++
+		if first == 0 {
+			first = signal
+		}
+		if received == 1 {
+			// The line is written before the work is ended, so that it
+			// precedes what the command reports about its end.
+			a.say(output.SignalReceived{Signal: signal.String(), Count: 1})
+			if a.ending.stops() {
+				end(&stop.EndError{Signal: signal})
+				a.ending.begin()
+				a.noted()
+				return false
+			}
+			return true
+		}
+		a.say(output.SignalReceived{Signal: signal.String(), Count: received})
+		return true
+	}
+	for {
+		// A signal that waits is taken before the end of the work is
+		// looked at, so that two signals in a row end the invocation at
+		// once.
+		var incoming os.Signal
+		select {
+		case incoming = <-a.inv.Signals:
+		default:
+			select {
+			case err := <-done:
+				return err
+			case incoming = <-a.inv.Signals:
+			case <-begun:
+				begun = nil
+				limit = a.after(stopLimit)
+				continue
+			case <-limit:
+				a.say(output.StopLimitReached{Limit: stopLimit})
+				return a.endAtOnce(control, end, first)
+			}
+		}
+		if take(incoming) {
+			return a.endAtOnce(control, end, first)
+		}
+	}
+}
+
+// endAtOnce ends the invocation at once: nothing more is written to the
+// standard streams, the child processes are ended with SIGKILL, and what
+// the invocation would leave on the operator machine is removed without
+// waiting. It returns the error that carries the exit class: that of the
+// first signal, or the class of a limit of --timeout that began the stop
+// when no signal was received.
+func (a *app) endAtOnce(control *stop.Control, end context.CancelCauseFunc, first stop.Signal) error {
+	a.ending.giveUp()
+	a.stdout.shut.Store(true)
+	a.stderr.shut.Store(true)
+	control.EndAtOnce()
+	end(stop.ErrEnded)
+	a.noted()
+	if first == 0 {
+		return &exit.StructuredError{
+			Class:    exit.Failed,
+			Code:     exit.TimeoutInvocation,
+			Message:  "the time limit of the invocation was reached, and the orderly stop did not end within its limit",
+			Cause:    fmt.Sprintf("the orderly stop that the limit of --timeout began did not end within %ds", stopLimit/time.Second),
+			Observed: "the command was ended at once; the state on servers can be incomplete",
+			Next:     []exit.Action{{Action: "see what the servers hold", Command: "starshift status"}},
+		}
+	}
+	return &exit.StructuredError{
+		Class:    first.Class(),
+		Code:     exit.InterruptedSignal,
+		Message:  fmt.Sprintf("the command was ended at once after %s", first),
+		Cause:    "a second signal was received, the limit of the orderly stop was reached, or the command has nothing to stop in an orderly way",
+		Observed: "the command was ended at once; where it had begun to change servers, their state can be incomplete",
+		Next:     []exit.Action{{Action: "run the command again"}},
+	}
+}
+
+// say writes the line of an event of the stop and waits for it, at most
+// for lineLimit.
+func (a *app) say(e output.Event) {
+	written := make(chan struct{})
+	// A write that a full pipe holds stays behind; the gate of the stream
+	// drops it when the invocation has ended at once.
+	go func() {
+		defer close(written)
+		a.ending.emit(e)
+	}()
+	timer := time.NewTimer(lineLimit)
+	defer timer.Stop()
+	select {
+	case <-written:
+	case <-timer.C:
+	}
+}
+
+// noted tells a test that the frame has taken a signal.
+func (a *app) noted() {
+	if a.inv.hooks.noted != nil {
+		a.inv.hooks.noted()
+	}
+}
+
+// after returns the channel that states that the limit of the orderly
+// stop is reached.
+func (a *app) after(limit time.Duration) <-chan time.Time {
+	if a.inv.hooks.after != nil {
+		return a.inv.hooks.after(limit)
+	}
+	return time.After(limit)
+}
+
+// stopped returns the error of work that did not complete. When a signal
+// or the limit of --timeout ended the context of the work, and err is not
+// a structured error, which states its condition already, the result is
+// the one error that states that end: interrupted.signal with the exit
+// class of the signal, or timeout.invocation. step names the step that
+// was in progress, and observed what the command had done. Every other
+// error is returned as it is.
+func stopped(ctx context.Context, err error, server, step, observed string) error {
+	if err == nil {
+		return nil
+	}
+	if errors.As(err, new(*exit.StructuredError)) {
+		return err
+	}
+	reason, ended := stop.Reason(ctx)
+	if !ended {
+		return err
+	}
+	return stopError(reason, server, step, observed)
+}
+
+// stopError returns the one error of a command whose work a signal or
+// the limit of --timeout ended before it was complete.
+func stopError(reason *stop.EndError, server, step, observed string) *exit.StructuredError {
+	if reason.Signal != 0 {
+		return &exit.StructuredError{
+			Class:    reason.Signal.Class(),
+			Code:     exit.InterruptedSignal,
+			Message:  fmt.Sprintf("the command was interrupted by %s", reason.Signal),
+			Scope:    exit.Scope{Server: server},
+			Cause:    fmt.Sprintf("the signal %s was received while %s", reason.Signal, step),
+			Observed: observed,
+			Next:     []exit.Action{{Action: "run the command again"}},
+		}
+	}
+	return &exit.StructuredError{
+		Class:    exit.Failed,
+		Code:     exit.TimeoutInvocation,
+		Message:  fmt.Sprintf("the time limit of the invocation was reached: --timeout %s", reason.LimitText),
+		Scope:    exit.Scope{Server: server},
+		Cause:    fmt.Sprintf("the limit of %s that --timeout sets for the work of the invocation ended it while %s", reason.LimitText, step),
+		Observed: observed,
+		Next:     []exit.Action{{Action: "run the command again with a longer --timeout, or without the option"}},
+	}
+}

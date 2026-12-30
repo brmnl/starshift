@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
@@ -45,6 +46,12 @@ type Invocation struct {
 	// connection again and while another invocation holds the lock of the
 	// project file. With a nil Sleep these waits pass on the clock.
 	Sleep func(ctx context.Context, wait time.Duration) error
+	// Signals delivers the interrupt and termination signals that the
+	// process receives: SIGINT, SIGTERM and SIGHUP. The main function
+	// registers the channel, and nothing below it receives a signal by
+	// another way. The channel has room for two signals or more, so that
+	// none is lost while the first is taken. A nil channel delivers none.
+	Signals <-chan os.Signal
 	// AccountHome is the home directory of the account that runs
 	// starshift, as the account database states it. The OpenSSH client
 	// takes its own files from that directory, whatever the variable HOME
@@ -52,12 +59,21 @@ type Invocation struct {
 	AccountHome string
 	// Build describes the running program.
 	Build version.Build
+
+	// hooks lets a test follow the frame of the invocation.
+	hooks frameHooks
 }
 
 // app holds the state of one run.
 type app struct {
 	inv     Invocation
 	started time.Time
+	// stdout and stderr are the standard streams of the invocation, which
+	// inv holds as well: the frame shuts them when the invocation ends at
+	// once. ending is the state of the end of the invocation.
+	stdout *gate
+	stderr *gate
+	ending *ending
 	// form is the selected form of the result.
 	form string
 	// formFromEnvironment states that the environment variable selected it.
@@ -84,8 +100,25 @@ type app struct {
 // command line names and reports the result. It returns nil on success. A
 // failure has been reported when Run returns, and the returned error
 // carries the exit class.
+//
+// Run ends the invocation as the signals of inv.Signals demand. After the
+// first signal a command that contacts servers stops in an orderly way,
+// and Run returns when the command has reported what it did: the exit
+// class is that of the signal when the signal ended work, and that of the
+// result of the command when its work was complete before. After a second
+// signal, at the limit of the orderly stop, and for a command that has
+// nothing to stop, Run returns at once with the exit class of the first
+// signal and does not wait for the command: the caller ends the process.
 func Run(ctx context.Context, inv Invocation) error {
 	a := &app{inv: inv, started: inv.Now(), form: outputText}
+	a.guard()
+	return a.supervise(ctx, a.run)
+}
+
+// run is the work of the invocation: it reads the command line and the
+// environment, runs the command and reports the result.
+func (a *app) run(ctx context.Context) error {
+	inv := a.inv
 	all := commands()
 
 	ln, usageErr := scan(inv.Args, all)
@@ -117,7 +150,9 @@ func Run(ctx context.Context, inv Invocation) error {
 		if errors.As(err, &reported) {
 			return reported.err
 		}
-		return a.fail(err)
+		// An error of work that a signal or the limit of --timeout ended
+		// is reported as that end, wherever the command met it.
+		return a.fail(stopped(ctx, err, "", "the command was at work", "the command ended before its work was complete"))
 	}
 	return nil
 }

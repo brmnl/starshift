@@ -40,6 +40,16 @@ type classNote struct {
 	when  string
 }
 
+// signalClasses returns the notes of the two exit classes with which a
+// signal ends a command: 130 after SIGINT, and 143 after SIGTERM or
+// SIGHUP. ended states what the signal ended.
+func signalClasses(ended string) []classNote {
+	return []classNote{
+		{class: exit.Interrupted, when: "SIGINT ended " + ended},
+		{class: exit.Terminated, when: "SIGTERM or SIGHUP ended " + ended},
+	}
+}
+
 // parentPurposes returns the purpose of each command that has subcommands,
 // by its name. Such a command does nothing on its own: the command line
 // names one of its subcommands.

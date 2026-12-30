@@ -1,0 +1,15 @@
+$ starshift server trust --accept-new
+exit class: 130
+--- standard output ---
+web1: not trusted (interrupted.signal)
+  offered   ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Scope:     server web1
+  Cause:     the signal SIGINT was received while the host keys of the server web1 were being recorded
+  Observed:  the work on the server web1 was ended; nothing was recorded for the server, and no server was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---
