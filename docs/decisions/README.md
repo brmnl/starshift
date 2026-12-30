@@ -49,6 +49,7 @@ An accepted record is never edited, apart from its status line. A decision is ch
 | Record | Decision |
 |---|---|
 | [0001](0001-cobra-for-the-command-line.md) | The command line is built with cobra |
+| [0003](0003-terminal-library.md) | Terminals are detected with `golang.org/x/term`, which only `internal/output` imports |
 | [0004](0004-go-and-one-static-binary-per-platform.md) | `starshift` is written in Go and built with CGO disabled, as one static binary per platform |
 | [0005](0005-no-resident-component-on-servers.md) | No agent, daemon or helper program is installed on servers |
 | [0006](0006-the-system-openssh-client.md) | Servers are reached through the system OpenSSH client, with a generated configuration and enforced options |

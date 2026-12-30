@@ -40,6 +40,8 @@ linters:
             - github.com/brmnl/starshift/
             # docs/decisions/0001-cobra-for-the-command-line.md
             - github.com/spf13/cobra$
+            # docs/decisions/0003-terminal-library.md
+            - golang.org/x/term$
     forbidigo:
       analyze-types: true
       forbid:
