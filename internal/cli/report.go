@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 )
 
 // Schema identifiers of the JSON documents that this version writes.
@@ -120,12 +121,13 @@ func writeDocument(w io.Writer, doc any) error {
 }
 
 // writeErrors writes the errors in their text layout. When one of them is a
-// usage error, the synopsis of the command concerned follows.
-func writeErrors(w io.Writer, errs []*exit.StructuredError, cmd *command) error {
+// usage error, the synopsis of the command concerned follows. With color,
+// the word that starts each error is styled.
+func writeErrors(w io.Writer, errs []*exit.StructuredError, cmd *command, color bool) error {
 	p := &printer{w: w}
 	usage := false
 	for _, e := range errs {
-		writeError(p, e)
+		writeError(p, e, color)
 		usage = usage || e.Class == exit.Usage
 	}
 	if usage {
@@ -134,9 +136,10 @@ func writeErrors(w io.Writer, errs []*exit.StructuredError, cmd *command) error 
 	return p.err
 }
 
-// writeError writes one error in its text layout.
-func writeError(p *printer, e *exit.StructuredError) {
-	p.printf("Error: %s (%s)\n", e.Message, e.Code)
+// writeError writes one error in its text layout. The colour of its first
+// word only repeats what the word states.
+func writeError(p *printer, e *exit.StructuredError, color bool) {
+	p.printf("%s: %s (%s)\n", output.WordError.Styled(color), e.Message, e.Code)
 	if scope := scopeText(e.Scope); scope != "" {
 		p.printf("  Scope:     %s\n", scope)
 	}

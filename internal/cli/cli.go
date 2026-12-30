@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/version"
 )
 
@@ -23,6 +24,9 @@ type Invocation struct {
 	Stdout io.Writer
 	// Stderr receives everything else.
 	Stderr io.Writer
+	// Terminals states which of the standard streams are terminals. The
+	// zero value states that none is one.
+	Terminals output.Terminals
 	// Now returns the current time.
 	Now func() time.Time
 	// Build describes the running program.
@@ -33,13 +37,17 @@ type Invocation struct {
 type app struct {
 	inv     Invocation
 	started time.Time
-	// output is the selected form of the result.
-	output string
-	// outputFromEnvironment states that the environment variable selected it.
-	outputFromEnvironment bool
+	// form is the selected form of the result.
+	form string
+	// formFromEnvironment states that the environment variable selected it.
+	formFromEnvironment bool
 	// supplied holds the settings that environment variables supplied.
 	supplied []supplied
 	line     line
+	// settings is how the invocation presents what it writes.
+	settings output.Settings
+	// messages writes notices and further detail to standard error.
+	messages *output.Messages
 }
 
 // Run reads the command line and the environment, runs the command that the
@@ -47,25 +55,26 @@ type app struct {
 // failure has been reported when Run returns, and the returned error
 // carries the exit class.
 func Run(ctx context.Context, inv Invocation) error {
-	a := &app{inv: inv, started: inv.Now(), output: outputText}
+	a := &app{inv: inv, started: inv.Now(), form: outputText}
 	all := commands()
 
 	ln, usageErr := scan(inv.Args, all)
 	a.line = ln
 	if ln.help {
+		// Help is text, whatever form of the result was asked for.
+		a.present()
 		return a.help(all)
 	}
 	values, errs := readEnvironment(inv.Getenv)
 	a.selectOutput(values[environmentOutput])
+	a.present()
 	if usageErr != nil {
 		errs = append(errs, usageErr)
 	}
 	if len(errs) > 0 {
 		return a.report(errs)
 	}
-	if len(ln.given[optionVerbose]) > 0 {
-		a.noteEnvironment()
-	}
+	a.noteEnvironment()
 
 	root := a.newRoot(all)
 	root.SetArgs(inv.Args)
@@ -96,12 +105,12 @@ func (a *app) help(all []command) error {
 // is reported in the requested form wherever one is stated.
 func (a *app) selectOutput(fromEnvironment string) {
 	if typed, isTyped := a.typedOutput(); isTyped {
-		a.output = typed
+		a.form = typed
 		return
 	}
 	if fromEnvironment != "" {
-		a.output = fromEnvironment
-		a.outputFromEnvironment = true
+		a.form = fromEnvironment
+		a.formFromEnvironment = true
 		a.supplied = append(a.supplied, supplied{setting: "The form of the result", value: fromEnvironment, variable: environmentOutput})
 	}
 }
@@ -121,6 +130,22 @@ func (a *app) typedOutput() (string, bool) {
 	return values[0], true
 }
 
+// present decides how the invocation presents what it writes: the verbosity
+// level, colour on each stream, the form of progress and whether a question
+// can be asked. It reads the options wherever the command line holds them,
+// also on a command line that is then rejected, so that the error of that
+// command line is presented as asked. The form of the result is selected
+// before.
+func (a *app) present() {
+	a.settings = output.NewSettings(a.inv.Terminals, output.Options{
+		Quiet:   len(a.line.given[optionQuiet]) > 0,
+		Verbose: len(a.line.given[optionVerbose]),
+		NoColor: len(a.line.given[optionNoColor]) > 0,
+		JSON:    a.form == outputJSON,
+	}, output.ReadEnvironment(a.inv.Getenv))
+	a.messages = output.NewMessages(a.inv.Stderr, a.settings)
+}
+
 // fail reports an error and returns it in its structured form.
 func (a *app) fail(err error) error {
 	return a.report([]*exit.StructuredError{structured(err)})
@@ -133,8 +158,8 @@ func (a *app) fail(err error) error {
 func (a *app) report(errs []*exit.StructuredError) error {
 	// Standard error is the last place to report to: a failure to write
 	// there cannot be reported anywhere.
-	_ = writeErrors(a.inv.Stderr, errs, a.line.command)
-	if a.output == outputJSON {
+	_ = writeErrors(a.inv.Stderr, errs, a.line.command, a.settings.Color(output.Stderr))
+	if a.form == outputJSON {
 		doc := a.newDocument(schemaError, a.line.command, errs)
 		// The exit class of the error stands, whether or not the document
 		// could be written.

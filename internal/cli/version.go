@@ -72,9 +72,9 @@ func runVersion(a *app, cmd *cobra.Command) error {
 	self := a.line.command
 	build := a.inv.Build
 
-	if short && a.output == outputJSON {
+	if short && a.form == outputJSON {
 		cause := "--short prints the version number alone, and --output json prints one JSON document"
-		if a.outputFromEnvironment {
+		if a.formFromEnvironment {
 			cause += "; JSON output is selected by the environment variable " + environmentOutput
 		}
 		return conflictingOptions(self, "--short and JSON output contradict each other", cause)
@@ -86,7 +86,7 @@ func runVersion(a *app, cmd *cobra.Command) error {
 		return nil
 	}
 
-	if a.output == outputJSON {
+	if a.form == outputJSON {
 		doc := versionDocument{
 			document:             a.newDocument(schemaVersion, self, nil),
 			Version:              build.Version,

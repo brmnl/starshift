@@ -66,7 +66,7 @@ func (f failure) run(t *testing.T, asJSON bool) result {
 		}
 		env["STARSHIFT_OUTPUT"] = "json"
 	}
-	var stdout output = &bytes.Buffer{}
+	var stdout standardOutput = &bytes.Buffer{}
 	if f.stdoutFailsOnce {
 		stdout = &failsOnce{}
 	}
@@ -342,7 +342,7 @@ func TestWriteErrors_Layout(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got bytes.Buffer
-			if err := writeErrors(&got, []*exit.StructuredError{tt.err}, nil); err != nil {
+			if err := writeErrors(&got, []*exit.StructuredError{tt.err}, nil, false); err != nil {
 				t.Fatalf("writeErrors: got error %v, want none", err)
 			}
 			if got.String() != tt.want {
