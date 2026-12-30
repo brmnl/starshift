@@ -425,11 +425,15 @@ func readBase(ctx context.Context, root, revision string) (state, bool, error) {
 	return base, found, nil
 }
 
-// git runs one git command in the repository and returns its output.
+// git runs one git command in the repository at root and returns its
+// output. The command gets no variable of the environment that starts with
+// "GIT_": such a variable, which git sets for a hook and for a command of
+// a rebase, would point the command at another repository than root.
 func git(ctx context.Context, root string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...) //nolint:gosec // The arguments are fixed, except a commit that was checked and file names that git listed.
+	cmd.Env = withoutGitVariables(os.Environ())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -437,6 +441,18 @@ func git(ctx context.Context, root string, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return output, nil
+}
+
+// withoutGitVariables returns the environment without the variables whose
+// names start with "GIT_".
+func withoutGitVariables(environment []string) []string {
+	kept := make([]string, 0, len(environment))
+	for _, variable := range environment {
+		if !strings.HasPrefix(variable, "GIT_") {
+			kept = append(kept, variable)
+		}
+	}
+	return kept
 }
 
 func sortedKeys[V any](m map[string]V) []string {

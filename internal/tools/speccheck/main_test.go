@@ -401,6 +401,18 @@ func TestRun_Base(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
+	// A hook, or a command of a rebase, runs with variables that name the
+	// repository it belongs to. They must not reach the commands of this
+	// test, which would then change that repository.
+	elsewhere := t.TempDir()
+	t.Setenv("GIT_DIR", filepath.Join(elsewhere, "other.git"))
+	t.Setenv("GIT_WORK_TREE", elsewhere)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(elsewhere, "index"))
+	t.Cleanup(func() {
+		if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
+			t.Errorf("directory named by the git variables: got %d entries (error %v), want it untouched", len(entries), err)
+		}
+	})
 	root := t.TempDir()
 	write := func(name, content string) {
 		t.Helper()
@@ -469,6 +481,28 @@ func TestRun_Base(t *testing.T) {
 			}
 			if !strings.Contains(summary, tt.wantSummary) {
 				t.Errorf("summary: got %q, want it to contain %q", summary, tt.wantSummary)
+			}
+		})
+	}
+}
+
+func TestWithoutGitVariables(t *testing.T) {
+	tests := []struct {
+		name        string
+		environment []string
+		want        []string
+	}{
+		{name: "no_variable", environment: nil, want: []string{}},
+		{
+			name:        "git_variables_are_left_out",
+			environment: []string{"PATH=/usr/bin", "GIT_DIR=/a/.git", "HOME=/home/x", "GIT_INDEX_FILE=/a/index", "GITHUB_SHA=abc", "EDITOR=git_editor"},
+			want:        []string{"PATH=/usr/bin", "HOME=/home/x", "GITHUB_SHA=abc", "EDITOR=git_editor"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := withoutGitVariables(tt.environment); !slices.Equal(got, tt.want) {
+				t.Errorf("withoutGitVariables: got %q, want %q", got, tt.want)
 			}
 		})
 	}
