@@ -1,0 +1,5 @@
+$ starshift config validate --config deploy/staging.yaml
+exit class: 0
+--- standard output ---
+Configuration valid: deploy/staging.yaml (project myapp; environments: default)
+--- standard error ---

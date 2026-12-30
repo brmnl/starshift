@@ -145,7 +145,7 @@ func TestVersion_Text(t *testing.T) {
 				"Platform:              linux/arm64\n" +
 				"Configuration format:  1\n" +
 				"State format:          1\n" +
-				"Schemas:               error/v1, version/v1\n" +
+				"Schemas:               config-validate/v1, error/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
 				"Ingress:               not set\n",
 		},
@@ -258,7 +258,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "platform", want: "linux/arm64"},
 		{member: "configuration_formats", want: []any{float64(1)}},
 		{member: "state_formats", want: []any{float64(1)}},
-		{member: "schemas", want: []any{"error/v1", "version/v1"}},
+		{member: "schemas", want: []any{"config-validate/v1", "error/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
 		{member: "ingress", want: nil},
 	}
@@ -380,7 +380,38 @@ func TestHelp(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{name: "overview", args: []string{"--help"}, want: []string{"The tool itself:\n", "  version  Print version information\n"}},
+		{name: "overview", args: []string{"--help"}, want: []string{
+			"Configuration and secrets:\n  config validate  Check the configuration file\n",
+			"The tool itself:\n  version          Print version information\n",
+		}},
+		{
+			name: "command_with_subcommands",
+			args: []string{"config", "--help"},
+			want: []string{
+				"Check and display the configuration\n",
+				"Usage:\n  starshift [global options] config <subcommand> [options] [arguments]\n",
+				"Subcommands:\n  validate  Check the configuration file\n",
+				"Run \"starshift config <subcommand> --help\" for the help of a subcommand.\n",
+			},
+		},
+		{name: "command_with_subcommands_and_a_word_that_is_none", args: []string{"config", "vlidate", "-h"}, want: []string{"Subcommands:\n"}},
+		{
+			name: "subcommand",
+			args: []string{"config", "validate", "--help"},
+			want: []string{
+				"Check the configuration file\n",
+				"Usage:\n  starshift config validate [--environment <name>] [--strict] [--allow-unset] [--config <file>] [--output text|json]\n",
+				"changes no server and asks for no confirmation",
+				"--strict       Treat warnings as errors. Default: off.\n",
+				"--environment <name>  Select the environment. Default: every declared environment.\n",
+				"--config <file>       Select the configuration file. Default: STARSHIFT_CONFIG, otherwise the file found in the current directory.\n",
+				"Examples:\n  starshift config validate\n",
+				"Exit classes:\n  0    The configuration is valid\n",
+				"  3    The configuration file cannot be found or read, or it is not valid",
+			},
+		},
+		{name: "subcommand_with_the_option_between_the_words", args: []string{"config", "-h", "validate"}, want: []string{"Check the configuration file\n"}},
+		{name: "subcommand_precedence_over_a_file_that_does_not_exist", args: []string{"config", "validate", "--config", "missing.yaml", "--help"}, want: []string{"Check the configuration file\n"}},
 		{name: "overview_short_form", args: []string{"-h"}, want: []string{"The tool itself:\n"}},
 		{
 			name: "command",
@@ -609,6 +640,7 @@ func listedOptions(t *testing.T, help string) []listedOption {
 // Spec: CLI-004
 func TestHelpListsWhatIsAccepted(t *testing.T) {
 	const shortForms = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	inProject(t)
 	table := globalsByCommand()
 	for _, cmd := range commands() {
 		t.Run(label(cmd.name), func(t *testing.T) {
@@ -691,6 +723,12 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 		wantListed bool
 	}{
 		{word: "version", wantListed: true},
+		{word: "config validate", wantListed: true},
+		{word: "config", wantListed: false},
+		{word: "validate", wantListed: false},
+		{word: "config render", wantListed: false},
+		{word: "config schema", wantListed: false},
+		{word: "config help", wantListed: false},
 		{word: "help", wantListed: false},
 		{word: "plan", wantListed: false},
 		{word: "completion", wantListed: false},
@@ -710,7 +748,8 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 
 // Spec: CLI-004
 func TestOverviewListsEveryCommand(t *testing.T) {
-	entry := regexp.MustCompile(`^  ([a-z][a-z-]*(?: [a-z][a-z-]*)?)  \S`)
+	inProject(t)
+	entry := regexp.MustCompile(`^  ([a-z][a-z-]*(?: [a-z][a-z-]*)?) {2,}\S`)
 	var listed []string
 	for _, line := range strings.Split(run(t, nil, "--help").stdout, "\n") {
 		if m := entry.FindStringSubmatch(line); m != nil {
@@ -736,6 +775,8 @@ func TestOverviewListsEveryCommand(t *testing.T) {
 // Spec: CLI-006
 // Spec: CLI-008
 func TestGlobalOptionTable(t *testing.T) {
+	// The values of the options name what the project of the tests holds.
+	inProject(t)
 	table := globalsByCommand()
 	all := commands()
 	globals := globalOptions()
@@ -831,15 +872,27 @@ func TestOptionsThatDoNotApply(t *testing.T) {
 		{name: "connect_timeout", args: []string{"--connect-timeout", "5s", "version"}, wantCode: "usage.option_not_applicable", want: "--connect-timeout does not apply to version"},
 		{name: "quiet_with_verbose", args: []string{"version", "--quiet", "--verbose"}, wantCode: "usage.conflicting_options", want: "--quiet and --verbose contradict each other"},
 		{name: "short_with_json", args: []string{"version", "--short", "--output", "json"}, wantCode: "usage.conflicting_options", want: "--short and JSON output contradict each other"},
+		{name: "servers_for_config_validate", args: []string{"config", "validate", "--servers", "web-1"}, wantCode: "usage.option_not_applicable", want: "--servers does not apply to config validate"},
+		{name: "services_for_config_validate", args: []string{"config", "--services", "web", "validate"}, wantCode: "usage.option_not_applicable", want: "--services does not apply to config validate"},
+		{name: "yes_for_config_validate", args: []string{"-y", "config", "validate"}, wantCode: "usage.option_not_applicable", want: "--yes does not apply to config validate"},
+		{name: "timeout_for_config_validate", args: []string{"config", "validate", "--timeout", "30s"}, wantCode: "usage.option_not_applicable", want: "--timeout does not apply to config validate"},
+		{name: "trust_for_config_validate", args: []string{"config", "validate", "--trust"}, wantCode: "usage.option_not_applicable", want: "--trust does not apply to config validate"},
+		{name: "environment_for_version", args: []string{"version", "--environment", "staging"}, wantCode: "usage.option_not_applicable", want: "--environment does not apply to version"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// The command line is rejected before the configuration is
+			// loaded: the directory holds a file that is not valid.
+			enter(t, map[string]string{"starshift.yaml": brokenConfiguration})
 			got := run(t, nil, tt.args...)
 			if got.class != exit.Usage {
 				t.Errorf("exit class: got %d, want 2", got.class)
 			}
 			if code := codeOf(got.err); code != tt.wantCode {
 				t.Errorf("error code: got %q, want %q", code, tt.wantCode)
+			}
+			if strings.Contains(got.stderr, "starshift.yaml") {
+				t.Errorf("standard error: got %q, want nothing about the configuration file", got.stderr)
 			}
 			if !strings.Contains(got.stderr, tt.want) {
 				t.Errorf("standard error:\n got %q\nwant it to contain %q", got.stderr, tt.want)
@@ -1051,6 +1104,11 @@ func FuzzRun(f *testing.F) {
 		"", "version", "version --short", "version --output json", "--help", "version -h", "versoin",
 		"version --servers web-1", "version --output", "version --output=xml", "--output json plan",
 		"version -- --short", "version -vvq", "-", "--", "---", "--=", "version --short=", "version -\x00",
+		"config", "config validate", "config validate --strict --allow-unset", "config vlidate", "config validate --output json",
+		"config validate --config testdata/fuzz-project/valid.yaml", "config validate --config testdata/fuzz-project/valid.yaml --environment staging --output=json",
+		"--config testdata/fuzz-project/broken.yaml config validate", "config --config=testdata/fuzz-project/broken.yaml validate --output json",
+		"config validate --config testdata/fuzz-project/valid.yaml --environment qa", "config validate --environment", "config validate extra",
+		"config validate --config testdata", "config validate --config= --strict", "config -h", "config validate --servers web-1",
 	} {
 		f.Add(seed, "")
 	}
@@ -1058,13 +1116,18 @@ func FuzzRun(f *testing.F) {
 	f.Fuzz(func(t *testing.T, commandLine, form string) {
 		args := strings.Fields(commandLine)
 		got := run(t, map[string]string{"STARSHIFT_OUTPUT": form}, args...)
-		if got.class != exit.Success && got.class != exit.Usage {
-			t.Errorf("exit class of %q: got %d, want 0 or 2", args, got.class)
+		// A command that reads the configuration also ends with the
+		// class of a configuration that cannot be found or is not valid.
+		if got.class != exit.Success && got.class != exit.Usage && got.class != exit.InvalidConfiguration {
+			t.Errorf("exit class of %q: got %d, want 0, 2 or 3", args, got.class)
+		}
+		if got.class == exit.InvalidConfiguration && (len(args) == 0 || !slices.Contains(args, "config")) {
+			t.Errorf("exit class of %q: got 3, want it for a command of the configuration only", args)
 		}
 		if (got.class == exit.Success) != (got.err == nil) {
 			t.Errorf("error of %q: got %v with exit class %d, want an error exactly when the class is not 0", args, got.err, got.class)
 		}
-		if got.class == exit.Usage && !strings.HasPrefix(got.stderr, "Error: ") {
+		if got.class != exit.Success && !strings.Contains("\n"+got.stderr, "\nError: ") {
 			t.Errorf("standard error of %q: got %q, want the error", args, got.stderr)
 		}
 		// Whatever starts as a JSON document is one, valid against its

@@ -1,0 +1,11 @@
+# A configuration with two errors for the seeds of the fuzz test of the
+# command line.
+version: 1
+project: myapp
+servers:
+  web-1:
+    host: 192.0.2.10
+services:
+  web:
+    helth: {}
+    stop_timeout: 30

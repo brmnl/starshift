@@ -1,0 +1,111 @@
+$ starshift config validate
+exit class: 3
+--- standard output ---
+--- standard error ---
+starshift.yaml:8:5: error: services.web.unknown_001: unknown key
+starshift.yaml:9:5: error: services.web.unknown_002: unknown key
+starshift.yaml:10:5: error: services.web.unknown_003: unknown key
+starshift.yaml:11:5: error: services.web.unknown_004: unknown key
+starshift.yaml:12:5: error: services.web.unknown_005: unknown key
+starshift.yaml:13:5: error: services.web.unknown_006: unknown key
+starshift.yaml:14:5: error: services.web.unknown_007: unknown key
+starshift.yaml:15:5: error: services.web.unknown_008: unknown key
+starshift.yaml:16:5: error: services.web.unknown_009: unknown key
+starshift.yaml:17:5: error: services.web.unknown_010: unknown key
+starshift.yaml:18:5: error: services.web.unknown_011: unknown key
+starshift.yaml:19:5: error: services.web.unknown_012: unknown key
+starshift.yaml:20:5: error: services.web.unknown_013: unknown key
+starshift.yaml:21:5: error: services.web.unknown_014: unknown key
+starshift.yaml:22:5: error: services.web.unknown_015: unknown key
+starshift.yaml:23:5: error: services.web.unknown_016: unknown key
+starshift.yaml:24:5: error: services.web.unknown_017: unknown key
+starshift.yaml:25:5: error: services.web.unknown_018: unknown key
+starshift.yaml:26:5: error: services.web.unknown_019: unknown key
+starshift.yaml:27:5: error: services.web.unknown_020: unknown key
+starshift.yaml:28:5: error: services.web.unknown_021: unknown key
+starshift.yaml:29:5: error: services.web.unknown_022: unknown key
+starshift.yaml:30:5: error: services.web.unknown_023: unknown key
+starshift.yaml:31:5: error: services.web.unknown_024: unknown key
+starshift.yaml:32:5: error: services.web.unknown_025: unknown key
+starshift.yaml:33:5: error: services.web.unknown_026: unknown key
+starshift.yaml:34:5: error: services.web.unknown_027: unknown key
+starshift.yaml:35:5: error: services.web.unknown_028: unknown key
+starshift.yaml:36:5: error: services.web.unknown_029: unknown key
+starshift.yaml:37:5: error: services.web.unknown_030: unknown key
+starshift.yaml:38:5: error: services.web.unknown_031: unknown key
+starshift.yaml:39:5: error: services.web.unknown_032: unknown key
+starshift.yaml:40:5: error: services.web.unknown_033: unknown key
+starshift.yaml:41:5: error: services.web.unknown_034: unknown key
+starshift.yaml:42:5: error: services.web.unknown_035: unknown key
+starshift.yaml:43:5: error: services.web.unknown_036: unknown key
+starshift.yaml:44:5: error: services.web.unknown_037: unknown key
+starshift.yaml:45:5: error: services.web.unknown_038: unknown key
+starshift.yaml:46:5: error: services.web.unknown_039: unknown key
+starshift.yaml:47:5: error: services.web.unknown_040: unknown key
+starshift.yaml:48:5: error: services.web.unknown_041: unknown key
+starshift.yaml:49:5: error: services.web.unknown_042: unknown key
+starshift.yaml:50:5: error: services.web.unknown_043: unknown key
+starshift.yaml:51:5: error: services.web.unknown_044: unknown key
+starshift.yaml:52:5: error: services.web.unknown_045: unknown key
+starshift.yaml:53:5: error: services.web.unknown_046: unknown key
+starshift.yaml:54:5: error: services.web.unknown_047: unknown key
+starshift.yaml:55:5: error: services.web.unknown_048: unknown key
+starshift.yaml:56:5: error: services.web.unknown_049: unknown key
+starshift.yaml:57:5: error: services.web.unknown_050: unknown key
+starshift.yaml:58:5: error: services.web.unknown_051: unknown key
+starshift.yaml:59:5: error: services.web.unknown_052: unknown key
+starshift.yaml:60:5: error: services.web.unknown_053: unknown key
+starshift.yaml:61:5: error: services.web.unknown_054: unknown key
+starshift.yaml:62:5: error: services.web.unknown_055: unknown key
+starshift.yaml:63:5: error: services.web.unknown_056: unknown key
+starshift.yaml:64:5: error: services.web.unknown_057: unknown key
+starshift.yaml:65:5: error: services.web.unknown_058: unknown key
+starshift.yaml:66:5: error: services.web.unknown_059: unknown key
+starshift.yaml:67:5: error: services.web.unknown_060: unknown key
+starshift.yaml:68:5: error: services.web.unknown_061: unknown key
+starshift.yaml:69:5: error: services.web.unknown_062: unknown key
+starshift.yaml:70:5: error: services.web.unknown_063: unknown key
+starshift.yaml:71:5: error: services.web.unknown_064: unknown key
+starshift.yaml:72:5: error: services.web.unknown_065: unknown key
+starshift.yaml:73:5: error: services.web.unknown_066: unknown key
+starshift.yaml:74:5: error: services.web.unknown_067: unknown key
+starshift.yaml:75:5: error: services.web.unknown_068: unknown key
+starshift.yaml:76:5: error: services.web.unknown_069: unknown key
+starshift.yaml:77:5: error: services.web.unknown_070: unknown key
+starshift.yaml:78:5: error: services.web.unknown_071: unknown key
+starshift.yaml:79:5: error: services.web.unknown_072: unknown key
+starshift.yaml:80:5: error: services.web.unknown_073: unknown key
+starshift.yaml:81:5: error: services.web.unknown_074: unknown key
+starshift.yaml:82:5: error: services.web.unknown_075: unknown key
+starshift.yaml:83:5: error: services.web.unknown_076: unknown key
+starshift.yaml:84:5: error: services.web.unknown_077: unknown key
+starshift.yaml:85:5: error: services.web.unknown_078: unknown key
+starshift.yaml:86:5: error: services.web.unknown_079: unknown key
+starshift.yaml:87:5: error: services.web.unknown_080: unknown key
+starshift.yaml:88:5: error: services.web.unknown_081: unknown key
+starshift.yaml:89:5: error: services.web.unknown_082: unknown key
+starshift.yaml:90:5: error: services.web.unknown_083: unknown key
+starshift.yaml:91:5: error: services.web.unknown_084: unknown key
+starshift.yaml:92:5: error: services.web.unknown_085: unknown key
+starshift.yaml:93:5: error: services.web.unknown_086: unknown key
+starshift.yaml:94:5: error: services.web.unknown_087: unknown key
+starshift.yaml:95:5: error: services.web.unknown_088: unknown key
+starshift.yaml:96:5: error: services.web.unknown_089: unknown key
+starshift.yaml:97:5: error: services.web.unknown_090: unknown key
+starshift.yaml:98:5: error: services.web.unknown_091: unknown key
+starshift.yaml:99:5: error: services.web.unknown_092: unknown key
+starshift.yaml:100:5: error: services.web.unknown_093: unknown key
+starshift.yaml:101:5: error: services.web.unknown_094: unknown key
+starshift.yaml:102:5: error: services.web.unknown_095: unknown key
+starshift.yaml:103:5: error: services.web.unknown_096: unknown key
+starshift.yaml:104:5: error: services.web.unknown_097: unknown key
+starshift.yaml:105:5: error: services.web.unknown_098: unknown key
+starshift.yaml:106:5: error: services.web.unknown_099: unknown key
+starshift.yaml:107:5: error: services.web.unknown_100: unknown key
+1 further diagnostic is not shown; the JSON output of "starshift config validate" holds all
+101 errors, 0 warnings
+Error: the configuration file starshift.yaml is not valid (config.invalid)
+  Cause:     the static validation of the environment default found 101 errors, 0 warnings
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      correct what the diagnostics name, then check the file again
+               starshift config validate

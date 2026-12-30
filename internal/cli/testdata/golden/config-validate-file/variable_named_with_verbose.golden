@@ -1,0 +1,6 @@
+$ starshift config validate --verbose
+exit class: 0
+--- standard output ---
+Configuration valid: a.yaml (project other; environments: default)
+--- standard error ---
+The configuration file, a.yaml, is set by the environment variable STARSHIFT_CONFIG.

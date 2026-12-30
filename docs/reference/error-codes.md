@@ -6,7 +6,8 @@ This list holds every code that this version of `starshift` can report, each wit
 
 | Code | Exit class | Meaning | Typical next action |
 |---|---|---|---|
-| `config.invalid` | 3 | The configuration is not valid | Correct the configuration and check it with `starshift config validate` |
+| `config.invalid` | 3 | The configuration file cannot be found, is ambiguous or cannot be read, or the configuration is not valid | Correct the configuration and check it with `starshift config validate` |
+| `config.unsupported_version` | 3 | The format version of the configuration is newer than the versions that this version of `starshift` reads | Use a version of `starshift` that reads the format version |
 | `internal.unexpected` | 1 or 5 | An internal error occurred. The class is 1 when no server was changed before it | Run the command again. If the error persists, report it with the output of `starshift version` |
 | `lock.change_in_progress` | 4 | A lock could not be taken, because a file change of an earlier operation was still in progress on a server after `60s` | Run the command again. If it is refused again, look on the server for the process that holds the step lock |
 | `lock.frozen` | 4 | A freeze of the project and environment, or of the whole server, refuses every command that takes a lock | Remove the freeze with `starshift lock unfreeze` when its reason has ended |
@@ -39,4 +40,5 @@ This list holds every code that this version of `starshift` can report, each wit
 | `usage.invalid_value` | 2 | The value of an option is missing or not valid, a switch was given a value, or the command line holds an argument that the command does not take | Correct the value as the help of the command states |
 | `usage.option_not_applicable` | 2 | A global option was given to a command that does not accept it | Leave the option out; the help of the command lists the global options that apply |
 | `usage.unknown_command` | 2 | The command line names no command, its first word is not a command, or a command that has subcommands is followed by none of them | Choose a command from the overview of `starshift --help`, or a subcommand from the help of its command |
+| `usage.unknown_environment` | 2 | The environment that `--environment` names is not declared in the configuration | Name a declared environment; the message lists them |
 | `usage.unknown_option` | 2 | The command line holds an option that the command does not have, or an option of a command before the name of the command | Choose an option from the help of the command |

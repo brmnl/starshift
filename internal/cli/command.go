@@ -44,7 +44,9 @@ type classNote struct {
 // by its name. Such a command does nothing on its own: the command line
 // names one of its subcommands.
 func parentPurposes() map[string]string {
-	return map[string]string{}
+	return map[string]string{
+		commandConfig: "Check and display the configuration",
+	}
 }
 
 // command defines one command: what the command line accepts for it, what
@@ -64,6 +66,10 @@ type command struct {
 	// the ones that every command accepts. The table of globalsByCommand
 	// holds them.
 	globals []string
+	// globalDefaults states the default of a global option where the
+	// command has one of its own, by the name of the option. The help of
+	// the command shows it.
+	globalDefaults map[string]string
 	// maxArguments is the largest number of arguments that the command
 	// takes. A command with zero takes none.
 	maxArguments int
@@ -100,9 +106,13 @@ func (c command) accepts(global option) bool {
 func (c command) acceptedGlobals() []option {
 	var accepted []option
 	for _, opt := range globalOptions() {
-		if c.accepts(opt) {
-			accepted = append(accepted, opt)
+		if !c.accepts(opt) {
+			continue
 		}
+		if def, ok := c.globalDefaults[opt.name]; ok {
+			opt.def = def
+		}
+		accepted = append(accepted, opt)
 	}
 	return accepted
 }
@@ -116,7 +126,7 @@ func (c command) allOptions() []option {
 // commands returns every command of starshift, each with the global
 // options that the table of globalsByCommand names for it.
 func commands() []command {
-	all := []command{versionCommand()}
+	all := []command{configValidateCommand(), versionCommand()}
 	accepted := globalsByCommand()
 	for i := range all {
 		all[i].globals = accepted[all[i].name]

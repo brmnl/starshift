@@ -50,11 +50,17 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, outcome := range output.Outcomes() {
 		outcomes = append(outcomes, string(outcome))
 	}
+	var severities []string
+	for _, severity := range diagnosticSeverities() {
+		severities = append(severities, string(severity))
+	}
 	return map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[output.Timestamp]():   jsonschema.DateTime(),
 		reflect.TypeFor[output.Outcome]():     jsonschema.Closed(outcomes...),
 		reflect.TypeFor[exit.Code]():          jsonschema.Open("error codes"),
 		reflect.TypeFor[output.WarningCode](): jsonschema.Open("warning codes"),
+		reflect.TypeFor[diagnosticSeverity](): jsonschema.Closed(severities...),
+		reflect.TypeFor[diagnosticCode]():     jsonschema.Open("codes of the diagnostics of the configuration"),
 	}
 }
 
@@ -115,11 +121,20 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 	return validators
 }
 
+// ownDocumentOfAFailure returns the kinds of documents that a command
+// writes also when it fails, because it ran far enough to construct its
+// own document.
+func ownDocumentOfAFailure() []string {
+	return []string{string(schemaConfigValidate)}
+}
+
 // checkDocument checks what a run wrote to standard output as a JSON
 // document: exactly one document and a line feed, valid against the schema
 // file of its schema identifier and without a member that the file does
-// not declare, with the exit class of the process, and with the kind error
-// exactly after a failure. It returns the schema identifier.
+// not declare, with the exit class of the process and with errors exactly
+// after a failure. The kind error is written after a failure only, and a
+// failure writes it unless the command writes its own document for a
+// failure. It returns the schema identifier.
 func checkDocument(t *testing.T, validators map[string]*jsonschema.Validator, got result) string {
 	t.Helper()
 	stdout := got.stdout
@@ -151,8 +166,9 @@ func checkDocument(t *testing.T, validators map[string]*jsonschema.Validator, go
 		t.Errorf("exit_class: got %v, want the exit class of the process, %d", document["exit_class"], got.class)
 	}
 	errs, _ := document["errors"].([]any)
-	if failed := got.class != exit.Success; failed != (len(errs) > 0) || failed != (identifier == "error/v1") {
-		t.Errorf("document of a run with the exit class %d: got the kind %s with %d errors, want the kind error with its errors exactly after a failure", got.class, identifier, len(errs))
+	failed, isError := got.class != exit.Success, identifier == "error/v1"
+	if failed != (len(errs) > 0) || (isError && !failed) || (failed && !isError && !slices.Contains(ownDocumentOfAFailure(), identifier)) {
+		t.Errorf("document of a run with the exit class %d: got the kind %s with %d errors, want errors exactly after a failure, and the kind error or the document of a command that writes its own", got.class, identifier, len(errs))
 	}
 	for _, member := range []string{"started_at", "finished_at", "built_at"} {
 		if timestamp, isSet := document[member].(string); isSet && !strings.HasSuffix(timestamp, "Z") {
@@ -183,7 +199,8 @@ func TestDocuments_Declaration(t *testing.T) {
 	// The kinds that the commands write, as the documents of the commands
 	// name them.
 	wantByCommand := map[string][]output.Schema{
-		commandVersion: {"version/v1"},
+		commandConfigValidate: {"config-validate/v1"},
+		commandVersion:        {"version/v1"},
 	}
 	common := reflect.TypeFor[output.Document]()
 
@@ -371,12 +388,24 @@ func TestSchemaFiles_FollowTheConventions(t *testing.T) {
 	}
 }
 
+// configurationSpecification is the document that defines the commands of
+// the configuration, seen from this package.
+const configurationSpecification = "../../docs/spec/01-configuration.md"
+
 // specificationTable returns the rows of one table of a requirement of the
-// specification, each as its cells: the table whose first heading is the
-// given one.
+// document of the command line, each as its cells: the table whose first
+// heading is the given one.
 func specificationTable(t *testing.T, requirement, heading string) [][]string {
 	t.Helper()
-	content, err := os.ReadFile(specification)
+	return tableOf(t, specification, requirement, heading)
+}
+
+// tableOf returns the rows of one table of a requirement of a document of
+// the specification, each as its cells: the table whose first heading is
+// the given one.
+func tableOf(t *testing.T, specification, requirement, heading string) [][]string {
+	t.Helper()
+	content, err := fs.ReadFile(os.DirFS(filepath.Dir(specification)), filepath.Base(specification))
 	if err != nil {
 		t.Fatalf("read the specification: got error %v, want none", err)
 	}
@@ -467,6 +496,39 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	for _, row := range specificationTable(t, "CLI-041", "Line of the text form") {
 		further[schemaVersion] = append(further[schemaVersion], codeNames(row[1])...)
 	}
+	// The members of the validation result and of one diagnostic, as the
+	// first row of the table of CFG-041 lists them: the kind, the members
+	// of the document, and after "a list of objects with" the members of
+	// a diagnostic.
+	validation := tableOf(t, configurationSpecification, "CFG-041", "Situation")[0][1]
+	ofDocument, ofDiagnostic, found := strings.Cut(validation, ", a list of objects with ")
+	if !found {
+		t.Fatalf("row of CFG-041: got %q, want the members of the document and of a diagnostic", validation)
+	}
+	ofDiagnostic, _, _ = strings.Cut(ofDiagnostic, ". ")
+	for _, name := range codeNames(ofDocument)[1:] {
+		if !slices.Contains(commonNames, name) {
+			further[schemaConfigValidate] = append(further[schemaConfigValidate], name)
+		}
+	}
+	wantDiagnostic := codeNames(ofDiagnostic)
+	if kind := codeNames(ofDocument)[0]; kind+"/v1" != string(schemaConfigValidate) || len(wantDiagnostic) == 0 {
+		t.Fatalf("row of CFG-041: got the kind %q and the members %q of a diagnostic, want the kind of %s and its members", kind, wantDiagnostic, schemaConfigValidate)
+	}
+	t.Run("diagnostic_of_config-validate", func(t *testing.T) {
+		members := propertiesOf(t, schemaOf(t, schemaConfigValidate))
+		entry, _ := members["diagnostics"]["items"].(map[string]any)
+		var got []string
+		for name := range propertiesOf(t, entry) {
+			got = append(got, name)
+		}
+		want := slices.Clone(wantDiagnostic)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("members of a diagnostic:\n got %q\nwant those of CFG-041, %q", got, want)
+		}
+	})
 
 	for _, identifier := range schemas() {
 		t.Run(label(string(identifier)), func(t *testing.T) {
@@ -545,6 +607,7 @@ func writtenDocuments(t *testing.T) []written {
 	t.Helper()
 	var all []written
 	asJSON := map[string]string{"STARSHIFT_OUTPUT": "json"}
+	inProject(t)
 	for _, args := range commandLines() {
 		if helpRequested(args) {
 			continue
@@ -557,8 +620,10 @@ func writtenDocuments(t *testing.T) []written {
 		)
 	}
 	for _, f := range failures() {
+		f.enter(t)
 		all = append(all, written{name: "failure_" + f.name, got: f.run(t, true)})
 	}
+	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},
 		{"--output=json", "version"},

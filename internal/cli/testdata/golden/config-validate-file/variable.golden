@@ -1,0 +1,5 @@
+$ starshift config validate
+exit class: 0
+--- standard output ---
+Configuration valid: a.yaml (project other; environments: default)
+--- standard error ---

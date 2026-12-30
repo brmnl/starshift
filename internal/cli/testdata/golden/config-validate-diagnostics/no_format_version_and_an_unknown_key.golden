@@ -1,0 +1,12 @@
+$ starshift config validate
+exit class: 3
+--- standard output ---
+--- standard error ---
+starshift.yaml:1:1: error: version: the required key is missing (add "version: 1")
+starshift.yaml:5:1: error: servces: unknown key (did you mean "services"?)
+2 errors, 0 warnings
+Error: the configuration file starshift.yaml is not valid (config.invalid)
+  Cause:     the static validation of the environment default found 2 errors, 0 warnings
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      correct what the diagnostics name, then check the file again
+               starshift config validate

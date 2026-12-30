@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -20,6 +21,12 @@ type Invocation struct {
 	// Getenv returns the value of an environment variable, or the empty
 	// string when it is not set.
 	Getenv func(name string) string
+	// LookupEnv returns the value of an environment variable and whether
+	// it is set, as os.LookupEnv does. It is called for the variables that
+	// a configuration refers to and for no others. With a nil LookupEnv
+	// these variables are read through Getenv, and a variable with an
+	// empty value then counts as not set.
+	LookupEnv func(name string) (value string, set bool)
 	// Stdout receives the result of the command.
 	Stdout io.Writer
 	// Stderr receives everything else.
@@ -85,6 +92,12 @@ func Run(ctx context.Context, inv Invocation) error {
 	root := a.newRoot(all)
 	root.SetArgs(inv.Args)
 	if err := root.ExecuteContext(ctx); err != nil {
+		// A command that writes its own document for a failure has
+		// reported the failure.
+		var reported *reportedError
+		if errors.As(err, &reported) {
+			return reported.err
+		}
 		return a.fail(err)
 	}
 	return nil

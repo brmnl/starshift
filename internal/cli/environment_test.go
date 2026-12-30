@@ -327,7 +327,9 @@ func TestEnvironment_VerboseNamesTheVariable(t *testing.T) {
 }
 
 // commandLines returns command lines that succeed and command lines that
-// fail, for the tests that compare runs in different environments.
+// fail, for the tests that compare runs in different environments. The
+// command lines that read a configuration name the files of the project
+// of the tests, which inProject provides.
 func commandLines() [][]string {
 	lines := [][]string{
 		{"version"},
@@ -337,9 +339,17 @@ func commandLines() [][]string {
 		{"version", "--quiet", "--no-color"},
 		{"--help"},
 		{"version", "--help"},
+		{"config", "--help"},
+		{"config", "validate", "--help"},
+		{"config", "validate"},
+		{"config", "validate", "--output", "json"},
+		{"config", "validate", "--environment", "staging", "--strict", "--allow-unset"},
+		{"config", "validate", "--config", "broken.yaml"},
+		{"config", "validate", "--config", "broken.yaml", "--output", "json"},
+		{"config", "validate", "--config", "missing.yaml"},
 	}
 	for _, f := range failures() {
-		if f.env == nil && !f.stdoutFailsOnce {
+		if f.env == nil && f.files == nil && !f.stdoutFailsOnce {
 			lines = append(lines, f.args)
 		}
 	}
@@ -412,6 +422,7 @@ func TestEnvironment_NoVariableStandsForAnOption(t *testing.T) {
 		env[variableOf(opt.name)] = value
 	}
 	env["STARSHIFT_ENVIRONMENT"] = "production"
+	inProject(t)
 	for _, args := range commandLines() {
 		t.Run("starshift_"+strings.Join(args, "_"), func(t *testing.T) {
 			got, want := run(t, env, args...), run(t, nil, args...)
@@ -477,6 +488,7 @@ func TestEnvironment_ReadsOnlyRecognisedVariables(t *testing.T) {
 			return "true"
 		}},
 	}
+	inProject(t)
 	for _, source := range sources {
 		for _, args := range commandLines() {
 			t.Run(source.name+"_starshift_"+strings.Join(args, "_"), func(t *testing.T) {
@@ -515,6 +527,7 @@ func TestEnvironment_SameResultOnAWorkstationAndInCI(t *testing.T) {
 		{name: "azure_pipelines", env: map[string]string{"TF_BUILD": "True"}},
 		{name: "teamcity", env: map[string]string{"TEAMCITY_VERSION": "2026.1"}},
 	}
+	inProject(t)
 	for _, runner := range runners {
 		for _, args := range commandLines() {
 			t.Run(runner.name+"_starshift_"+strings.Join(args, "_"), func(t *testing.T) {

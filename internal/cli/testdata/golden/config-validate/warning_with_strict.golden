@@ -1,0 +1,11 @@
+$ starshift config validate --strict
+exit class: 3
+--- standard output ---
+--- standard error ---
+starshift.yaml:9:17: warning: services.web.environment.DATABASE: the variable DB_PASSWORD has a sensitive name, and its value becomes part of the effective configuration and of every record made from it (declare a secret under secrets and refer to it)
+0 errors, 1 warning
+Error: the configuration file starshift.yaml is not valid (config.invalid)
+  Cause:     the static validation of the environment default found 0 errors, 1 warning; --strict treats a warning as an error
+  Observed:  only the configuration file was read: no server was contacted, no secret was resolved and nothing was changed
+  Next:      correct what the diagnostics name, then check the file again
+               starshift config validate

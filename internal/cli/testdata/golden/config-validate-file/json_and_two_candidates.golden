@@ -1,0 +1,47 @@
+$ starshift config validate --output json
+exit class: 3
+--- standard output ---
+{
+  "schema": "error/v1",
+  "tool_version": "1.4.2",
+  "command": "config validate",
+  "project": null,
+  "environment": null,
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "invalid_configuration",
+  "exit_class": 3,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 3,
+      "code": "config.invalid",
+      "message": "the configuration file is ambiguous: <dir> holds starshift.yaml and starshift.yml",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "a project root holds exactly one of starshift.yaml, starshift.yml, starshift.yaml.tmpl and starshift.yml.tmpl",
+      "observed": {
+        "summary": "no configuration was loaded and nothing was changed"
+      },
+      "next": [
+        {
+          "action": "remove all but one of the files, or name one with --config",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null
+}
+--- standard error ---
+Error: the configuration file is ambiguous: <dir> holds starshift.yaml and starshift.yml (config.invalid)
+  Cause:     a project root holds exactly one of starshift.yaml, starshift.yml, starshift.yaml.tmpl and starshift.yml.tmpl
+  Observed:  no configuration was loaded and nothing was changed
+  Next:      remove all but one of the files, or name one with --config

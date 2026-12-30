@@ -107,7 +107,7 @@ const (
 func globalOptions() []option {
 	return []option{
 		{name: optionConfig, kind: kindValue, value: "file", def: "STARSHIFT_CONFIG, otherwise the file found in the current directory", meaning: "Select the configuration file"},
-		{name: optionEnvironment, kind: kindValue, value: "name", def: "the default environment of the configuration", meaning: "Select the environment"},
+		{name: optionEnvironment, kind: kindValue, value: "name", def: "the only environment of the configuration, unless it is named production", meaning: "Select the environment"},
 		{name: optionServers, kind: kindList, value: "selection", def: "all servers that the command targets", meaning: "Limit the command to the selected servers"},
 		{name: optionServices, kind: kindList, value: "selection", def: "all services that the command targets", meaning: "Limit the command to the selected services"},
 		{name: optionOutput, kind: kindValue, value: "text|json", def: "STARSHIFT_OUTPUT, otherwise text", meaning: "Select the form of the result", check: checkOutput},
@@ -132,7 +132,8 @@ func globalOptions() []option {
 // help and the tests read this one table.
 func globalsByCommand() map[string][]string {
 	return map[string][]string{
-		commandVersion: {optionOutput},
+		commandConfigValidate: {optionConfig, optionEnvironment, optionOutput},
+		commandVersion:        {optionOutput},
 	}
 }
 

@@ -11,6 +11,7 @@ type Code string
 // value. A package that reports a new condition adds its code here.
 const (
 	ConfigInvalid                   Code = "config.invalid"
+	ConfigUnsupportedVersion        Code = "config.unsupported_version"
 	InternalUnexpected              Code = "internal.unexpected"
 	LockChangeInProgress            Code = "lock.change_in_progress"
 	LockFrozen                      Code = "lock.frozen"
@@ -43,6 +44,7 @@ const (
 	UsageInvalidValue               Code = "usage.invalid_value"
 	UsageOptionNotApplicable        Code = "usage.option_not_applicable"
 	UsageUnknownCommand             Code = "usage.unknown_command"
+	UsageUnknownEnvironment         Code = "usage.unknown_environment"
 	UsageUnknownOption              Code = "usage.unknown_option"
 )
 
@@ -67,8 +69,14 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    ConfigInvalid,
 			Classes: []Class{InvalidConfiguration},
-			Meaning: "The configuration is not valid",
+			Meaning: "The configuration file cannot be found, is ambiguous or cannot be read, or the configuration is not valid",
 			Next:    "Correct the configuration and check it with `starshift config validate`",
+		},
+		{
+			Code:    ConfigUnsupportedVersion,
+			Classes: []Class{InvalidConfiguration},
+			Meaning: "The format version of the configuration is newer than the versions that this version of `starshift` reads",
+			Next:    "Use a version of `starshift` that reads the format version",
 		},
 		{
 			Code:    InternalUnexpected,
@@ -261,6 +269,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Usage},
 			Meaning: "The command line names no command, its first word is not a command, or a command that has subcommands is followed by none of them",
 			Next:    "Choose a command from the overview of `starshift --help`, or a subcommand from the help of its command",
+		},
+		{
+			Code:    UsageUnknownEnvironment,
+			Classes: []Class{Usage},
+			Meaning: "The environment that `--environment` names is not declared in the configuration",
+			Next:    "Name a declared environment; the message lists them",
 		},
 		{
 			Code:    UsageUnknownOption,

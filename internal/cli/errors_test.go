@@ -19,6 +19,16 @@ type failure struct {
 	name string
 	args []string
 	env  map[string]string
+	// files holds the files of the directory in which the invocation
+	// runs. It is nil for an invocation that reads no file and runs in
+	// the directory of the test.
+	files map[string]string
+	// diagnostics states that the diagnostics of the configuration stand
+	// before the error on standard error.
+	diagnostics bool
+	// ownDocument states that the command writes its own document for
+	// the failure, and not one of the kind error.
+	ownDocument bool
 	// stdoutFailsOnce makes the first write to standard output fail.
 	stdoutFailsOnce bool
 	// jsonByOption selects the JSON form with --output json. The default
@@ -50,7 +60,72 @@ func failures() []failure {
 		{name: "invalid_environment_variable", args: []string{"version"}, env: map[string]string{"STARSHIFT_OUTPUT": "xml"}, jsonByOption: true, wantCode: "usage.invalid_environment_variable"},
 		{name: "invalid_environment_variable_of_a_setting_that_the_command_does_not_use", args: []string{"version"}, env: map[string]string{"STARSHIFT_LOG_FILES": "maybe"}, wantCode: "usage.invalid_environment_variable"},
 		{name: "result_that_cannot_be_written", args: []string{"version"}, stdoutFailsOnce: true, wantCode: "internal.unexpected"},
+		{name: "no_subcommand", args: []string{"config"}, wantCode: "usage.unknown_command"},
+		{name: "unknown_subcommand", args: []string{"config", "render"}, wantCode: "usage.unknown_command"},
+		{name: "unknown_subcommand_with_a_close_name", args: []string{"config", "vlidate"}, wantCode: "usage.unknown_command"},
+		{name: "unknown_option_of_a_subcommand", args: []string{"config", "validate", "--strikt"}, wantCode: "usage.unknown_option"},
+		{name: "option_of_a_subcommand_before_it", args: []string{"config", "--strict", "validate"}, wantCode: "usage.unknown_option"},
+		{name: "argument_that_a_subcommand_does_not_take", args: []string{"config", "validate", "starshift.yaml"}, wantCode: "usage.invalid_value"},
+		{name: "option_that_does_not_apply_to_a_subcommand", args: []string{"config", "validate", "--servers", "web-1"}, wantCode: "usage.option_not_applicable"},
+		{name: "no_configuration_file", args: []string{"config", "validate"}, files: map[string]string{}, wantCode: "config.invalid"},
+		{
+			name: "ambiguous_configuration_file", args: []string{"config", "validate"},
+			files: map[string]string{"starshift.yaml": validConfiguration, "starshift.yml": validConfiguration}, wantCode: "config.invalid",
+		},
+		{
+			name: "configuration_file_that_does_not_exist", args: []string{"config", "validate", "--config", "missing.yaml"},
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.invalid",
+		},
+		{
+			name: "configuration_file_named_by_the_variable_that_does_not_exist", args: []string{"config", "validate"}, env: map[string]string{"STARSHIFT_CONFIG": "missing.yaml"},
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.invalid",
+		},
+		{
+			name: "empty_path_of_the_configuration_file", args: []string{"config", "validate", "--config="},
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.invalid",
+		},
+		{
+			name: "template_file", args: []string{"config", "validate"},
+			files: map[string]string{"starshift.yaml.tmpl": validConfiguration}, wantCode: "config.invalid",
+		},
+		{
+			name: "configuration_that_is_not_valid", args: []string{"config", "validate"},
+			files: map[string]string{"starshift.yaml": brokenConfiguration}, diagnostics: true, ownDocument: true, wantCode: "config.invalid",
+		},
+		{
+			name: "configuration_with_a_variable_that_is_not_set", args: []string{"config", "validate"},
+			files: map[string]string{"starshift.yaml": productionVariable}, diagnostics: true, ownDocument: true, wantCode: "config.invalid",
+		},
+		{
+			name: "configuration_with_a_warning_and_strict", args: []string{"config", "validate", "--strict", "--allow-unset"},
+			files: map[string]string{"starshift.yaml": productionVariable}, diagnostics: true, ownDocument: true, wantCode: "config.invalid",
+		},
+		{
+			name: "format_version_that_is_not_supported", args: []string{"config", "validate"},
+			files: map[string]string{"starshift.yaml": "version: 2\nproject: myapp\n"}, diagnostics: true, ownDocument: true, wantCode: "config.unsupported_version",
+		},
+		{
+			name: "environment_that_is_not_declared", args: []string{"config", "validate", "--environment", "qa"},
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "usage.unknown_environment",
+		},
 	}
+}
+
+// enter makes the directory with the files of the invocation the current
+// working directory of the test. The runs of one invocation share the
+// directory, so that they name the same paths.
+func (f failure) enter(t *testing.T) {
+	t.Helper()
+	if f.files != nil {
+		enter(t, f.files)
+	}
+}
+
+// diagnosticLines matches the lines that stand before an error of the
+// configuration on standard error: one for each diagnostic, and the
+// summary line.
+func diagnosticLines() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:[^\n:]+(?::[0-9]+){0,2}: (?:error|warning): [^\n]+\n)+[0-9]+ errors?, [0-9]+ warnings?\n$`)
 }
 
 // run runs the invocation, with text output or with JSON output.
@@ -159,6 +234,7 @@ func TestEveryErrorIsComplete(t *testing.T) {
 	reported := map[exit.Code]bool{}
 	for _, f := range failures() {
 		t.Run(f.name, func(t *testing.T) {
+			f.enter(t)
 			asText, asJSON := f.run(t, false), f.run(t, true)
 			if asText.err == nil || asJSON.err == nil {
 				t.Fatalf("Run: got the errors %v and %v, want an error with text output and with JSON output", asText.err, asJSON.err)
@@ -194,6 +270,9 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			// The JSON form holds the same error, and the text form shows
 			// every member of it.
 			doc := decode(t, asJSON.stdout)
+			if isError := doc["schema"] == "error/v1"; isError == f.ownDocument {
+				t.Errorf("schema of the document: got %v, want the kind error exactly for a failure before the document of the command: %t", doc["schema"], !f.ownDocument)
+			}
 			if doc["exit_class"] != float64(asJSON.class) || asJSON.class != asText.class {
 				t.Errorf("exit class: got %v in the document, %d with JSON output and %d with text output, want the same", doc["exit_class"], asJSON.class, asText.class)
 			}
@@ -212,8 +291,9 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			if e.Class == exit.Usage {
 				want += "Usage: " + synopsisOf(f.args) + "\n"
 			}
-			if asJSON.stderr != want {
-				t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q", asJSON.stderr, want)
+			before, isLast := strings.CutSuffix(asJSON.stderr, want)
+			if !isLast || (before != "") != f.diagnostics || (before != "" && !diagnosticLines().MatchString(before)) {
+				t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the diagnostics of the configuration: %t", asJSON.stderr, want, f.diagnostics)
 			}
 			// A write that fails is another write in each form, so the
 			// cause of that failure differs between the two.
@@ -254,10 +334,6 @@ func TestEveryErrorIsComplete(t *testing.T) {
 // not listed needs a failure that reports it.
 func notYetReachable() map[exit.Code]string {
 	return map[exit.Code]string{
-		// The configuration is validated by the commands of the
-		// configuration; internal/transport reports the code for a value
-		// of a server entry that it refuses.
-		exit.ConfigInvalid: "#16",
 		// internal/transport reports these codes. The first command that
 		// contacts a server reaches them.
 		exit.RuntimeDirectory:     "#25",
