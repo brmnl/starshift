@@ -10,7 +10,7 @@ Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-d
 
 - [x] 1. Initial project setup: the Go module, the root command and `version`, the checks of `make check`, the workflows, and the folders for decisions, proposals and plans.
 - [x] 2. The implementation and test plan: the order in which the Core requirements are built, the test levels, how fault-injection tests interrupt an operation at every step boundary, milestones and issues. It is [plan 0002](0002-implementation-and-tests.md).
-- [ ] 3. The threat model and the security design.
+- [x] 3. The threat model and the security design.
 - [x] 4. Decision records for the decisions that the design already contains.
 - [ ] 5. Implementation of the Core tier, then of the Release 1 tier.
 - [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1. The description of the repository is checked against the result.
@@ -113,3 +113,5 @@ When a second maintainer joins, the ruleset `main` requires one approval.
 - [0021](../decisions/0021-requirement-coverage-through-a-list-that-only-shrinks.md): requirement coverage through a list that only shrinks.
 
 The numbers 0002 and 0003 belong to the records of the YAML library and the terminal library.
+
+**30 December 2026.** Step 3 is complete: [docs/design/threat-model.md](../design/threat-model.md) holds the threat model that SEC-033 asks for and the security design. Its section 8 lists open points for the maintainer to settle.
