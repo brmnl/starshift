@@ -1,0 +1,249 @@
+# 0002. Implementation and tests
+
+## Goal
+
+This plan states how the Core tier of the specification is built and tested: the order of the work, the test levels, how fault-injection tests interrupt an operation at every step boundary, and the milestones and issues. It is step 2 of [plan 0001](0001-first-release.md) and guides its step 5.
+
+Not part of this plan: the threat model and the security design (step 3 of plan 0001), the decision records for the decisions that the design already contains (step 4), and the detailed order of the Release 1 tier, which is added to this plan when the Core tier nears its end.
+
+## Rules of the order
+
+1. **Every milestone ends with something that runs end to end.** A milestone is complete when its requirements have left the list `internal/tools/speccheck/pending.txt` or are marked `partial` for a stated reason.
+2. **Risk comes first.** What depends on the behaviour of an external component is tried as soon as its prerequisites exist. The measurement of the traffic switch is therefore a task of its own, before the ingress is built (see "Early measurement of the traffic switch").
+3. **Facts before code.** A requirement that relies on a fact with an open point in [docs/design/assumptions.md](../design/assumptions.md) is implemented after the point is settled (see "Open points of the assumptions").
+4. **The planner stays pure.** What a run will do is computed from the configuration and the observed state without input or output, so that it is tested with tables and no server.
+5. **A requirement is assigned to the milestone that completes it.** Parts of it may exist earlier; it stays `partial` in the list until then.
+
+## Packages
+
+The packages below are the intended structure. Each carries one of the project rules of [CONTRIBUTING.md](../../CONTRIBUTING.md); a package that needs a new dependency needs a decision record first.
+
+| Package | Content | Rule it carries |
+|---|---|---|
+| `internal/cli` | Grammar of the command line, help, commands | A command ends through the error type that carries the exit class |
+| `internal/exit`, `internal/version` | Exit classes and the structured error; build information | |
+| `internal/output` | Progress, plain line output, JSON documents, the operation log, local log files, redaction | Results to standard output, diagnostics to standard error |
+| `internal/config` | Loading, substitution, environments, validation, the index of keys | Loading has no side effects |
+| `internal/secret` | The secret value type, sources, resolution | Secrets are a distinct type that redacts itself |
+| `internal/transport` | The OpenSSH client: generated configuration, the shared connection, sessions, host keys | No value in a shell command line |
+| `internal/script` | The fixed scripts sent to servers | One of the three places that use a shell |
+| `internal/engine` | The one interface to Docker Engine, and its implementation over the engine stream | All Docker access goes through one interface |
+| `internal/state` | The files of the state directory and their formats | Every state file is replaced durably |
+| `internal/lock` | Lock sessions, heartbeats, the check of every file change | |
+| `internal/planner` | From configuration and observed state to the plan | No input or output |
+| `internal/deploy` | The procedures of [docs/design/design.md](../design/design.md), section 5, and the run of section 7 | |
+| `internal/ingress` | The operations of the traffic switch behind one internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) | The mechanism can be replaced without changing its callers |
+| `internal/build` | Version, build, check, publish, delivery through the local registry | |
+| `internal/hook` | Hook entries and the gate | One of the three places that use a shell |
+
+Dependencies that the facts F-446 to F-456 of the assumptions prepare, each with the milestone that needs it first: a terminal library (M1), a YAML library (M2), the Go client of the Moby project (M3), a parser of image references (M5). With cobra these are five of at most eight direct runtime dependencies. Each is asked for and recorded before it is added.
+
+## Test levels
+
+| Level | What it tests | Against | Runs |
+|---|---|---|---|
+| 1. Unit | Pure code: the planner, parsers, formats, the grammar of the command line. Every parser has a fuzz test | Nothing external | `make check`; fuzzing nightly |
+| 2. Engine tests | The procedures, the locks and the run of a command, including every fault-injection scenario | A model server (below) | `make check` |
+| 3. Contract tests | That the model server answers as the real components do, request by request | Docker Engine, the OpenSSH server and Caddy in containers, and the model server | `make integration` |
+| 4. Integration | Commands end to end: `server setup`, `deploy`, `rollback`, `status`, with real connections, images and certificates from a test authority | A test server in a container: an SSH server and Docker Engine at the minimum and at the newest supported version | `make integration`; a CI job on every pull request once M3 is complete |
+| 5. Acceptance | The Tier 1 platforms of DST-019 and DST-020, with dual-stack servers and servers reachable over IPv6 only; the acceptance test of the traffic switch (ING-036) | Real machines of each Tier 1 distribution | Before each release |
+
+**The model server.** Level 2 runs against an implementation of the engine interface and of the transport that keeps containers, networks, volumes and images in memory and the state directory in a temporary directory. The fixed scripts run unchanged, with the real `bash`, `flock` and `sync`. Each behaviour of the model that the design relies on names its fact `F-nnn`. Level 3 keeps the model honest: the same sequence of requests is sent to the model and to the real component, and the answers are compared.
+
+**The test server.** The hosted runners of GitHub carry Docker Engine 28, which is below the minimum version of HST-033, so the server of level 4 is a container image of the project with an SSH server, Bash, `flock`, GNU coreutils and its own Docker Engine. IPv6 is tested on networks inside that container.
+
+**Security properties and fuzz targets.** The properties of SEC-027 and the fuzz targets of SEC-032 are tests of the milestone that builds the code concerned. M12 checks that each row of the two tables has its test.
+
+## Fault injection
+
+The design claims that a command which is run again after any interruption converges ([docs/design/design.md](../design/design.md), sections 5.7 and 8). The tests check this claim at every point at which an interruption can make a difference.
+
+**Step boundaries.** Everything that a run changes or reads on a server passes one of three interfaces: a request to Docker Engine, a fixed script, a request to the ingress container. Each call through them is one step boundary. A wrapper around these interfaces numbers the boundaries of a run in order. No other code path reaches a server, which a test of the package imports enforces.
+
+**Interruptions.** At a boundary `k` the wrapper applies one of these:
+
+| Interruption | Before the request is sent | After it is sent, before it is answered |
+|---|---|---|
+| The process dies | Nothing after `k` reaches the server | The request is carried out; nothing after `k` reaches the server |
+| The connection is lost | The request and every later one fail | The request is carried out or not, both are tested; every later one fails |
+| The request is carried out late | Not applicable | Only for the requests that the design names as indeterminate or as running to completion ([docs/design/design.md](../design/design.md), section 2, item 7): the request takes effect after the next run has begun |
+| The lock is lost | The heartbeat fails; no further changing request may be sent | The same |
+| A signal arrives | The orderly stop of CLI-032 begins | The same; a second signal follows at a later boundary |
+
+A dead process cannot be told from a cut connection by the server, so the death of the process is modelled inside the test and no test hook exists in the program (CLI-004).
+
+**The test of one scenario.** A scenario is a command and a starting state, for example "deploy a changed service with a route over a running release".
+
+1. The command runs without interruption. The number of boundaries `N` and the final state are recorded.
+2. For every boundary `k` from 1 to `N` and every interruption that applies: the starting state is set up again, the command runs and is interrupted at `k`.
+3. The invariants are checked on what is left (below).
+4. Where the process survived, its exit class and the outcome of each server are compared with CLI-029 and REL-034.
+5. The same command runs again without interruption. Its final state must equal the final state of step 1, apart from identifiers that are new by design: no leftover, no mark, every record final, the same current containers by definition hash and image.
+6. For the procedures that offer them, `rollback` and `recover --abort` run in place of step 5 and must reach the previous release.
+
+A second interruption during step 5 is tested for pairs of boundaries in the nightly run, not on every pull request.
+
+**Invariants checked after every interruption.** They are those of [docs/design/design.md](../design/design.md), section 10, [docs/design/locking.md](../design/locking.md), section 10, and [docs/design/ingress.md](../design/ingress.md), section 11, written once as checks on a server and used at levels 2 and 4. Among them: a route points only to a container that has passed its readiness check; the current container of a service that is replaced with overlap has received no changing request before a ready successor is current; every change of the current container is one durable write; no state file is half written; a hook entry that is recorded as completed is not run again.
+
+**Scenarios.** At least: each procedure of section 5 of the design (5.1 to 5.6) from each starting state of its table 5.7; an activation and a replacement of the ingress container ([docs/design/ingress.md](../design/ingress.md), sections 4.2, 4.3 and 5); the first creation of the ingress; the acquisition and the loss of a lock; the gate of hook entries; `run`; `remove`; `prune`; retention; `server setup`.
+
+**At level 4** a sample of the scenarios runs against the test server. The connection is cut by closing the client, and the death of the process by cutting the connection and sending nothing more. This shows that the real components leave what the model leaves.
+
+## Early measurement of the traffic switch
+
+Step 6 of plan 0001 is a gate: if requests fail at a traffic switch before they reach an upstream in a number that is not close to zero, the traffic switch needs another mechanism ([docs/known-issues.md](../known-issues.md), entry 1). Learning this after the ingress is built would be late.
+
+The measurement is therefore task S1, done alongside M2. It needs no engine: a test at level 4 starts Caddy with two upstream containers, changes the upstream by the reload of [docs/design/ingress.md](../design/ingress.md), section 3, under the load of ING-036, and counts the failed requests by the kinds of that requirement. It uses fewer switches than the 100 of the acceptance test. Its harness, with the load generator and the negative controls, becomes the acceptance test of ING-036 in M6.
+
+The result is recorded in this plan and in the known issues. If the number is not close to zero, the mechanism is decided before M6 starts, with a decision record.
+
+## Milestones
+
+M0, the project setup, is complete. Each milestone below lists the Core requirements that it completes. The lists hold each of the 508 Core requirements once. M5 is the largest milestone, because the first deployment needs most of the engine; its issues cut it into parts that are reviewed on their own.
+
+| Milestone | Result | Core requirements |
+|---|---|---|
+| M1 | Command line and output frame | 14 |
+| M2 | Configuration | 38 |
+| M3 | Servers and SSH | 50 |
+| M4 | State, locks and server preparation | 27 |
+| M5 | Deployment of an existing version, services without a route | 122 |
+| M6 | Ingress, traffic switch and TLS | 69 |
+| M7 | Secrets | 30 |
+| M8 | Stateful services, volumes and tasks | 43 |
+| M9 | Hooks | 21 |
+| M10 | Build and delivery | 31 |
+| M11 | Operations | 31 |
+| M12 | Security checks, distribution and the complete Core tier | 32 |
+
+### M1. Command line and output frame
+
+The grammar, the global options, the environment variables, the structured error and the JSON documents are complete for every command that exists, and `internal/output` holds verbosity, colour and the schema identifiers.
+
+Requirements: CLI-001, CLI-004, CLI-006, CLI-008, CLI-010 to CLI-012, CLI-015, CLI-016, CLI-021, CLI-022, CLI-024, CLI-030, CLI-031.
+
+### M2. Configuration
+
+`config validate` and `config show` work on every key of the index, with located diagnostics. A configuration is loaded, substituted, merged with its environment and validated without any side effect. The loader has its fuzz test.
+
+Requirements: CFG-001 to CFG-012, CFG-014 to CFG-018, CFG-023, CFG-024, CFG-026 to CFG-029, CFG-031 to CFG-039, CFG-041, CFG-043, CFG-045, CFG-047, SEC-010, SEC-013.
+
+### M3. Servers and SSH
+
+`starshift` connects to the servers of the inventory through the system OpenSSH client with the generated configuration and the enforced options, verifies host keys, and reaches Docker Engine over the engine stream. `server trust` records a host key. The test server and the contract tests exist.
+
+Requirements: HST-001 to HST-014, HST-016 to HST-020, HST-022, HST-023, HST-025, HST-026, HST-028 to HST-033, HST-036 to HST-042, HST-052, CLI-007, CLI-009, SEC-005, SEC-006, SEC-008, SEC-014 to SEC-018, SEC-020, SEC-026, DST-016.
+
+### M4. State, locks and server preparation
+
+`server setup` prints its script and `server check` reports its findings. The state directory, its formats and its durable changes exist. The locks are taken, held, lost and released as [docs/design/locking.md](../design/locking.md) states, and `lock status` shows them. The fault-injection wrapper and the model server exist, with the scenarios of the locks.
+
+Requirements: STA-001 to STA-005, STA-007 to STA-013, STA-015, STA-016, STA-025 to STA-027, HST-034, HST-035, HST-043 to HST-047, HST-049, SEC-025, DST-027.
+
+### M5. Deployment of an existing version, services without a route
+
+`deploy --version` brings an image that a registry holds to the servers, for application services without a route: the plan and its confirmation, release records, both replacement modes, readiness by command, by the health check of the image and by a running period, retention, `rollback`, `releases` and `recover`. Progress, the final summary, the operation log, local log files and signals are complete. The fault-injection scenarios of sections 5.2, 5.3 and 5.6 of the design pass.
+
+Requirements: REL-001 to REL-009, REL-013, REL-015, REL-017, REL-019 to REL-021, REL-024, REL-025, REL-029 to REL-042, SVC-001 to SVC-005, SVC-007 to SVC-015, SVC-017 to SVC-023, SVC-025 to SVC-031, SVC-034, SVC-036, SVC-038, SVC-039, SVC-041, SVC-043, SVC-044, NET-001 to NET-004, NET-007, NET-008, NET-010, NET-011, NET-013 to NET-016, NET-025, NET-039, NET-040, IMG-001, IMG-002, IMG-004, IMG-005, IMG-007 to IMG-009, IMG-028, IMG-029, IMG-042 to IMG-044, STA-020 to STA-023, OPR-027 to OPR-029, CLI-013, CLI-014, CLI-017 to CLI-020, CLI-023, CLI-025, CLI-028, CLI-029, CLI-032 to CLI-038, SEC-009, SEC-022 to SEC-024, DST-028.
+
+### M6. Ingress, traffic switch and TLS
+
+The shared ingress is created and changed only by activations. Services with a route are replaced with overlap through the traffic switch, with the readiness probe from inside the ingress container and the drain. Automatic certificates work against a test authority. `ingress status`, `ingress setup` and `ingress logs` exist. The fault-injection scenarios of the activation and of section 5.1 of the design pass, and the acceptance test of ING-036 exists and has run.
+
+Requirements: ING-001, ING-002, ING-004 to ING-012, ING-014 to ING-026, ING-029 to ING-036, ING-040, ING-041, ING-045, ING-047, ING-048, TLS-001 to TLS-003, TLS-005 to TLS-007, TLS-013 to TLS-016, TLS-024, TLS-025, TLS-028 to TLS-030, TLS-032, REL-014, SVC-016, NET-005, NET-006, NET-009, NET-012, NET-026 to NET-030, NET-032, NET-033, NET-036, CLI-041, SEC-019.
+
+### M7. Secrets
+
+Secrets are resolved on the operator machine from their sources and delivered as environment variables and files. Redaction applies to every form of output. Registries that need credentials work.
+
+Requirements: SCT-001 to SCT-006, SCT-009 to SCT-019, SCT-021 to SCT-023, SCT-025 to SCT-030, SCT-032, IMG-030, IMG-031, CLI-026.
+
+### M8. Stateful services, volumes and tasks
+
+A deployment creates a missing stateful service and leaves an existing one as it is. Volumes and bind mounts are checked and attached, and no command but `volume remove` deletes one. `run` and `exec` work. The fault-injection scenarios of section 5.4 of the design and of `run` pass.
+
+Requirements: DAT-001 to DAT-004, DAT-007, DAT-008, DAT-021 to DAT-029, DAT-039, TSK-001 to TSK-006, TSK-008 to TSK-014, TSK-017 to TSK-019, TSK-021 to TSK-026, TSK-029, TSK-030, REL-016, REL-023, SVC-024.
+
+### M9. Hooks
+
+Hook entries run at the hook points of a deployment and a rollback, on the operator machine or in a container of the new release, and the gate records their completion. `recover --hooks` settles an unknown outcome. The fault-injection scenarios of the gate pass.
+
+Requirements: HKS-001 to HKS-003, HKS-005 to HKS-016, HKS-022, HKS-023, TSK-020, STA-014, STA-024, SEC-011.
+
+### M10. Build and delivery
+
+`build` and `deploy` build the image from a snapshot of the commit, check it, publish it and never move a version tag. A project without a registry delivers its images through the local registry. Missing prerequisites are reported.
+
+Requirements: IMG-010 to IMG-014, IMG-016 to IMG-019, IMG-022 to IMG-027, IMG-032 to IMG-039, IMG-046, IMG-047, REL-011, REL-012, HKS-004, SEC-021, DST-017, DST-018.
+
+### M11. Operations
+
+`status` shows every state of [docs/design/design.md](../design/design.md), section 12, item 7, with drift. `logs`, `doctor`, `remove` and `prune` work. The fault-injection scenarios of `remove` and `prune` pass.
+
+Requirements: OPR-001 to OPR-008, OPR-010, OPR-012 to OPR-014, OPR-016 to OPR-021, OPR-023, OPR-024, OPR-030 to OPR-037, OPR-039, STA-006, NET-041.
+
+### M12. Security checks, distribution and the complete Core tier
+
+Every property of SEC-027 and every fuzz target of SEC-032 has its test. The release workflow builds the archives, the checksums and the signature of DST-002 to DST-004. The quick start, the troubleshooting guide and the release notes exist. The acceptance suite has run on the Tier 1 platforms.
+
+Requirements: SEC-001 to SEC-004, SEC-027 to SEC-032, DST-001 to DST-004, DST-008 to DST-011, DST-015, DST-019 to DST-021, DST-023, DST-024, DST-033 to DST-035, DST-038, DST-040, CLI-002, CLI-003, CLI-042.
+
+### After the Core tier
+
+The Release 1 tier follows in an order that this plan states when M11 begins. Its larger parts are: updates of stateful services and the service commands; batches and parallel services; templates, aliases and `init`; published ports and external networks; maintenance mode, `ingress upgrade` and `ingress remove`; supplied certificates and access control of routes; provisioned files and assets; jump servers; packages, the software bill of materials, build provenance and the reproducible-build check; the remaining documentation.
+
+## Issues
+
+- One issue per unit of work that can be reviewed on its own. An issue names its requirements, its test level and, where it applies, its fault-injection scenarios.
+- Each milestone of this plan is a milestone on GitHub. The issues of M1 and M2 and task S1 are written first; the issues of a later milestone are written when the milestone before it is under way, because its cut depends on what the earlier work showed.
+- An issue is closed by the pull request that removes its requirements from the list or marks them `partial` with the reason.
+
+First issues:
+
+| Milestone | Issue |
+|---|---|
+| M1 | `internal/output`: verbosity, colour and terminal detection |
+| M1 | JSON documents: common members, schema identifiers and a JSON Schema file per kind |
+| M1 | The published list of error codes, generated from the code |
+| M1 | Environment variables of CLI-010: validation and precedence |
+| S1 | Measurement of the traffic switch: load generator, negative controls, result |
+| M2 | Decision record and choice of the YAML library; limits on size and structure |
+| M2 | File discovery, format version and minimum tool version |
+| M2 | Typing, durations and sizes, anchors, extension keys |
+| M2 | Variable substitution |
+| M2 | Environments: merge rules, removal, disabled services |
+| M2 | Structural validation and the closed set of keys |
+| M2 | Semantic validation, severities and located diagnostics |
+| M2 | `config validate` and `config show`, with redaction |
+| M2 | Fuzz test of the loader |
+
+## Open points
+
+### Open points of the assumptions
+
+The section "Open points" of [docs/design/assumptions.md](../design/assumptions.md) holds 100 points. Each is settled in the milestone that first relies on its fact, by the test or the reading that the point names; the status of the fact is then updated and the point removed.
+
+| Area of the open points | Milestone | Exceptions |
+|---|---|---|
+| OpenSSH (12) | M3 | F-052 and the macOS part of F-053 wait for macOS as a platform of the operator machine. The forwarding points F-501 to F-508 are settled in M10 |
+| Docker Engine and its API (22) | M5 | The archive uploads F-069, F-073, F-079 and F-082 in M7; F-106 in M3; `DOCKER_AUTH_CONFIG` in M7 |
+| Docker networking and firewall (11) | M5 | The IPv6 points F-199, F-565, F-566 and F-568 and the published ports F-552 to F-557 in M6; rootless Docker (F-199, F-200) is excluded and is settled by the refusal of HST-033 |
+| BuildKit, Buildx and image formats (11) | M10 | |
+| Registries (12) | M10 | The pull path F-596 and the messages F-602 and F-603 in M5 |
+| Caddy (11) | M6 | F-311 to F-314 and F-630 by task S1 |
+| ACME and certificates (3) | M6 | |
+| Linux (11) | M4 | The apt points F-641 to F-646 and the key F-419 with `server setup`, on every Tier 1 distribution (HST-047); F-702 in M6 |
+| Go and release tooling (7) | M12 | F-450 in M2; F-448 in M3 |
+
+### Questions for the maintainer
+
+| Question | Why it matters | Proposal |
+|---|---|---|
+| CLI-002 and CLI-003 are Core requirements, and both include aliases. Aliases are Release 1 (CFG-030, HKS-025 to HKS-027) | The two requirements cannot be complete at the end of the Core tier | They stay `partial` until Release 1. The same holds for every Core requirement whose text also covers a Release 1 feature, such as CLI-014 with the key `confirm`. The Core tier counts as complete when no entry without the mark `partial` is left and every remaining entry names the Release 1 feature it waits for |
+| Where the acceptance suite runs on the Tier 1 platforms, with dual-stack and IPv6-only servers on amd64 and arm64 | DST-019 and ING-036 need real machines; the hosted runners do not provide them | Decided before M6: virtual machines of a provider, or machines of the project |
+| The acceptance test of ING-036 lasts about 75 minutes for one platform and address family, and four combinations are required | It cannot run on every pull request | It runs before a release and on request; task S1 and M6 run a short form in CI |
+| Whether the Core tier ends with a published version | DST-023 allows versions `0.y.z` before the interfaces are stable | To be decided when M11 begins |
+
+## Progress and decisions
+
+**30 December 2026.** The plan was written. Nothing of it is implemented yet.
