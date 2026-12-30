@@ -4,7 +4,8 @@ package script
 // value is ever placed into a text. A text is written for Bash 4.0, the
 // flock of util-linux and the utilities of GNU coreutils 8.24, and uses
 // nothing newer. Besides the shell it starts flock, head, wc, chmod, sync,
-// mv, rm and mkdir, and no other program.
+// mv, rm and mkdir, and no other program. The scripts of the audit log
+// also start tail and date.
 //
 // A script ends with exactly one result line on standard output, which
 // starts with the word "starshift", and with the exit status that belongs
@@ -19,8 +20,8 @@ package script
 //	incomplete               85   the content ended early; nothing was changed
 //
 // Any other status, and a status without its line, is a failure of the
-// shell itself. The lock session has lines of its own, which stand at its
-// text.
+// shell itself. The lock session and the scripts of the audit log have
+// lines of their own, which stand at their texts.
 
 // prelude is the common part of every script. The last line of a script,
 // the epilogue, is one compound command that ends the shell, so that the

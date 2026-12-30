@@ -13,8 +13,9 @@ import (
 )
 
 // StreamRunner starts a fixed script whose shell stays open: lines go to
-// the script and come back from it while it runs. The lock session is the
-// one script of this kind.
+// the script and come back from it while it runs. The lock session is of
+// this kind. The reader of the audit log is started the same way, because
+// its output is larger than a Runner keeps.
 type StreamRunner interface {
 	// Start starts the shell of Shell, sends s.Input(values) to its
 	// standard input and leaves that input open. The shell runs until it
