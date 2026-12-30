@@ -238,7 +238,16 @@ The section "Open points" of [docs/design/assumptions.md](../design/assumptions.
 
 ### Acceptance suite on the Tier 1 platforms
 
-DST-019 and ING-036 need installations of each Tier 1 distribution on amd64 and arm64, with dual-stack servers and servers reachable over IPv6 only. No machines are rented for this. The suite runs in virtual machines on the hosted runners of GitHub. A probe job before M6 shows which combinations run there, in particular arm64 and IPv6 only. A combination that cannot run there is put to the maintainer with the gap, before the first release.
+DST-019 and ING-036 need installations of each Tier 1 distribution on amd64 and arm64, with dual-stack servers and servers reachable over IPv6 only. No machines are rented for this. How the suite runs is decided with the maintainer before M6. Virtual machines on the hosted runners of GitHub are one way: the terms for Actions allow the testing of the project, and the documentation of the runners states that nested virtualisation is possible and not officially supported. Nothing of this kind is set up without the agreement of the maintainer. A combination that cannot be tested is put to the maintainer with the gap, before the first release.
+
+### Use of the hosted runners
+
+The terms of GitHub for Actions allow hosted runners for the production, testing, deployment and publication of the project of the repository, and restrict excessive usage in public repositories. The workflows therefore keep to these rules:
+
+- A job only builds and tests this repository.
+- A load test addresses only containers inside its own runner, never another machine.
+- No job offers a service, opens remote access to a runner or runs longer than its work needs; every job has a time limit.
+- Long jobs, such as the full acceptance test of ING-036, run only on request.
 
 ## Decisions
 
