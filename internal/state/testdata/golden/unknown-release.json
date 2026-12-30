@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "release": "20261229-143015-3f9a1c2b",
+  "seq": 7,
+  "kind": "rollback",
+  "status": "failed",
+  "reason": "superseded",
+  "manifest_hash": "sha256:3f9a",
+  "version": "1.4.0",
+  "previous": null,
+  "scope": [
+    "web"
+  ],
+  "services": {
+    "web": {
+      "image": "web@sha256:5d41",
+      "platform": "linux/arm64",
+      "definition_hash": "1:9f86",
+      "definition": {
+        "command": [
+          "serve",
+          "--port",
+          "8080"
+        ]
+      },
+      "files": [],
+      "assets": null,
+      "routes": [],
+      "mode": "stop-first",
+      "recreate": true,
+      "result": "failed",
+      "Mode": "kept as written",
+      "cost_centre": 7
+    }
+  },
+  "stateful": {
+    "db": {
+      "action": "none",
+      "result": "stopped",
+      "checked": true
+    }
+  },
+  "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+  "operator": "ana@laptop",
+  "tool_version": "1.9.0",
+  "created": "2026-12-29T14:30:21Z",
+  "finished": "2026-12-29T14:31:00Z",
+  "error": {
+    "phase": "rollout",
+    "service": "web"
+  },
+  "approved_by": null,
+  "zone": {
+    "name": "eu <west> & more",
+    "weight": 1.50
+  }
+}

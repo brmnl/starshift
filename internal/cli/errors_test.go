@@ -264,6 +264,10 @@ func notYetReachable() map[exit.Code]string {
 		exit.SSHClientMissing:     "#23",
 		exit.SSHClientUnsupported: "#23",
 		exit.SSHSharedAddress:     "#23",
+		// internal/state reports the code for a state directory of a
+		// later format. The first command that reads the state directory
+		// reaches it.
+		exit.StateUnsupportedFormat: "#35",
 	}
 }
 

@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "release": "20261229-143015-3f9a1c2b",
+  "seq": 7,
+  "kind": "deploy",
+  "status": "pending",
+  "reason": null,
+  "manifest_hash": "sha256:3f9a1c2b0c5d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+  "version": "8b1f4e7a0d4e5f6c8b1f4e7a0d4e5f6c8b1f4e7a",
+  "previous": "20261220-101500-9b8c7d6e",
+  "scope": "all",
+  "services": {
+    "web": {
+      "image": "registry.example.com/shop/web@sha256:5d41402abc4b2a76b9719d911017c5925d41402abc4b2a76b9719d911017c592",
+      "platform": "linux/amd64",
+      "definition_hash": "1:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "definition": {},
+      "files": [],
+      "assets": null,
+      "routes": [],
+      "mode": "start-first",
+      "recreate": false,
+      "result": null
+    }
+  },
+  "stateful": {
+    "db": {
+      "action": "none",
+      "result": null
+    }
+  },
+  "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+  "operator": "ana@laptop",
+  "tool_version": "1.0.0",
+  "created": "2026-12-29T14:30:21Z",
+  "finished": null,
+  "error": null
+}

@@ -16,6 +16,7 @@ const (
 	SSHClientMissing                Code = "ssh.client_missing"
 	SSHClientUnsupported            Code = "ssh.client_unsupported"
 	SSHSharedAddress                Code = "ssh.shared_address"
+	StateUnsupportedFormat          Code = "state.unsupported_format"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
@@ -77,6 +78,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "Two servers that the command contacts have the same address, so their connection settings cannot be kept apart",
 			Next:    "Limit the command with `--servers` to one of the two servers",
+		},
+		{
+			Code:    StateUnsupportedFormat,
+			Classes: []Class{Refused},
+			Meaning: "The state directory of a server has a format that this version of `starshift` does not support",
+			Next:    "Run the command with the version of `starshift` that the message names, or a later one",
 		},
 		{
 			Code:    UsageConflictingOptions,

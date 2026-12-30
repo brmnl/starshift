@@ -1,0 +1,7 @@
+{"format": 1, "service": "db", "wanted": "running",
+ "current": {"image": "postgres@sha256:5d41", "platform": "linux/amd64", "definition_hash": "1:9f86",
+             "definition": {}, "files": [], "routes": [], "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708", "operator": "ana@laptop", "time": "2026-12-29T14:30:40Z", "origin": "update"},
+ "previous": {"image": "postgres@sha256:1111", "platform": "linux/amd64", "definition_hash": "1:0000",
+             "definition": {}, "files": [], "routes": [], "operation": "9b8c7d6e5d6e7f8091a2b3c4d5e6f708", "operator": "ben@laptop", "time": "2026-11-02T08:00:00Z", "origin": "creation"},
+ "earlier": null, "returning": "1:0000", "updating": true,
+ "container": null, "replacing": true, "backup": {"last": "2026-12-28T02:00:00Z"}}
