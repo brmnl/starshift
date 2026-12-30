@@ -88,7 +88,6 @@ When a second maintainer joins, the ruleset `main` requires one approval.
 - Every action in the workflows is pinned to the commit of a release that was at least seven days old on this date.
 - The repository settings were set as listed under "Repository settings". Discussions stay off, and the issue chooser has no link for questions.
 - The notice file keeps the line "The StarShift authors".
-EOF
 
 **30 December 2026.** Step 2 is complete: plan 0002 holds the order of the work, the test levels, the fault-injection method and the milestones. The measurement of the traffic switch is its task S1 and comes before the ingress is built, so that the gate of step 6 is not met late.
 
