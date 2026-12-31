@@ -573,6 +573,11 @@ func (t *tasking) failed(index int, s *site, err error) {
 		reported = d.internal(err)
 	}
 	t.runs[index].Err = reported
+	if reported.Class == exit.Refused {
+		// The run was refused before a container was created: it has no
+		// outcome of a task (TSK-010).
+		t.runs[index].Outcome = ""
+	}
 	d.fail(reported)
 }
 
@@ -755,7 +760,7 @@ func (t *tasking) result(ctx context.Context) TaskResult {
 			cancelled = true
 		case run.Outcome == audit.Exited && run.ExitStatus != nil && *run.ExitStatus == 0:
 			exited++
-		case run.Outcome == audit.Exited, run.Outcome == audit.TimedOut, run.Outcome == audit.FailedToStart && run.Container != "":
+		case run.Outcome == audit.Exited, run.Outcome == audit.TimedOut, run.Outcome == audit.FailedToStart:
 			failed = true
 		default:
 			refusedRuns++

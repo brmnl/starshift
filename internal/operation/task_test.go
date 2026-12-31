@@ -463,6 +463,36 @@ func TestTask_Refused(t *testing.T) {
 			},
 			errors: "lock.held/4@web1", phases: "preflight:done lock:failed",
 		},
+		{
+			// An earlier run of the named task runs on the server: the run
+			// is refused under the lock (TSK-019).
+			name: "earlier_run_of_the_task_that_runs",
+			setup: func(t *testing.T, w *world) func() {
+				t.Helper()
+				server := w.servers[web1]
+				id, err := server.ContainerCreate(t.Context(), engine.ContainerSpec{
+					Name: "shop-default-web-task-0000000a0009", Image: imageOne, Command: []string{"bin/hang"}, RestartPolicy: engine.RestartNo,
+					Labels: map[string]string{
+						deploy.LabelProject: "shop", deploy.LabelEnvironment: "default", deploy.LabelService: web,
+						deploy.LabelTask: "migrate", deploy.LabelRun: "0000000a0009",
+					},
+				})
+				if err == nil {
+					err = server.ContainerStart(t.Context(), id)
+				}
+				if err != nil {
+					t.Fatalf("start the earlier run: got %v, want no error", err)
+				}
+				return func() {
+					if err := server.ContainerRemove(t.Context(), id, engine.RemoveOptions{Force: true}); err != nil {
+						t.Errorf("remove the earlier run: got %v, want no error", err)
+					}
+				}
+			},
+			change: func(r *TaskRequest) { r.Task, r.Service, r.Arguments = "migrate", "", nil },
+			errors: "task.already_running/4@web1", audit: "start end:failed_to_start:4:task.already_running",
+			phases: "preflight:done lock:done rollout:failed finalise:done",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -490,8 +520,8 @@ func TestTask_Refused(t *testing.T) {
 			if run := result.Runs[0]; run.Outcome != "" || run.Container != "" || !strings.Contains(run.Line(), "not started") {
 				t.Errorf("run: got %+v, want a run without an outcome and without a container", run)
 			}
-			if found := w.taskContainers(); len(found) != 0 || held.text(web1) != "" {
-				t.Errorf("task containers and output: got %v and %q, want none", found, held.text(web1))
+			if found := w.taskContainers(); slices.ContainsFunc(found, func(c string) bool { return strings.HasPrefix(c, taskRun+":") }) || held.text(web1) != "" {
+				t.Errorf("task containers and output: got %v and %q, want no container of the run and no output", found, held.text(web1))
 			}
 			if got := w.entries(web1, 2); got != tt.audit {
 				t.Errorf("audit entries of web1: got %q, want %q", got, tt.audit)
@@ -501,6 +531,48 @@ func TestTask_Refused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A container that the Engine does not create is no refusal: the command
+// of the task did not run, the outcome is failed_to_start, and the
+// command ends with exit class 1.
+//
+// Spec: TSK-009, TSK-010, TSK-012
+func TestTask_FailsToStart(t *testing.T) {
+	t.Parallel()
+	w := taskWorld(t)
+	events := &recorder{}
+	reach := w.direct()
+	link := reach.links[web1]
+	link.Engine = uncreating{Engine: link.Engine}
+	reach.links[web1] = link
+	server, _ := w.inventory.Server(web1)
+	result := Task(t.Context(), TaskRequest{
+		Operation: operationOf(2), Run: taskRun, Effective: w.effective, Inventory: w.inventory, Servers: []inventory.Server{server},
+		Service: web, Arguments: []string{"bin/succeed"}, Operator: operator, ToolVersion: toolVersion, Reach: reach, Events: events, Clock: w.clock,
+		Secrets: &vault{values: map[string]string{"token": taskToken}},
+	})
+	w.locksFree(t.Context())
+	if result.Class != exit.Failed || result.Outcome != output.OutcomeFailed || taskCodes(result) != "task.failed_to_start/1@web1" {
+		t.Fatalf("result: got the class %d, the outcome %s and %q, want 1, failed and task.failed_to_start", result.Class, result.Outcome, taskCodes(result))
+	}
+	run := result.Runs[0]
+	if run.Outcome != audit.FailedToStart || run.ExitStatus != nil || !strings.Contains(run.Line(), "failed to start") || !strings.Contains(run.Err.Cause, "no space left on device") {
+		t.Errorf("run: got %+v with the line %q, want the outcome failed_to_start and the answer of the Engine in the cause", run, run.Line())
+	}
+	if found := w.taskContainers(); len(found) != 0 || w.entries(web1, 2) != "start end:failed_to_start:1:task.failed_to_start" {
+		t.Errorf("after the run: got the task containers %v and the audit entries %q, want none and the outcome failed_to_start", found, w.entries(web1, 2))
+	}
+}
+
+// uncreating is an engine that answers every creation of a container
+// with an error.
+type uncreating struct {
+	engine.Engine
+}
+
+func (uncreating) ContainerCreate(context.Context, engine.ContainerSpec) (string, error) {
+	return "", &engine.ResponseError{Status: 500, Message: "no space left on device"}
 }
 
 // A signal that arrives while the run waits cancels the task: its
