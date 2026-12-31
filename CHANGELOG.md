@@ -40,6 +40,8 @@ User-visible changes of `starshift`, newest first. The format follows [Keep a Ch
 - `server trust` refuses a server that offers a host key which a `@revoked` line of a trust source holds, with `ssh.host_key_revoked`, also when the project file holds the key.
 - The error for an invalid value of an environment variable names the variable, the rule that the value breaks and the values that the variable takes. It no longer repeats the value, which can be a credential that was put into the wrong variable.
 - `config show` also hides the password of a URL when the password holds `/`, `?` or `#` as it stands, as in `postgres://app:pa/ss@db/app`. A URL with a port and an `@` in its path or query can lose a harmless part to `[redacted]` by this rule.
+- Two servers with the same address and different ports, as behind one public address that forwards a port to each, are contacted by one invocation, each with the values of its own entry. Such a set was refused with `ssh.shared_address` before, and that error code no longer exists. The runtime directory holds one generated SSH configuration file for each server.
+- With the operator profile, a connection also accepts a host key that only a file of `GlobalKnownHostsFile` of the SSH configuration of the operator holds, as `ssh` does. Before, such a server was refused until its key was recorded with `server trust`. Where that configuration names global files of its own, the system-wide files are no trust source, for a connection and for `server trust`, as for `ssh`.
 
 ### Security
 

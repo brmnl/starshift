@@ -36,8 +36,10 @@ const (
 	keepAliveInterval = 15
 	keepAliveCountMax = 3
 
-	// configurationName is the name of the generated file in the runtime
-	// directory.
+	// configurationName begins the name of every generated file in the
+	// runtime directory. The name of the server follows after a full
+	// stop: a server name holds lower-case letters, digits and hyphens
+	// only.
 	configurationName = "ssh_config"
 
 	// The files that the operator profile includes. OpenSSH resolves "~"
@@ -189,6 +191,9 @@ func enforcedOptions(s Settings) []option {
 		{name: "GSSAPIAuthentication", value: "no"},
 		{name: "HostbasedAuthentication", value: "no"},
 		{name: "GSSAPIDelegateCredentials", value: "no"},
+		// A configuration of the operator cannot make the client accept
+		// every host key of a loopback address.
+		{name: "NoHostAuthenticationForLocalhost", value: "no", commandLine: true},
 	}
 	if !s.Interactive {
 		options = append(options, option{name: "BatchMode", value: "yes", commandLine: true})
@@ -212,68 +217,59 @@ func enforcedOptions(s Settings) []option {
 	)
 }
 
-// Configuration is the generated SSH configuration of one invocation: the
-// text of the file that every ssh process receives with -F, and the
-// servers that have a section in it.
+// Configuration is the generated SSH configuration of one invocation: for
+// each server the text of the file that every ssh process for that server
+// receives with -F.
 type Configuration struct {
 	settings Settings
 	servers  map[string]Server
-	content  []byte
+	// order holds the names of the servers in the order given.
+	order []string
+	// contents holds the text of the file of each server by its name.
+	contents map[string][]byte
 }
 
 // NewConfiguration validates the settings and every value of the servers
 // and generates the configuration. It reads and writes nothing.
 //
-// The file has three parts, and each takes precedence over the parts
-// after it, because OpenSSH uses the first value it obtains: the enforced
-// options for every host, one section for each server with the values of
-// the project configuration, and, with the operator profile only, the SSH
-// configuration of the operator and of the system.
+// Each server has a file of its own. A file has three parts, and each
+// takes precedence over the parts after it, because OpenSSH uses the
+// first value it obtains: the enforced options for every host, one
+// section with the values of the project configuration for the server,
+// and, with the operator profile only, the SSH configuration of the
+// operator and of the system.
 //
-// A section applies to the address of its server. Two servers with the
-// same address would therefore receive the values of both sections, and
-// the error ssh.shared_address refuses such a set.
+// A section applies to the address of its server, because a section of
+// an OpenSSH configuration is selected by the host name alone. With one
+// file for each server, two servers that share an address and differ in
+// their port, as behind one address that forwards a port to each, receive
+// their own values and not those of each other (HST-011).
 func NewConfiguration(settings Settings, servers []Server) (*Configuration, error) {
 	if err := settings.validate(); err != nil {
 		return nil, err
 	}
-	byName := make(map[string]Server, len(servers))
-	byAddress := make(map[string]string, len(servers))
+	c := &Configuration{
+		settings: settings,
+		servers:  make(map[string]Server, len(servers)),
+		contents: make(map[string][]byte, len(servers)),
+	}
 	for _, server := range servers {
 		if err := server.validate(settings.Profile); err != nil {
 			return nil, err
 		}
-		if _, twice := byName[server.Name]; twice {
+		if _, twice := c.servers[server.Name]; twice {
 			return nil, fmt.Errorf("transport: the server %s is given twice", server.Name)
 		}
-		byName[server.Name] = server
-		address := strings.ToLower(server.Host)
-		if other, shared := byAddress[address]; shared {
-			return nil, sharedAddress(other, server.Name)
-		}
-		byAddress[address] = server.Name
+		c.servers[server.Name] = server
+		c.order = append(c.order, server.Name)
+		c.contents[server.Name] = render(settings, server)
 	}
-	return &Configuration{
-		settings: settings,
-		servers:  byName,
-		content:  render(settings, servers),
-	}, nil
+	return c, nil
 }
 
-func sharedAddress(first, second string) *exit.StructuredError {
-	return &exit.StructuredError{
-		Class:    exit.Refused,
-		Code:     exit.SSHSharedAddress,
-		Message:  fmt.Sprintf("the servers %s and %s have the same address and cannot be contacted by one invocation", first, second),
-		Scope:    exit.Scope{Server: second},
-		Cause:    "the connection settings of a server apply to its address, so two servers with one address would each receive the settings of both",
-		Observed: notStarted,
-		Next:     []exit.Action{{Action: fmt.Sprintf("select one of the two servers with --servers, for example --servers all,-%s", second)}},
-	}
-}
-
-// render writes the three parts of the file. Every value was validated.
-func render(settings Settings, servers []Server) []byte {
+// render writes the three parts of the file of one server. Every value
+// was validated.
+func render(settings Settings, server Server) []byte {
 	var b strings.Builder
 	b.WriteString("# Generated by starshift for one invocation. Changes have no effect.\n")
 	b.WriteString("# Profile: " + settings.Profile.String() + "\n")
@@ -283,30 +279,28 @@ func render(settings Settings, servers []Server) []byte {
 		line(&b, o.name, o.value)
 	}
 
-	for _, server := range servers {
-		b.WriteString("\n# Server " + server.Name + "\n")
-		b.WriteString("Host " + server.Host + "\n")
-		if server.User != "" {
-			line(&b, "User", server.User)
-		}
-		if server.Port != 0 {
-			line(&b, "Port", strconv.Itoa(server.Port))
-		}
-		switch {
-		case server.IdentityFile != "":
-			// Only this identity is offered, whatever an agent holds.
-			line(&b, "IdentityFile", quoteArgument(literalPath(server.IdentityFile)))
-			line(&b, "IdentitiesOnly", "yes")
-		case settings.Profile == ProfileIsolated:
-			// The entry keeps the default key files out of the list of
-			// identities; the keys of the agent are still offered.
-			line(&b, "IdentityFile", "none")
-		}
+	b.WriteString("\n# Server " + server.Name + "\n")
+	b.WriteString("Host " + server.Host + "\n")
+	if server.User != "" {
+		line(&b, "User", server.User)
+	}
+	if server.Port != 0 {
+		line(&b, "Port", strconv.Itoa(server.Port))
+	}
+	switch {
+	case server.IdentityFile != "":
+		// Only this identity is offered, whatever an agent holds.
+		line(&b, "IdentityFile", quoteArgument(literalPath(server.IdentityFile)))
+		line(&b, "IdentitiesOnly", "yes")
+	case settings.Profile == ProfileIsolated:
+		// The entry keeps the default key files out of the list of
+		// identities; the keys of the agent are still offered.
+		line(&b, "IdentityFile", "none")
 	}
 
 	if settings.Profile == ProfileOperator {
-		// "Match all" ends the section of the last server, so that the
-		// included files apply to every server.
+		// "Match all" ends the section of the server, so that the
+		// included files apply whatever the address is.
 		b.WriteString("\nMatch all\n")
 		if settings.UserConfiguration {
 			line(&b, "Include", userConfiguration)
@@ -320,15 +314,36 @@ func line(b *strings.Builder, keyword, argument string) {
 	b.WriteString(indent + keyword + " " + argument + "\n")
 }
 
-// Content returns the text of the generated file.
-func (c *Configuration) Content() []byte {
-	return append([]byte(nil), c.content...)
+// Servers returns the names of the servers of the configuration, in the
+// order given.
+func (c *Configuration) Servers() []string {
+	return append([]string(nil), c.order...)
 }
 
-// Write creates the generated file in the runtime directory and returns
-// its path, the value of -F for every ssh process of the invocation.
+// Content returns the text of the generated file of a server. It is nil
+// for a server that the configuration does not hold.
+func (c *Configuration) Content(server string) []byte {
+	return append([]byte(nil), c.contents[server]...)
+}
+
+// Write creates the generated file of every server in the runtime
+// directory and returns the path with which their names begin: the file
+// of a server is that path, a full stop and the name of the server, as
+// FileOf returns it.
 func (c *Configuration) Write(directory *RuntimeDir) (string, error) {
-	return directory.WriteFile(configurationName, c.content)
+	for _, server := range c.order {
+		if _, err := directory.WriteFile(configurationName+"."+server, c.contents[server]); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(directory.Path(), configurationName), nil
+}
+
+// FileOf returns the path of the generated file of a server, the value of
+// -F for every ssh process for that server. The file is the path that
+// Write returned.
+func FileOf(file, server string) string {
+	return file + "." + server
 }
 
 // ResolveArguments returns the complete argument list of an ssh process
@@ -336,7 +351,7 @@ func (c *Configuration) Write(directory *RuntimeDir) (string, error) {
 // configuration with "ssh -G" and opens no connection, without the name
 // of the program. The file is the path that Write returned.
 //
-// The list names the generated file with -F, repeats the marked enforced
+// The list names the generated file of the server with -F, repeats the marked enforced
 // options with -o, and places "--" before the destination, so that the
 // destination is never read as an option. The argument lists of the
 // processes that open a connection are built by the Dialer, which adds
@@ -349,15 +364,15 @@ func (c *Configuration) ResolveArguments(file, server string) ([]string, error) 
 	if !known {
 		return nil, errors.New("transport: the server has no section in the generated configuration")
 	}
-	arguments := append([]string{"-G"}, c.enforced(file)...)
+	arguments := append([]string{"-G"}, c.enforced(file, server)...)
 	return append(arguments, "--", target.destination()), nil
 }
 
-// enforced returns the arguments that every ssh process with the
-// generated file carries: the file with -F and the marked enforced
-// options with -o.
-func (c *Configuration) enforced(file string) []string {
-	arguments := []string{"-F", file}
+// enforced returns the arguments that every ssh process for a server
+// carries: the generated file of the server with -F and the marked
+// enforced options with -o.
+func (c *Configuration) enforced(file, server string) []string {
+	arguments := []string{"-F", FileOf(file, server)}
 	for _, o := range enforcedOptions(c.settings) {
 		if o.commandLine {
 			arguments = append(arguments, "-o", o.name+"="+o.value)

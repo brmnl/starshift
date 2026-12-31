@@ -306,8 +306,8 @@ func (w *world) testFetchAndRecord(t *testing.T) {
 	if got := names(t, s.root); len(got) != 0 {
 		t.Errorf("project root after the fetch: got %v, want nothing written", got)
 	}
-	if got := names(t, s.dialer.runtime.Path()); !slices.Equal(got, []string{"ssh_config"}) {
-		t.Errorf("runtime directory after the fetch: got %v, want the generated file only", got)
+	if got := names(t, s.dialer.runtime.Path()); !slices.Equal(got, []string{"ssh_config.web1"}) {
+		t.Errorf("runtime directory after the fetch: got %v, want the generated file of the server only", got)
 	}
 	_, _ = s.refused(ctx, exit.SSHHostKeyUnknown)
 

@@ -246,11 +246,35 @@ func effectiveConfiguration(destination string, host standInHost, b standInBehav
 	return fmt.Sprintf("host %s\nhostname %s\nport %d\n", destination, destination, max(host.Port, 22)) + knownHosts
 }
 
+// configuredPort returns the port that the generated file of a client
+// states for its destination, and 0 when it states none. Each server has
+// a generated file of its own, so two servers at one address have their
+// own ports.
+func configuredPort(destination string, arguments []string) int {
+	content, err := os.ReadFile(standInArgumentAfter(arguments, "-F")) //nolint:gosec // The path is an argument that the transport built: the generated file in the runtime directory of the test.
+	if err != nil {
+		panic(err)
+	}
+	_, section, _ := strings.Cut(string(content), "\nHost "+destination+"\n")
+	for line := range strings.Lines(section) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			break
+		}
+		if text, ok := strings.CutPrefix(line, "Port "); ok {
+			if port, err := strconv.Atoi(text); err == nil {
+				return port
+			}
+		}
+	}
+	return 0
+}
+
 // offeredKeyLog returns what a client writes that fetches a host key of
 // the key types that its arguments name: the key of the server of one of
 // these types, or the statement that the server has none.
 func offeredKeyLog(destination string, host standInHost, arguments []string) string {
-	port := max(host.Port, 22)
+	port := max(host.Port, configuredPort(destination, arguments), 22)
 	name := destination
 	if port != 22 {
 		name = fmt.Sprintf("[%s]:%d", destination, port)

@@ -31,7 +31,8 @@ const (
 	// debugKeyCommand lies in the debug line with which the client states
 	// how it would start the program of the option KnownHostsCommand for
 	// the key that a server presented, and debugKeyCommandEnd ends the
-	// arguments of that program.
+	// arguments of that program. The client writes the line before it
+	// looks at the program, in every supported version (F-852).
 	debugKeyCommand    = `KnownHostsCommand-HOSTNAME command "`
 	debugKeyCommandEnd = `" running as `
 
@@ -454,13 +455,12 @@ type fetchedKey struct {
 // known host keys: it then states the lookup name, the type and the key
 // in its log, and it starts nothing.
 func (d *Dialer) fetchArguments(server Server, name, algorithms string) []string {
-	arguments := d.configuration.enforced(d.file)
+	arguments := d.configuration.enforced(d.file, server.Name)
 	return append(arguments,
 		"-o", "LogLevel="+fetchLogLevel,
 		"-E", name+logSuffix,
 		"-o", "UserKnownHostsFile=none",
 		"-o", "GlobalKnownHostsFile=none",
-		"-o", "NoHostAuthenticationForLocalhost=no",
 		"-o", "KnownHostsCommand="+quoteArgument(filepath.Join(d.runtime.Path(), absentProgram))+" %H %t %K",
 		"-o", "HostKeyAlgorithms="+algorithms,
 		"-o", "IdentityAgent=none",

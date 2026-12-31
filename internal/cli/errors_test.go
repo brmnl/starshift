@@ -97,8 +97,6 @@ func remoteFailures(t *testing.T) []failure {
 		return append([]string{"server", "trust", "--quiet"}, options...)
 	}
 	withJump := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    jump: ops@bastion.example.com\n", 1)
-	sameAddress := strings.Replace(oneServerConfiguration, "services:", "  web2:\n    host: 192.0.2.11\n    user: deploy\n    port: 2222\nservices:", 1)
-	sameAddress = strings.Replace(sameAddress, "    port: 8080\n", "    port: 8080\n    servers: [web1]\n", 1)
 	locks := func(options ...string) []string {
 		return append([]string{"lock", "status", "--quiet"}, options...)
 	}
@@ -133,7 +131,6 @@ func remoteFailures(t *testing.T) []failure {
 			name: "isolated_profile_without_an_account", args: trust("--accept-new"),
 			remote: &remoteFailure{configuration: strings.Replace(oneServerConfiguration, "    user: deploy\n", "", 1), host: offered1}, wantCode: "config.invalid",
 		},
-		{name: "two_servers_with_one_address", args: trust("--accept-new"), remote: &remoteFailure{configuration: sameAddress, host: offered1}, wantCode: "ssh.shared_address"},
 		{name: "client_that_is_missing", args: trust("--accept-new"), remote: &remoteFailure{host: offered1, noClient: true}, wantCode: "ssh.client_missing"},
 		{name: "client_that_is_too_old", args: trust("--accept-new"), remote: &remoteFailure{host: offered1, clientVersion: "OpenSSH_8.4p1\n"}, wantCode: "ssh.client_unsupported"},
 		{

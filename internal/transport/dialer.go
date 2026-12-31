@@ -85,8 +85,8 @@ type DialerOptions struct {
 	Environment Environment
 	// Configuration is the generated configuration of the invocation.
 	Configuration *Configuration
-	// File is the path of the generated file, as Configuration.Write
-	// returned it.
+	// File is the path with which the names of the generated files begin,
+	// as Configuration.Write returned it.
 	File string
 	// RuntimeDir is the runtime directory that holds the generated file.
 	// The dialer keeps its control sockets in it and removes it with
@@ -103,8 +103,9 @@ type DialerOptions struct {
 	// client verifies host keys: the project file and the value of the
 	// variable STARSHIFT_KNOWN_HOSTS. With the isolated profile the client
 	// reads no other known hosts file; with the operator profile it reads
-	// the files of the user that its configuration names and the
-	// system-wide files as well. Host key checking is in force for every
+	// the files of the user and the global files that its configuration
+	// names as well, which are the system-wide files where the operator
+	// names no others. Host key checking is in force for every
 	// connection, and nothing switches it off.
 	Trust *Trust
 	// OnRetry is called before each retry of the establishment of a
@@ -174,7 +175,7 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	case options.RuntimeDir == nil:
 		return nil, errors.New("transport: the dialer has no runtime directory")
 	case options.File != filepath.Join(options.RuntimeDir.Path(), configurationName):
-		return nil, errors.New("transport: the generated configuration file does not lie in the runtime directory")
+		return nil, errors.New("transport: the generated configuration files do not lie in the runtime directory")
 	case options.Trust == nil:
 		return nil, errors.New("transport: the dialer has no trust sources")
 	case options.Trust.runtime != options.RuntimeDir:
@@ -297,11 +298,15 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 	defer release()
 
 	var connection *Connection
+	var global []string
 	attempts, err := 0, d.checkIdentity(ctx, server)
+	if err == nil {
+		global, err = d.operatorGlobal(ctx, server)
+	}
 	if err == nil {
 		attempts, err = d.retry(ctx, server, func(ctx context.Context) *failure {
 			var failed *failure
-			connection, failed = d.establish(ctx, target, server)
+			connection, failed = d.establish(ctx, target, server, global)
 			return failed
 		})
 	}
@@ -310,6 +315,30 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 		return nil, attempts, errors.Join(ErrDialerClosed, connection.Close(ctx))
 	}
 	return connection, attempts, err
+}
+
+// operatorGlobal returns the global known hosts files that a connection
+// to the server is given after those of starshift: with the operator
+// profile, the files that the configuration of the operator names for the
+// server, which are the system-wide files where it names none. The client
+// prints its effective configuration for this, once for a server in an
+// invocation, and opens no connection. With the isolated profile there is
+// no such file, and no process is started.
+//
+// A list that cannot be told, such as one with a path that holds a
+// space, gives no file: a server whose key only such a file holds is then
+// refused as unknown, and server trust states the reason
+// (trust.source_unreadable).
+func (d *Dialer) operatorGlobal(ctx context.Context, server Server) ([]string, error) {
+	if d.configuration.settings.Profile != ProfileOperator {
+		return nil, nil
+	}
+	effective, err := d.resolved(ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	files, _ := d.trust.operatorGlobal(effective)
+	return files, nil
 }
 
 // whileOpen returns a context that ends when ctx ends and when the dialer

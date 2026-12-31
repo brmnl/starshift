@@ -794,3 +794,18 @@ func code(err error) exit.Code {
 	}
 	return ""
 }
+
+// generatedFile returns the file that an argument list names with -F. It
+// is the generated file of a server of the configuration, in the runtime
+// directory of the fake: every server has a file of its own.
+func generatedFile(t *testing.T, f *fake, arguments []string) string {
+	t.Helper()
+	file := argumentAfter(arguments, "-F")
+	for _, server := range f.dialer.configuration.Servers() {
+		if file == FileOf(filepath.Join(f.runtime.Path(), configurationName), server) {
+			return file
+		}
+	}
+	t.Errorf("file of the arguments: got %q, want the generated file of a server in the runtime directory", file)
+	return file
+}

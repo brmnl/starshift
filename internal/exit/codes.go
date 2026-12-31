@@ -84,7 +84,6 @@ const (
 	SSHNameUnresolved               Code = "ssh.name_unresolved"
 	SSHRefused                      Code = "ssh.refused"
 	SSHSessionLimit                 Code = "ssh.session_limit"
-	SSHSharedAddress                Code = "ssh.shared_address"
 	SSHTimeout                      Code = "ssh.timeout"
 	SSHUnclassified                 Code = "ssh.unclassified"
 	SSHUnreachable                  Code = "ssh.unreachable"
@@ -584,12 +583,6 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A server refused a session of the shared connection, although `starshift` opens at most 8 at the same time",
 			Next:    "Set `MaxSessions` of the SSH service of the server to 8 or more",
-		},
-		{
-			Code:    SSHSharedAddress,
-			Classes: []Class{Refused},
-			Meaning: "Two servers that the command contacts have the same address, so their connection settings cannot be kept apart",
-			Next:    "Limit the command with `--servers` to one of the two servers",
 		},
 		{
 			Code:    SSHTimeout,

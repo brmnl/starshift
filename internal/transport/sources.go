@@ -56,14 +56,23 @@ func (p sourceProblem) String() string {
 	return p.what + " " + p.reason
 }
 
+// defaultGlobalKnownHosts returns the global known hosts files of the
+// client where no configuration names others: the system-wide files. An
+// effective configuration that states exactly these has no setting of the
+// operator for them, and the system-wide files of the trust sources stand
+// in their place.
+func defaultGlobalKnownHosts() []string {
+	return []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}
+}
+
 // operatorSources is where the client looks known host keys up for one
 // server with the operator profile, besides the files that starshift
 // supplies.
 type operatorSources struct {
 	// files holds the known hosts files in the order in which they are
-	// read: the files of the user and the global files of the effective
-	// configuration, then the system-wide files that every connection is
-	// given.
+	// read: the files of the user and then the global files of the
+	// effective configuration, which are the system-wide files where the
+	// operator names no others.
 	files []string
 	// problems holds the reasons why a list of files cannot be told.
 	problems []sourceProblem
@@ -117,49 +126,74 @@ func spacedPath(entries []string) (string, bool) {
 	return "", false
 }
 
+// listed returns the files of one list of known hosts files of the
+// effective configuration, in their order and each once, and the reasons
+// for which a value of the list cannot be told.
+func listed(setting string, values []string) (files []string, problems []sourceProblem) {
+	for _, value := range values {
+		what := "the setting " + setting + " of the effective configuration of the OpenSSH client"
+		entries, reason, ok := knownHostsEntries(value)
+		if !ok {
+			problems = append(problems, sourceProblem{what: what, reason: reason})
+			continue
+		}
+		if joined, exists := spacedPath(entries); exists {
+			problems = append(problems, sourceProblem{
+				what:   what,
+				reason: fmt.Sprintf("can be read in two ways: its entries are separated by spaces, and %s, which several entries form together, exists as well", shown(joined)),
+			})
+			continue
+		}
+		for _, entry := range entries {
+			if !slices.Contains(files, entry) {
+				files = append(files, entry)
+			}
+		}
+	}
+	return files, problems
+}
+
+// operatorGlobal returns the global known hosts files that the client
+// reads for a server by the configuration of the operator, and the
+// reasons for which the list cannot be told. They are the files that the
+// setting GlobalKnownHostsFile names, and the system-wide files of the
+// trust sources where the effective configuration states the default of
+// the client. A connection is given these files after those of starshift,
+// so that it accepts the servers that the client of the operator accepts
+// (HST-023). With a reason, the list is not known and no file of it is
+// returned: nothing is guessed.
+func (t *Trust) operatorGlobal(effective effectiveConfiguration) (files []string, problems []sourceProblem) {
+	if len(effective.globalKnownHosts) == 0 {
+		// The client stated no list: it reads its default.
+		return slices.Clone(t.system), nil
+	}
+	files, problems = listed("GlobalKnownHostsFile", effective.globalKnownHosts)
+	switch {
+	case len(problems) > 0:
+		return nil, problems
+	case slices.Equal(files, defaultGlobalKnownHosts()):
+		return slices.Clone(t.system), nil
+	}
+	return files, nil
+}
+
 // operatorSources returns where the client looks known host keys up for
 // the server whose effective configuration is given. It reports false
 // when the configuration does not state both lists of known hosts files:
 // the output is then not what is read here.
-//
-// The connection is given the files of starshift and the system-wide
-// files as its global files, so a global file of the configuration of
-// the operator is not read by a connection. It is consulted here all the
-// same: a key that it holds for a server is never passed over.
 func (t *Trust) operatorSources(effective effectiveConfiguration) (operatorSources, bool) {
 	if len(effective.userKnownHosts) == 0 || len(effective.globalKnownHosts) == 0 {
 		return operatorSources{}, false
 	}
 	sources := operatorSources{command: effective.knownHostsCommand}
-	add := func(files []string) {
-		for _, file := range files {
-			if !slices.Contains(sources.files, file) {
-				sources.files = append(sources.files, file)
-			}
+	sources.files, sources.problems = listed("UserKnownHostsFile", effective.userKnownHosts)
+	global, problems := t.operatorGlobal(effective)
+	sources.problems = append(sources.problems, problems...)
+	for _, file := range global {
+		if !slices.Contains(sources.files, file) {
+			sources.files = append(sources.files, file)
 		}
 	}
-	for _, list := range []struct {
-		setting string
-		values  []string
-	}{{"UserKnownHostsFile", effective.userKnownHosts}, {"GlobalKnownHostsFile", effective.globalKnownHosts}} {
-		for _, value := range list.values {
-			what := "the setting " + list.setting + " of the effective configuration of the OpenSSH client"
-			entries, reason, ok := knownHostsEntries(value)
-			if !ok {
-				sources.problems = append(sources.problems, sourceProblem{what: what, reason: reason})
-				continue
-			}
-			if joined, exists := spacedPath(entries); exists {
-				sources.problems = append(sources.problems, sourceProblem{
-					what:   what,
-					reason: fmt.Sprintf("can be read in two ways: its entries are separated by spaces, and %s, which several entries form together, exists as well", shown(joined)),
-				})
-				continue
-			}
-			add(entries)
-		}
-	}
-	add(t.system)
 	return sources, true
 }
 

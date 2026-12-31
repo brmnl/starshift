@@ -54,7 +54,8 @@ func main() {
 
 // systemKnownHosts returns the system-wide known hosts files of the
 // machine, the ones that the OpenSSH client reads when no configuration
-// names others. The program names them here and nowhere else.
+// names others. The transport knows the same names as the default that
+// the client states, and reads the files through this list alone.
 func systemKnownHosts() []string {
 	return []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}
 }

@@ -579,7 +579,7 @@ func TestFetchHostKeys(t *testing.T) {
 			}
 			// The generated file and the enforced options come first, so
 			// host key checking is in force, and no trust source follows.
-			want := append([]string{"-F", filepath.Join(f.runtime.Path(), "ssh_config")}, wantCommandLine(true)...)
+			want := append([]string{"-F", generatedFile(t, f, start.Args)}, wantCommandLine(true)...)
 			if !slices.Equal(start.Args[:len(want)], want) {
 				t.Errorf("start %d: got %q, want the generated file and the enforced options first, %q", i, start.Args[:len(want)], want)
 			}
@@ -814,7 +814,7 @@ func TestHostKeyChecking_InEveryStart(t *testing.T) {
 						t.Errorf("starts that open a connection: got %d, want 5", checked)
 					}
 					// The generated file states the same for every hop.
-					content, err := os.ReadFile(f.dialer.file)
+					content, err := os.ReadFile(FileOf(f.dialer.file, "web1"))
 					if err != nil {
 						t.Fatalf("reading the generated file: %v", err)
 					}

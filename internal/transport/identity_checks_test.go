@@ -90,7 +90,7 @@ func (f *fake) withGenerated() []record {
 	f.t.Helper()
 	var records []record
 	for _, r := range starts(f.t, f.directory) {
-		if argumentAfter(r.Args, "-F") == filepath.Join(f.runtime.Path(), "ssh_config") {
+		if strings.HasPrefix(argumentAfter(r.Args, "-F"), filepath.Join(f.runtime.Path(), "ssh_config")+".") {
 			records = append(records, r)
 		}
 	}
@@ -346,11 +346,14 @@ func TestCheckIdentity_Conflict(t *testing.T) {
 				t.Fatalf("ConnectAll for web2: got the error %v, want a connection", results[1].Err)
 			}
 			f.note(results[1].Connection)
-			// No connection to the server is attempted, and nothing is
-			// resolved for the server without an identity.
+			// No connection to the server is attempted: the client only
+			// prints its effective configuration for it. For the server
+			// without an identity it prints the configuration as well,
+			// because a connection with the operator profile is given the
+			// global known hosts files that the configuration names.
 			for _, start := range f.withGenerated() {
 				to := start.Args[len(start.Args)-1]
-				if resolves := slices.Contains(start.Args, "-G"); (to == "203.0.113.10") != resolves {
+				if resolves := slices.Contains(start.Args, "-G"); to == "203.0.113.10" && !resolves {
 					t.Errorf("start %q: want the effective configuration for web1 and nothing else for it", start.Args)
 				}
 			}
@@ -416,7 +419,7 @@ func TestCheckIdentity_Conflict(t *testing.T) {
 				name = "effective_with_terminal"
 			}
 			goldenArguments(t, name, f, got[0].Args)
-			want := append([]string{"-G", "-F", filepath.Join(f.runtime.Path(), "ssh_config")}, wantCommandLine(interactive)...)
+			want := append([]string{"-G", "-F", generatedFile(t, f, got[0].Args)}, wantCommandLine(interactive)...)
 			want = append(want, "--", "203.0.113.10")
 			if !slices.Equal(got[0].Args, want) {
 				t.Errorf("arguments: got %q, want %q", got[0].Args, want)

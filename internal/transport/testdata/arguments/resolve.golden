@@ -1,6 +1,6 @@
 -G
 -F
-/run/user/1000/starshift/EXAMPLE/ssh_config
+/run/user/1000/starshift/EXAMPLE/ssh_config.web1
 -o
 StrictHostKeyChecking=yes
 -o
@@ -11,6 +11,8 @@ CheckHostIP=no
 PreferredAuthentications=publickey
 -o
 PubkeyAuthentication=yes
+-o
+NoHostAuthenticationForLocalhost=no
 -o
 BatchMode=yes
 -o

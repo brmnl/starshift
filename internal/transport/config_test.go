@@ -34,6 +34,7 @@ func wantEnforced(interactive bool, connectTimeout string) []directive {
 		{"GSSAPIAuthentication", []string{"no"}},
 		{"HostbasedAuthentication", []string{"no"}},
 		{"GSSAPIDelegateCredentials", []string{"no"}},
+		{"NoHostAuthenticationForLocalhost", []string{"no"}},
 	}
 	if !interactive {
 		want = append(want, directive{"BatchMode", []string{"yes"}})
@@ -66,6 +67,7 @@ func wantCommandLine(interactive bool) []string {
 		"-o", "CheckHostIP=no",
 		"-o", "PreferredAuthentications=publickey",
 		"-o", "PubkeyAuthentication=yes",
+		"-o", "NoHostAuthenticationForLocalhost=no",
 	}
 	if !interactive {
 		want = append(want, "-o", "BatchMode=yes")
@@ -82,18 +84,40 @@ func sameDirectives(got, want []directive) bool {
 	})
 }
 
-// parsed generates the configuration and reads it back.
+// parsed generates the configuration and reads the file of the first
+// server back.
 func parsed(t *testing.T, settings Settings, servers []Server) []directive {
+	t.Helper()
+	if len(servers) == 0 {
+		t.Fatalf("parsed: got no server, want one or more: every server has a file of its own")
+	}
+	return parsedOf(t, settings, servers, servers[0].Name)
+}
+
+// parsedOf generates the configuration and reads the file of one server
+// back.
+func parsedOf(t *testing.T, settings Settings, servers []Server, server string) []directive {
 	t.Helper()
 	configuration, err := NewConfiguration(settings, servers)
 	if err != nil {
 		t.Fatalf("NewConfiguration: got the error %v, want none", err)
 	}
-	directives, err := parseConfiguration(configuration.Content())
+	directives, err := parseConfiguration(configuration.Content(server))
 	if err != nil {
-		t.Fatalf("generated file: got the error %v, want a file that OpenSSH reads as written", err)
+		t.Fatalf("generated file of %s: got the error %v, want a file that OpenSSH reads as written", server, err)
 	}
 	return directives
+}
+
+// whole returns the text of the generated file of every server, each
+// after a line that names the file.
+func whole(configuration *Configuration) []byte {
+	var text []byte
+	for _, server := range configuration.Servers() {
+		text = append(text, "### "+configurationName+"."+server+"\n"...)
+		text = append(text, configuration.Content(server)...)
+	}
+	return text
 }
 
 // Spec: HST-010, HST-011, HST-012
@@ -160,7 +184,7 @@ func TestConfiguration_Golden(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewConfiguration: got the error %v, want none", err)
 			}
-			golden(t, "configuration/"+test.name+".golden", configuration.Content())
+			golden(t, "configuration/"+test.name+".golden", whole(configuration))
 		})
 	}
 }
@@ -179,26 +203,36 @@ func TestConfiguration_Parts(t *testing.T) {
 		{
 			name:     "operator",
 			settings: Settings{Profile: ProfileOperator, UserConfiguration: true},
-			want:     []string{"Host *", "Host 203.0.113.10", "Host 2001:db8::20", "Match all"},
+			want:     []string{"Host *", "Host 203.0.113.10", "Match all"},
 		},
 		{
 			name:     "isolated",
 			settings: Settings{Profile: ProfileIsolated, UserConfiguration: true},
-			want:     []string{"Host *", "Host 203.0.113.10", "Host 2001:db8::20"},
+			want:     []string{"Host *", "Host 203.0.113.10"},
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			directives := parsed(t, test.settings, servers)
-			var headers []string
-			for _, d := range directives {
-				if d.keyword == "Host" || d.keyword == "Match" {
-					headers = append(headers, d.keyword+" "+strings.Join(d.arguments, " "))
+			// Every server has a file of its own, which holds its section
+			// and that of no other server.
+			headersOf := func(server string) []string {
+				var headers []string
+				for _, d := range parsedOf(t, test.settings, servers, server) {
+					if d.keyword == "Host" || d.keyword == "Match" {
+						headers = append(headers, d.keyword+" "+strings.Join(d.arguments, " "))
+					}
 				}
+				return headers
 			}
-			if !slices.Equal(headers, test.want) {
-				t.Errorf("sections: got %q, want %q, in this order", headers, test.want)
+			if headers := headersOf("web1"); !slices.Equal(headers, test.want) {
+				t.Errorf("sections of the file of web1: got %q, want %q, in this order", headers, test.want)
 			}
+			other := slices.Clone(test.want)
+			other[1] = "Host 2001:db8::20"
+			if headers := headersOf("db1"); !slices.Equal(headers, other) {
+				t.Errorf("sections of the file of db1: got %q, want %q, in this order", headers, other)
+			}
+			directives := parsed(t, test.settings, servers)
 			if len(directives) == 0 || directives[0].keyword != "Host" {
 				t.Fatalf("first directive: got %v, want the header of the section for every host", directives)
 			}
@@ -309,7 +343,7 @@ func TestConfiguration_Profiles(t *testing.T) {
 // Spec: HST-012
 func TestConfiguration_EnforcedOptions(t *testing.T) {
 	inventories := map[string][]Server{
-		"no_server": nil,
+		"one_server": {{Name: "tools", Host: "198.51.100.7", User: "deploy"}},
 		"servers": {
 			{Name: "web1", Host: "203.0.113.10", User: "deploy", Port: 2222, IdentityFile: "/keys/deploy"},
 			{Name: "db1", Host: "db1.example.com", User: "root"},
@@ -331,7 +365,9 @@ func TestConfiguration_EnforcedOptions(t *testing.T) {
 	for _, test := range tests {
 		for inventory, servers := range inventories {
 			t.Run(test.name+"/"+inventory, func(t *testing.T) {
-				directives := parsed(t, test.settings, servers)
+				// The file of the last server holds the enforced options
+				// as that of the first does.
+				directives := parsedOf(t, test.settings, servers, servers[len(servers)-1].Name)
 				want := wantEnforced(test.settings.Interactive, test.connectTimeout)
 
 				// The section for every host is the first of the file, so
@@ -558,43 +594,68 @@ func TestNewConfiguration_AcceptedValues(t *testing.T) {
 	}
 }
 
-// Spec: HST-011
+// Case HST-011-6: servers that share an address have their own values.
+// A section of an OpenSSH configuration is selected by the host name
+// alone, so each server has a file of its own, which holds its section
+// and that of no other server.
+//
+// Spec: HST-011, HST-004
 func TestNewConfiguration_SharedAddress(t *testing.T) {
 	tests := []struct {
 		name    string
 		servers []Server
-		refused bool
 	}{
 		{
-			name:    "same_address_and_other_port",
-			servers: []Server{{Name: "a", Host: "203.0.113.10", Port: 22}, {Name: "b", Host: "203.0.113.10", Port: 2222}},
-			refused: true,
+			name: "same_address_and_other_port",
+			servers: []Server{
+				{Name: "a", Host: "203.0.113.10", User: "deploy", Port: 22, IdentityFile: "/keys/a"},
+				{Name: "b", Host: "203.0.113.10", User: "admin", Port: 2222, IdentityFile: "/keys/b"},
+			},
 		},
 		{
 			name:    "same_name_in_other_case",
-			servers: []Server{{Name: "a", Host: "Example.COM"}, {Name: "b", Host: "example.com", User: "deploy"}},
-			refused: true,
+			servers: []Server{{Name: "a", Host: "Example.COM", User: "admin", Port: 2201}, {Name: "b", Host: "example.com", User: "deploy", Port: 2202}},
 		},
 		{
 			name:    "different_addresses",
-			servers: []Server{{Name: "a", Host: "203.0.113.10"}, {Name: "b", Host: "203.0.113.11"}},
+			servers: []Server{{Name: "a", Host: "203.0.113.10", User: "admin"}, {Name: "b", Host: "203.0.113.11", User: "deploy"}},
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := NewConfiguration(Settings{Profile: ProfileOperator}, test.servers)
-			if !test.refused {
-				if err != nil {
-					t.Errorf("NewConfiguration: got the error %v, want none", err)
+			configuration, err := NewConfiguration(Settings{Profile: ProfileOperator}, test.servers)
+			if err != nil {
+				t.Fatalf("NewConfiguration: got the error %v, want none", err)
+			}
+			for _, server := range test.servers {
+				directives := parsedOf(t, Settings{Profile: ProfileOperator}, test.servers, server.Name)
+				hosts := 0
+				for _, d := range directives {
+					if d.keyword == "Host" && !slices.Equal(d.arguments, []string{"*"}) {
+						hosts++
+					}
 				}
-				return
-			}
-			e := structured(t, err)
-			if e.Class != exit.Refused || e.Code != exit.SSHSharedAddress {
-				t.Errorf("error: got the class %d and the code %s, want %d and %s", e.Class, e.Code, exit.Refused, exit.SSHSharedAddress)
-			}
-			if !strings.Contains(e.Message, "a") || !strings.Contains(e.Message, "b") {
-				t.Errorf("message: got %q, want both servers named", e.Message)
+				if hosts != 1 {
+					t.Errorf("file of %s: got %d sections of a server, want the one of %s", server.Name, hosts, server.Name)
+				}
+				got, _ := section(directives, directive{"Host", []string{server.Host}})
+				if user := value(got, "User"); user != server.User {
+					t.Errorf("file of %s: got the user %q, want %q", server.Name, user, server.User)
+				}
+				if port := value(got, "Port"); server.Port != 0 && port != strconv.Itoa(server.Port) {
+					t.Errorf("file of %s: got the port %q, want %d", server.Name, port, server.Port)
+				}
+				if file := value(got, "IdentityFile"); file != server.IdentityFile {
+					t.Errorf("file of %s: got the identity file %q, want %q", server.Name, file, server.IdentityFile)
+				}
+				// Each process for a server is given the file of that server.
+				arguments, err := configuration.ResolveArguments(exampleFile, server.Name)
+				if err != nil {
+					t.Fatalf("ResolveArguments: got the error %v, want none", err)
+				}
+				if got, want := argumentAfter(arguments, "-F"), exampleFile+"."+server.Name; got != want {
+					t.Errorf("file of the process for %s: got %q, want %q", server.Name, got, want)
+				}
 			}
 		})
 	}
@@ -646,8 +707,8 @@ func TestResolveArguments_Form(t *testing.T) {
 				t.Fatalf("ResolveArguments: got the error %v, want none", err)
 			}
 			file := slices.Index(got, "-F")
-			if file < 0 || got[file+1] != exampleFile || slices.Index(got[file+1:], "-F") >= 0 {
-				t.Errorf("arguments: got %q, want -F once, with the generated file", got)
+			if file < 0 || got[file+1] != FileOf(exampleFile, server.Name) || slices.Index(got[file+1:], "-F") >= 0 {
+				t.Errorf("arguments: got %q, want -F once, with the generated file of the server", got)
 			}
 			if n := len(got); n < 2 || got[n-2] != "--" || got[n-1] != server.Host {
 				t.Errorf("arguments: got %q, want them to end with -- and the destination %s", got, server.Host)
@@ -657,7 +718,13 @@ func TestResolveArguments_Form(t *testing.T) {
 			}
 			// No value of the server stands before the separator,
 			// where it could be read as an option.
-			for _, argument := range got[:len(got)-2] {
+			for i, argument := range got[:len(got)-2] {
+				if i == file+1 {
+					// The name of the server ends the name of its file. It
+					// holds lower-case letters, digits and hyphens only and
+					// stands inside the value of -F.
+					argument = strings.TrimSuffix(argument, "."+server.Name)
+				}
 				for _, value := range []string{server.Host, server.Name, "deploy", "2222", "/keys/deploy"} {
 					if strings.Contains(argument, value) {
 						t.Errorf("argument %q before --: want no value of the server", argument)
@@ -736,12 +803,15 @@ func TestClient_Start(t *testing.T) {
 	if want := filepath.Join(runtime.Path(), "ssh_config"); file != want {
 		t.Errorf("generated file: got %s, want %s", file, want)
 	}
-	written, err := fs.ReadFile(os.DirFS(runtime.Path()), "ssh_config")
+	written, err := fs.ReadFile(os.DirFS(runtime.Path()), "ssh_config.web1")
 	if err != nil {
 		t.Fatalf("reading the generated file: %v", err)
 	}
-	if string(written) != string(configuration.Content()) {
-		t.Errorf("generated file: got\n%s\nwant\n%s", written, configuration.Content())
+	if string(written) != string(configuration.Content("web1")) {
+		t.Errorf("generated file: got\n%s\nwant\n%s", written, configuration.Content("web1"))
+	}
+	if got, want := FileOf(file, "web1"), filepath.Join(runtime.Path(), "ssh_config.web1"); got != want {
+		t.Errorf("FileOf: got %s, want %s", got, want)
 	}
 
 	// The argument list is the same in each case: the environment of a
@@ -785,8 +855,8 @@ func TestClient_Start(t *testing.T) {
 			if !slices.Equal(r.Args, arguments) {
 				t.Errorf("arguments of the process: got %q, want %q", r.Args, arguments)
 			}
-			if i := slices.Index(r.Args, "-F"); i < 0 || r.Args[i+1] != file {
-				t.Errorf("arguments of the process: got %q, want -F with %s", r.Args, file)
+			if i := slices.Index(r.Args, "-F"); i < 0 || r.Args[i+1] != FileOf(file, "web1") {
+				t.Errorf("arguments of the process: got %q, want -F with %s", r.Args, FileOf(file, "web1"))
 			}
 			if !slices.Equal(r.Env, test.want) {
 				t.Errorf("environment of the process: got %q, want %q", r.Env, test.want)
