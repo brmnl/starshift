@@ -1,7 +1,9 @@
 # 0001. Traffic switch by an upstream file
 
-**Status:** proposed
+**Status:** rejected
 **Issue:** #48
+
+Rejected on 31 December 2026: [proposal 0003](0003-traffic-switch-by-a-caddy-module.md) replaces this proposal, because open decision D-076 was answered with a module of the project for Caddy and not with the upstream file.
 
 ## Problem
 
