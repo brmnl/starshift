@@ -70,9 +70,10 @@ func (s *Server) ExecStart(ctx context.Context, id string, streams engine.Stream
 		return err
 	}
 	defer s.mu.Unlock()
-	// An exec that is unknown or was unregistered answers 404; a
-	// container that does not run 409; an exec that was started before
-	// 409 (F-664).
+	// An exec that is unknown or was unregistered answers 404, and a
+	// container that does not run 409. An exec that was started before is
+	// not refused: the engine writes its message into the standard output
+	// of the request, which ends without an error (F-664).
 	e, ok := s.execs[id]
 	if !ok {
 		return &engine.NotFoundError{Kind: engine.KindExec, ID: id}
@@ -85,7 +86,11 @@ func (s *Server) ExecStart(ctx context.Context, id string, streams engine.Stream
 		return &engine.ConflictError{Reason: engine.ConflictNotRunning, Message: "container " + c.id + " is not running"}
 	}
 	if e.started {
-		return &engine.ConflictError{Reason: engine.ConflictAlreadyStarted, Message: "exec command " + e.id + " has already run"}
+		state := " has already run"
+		if e.running {
+			state = " is already running"
+		}
+		return writeOutput(request, streams, ExecResult{Stdout: []byte("exec command " + e.id + state + "\r\n")})
 	}
 	if c.program.Exec == nil {
 		return &NotModelledError{Request: request, Case: "the image of the container scripts no process for an exec"}

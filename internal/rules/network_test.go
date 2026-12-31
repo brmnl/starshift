@@ -34,13 +34,41 @@ func networkPlaces() []place {
 	return nil
 }
 
+// networkSpeakers returns the packages of the product that speak a
+// protocol of networkPackages() over a stream that another program
+// opened. Such a package may import these packages. It opens no
+// connection: the members that dial, listen or look up a name, and the
+// members of httpDefaults(), stay findings in it.
+func networkSpeakers() []place {
+	return []place{
+		{
+			pkg: "internal/engine/stream",
+			reason: "the client of the Engine API (HST-032): it imports net/http for the HTTP client that speaks over the engine stream and for the response hook of the library, " +
+				"which states the status of an answer; the one dialler of that client opens a session of the shared SSH connection and no network connection, " +
+				"and the client is created without a proxy and with none of the options that read the environment",
+		},
+	}
+}
+
+// httpDefaults returns the members of net/http that send a request
+// through the default client or transport of the standard library, read a
+// proxy from the environment, or accept connections. A package of
+// networkSpeakers() uses none of them.
+func httpDefaults() []string {
+	return []string{
+		"DefaultClient", "DefaultTransport", "Get", "Head", "ListenAndServe", "ListenAndServeTLS",
+		"Post", "PostForm", "ProxyFromEnvironment", "Serve", "ServeTLS", "Server",
+	}
+}
+
 func networkRule() rule {
 	return rule{
 		text: "starshift opens network connections only for the purposes of SEC-020, and almost all of them are opened by ssh and by Docker: " +
 			"no package of the product imports an HTTP client or server, dials, listens or looks up a name, except the listed ones",
 		written: "docs/spec/16-security.md, SEC-020 and SEC-010; docs/design/threat-model.md, section 7, row 18",
 		exception: "a package that opens a connection for a purpose of the table of SEC-020 goes into networkPlaces() in internal/rules/network_test.go, " +
-			"with the row of that table as the reason",
+			"with the row of that table as the reason; a package that speaks HTTP over a stream that another program opened, and opens no connection, " +
+			"goes into networkSpeakers() with the reason",
 	}
 }
 
@@ -59,23 +87,26 @@ func networkRule() rule {
 // Spec: SEC-020, SEC-027
 func TestProductCode_OpensNoConnection(t *testing.T) {
 	t.Parallel()
-	report(t, networkRule(), checkNetwork(product(loadModule(t), testSupport()), networkPlaces()))
+	report(t, networkRule(), checkNetwork(product(loadModule(t), testSupport()), networkPlaces(), networkSpeakers()))
 }
 
 // checkNetwork reports, outside the listed packages, every import of a
 // package that opens connections and every use of a member that dials,
-// listens or looks up a name.
-func checkNetwork(files []*source, places []place) []finding {
+// listens or looks up a name. A package of the speakers may import these
+// packages; in it, the members that open a connection stay findings, and
+// so does every member of httpDefaults().
+func checkNetwork(files []*source, places, speakers []place) []finding {
 	members := networkMembers()
 	var findings []finding
 	for _, file := range files {
 		if within(file.pkg, places) {
 			continue
 		}
+		speaks := within(file.pkg, speakers)
 		for _, spec := range file.syntax.Imports {
 			imported, err := strconv.Unquote(spec.Path.Value)
-			if err == nil && covers(networkPackages(), imported) {
-				findings = append(findings, file.at(spec, "got an import of %s, want no package that opens connections outside the packages of networkPlaces()", imported))
+			if err == nil && covers(networkPackages(), imported) && !speaks {
+				findings = append(findings, file.at(spec, "got an import of %s, want no package that opens connections outside the packages of networkPlaces() and networkSpeakers()", imported))
 			}
 		}
 		file.walk(func(_ *ast.FuncDecl, node ast.Node) {
@@ -97,6 +128,10 @@ func checkNetwork(files []*source, places []place) []finding {
 				findings = append(findings, file.at(selected, "got %s.%s, which opens or accepts a connection or looks up a name, want that in the packages of networkPlaces() only",
 					defaultName(imported), member))
 			}
+			if speaks && imported == "net/http" && slices.Contains(httpDefaults(), member) {
+				findings = append(findings, file.at(selected, "got http.%s, which uses the default client of the standard library, reads a proxy from the environment or accepts connections, "+
+					"want none of these in a package of networkSpeakers()", member))
+			}
 		})
 	}
 	return findings
@@ -104,6 +139,7 @@ func checkNetwork(files []*source, places []place) []finding {
 
 func TestCheckNetwork(t *testing.T) {
 	places := []place{{pkg: "internal/registry", reason: "the sample"}}
+	speakers := []place{{pkg: "internal/engine/stream", reason: "the sample"}}
 	tests := []struct {
 		name  string
 		texts map[string]string
@@ -171,6 +207,41 @@ func open(ctx context.Context) {
 `},
 		},
 		{
+			name: "package_that_speaks_over_a_stream",
+			texts: map[string]string{"internal/engine/stream/stream.go": `package stream
+
+import (
+	"context"
+	"net"
+	"net/http"
+)
+
+func client(dial func(ctx context.Context, network, address string) (net.Conn, error)) *http.Client {
+	return &http.Client{Transport: &http.Transport{DialContext: dial}}
+}
+
+func status(response *http.Response) bool { return response.StatusCode == http.StatusNotFound }
+`},
+		},
+		{
+			name: "package_that_speaks_and_opens_a_connection",
+			texts: map[string]string{"internal/engine/stream/stream.go": `package stream
+
+import (
+	"net"
+	"net/http"
+)
+
+func open() {
+	_, _ = net.Dial("tcp", "example.com:2375") // finding
+	_, _ = http.Get("http://example.com:2375/info") // finding
+	_ = http.DefaultClient // finding
+	_ = &http.Transport{Proxy: http.ProxyFromEnvironment} // finding
+	_ = http.ListenAndServe(":0", nil) // finding
+}
+`},
+		},
+		{
 			name: "package_under_another_name",
 			texts: map[string]string{"internal/app/app.go": `package app
 
@@ -184,7 +255,7 @@ func open() {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			expect(t, checkNetwork(sample(t, tt.texts), places), tt.texts)
+			expect(t, checkNetwork(sample(t, tt.texts), places, speakers), tt.texts)
 		})
 	}
 }

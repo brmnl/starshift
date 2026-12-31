@@ -148,10 +148,13 @@ type Engine interface {
 	// of streams and copies its output there until its streams close (POST
 	// /exec/{id}/start, F-660). It returns no exit status: that is read
 	// with ExecInspect after the stream ended (F-662). An exec that is not
-	// known, or whose container was removed, is a NotFoundError; a
-	// container that does not run and an exec that was started before are
-	// a ConflictError (F-664). The process is not ended when its client is
-	// gone (F-516): after a NoAnswerError it may run, and run on.
+	// known, or whose container was removed, is a NotFoundError, and a
+	// container that does not run a ConflictError (F-664). An exec that
+	// was started before is not refused: the engine writes its message
+	// into the standard output of streams, and the request ends without
+	// an error, so a caller starts an exec once (F-664). The process is
+	// not ended when its client is gone (F-516): after a NoAnswerError it
+	// may run, and run on.
 	ExecStart(ctx context.Context, id string, streams Streams) error
 
 	// ExecInspect returns the state of an exec (GET /exec/{id}/json,

@@ -72,19 +72,16 @@ func TestMonitor_TaskContainers(t *testing.T) {
 			id, err := b.eng.ContainerCreate(ctx, b.w.taskSpec(secondRun, 1))
 			b.must(err)
 			b.must(b.eng.ContainerStart(ctx, id))
-			// The model does not state the answer to the second start. The
-			// monitor has seen the request.
-			if err := b.eng.ContainerStart(ctx, id); err == nil {
-				b.t.Errorf("second start of a container: got no error, want the model to refuse it")
-			}
+			// The engine answers the start of a container that runs
+			// without an error and changes nothing (F-792). The monitor
+			// has seen the request.
+			b.must(b.eng.ContainerStart(ctx, id))
 		}},
 		{name: "start_request_sent_twice_in_a_deployment", rules: []string{ruleStartedOnce}, run: func(ctx context.Context, b *bench) {
 			id, err := b.eng.ContainerCreate(ctx, b.w.taskSpec(secondRun, 1))
 			b.must(err)
 			b.must(b.eng.ContainerStart(ctx, id))
-			if err := b.eng.ContainerStart(ctx, id); err == nil {
-				b.t.Errorf("second start of a container: got no error, want the model to refuse it")
-			}
+			b.must(b.eng.ContainerStart(ctx, id))
 		}},
 		{name: "task_container_of_an_earlier_run_started", options: task, invariants: []int{2}, run: func(ctx context.Context, b *bench) {
 			b.must(b.eng.ContainerStart(ctx, created))

@@ -59,7 +59,7 @@ func TestNetworkCreateAndList(t *testing.T) {
 	_, err = s.NetworkCreate(ctx, engine.NetworkSpec{Name: "shop-production-ingress"})
 	expect(t, "NetworkCreate under a name in use", err, wantNameInUse)
 	_, err = s.NetworkCreate(ctx, engine.NetworkSpec{})
-	expect(t, "NetworkCreate without a name", err, wantResponse)
+	expect(t, "NetworkCreate without a name", err, wantResponse400)
 
 	tests := []struct {
 		name   string
@@ -137,9 +137,17 @@ func TestNetworkAttachment(t *testing.T) {
 	if got, want := attached(running), []string{"blog-default-ingress"}; !slices.Equal(got, want) {
 		t.Errorf("networks of the container after the disconnect: got %v, want %v", got, want)
 	}
-	expect(t, "NetworkRemove while a stopped container is attached", s.NetworkRemove(ctx, network), wantNotModelled)
-	expect(t, "NetworkDisconnect of the stopped container", s.NetworkDisconnect(ctx, network, stopped), wantOK)
-	expect(t, "NetworkRemove", s.NetworkRemove(ctx, network), wantOK)
+	// A network to which only a container that was never started is
+	// attached is removed. The container keeps its entry, and its start
+	// fails (F-789, F-780).
+	expect(t, "NetworkRemove while a container that was never started is attached", s.NetworkRemove(ctx, network), wantOK)
+	if got, want := attached(stopped), []string{"shop-production-ingress"}; !slices.Equal(got, want) {
+		t.Errorf("networks of the container after the removal of its network: got %v, want %v", got, want)
+	}
+	expect(t, "ContainerStart with a network that was removed", s.ContainerStart(ctx, stopped), wantOtherFailure)
+	if got := stateOf(ctx, t, s, stopped); got != engine.StateCreated {
+		t.Errorf("state after the failed start: got %q, want %q", got, engine.StateCreated)
+	}
 	expect(t, "NetworkRemove a second time", s.NetworkRemove(ctx, network), wantNotFound)
 	_, err = s.NetworkCreate(ctx, engine.NetworkSpec{Name: "shop-production-ingress"})
 	expect(t, "NetworkCreate under the freed name", err, wantOK)
@@ -246,7 +254,7 @@ func TestImageRemove(t *testing.T) {
 			}
 			expect(t, "ImageRemove of the last reference", s.ImageRemove(ctx, webImage), test.second)
 			_, err = s.ImageInspect(ctx, webImage)
-			want := wantNotModelled
+			want := wantNoSuchImage
 			if test.second != wantOK {
 				want = wantOK
 			}

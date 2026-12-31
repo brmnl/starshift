@@ -27,12 +27,12 @@ func TestContainerCreate_Answers(t *testing.T) {
 		{"long_name", engine.ContainerSpec{Name: strings.Repeat("n", 300), Image: webImage}, wantOK},
 		{"name_in_use", engine.ContainerSpec{Name: "shop-production-web-a", Image: webImage}, wantNameInUse},
 		{"image_missing", engine.ContainerSpec{Name: "shop-production-web-b", Image: otherImage}, wantNoSuchImage},
-		{"name_of_one_character", engine.ContainerSpec{Name: "w", Image: webImage}, wantResponse},
-		{"name_with_a_slash", engine.ContainerSpec{Name: "shop/web", Image: webImage}, wantResponse},
-		{"name_that_starts_with_a_dot", engine.ContainerSpec{Name: ".next", Image: webImage}, wantResponse},
+		{"name_of_one_character", engine.ContainerSpec{Name: "w", Image: webImage}, wantResponse400},
+		{"name_with_a_slash", engine.ContainerSpec{Name: "shop/web", Image: webImage}, wantResponse400},
+		{"name_that_starts_with_a_dot", engine.ContainerSpec{Name: ".next", Image: webImage}, wantResponse400},
 		{"trial_name", engine.ContainerSpec{Name: "shop-production-db.next", Image: webImage}, wantOK},
 		{"host_name_of_64_bytes", engine.ContainerSpec{Name: "web-b", Image: webImage, Hostname: strings.Repeat("h", 64)}, wantOK},
-		{"host_name_of_65_bytes", engine.ContainerSpec{Name: "web-b", Image: webImage, Hostname: strings.Repeat("h", 65)}, wantResponse},
+		{"host_name_of_65_bytes", engine.ContainerSpec{Name: "web-b", Image: webImage, Hostname: strings.Repeat("h", 65)}, wantResponse400},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -109,10 +109,16 @@ func TestContainerCreate_Properties(t *testing.T) {
 	if c.StopSignal != "SIGQUIT" || c.StopTimeout != 30*time.Second || c.RestartPolicy != engine.RestartAlways {
 		t.Errorf("stop signal, stop timeout, restart policy: got %q, %v, %q, want SIGQUIT, 30s, always", c.StopSignal, c.StopTimeout, c.RestartPolicy)
 	}
-	wantNetworks := []engine.Attachment{{Network: "shop-production-ingress", NetworkID: network, Aliases: []string{"web-20261229-143015-3f9a1c2b-k7q2"}}}
-	if len(c.Networks) != 1 || c.Networks[0].Network != wantNetworks[0].Network || c.Networks[0].NetworkID != network ||
+	// The identifier of a network is stated once the container was
+	// started (F-790).
+	wantNetworks := []engine.Attachment{{Network: "shop-production-ingress", Aliases: []string{"web-20261229-143015-3f9a1c2b-k7q2"}}}
+	if len(c.Networks) != 1 || c.Networks[0].Network != wantNetworks[0].Network || c.Networks[0].NetworkID != "" ||
 		!slices.Equal(c.Networks[0].Aliases, wantNetworks[0].Aliases) {
 		t.Errorf("networks: got %v, want %v", c.Networks, wantNetworks)
+	}
+	expect(t, "ContainerStart", s.ContainerStart(ctx, id), wantOK)
+	if started := inspect(ctx, t, s, id); len(started.Networks) != 1 || started.Networks[0].NetworkID != network {
+		t.Errorf("networks after the start: got %v, want the identifier %s of the network", started.Networks, network)
 	}
 	if len(c.Mounts) != 2 || c.Mounts[0].Source != "shop-production-data" || c.Mounts[1].Target != "/cache" {
 		t.Fatalf("mounts: got %v, want the named volume and an anonymous volume at /cache", c.Mounts)
@@ -200,7 +206,7 @@ func TestContainerStart(t *testing.T) {
 		s := newServer(t)
 		run(ctx, t, s, engine.ContainerSpec{Name: "db-a", Ports: []engine.Port{port}}, Process{})
 		id := create(ctx, t, s, engine.ContainerSpec{Name: "db-b", Ports: []engine.Port{port}}, Process{})
-		expect(t, "ContainerStart", s.ContainerStart(ctx, id), wantResponse)
+		expect(t, "ContainerStart", s.ContainerStart(ctx, id), wantResponse500)
 		if got := stateOf(ctx, t, s, id); got != engine.StateCreated {
 			t.Errorf("state after the failed start: got %q, want %q", got, engine.StateCreated)
 		}
@@ -215,7 +221,7 @@ func TestContainerStart(t *testing.T) {
 		s := newServer(t)
 		s.BindPort(engine.Port{HostIP: "127.0.0.1", HostPort: 5432, Protocol: "tcp"})
 		id := create(ctx, t, s, engine.ContainerSpec{Name: "db-b", Ports: []engine.Port{port}}, Process{})
-		expect(t, "ContainerStart", s.ContainerStart(ctx, id), wantResponse)
+		expect(t, "ContainerStart", s.ContainerStart(ctx, id), wantResponse500)
 	})
 	t.Run("removed_container", func(t *testing.T) {
 		s := newServer(t)
@@ -694,8 +700,8 @@ func TestContainerStatPathAndUpload(t *testing.T) {
 	}{
 		{name: "directory_before_the_first_start", path: "/run/secrets", stat: wantOK, put: wantOK},
 		{name: "directory_after_the_exit", start: true, path: "/run/secrets", stat: wantOK, put: wantOK},
-		{name: "symbolic_link", path: "/etc/app", stat: wantOK, link: "/data/app", put: wantResponse},
-		{name: "regular_file", path: "/etc/passwd", stat: wantOK, put: wantResponse},
+		{name: "symbolic_link", path: "/etc/app", stat: wantOK, link: "/data/app", put: wantResponse400},
+		{name: "regular_file", path: "/etc/passwd", stat: wantOK, put: wantResponse400},
 		{name: "path_without_a_script", path: "/srv", stat: wantNotModelled, put: wantNotModelled},
 	}
 	for _, test := range tests {

@@ -60,9 +60,10 @@ func (s *Server) VolumeInspect(ctx context.Context, name string) (engine.Volume,
 		return engine.Volume{}, err
 	}
 	defer s.mu.Unlock()
+	// An unknown volume answers 404 (F-784).
 	v, ok := s.volumes[name]
 	if !ok {
-		return engine.Volume{}, &NotModelledError{Request: request, Case: "the volume does not exist"}
+		return engine.Volume{}, &engine.NotFoundError{Kind: engine.KindVolume, ID: name}
 	}
 	return engine.Volume{Name: v.name, Labels: copyLabels(v.labels)}, nil
 }
@@ -95,13 +96,13 @@ func (s *Server) VolumeRemove(ctx context.Context, name string) error {
 		return err
 	}
 	defer s.mu.Unlock()
+	// An unknown volume answers 404 (F-784).
 	v, ok := s.volumes[name]
 	if !ok {
-		return &NotModelledError{Request: request, Case: "the volume does not exist"}
+		return &engine.NotFoundError{Kind: engine.KindVolume, ID: name}
 	}
 	// The daemon refuses the deletion of a volume that a container
-	// references, in whatever state (F-539). The fact names the message
-	// and no status; the model answers with a conflict.
+	// references, in whatever state (F-539), with the status 409 (F-784).
 	if s.volumeInUse(v.name) {
 		return &engine.ConflictError{Reason: engine.ConflictInUse, Message: "remove " + v.name + ": volume is in use"}
 	}

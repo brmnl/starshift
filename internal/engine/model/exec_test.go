@@ -109,7 +109,13 @@ func TestExec_Run(t *testing.T) {
 			if err != nil || after.Running || after.ExitCode == nil || *after.ExitCode != test.code {
 				t.Errorf("ExecInspect after the stream ended: got %+v and %v, want the exit status %d", after, err, test.code)
 			}
-			expect(t, "ExecStart a second time", s.ExecStart(ctx, execID, engine.Streams{}), wantStarted)
+			// A second start is not refused: the engine writes its
+			// message into the standard output (F-664).
+			stdout.Reset()
+			expect(t, "ExecStart a second time", s.ExecStart(ctx, execID, engine.Streams{Stdout: &stdout}), wantOK)
+			if want := "exec command " + execID + " has already run\r\n"; stdout.String() != want {
+				t.Errorf("output of the second start: got %q, want %q", stdout.String(), want)
+			}
 		})
 	}
 	t.Run("unknown_exec", func(t *testing.T) {

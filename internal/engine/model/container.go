@@ -22,6 +22,10 @@ const anonymousLabel = "com.docker.volume.anonymous"
 // maxHostname is the highest number of bytes of a host name (F-722).
 const maxHostname = 64
 
+// unreadableDriver is the logging driver whose log is never readable
+// (F-674).
+const unreadableDriver = "none"
+
 // container is one container of the model.
 type container struct {
 	id   string
@@ -40,7 +44,11 @@ type container struct {
 	definition engine.ContainerSpec
 	// networks holds the aliases and the gateway priority of the
 	// container on each network, by the identifier of the network.
+	// absent holds the same for each network that does not exist, by the
+	// name or the identifier under which a request named it (F-748,
+	// F-780, F-789).
 	networks map[string]engine.Attachment
+	absent   map[string]engine.Attachment
 	mounts   []engine.Mount
 	ports    []engine.Port
 	program  Process
@@ -162,8 +170,19 @@ func (s *Server) ContainerInspect(ctx context.Context, id string) (engine.Contai
 	inspected.Security = definition.Security
 	inspected.Logging = definition.Logging
 	for id, attachment := range c.networks {
-		attachment.NetworkID = id
+		// The engine states the identifier of a network once the
+		// container was started (F-790).
+		if !c.startedAt.IsZero() {
+			attachment.NetworkID = id
+		}
 		attachment.Network = s.networks[id].name
+		attachment.Aliases = slices.Clone(attachment.Aliases)
+		inspected.Networks = append(inspected.Networks, attachment)
+	}
+	// A network that does not exist stays an entry of the container,
+	// under the name that a request gave (F-748, F-780, F-789).
+	for name, attachment := range c.absent {
+		attachment.Network = name
 		attachment.Aliases = slices.Clone(attachment.Aliases)
 		inspected.Networks = append(inspected.Networks, attachment)
 	}
@@ -179,14 +198,14 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 	}
 	defer s.mu.Unlock()
 	// The engine checks the pattern of a name and no maximum length
-	// (F-718). The fact states the message and not the status.
+	// (F-718), and answers 400 for a name that breaks it (F-793).
 	if !validName(spec.Name) {
-		return "", &engine.ResponseError{Message: "Invalid container name (" + spec.Name + "), only [a-zA-Z0-9][a-zA-Z0-9_.-] are allowed"}
+		return "", &engine.ResponseError{Status: 400, Message: "Invalid container name (" + spec.Name + "), only [a-zA-Z0-9][a-zA-Z0-9_.-] are allowed"}
 	}
 	// An explicit host name of more than 64 bytes fails the creation
-	// (F-722). The fact states the message and not the status.
+	// (F-722) with the status 400 (F-793).
 	if len(spec.Hostname) > maxHostname {
-		return "", &engine.ResponseError{Message: "hostname \"" + spec.Hostname + "\" is too long (maximum 64 bytes)"}
+		return "", &engine.ResponseError{Status: 400, Message: "hostname " + strconv.Quote(spec.Hostname) + " is too long (maximum 64 bytes)"}
 	}
 	// The policy on-failure takes a limit of restarts (F-089). No fact
 	// states what the restart manager does at the limit, or what the
@@ -210,17 +229,23 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 	}
 	// A container is created with all its networks, each with its
 	// aliases, which are set at creation only (F-175, F-186).
-	networks := map[string]engine.Attachment{}
+	networks, absent := map[string]engine.Attachment{}, map[string]engine.Attachment{}
 	for _, attachment := range spec.Networks {
-		n, ok := s.findNetwork(attachment.Network)
-		if !ok {
-			return "", &NotModelledError{Request: request, Case: "a network of the container does not exist"}
+		settings := engine.Attachment{Aliases: slices.Clone(attachment.Aliases), GatewayPriority: attachment.GatewayPriority}
+		// A network that does not exist does not fail the creation: the
+		// container keeps its name, and its start fails (F-780).
+		if n, ok := s.findNetwork(attachment.Network); ok {
+			networks[n.id] = settings
+		} else {
+			absent[attachment.Network] = settings
 		}
-		networks[n.id] = engine.Attachment{Aliases: slices.Clone(attachment.Aliases), GatewayPriority: attachment.GatewayPriority}
 	}
+	// A volume mount whose source names a volume that does not exist
+	// creates that volume, without labels (F-794).
 	for _, mount := range spec.Mounts {
 		if _, exists := s.volumes[mount.Source]; mount.Type == engine.MountVolume && mount.Source != "" && !exists {
-			return "", &NotModelledError{Request: request, Case: "a volume of the container does not exist"}
+			s.seq++
+			s.volumes[mount.Source] = &volume{name: mount.Source, seq: s.seq, labels: map[string]string{}}
 		}
 	}
 
@@ -236,6 +261,7 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 		stopTimeout: spec.StopTimeout,
 		definition:  kept(spec),
 		networks:    networks,
+		absent:      absent,
 		ports:       slices.Clone(spec.Ports),
 		program:     img.definition.processOf(spec.Command),
 		paths:       img.definition.Paths,
@@ -303,7 +329,7 @@ func (s *Server) anonymousVolume() string {
 	return name
 }
 
-// ContainerStart starts a container that was never started.
+// ContainerStart starts a container that does not run.
 func (s *Server) ContainerStart(ctx context.Context, id string) error {
 	const request = "ContainerStart"
 	if err := s.enter(ctx, request); err != nil {
@@ -316,17 +342,29 @@ func (s *Server) ContainerStart(ctx context.Context, id string) error {
 	if !ok {
 		return &engine.NotFoundError{Kind: engine.KindContainer, ID: id}
 	}
-	// starshift starts a container once (design, rule R3). No fact states
-	// the answer to a start of a container that runs or has run.
-	if c.state != engine.StateCreated {
-		return &NotModelledError{Request: request, Case: "the container is in the state " + string(c.state) + ", not created"}
+	switch c.state {
+	case engine.StateCreated, engine.StateExited:
+		// A container that has exited is started again (F-792).
+	case engine.StateRunning:
+		// The start of a container that runs answers 304 and changes
+		// nothing (F-792).
+		return nil
+	default:
+		return &NotModelledError{Request: request, Case: "the container is in the state " + string(c.state)}
+	}
+	// A network of the container that does not exist fails the start
+	// with the status 404, and the container stays as it is (F-780).
+	if len(c.absent) > 0 {
+		names := slices.Sorted(maps.Keys(c.absent))
+		return &engine.ResponseError{Status: 404, Message: "failed to set up container networking: network " + names[0] + " not found"}
 	}
 	// Host ports are bound during the start (F-552). When a port is in
-	// use, the container stays in the state created (F-558). The fact
-	// states no status.
+	// use, the answer is 500 (F-781) and the container stays in the
+	// state created (F-558).
 	for _, port := range c.ports {
 		if s.portInUse(port) {
-			return &engine.ResponseError{Message: "failed to set up container networking: Bind for " + port.HostIP + ":" + strconv.Itoa(port.HostPort) + " failed: port is already allocated"}
+			return &engine.ResponseError{Status: 500, Message: "failed to set up container networking: driver failed programming external connectivity on endpoint " + c.name +
+				" (" + c.id + "): Bind for " + port.HostIP + ":" + strconv.Itoa(port.HostPort) + " failed: port is already allocated"}
 		}
 	}
 	// A start resets the restart manager and the mark of a manual stop
@@ -560,9 +598,9 @@ func (s *Server) ContainerLogs(ctx context.Context, id string, tail int) ([]byte
 	if !ok {
 		return nil, missing(id)
 	}
-	// A logging driver that does not support reading answers 501
-	// (F-674).
-	if s.options.UnreadableLogs {
+	// A logging driver that does not support reading answers 501, and
+	// the driver none never supports it (F-674).
+	if s.options.UnreadableLogs || c.definition.Logging.Driver == unreadableDriver {
 		return nil, &engine.ResponseError{Status: 501, Message: "configured logging driver does not support reading"}
 	}
 	if tail < 1 {
@@ -616,10 +654,10 @@ func (s *Server) ContainerUpload(ctx context.Context, id, path string, archive i
 	if !ok {
 		return &NotModelledError{Request: request, Case: "a path that the image of the model does not script"}
 	}
-	// The destination must be a directory (F-075). The fact states the
-	// message and not the status.
+	// The destination must be a directory (F-075): otherwise the answer
+	// is 400 (F-782).
 	if stat.Mode&fs.ModeDir == 0 {
-		return &engine.ResponseError{Message: "extraction point is not a directory"}
+		return &engine.ResponseError{Status: 400, Message: "extraction point is not a directory"}
 	}
 	var content bytes.Buffer
 	if _, err := content.ReadFrom(archive); err != nil {
