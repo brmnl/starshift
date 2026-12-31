@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/brmnl/starshift/internal/engine"
 )
@@ -15,6 +16,33 @@ type network struct {
 	seq      int
 	labels   map[string]string
 	internal bool
+	subnets  []string
+	ipv6     bool
+	gateway  string
+}
+
+// The sizes of the subnets that a request can name (F-171): those that
+// starshift asks for.
+const (
+	prefixIPv4 = 24
+	prefixIPv6 = 64
+)
+
+// subnets returns the subnets of a new network: one from the address
+// pool of each address family of the network. A network has an IPv4
+// subnet in every case, of the size that the request names or of the size
+// that the pool gives, and an IPv6 subnet where the request names its
+// size (F-955). The pools of the model hold one subnet for each network
+// that it ever created.
+func (s *Server) subnets(spec engine.NetworkSpec) []string {
+	subnets := []string{"10." + strconv.Itoa(s.seq/256%256) + "." + strconv.Itoa(s.seq%256) + ".0/24"}
+	if spec.IPv4Prefix == 0 {
+		subnets = []string{"172." + strconv.Itoa(16+s.seq%16) + ".0.0/16"}
+	}
+	if spec.IPv6Prefix > 0 {
+		subnets = append(subnets, "fd00:0:0:"+strconv.FormatInt(int64(s.seq), 16)+"::/64")
+	}
+	return subnets
 }
 
 // findNetwork returns the network with an identifier or, for the networks
@@ -45,7 +73,16 @@ func (s *Server) NetworkCreate(ctx context.Context, spec engine.NetworkSpec) (st
 	if _, exists := s.findNetwork(spec.Name); exists {
 		return "", &engine.ConflictError{Reason: engine.ConflictNameInUse, Message: "network with name " + spec.Name + " already exists"}
 	}
-	n := &network{id: s.newID("network"), name: spec.Name, seq: s.seq, labels: copyLabels(spec.Labels), internal: spec.Internal}
+	// A subnet is asked for by its size (F-171). The facts cover the two
+	// sizes that starshift asks for.
+	if (spec.IPv4Prefix != 0 && spec.IPv4Prefix != prefixIPv4) || (spec.IPv6Prefix != 0 && spec.IPv6Prefix != prefixIPv6) {
+		return "", &NotModelledError{Request: "NetworkCreate", Case: "a subnet of another size than /24 for IPv4 and /64 for IPv6"}
+	}
+	n := &network{
+		id: s.newID("network"), name: spec.Name, seq: s.seq, labels: copyLabels(spec.Labels), internal: spec.Internal,
+		ipv6: spec.IPv6Prefix > 0, gateway: spec.GatewayMode,
+	}
+	n.subnets = s.subnets(spec)
 	s.networks[n.id] = n
 	return n.id, nil
 }
@@ -66,7 +103,15 @@ func (s *Server) NetworkList(ctx context.Context, labels map[string]string) ([]e
 	slices.SortFunc(found, func(a, b *network) int { return cmp.Compare(a.seq, b.seq) })
 	networks := make([]engine.Network, 0, len(found))
 	for _, n := range found {
-		networks = append(networks, engine.Network{ID: n.id, Name: n.name, Labels: copyLabels(n.labels), Internal: n.internal})
+		networks = append(networks, engine.Network{
+			ID: n.id, Name: n.name, Labels: copyLabels(n.labels), Internal: n.internal,
+			Driver: "bridge", IPv6: n.ipv6, Subnets: slices.Clone(n.subnets),
+			// The options of a network state the gateway modes that the
+			// request named, for both address families also on a network
+			// without IPv6, and none where the request named none (F-559,
+			// F-955).
+			GatewayModeIPv4: n.gateway, GatewayModeIPv6: n.gateway,
+		})
 	}
 	return networks, nil
 }

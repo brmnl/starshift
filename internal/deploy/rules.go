@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/brmnl/starshift/internal/engine"
@@ -120,6 +121,11 @@ func (r *run) keepLog(ctx context.Context, c subject) string {
 	cancel()
 	if err != nil || len(tail) == 0 {
 		return ""
+	}
+	if r.failing {
+		// The error of a container that failed shows its output
+		// (OPR-028), also where the file of the tail is not written.
+		r.server.tell(Progress{Service: r.target.Name, Output: tail, Container: c.name})
 	}
 	file, err := r.target.Namespace.LogFile(r.server.now(), r.target.Name, c.id)
 	if err != nil {
@@ -323,6 +329,13 @@ func (r *run) createNamed(ctx context.Context, definition Definition, name, keep
 	halt := ctx
 	ctx = context.WithoutCancel(ctx)
 	c := created{name: name}
+	if len(definition.Unresolved) > 0 {
+		return created{}, &failure{
+			kind: failedCreate,
+			text: "the definition names secrets without their values: " + strings.Join(definition.Unresolved, ", "),
+			note: "no container was created",
+		}
+	}
 	spec := definition.spec(r.target, c.name, r.server.Operation)
 	var err error
 
@@ -479,7 +492,7 @@ func (r *run) pull(ctx context.Context, reference string) error {
 		return err
 	}
 	done := r.step(stepPull, 0)
-	err := r.server.Engine.ImagePull(ctx, reference)
+	err := r.server.Engine.ImagePull(ctx, reference, r.server.auth(reference))
 	reason := halted(ctx)
 	if reason == nil && lostServer(err) {
 		done(r.unknown(stepPull, err))
@@ -528,7 +541,9 @@ func (r *run) discardNamed(ctx context.Context, name, keep string, cause error) 
 // failure with what became of the container, or the *UnknownError of a
 // procedure that must stop.
 func (r *run) discard(ctx context.Context, c created, f *failure) error {
+	r.failing = true
 	kept, err := r.clear(ctx, subject{id: c.id, name: c.name, mayRun: true})
+	r.failing = false
 	var notRemoved *failure
 	switch {
 	case err == nil && kept != "":

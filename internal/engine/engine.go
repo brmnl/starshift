@@ -223,12 +223,37 @@ type Engine interface {
 
 	// ImagePull pulls an image by a reference that names a digest (POST
 	// /images/create; design, rule R3, step 2, and section 7.1, phase
-	// preflight). The pull is cancelled when its client is gone (F-517),
-	// so a pull without an answer is repeated.
-	ImagePull(ctx context.Context, reference string) error
+	// preflight), with the credentials of its registry, which the request
+	// carries and the server does not keep (F-258). The pull is cancelled
+	// when its client is gone (F-517), so a pull without an answer is
+	// repeated. The image is then held under the reference that was
+	// pulled, and a second pull changes nothing (F-549, F-952). A digest
+	// or a repository that the registry does not hold is a ResponseError
+	// with the status 404, and never a NoSuchImageError; a registry that
+	// cannot be reached is a ResponseError with the status 500 (F-952). A
+	// failure that the engine reports while it pulls is a ResponseError
+	// without a status.
+	ImagePull(ctx context.Context, reference string, auth RegistryAuth) error
+
+	// ImageResolve asks the registry of a reference which image the
+	// reference names, through the daemon of the server and without a
+	// pull (GET /distribution/{name}/json, F-912), with the credentials
+	// of the registry. The answer lists platforms for an image index
+	// only: for a single image manifest it lists none (F-953). A tag, a
+	// digest and a repository that the registry does not hold are a
+	// ResponseError with the status 404, and a registry that cannot be
+	// reached or whose certificate the daemon cannot verify is one with
+	// the status 500 (F-953, F-957). What the engine answers to
+	// credentials that a registry refuses is documented and not
+	// established by a test (F-604).
+	ImageResolve(ctx context.Context, reference string, auth RegistryAuth) (Descriptor, error)
 
 	// ImageInspect returns an image that the server holds (GET
-	// /images/{name}/json; design, section 5.4, step 2).
+	// /images/{name}/json; design, section 5.4, step 2), with its
+	// platform and with the health check that it declares (F-954). An
+	// image that was pulled by digest has the reference of the pull as
+	// its one reference (F-959). An image that the server does not hold
+	// is a NoSuchImageError (F-785).
 	ImageInspect(ctx context.Context, reference string) (Image, error)
 
 	// ImageRemove deletes an image by a reference, without force (DELETE

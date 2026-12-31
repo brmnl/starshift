@@ -247,7 +247,7 @@ Every operation shall append two entries to the audit log of each server it targ
 | `release` | Release identifier, where one applies. A `start` entry holds it only where the operation knew its release before it took the lock: a deployment, a rollback and `recover` settle theirs only under the lock (STA-009), so only their `end` entries hold it |
 | `servers`, `services` | Targeted servers and selected services of the operation |
 | `account` | Account on the server, as the server reports it: 1 to 128 bytes of visible characters without white space |
-| `operator` | Identity declared by the operator machine, by default the local user name and the name of the machine: 1 to 128 bytes of visible characters without white space |
+| `operator` | Identity declared by the operator machine, by default the local user name and the name of the machine, written `<user>@<machine>`: 1 to 128 bytes of visible characters without white space |
 | `tool_version` | Version of `starshift` |
 | `outcome` | In `end` entries: `succeeded`, `unchanged`, `failed`, `partial`, `not_started` or `unknown`. For `run`: the outcome of the task ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-010), or `started` for a detached run |
 | `exit_class`, `duration_ms`, `error` | In `end` entries: exit class, duration on this server and, after a failure, the error code ([15-cli-and-output.md](15-cli-and-output.md), CLI-031), never a message. For `run` and `exec`, which end with the exit status of their command ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-012, TSK-021), `exit_class` holds that status, 0 to 255 |

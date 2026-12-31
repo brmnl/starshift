@@ -201,9 +201,9 @@
       "detail": "no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes"
     },
     {
-      "feature": "secrets delivered to servers",
+      "feature": "secrets delivered as files, and the secrets of a stateful service",
       "milestone": "M7",
-      "detail": "no secret is resolved or delivered; a service that refers to a secret is not planned"
+      "detail": "a secret in the environment of an application service is named in its definition, and the command resolves and delivers it; a service with the key secrets, and a stateful service that refers to a secret, are not planned"
     },
     {
       "feature": "stateful services",

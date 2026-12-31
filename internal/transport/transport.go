@@ -22,7 +22,10 @@
 // connection before authentication with a HostKeyError. No connection
 // records a key. FetchHostKeys reads the keys that a server presents
 // without trusting one, and ProjectTrust records a key that was confirmed
-// in the project file, the only file that starshift writes for trust.
+// in the project file, the only file that starshift writes for the trust
+// in host keys. A ProjectEngines keeps the identities of the Docker
+// Engines of the servers in the file .starshift/engines of the project,
+// which is written by the same rules and under the same lock.
 //
 // A server with an identity file is offered that identity only. Before a
 // connection to it is opened, the dialer looks whether the file exists,

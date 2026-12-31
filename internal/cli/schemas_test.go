@@ -16,8 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/planner"
+
 	"github.com/brmnl/starshift/internal/cli/static"
 	"github.com/brmnl/starshift/internal/exit"
+	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/tools/jsonschema"
@@ -121,7 +124,21 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, severity := range findingSeverities() {
 		findingLevels = append(findingLevels, string(severity))
 	}
+	var actions, planStates []string
+	for _, action := range planner.Actions() {
+		actions = append(actions, string(action))
+	}
+	for _, status := range planner.Statuses() {
+		planStates = append(planStates, string(status))
+	}
 	return map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[planner.Action]():            jsonschema.Closed(actions...),
+		reflect.TypeFor[planner.Status]():            jsonschema.Closed(planStates...),
+		reflect.TypeFor[json.RawMessage]():           jsonschema.Any("The rendered definition of a service in an offline plan, or null."),
+		reflect.TypeFor[output.Phase]():              jsonschema.Open("lifecycle phases"),
+		reflect.TypeFor[output.StateAfter]():         jsonschema.Closed(string(output.AfterUnchanged), string(output.AfterChanged), string(output.AfterPartial), string(output.AfterUnknown)),
+		reflect.TypeFor[output.ServerOutcome]():      jsonschema.Closed(string(output.ServerSucceeded), string(output.ServerUnchanged), string(output.ServerFailed), string(output.ServerPartial), string(output.ServerNotStarted), string(output.ServerUnknown)),
+		reflect.TypeFor[output.ServiceOutcome]():     jsonschema.Closed(string(output.ServiceDone), string(output.ServiceFailed), string(output.ServiceNotStarted), string(output.ServiceStopped), string(output.ServiceUnknown)),
 		reflect.TypeFor[findingID]():                 jsonschema.Open("identifiers of findings"),
 		reflect.TypeFor[findingResult]():             jsonschema.Closed(findings...),
 		reflect.TypeFor[findingSeverity]():           jsonschema.Closed(findingLevels...),
@@ -286,6 +303,7 @@ func TestDocuments_Declaration(t *testing.T) {
 	wantByCommand := map[string][]output.Schema{
 		commandConfigShow:     {"config-show/v1"},
 		commandConfigValidate: {"config-validate/v1"},
+		commandDeploy:         {"operation/v1"},
 		commandDoctor:         {"doctor/v1"},
 		commandLockStatus:     {"lock-status/v1"},
 		commandReleases:       {"releases/v1"},
@@ -607,6 +625,11 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	}
 	// The members of each kind besides the common ones.
 	further := map[output.Schema][]string{"error/v1": nil}
+	// The members of a document of the kind operation, as the third table
+	// of CLI-023 lists them.
+	for _, row := range specificationTable(t, "CLI-023", "Member of `operation`") {
+		further[operations.SchemaOperation] = append(further[operations.SchemaOperation], codeNames(row[0])...)
+	}
 	for _, row := range specificationTable(t, "CLI-041", "Line of the text form") {
 		further[static.SchemaVersion] = append(further[static.SchemaVersion], codeNames(row[1])...)
 	}
@@ -816,6 +839,7 @@ func writtenDocuments(t *testing.T) []written {
 	all = append(all, trustDocuments(t)...)
 	all = append(all, releasesDocuments(t)...)
 	all = append(all, doctorDocuments(t)...)
+	all = append(all, deployDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},

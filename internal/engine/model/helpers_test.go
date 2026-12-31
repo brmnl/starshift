@@ -91,6 +91,7 @@ const (
 	wantResponse     = "ResponseError without a status"
 	wantResponse400  = "ResponseError, status 400"
 	wantResponse403  = "ResponseError, status 403"
+	wantResponse404  = "ResponseError, status 404"
 	wantResponse500  = "ResponseError, status 500"
 	wantResponse501  = "ResponseError, status 501"
 	wantNotModelled  = "NotModelledError"
@@ -138,6 +139,8 @@ func answer(err error) string {
 			return wantResponse400
 		case 403:
 			return wantResponse403
+		case 404:
+			return wantResponse404
 		case 500:
 			return wantResponse500
 		case 501:

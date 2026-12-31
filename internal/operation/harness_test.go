@@ -22,22 +22,42 @@ var errLockEnded = errors.New("the test ended the lock session")
 type locks struct {
 	mu  sync.Mutex
 	set *lock.Set
+	// early holds the servers whose lock an interruption ended before
+	// the run took it: at a request that a run sends to a server before
+	// its lock, such as the checks of the server. A lock that is not held
+	// cannot be lost, so the lock of such a server ends as soon as the
+	// run has taken it.
+	early map[string]bool
 }
 
-// take takes the locks as the product does and keeps them.
+// take takes the locks as the product does and keeps them. It ends the
+// lock of every server whose lock an interruption ended before.
 func (l *locks) take(ctx context.Context, request lock.Request, servers []lock.Server) (*lock.Set, error) {
 	set, err := lock.Take(ctx, request, servers)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.set = set
+	if set != nil {
+		for server := range l.early {
+			if guard, held := set.Guard(server); held {
+				guard.Lose(errLockEnded)
+			}
+		}
+		l.early = nil
+	}
 	return set, err
 }
 
-// lose ends the lock on a server and lets the run know.
+// lose ends the lock on a server and lets the run know. Before the run
+// has taken its locks, it notes the server, and take ends its lock.
 func (l *locks) lose(server string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.set == nil {
+		if l.early == nil {
+			l.early = map[string]bool{}
+		}
+		l.early[server] = true
 		return
 	}
 	if guard, held := l.set.Guard(server); held {

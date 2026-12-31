@@ -29,7 +29,9 @@ type remote struct {
 	// warnings holds the warnings of the configuration, which were
 	// written to standard error when it was loaded.
 	warnings config.Diagnostics
-	// inventory is the inventory of that environment.
+	// effective is the effective configuration of that environment, and
+	// inventory its inventory.
+	effective *config.Effective
 	inventory *inventory.Inventory
 	// servers holds the servers that the command acts on, in the order of
 	// the inventory.
@@ -177,6 +179,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		config:      loaded.Config,
 		environment: loaded.Environment,
 		warnings:    loaded.Warnings,
+		effective:   loaded.Effective,
 		inventory:   inv,
 		servers:     servers,
 		unsupported: map[string]*exit.StructuredError{},

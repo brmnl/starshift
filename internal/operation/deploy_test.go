@@ -13,10 +13,25 @@ import (
 // The boundaries of one server in the phases of a deployment, as a run
 // without an interruption shows them.
 const (
-	// startSteps appends the start entry to the audit log, and endSteps
-	// the end entry.
-	startSteps = "audit-append"
-	endSteps   = "audit-append"
+	// identifySteps asks the engine of a server for what it reports
+	// about itself, as the first request to it, and checks the server:
+	// its facts and the file VERSION of its state directory. auditSteps
+	// appends the start entry to the audit log, and endSteps the end
+	// entry. checkSteps compares the networks of the project in the
+	// preflight phase.
+	identifySteps = "Info server-facts state-read"
+	auditSteps    = "audit-append"
+	endSteps      = "audit-append"
+	checkSteps    = "NetworkList"
+	// startSteps are the steps of a server before its release records
+	// are read, in a run with the option --yes.
+	startSteps = identifySteps + " " + auditSteps + " " + checkSteps
+	// imageSteps looks up the one image of both services, before the
+	// pending record of a server on which a container is created.
+	imageSteps = "ImageInspect"
+	// networkSteps creates the default network of the project, after the
+	// pending record of a first deployment.
+	networkSteps = "NetworkList NetworkCreate"
 	// compareSteps observes one service.
 	compareSteps = "ContainerList state-read"
 	// createSteps creates the first container of a service.
@@ -56,8 +71,8 @@ func TestDeploy_FirstDeployment(t *testing.T) {
 	// The servers are read, and the directories of the project and
 	// environment are created with the pending record, before the first
 	// container. web is created before worker, which needs it.
-	steps := startSteps + " state-list " + compareSteps + " " + compareSteps +
-		" state-mkdir state-mkdir state-mkdir state-write " + createSteps + " " + createSteps +
+	steps := startSteps + " state-list " + compareSteps + " " + compareSteps + " " + imageSteps +
+		" state-mkdir state-mkdir state-mkdir state-write " + networkSteps + " " + createSteps + " " + createSteps +
 		" state-write state-list state-read state-list " + endSteps
 	for index, name := range w.names {
 		server := result.Servers[index]
@@ -168,7 +183,7 @@ func TestDeploy_OverAPreviousRelease(t *testing.T) {
 	if result.Class != exit.Success || result.StateAfter != output.AfterChanged || result.Release != releaseTwo {
 		t.Fatalf("result: got the class %d, the state %s and the release %q with %s, want 0, changed and %q", result.Class, result.StateAfter, result.Release, codes(result), releaseTwo)
 	}
-	steps := startSteps + " state-list state-read " + compareSteps + " " + compareSteps +
+	steps := startSteps + " state-list state-read " + compareSteps + " " + compareSteps + " " + imageSteps +
 		" state-write " + overlapSteps + " " + stopFirstSteps +
 		" state-write state-list state-read state-read state-list " + endSteps
 	for index, name := range w.names {

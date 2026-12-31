@@ -7,6 +7,18 @@
 2026-12-29T14:30:15Z lock web1: connect: done (0.0s)
 2026-12-29T14:30:15Z lock web2: connect: done (0.0s)
 2026-12-29T14:30:15Z lock web3: connect: done (0.0s)
+2026-12-29T14:30:15Z lock web1: check_server: started
+2026-12-29T14:30:15Z lock web2: check_server: started
+2026-12-29T14:30:15Z lock web3: check_server: started
+2026-12-29T14:30:15Z lock web1: check_server: done (0.0s)
+2026-12-29T14:30:15Z lock web2: check_server: done (0.0s)
+2026-12-29T14:30:15Z lock web3: check_server: done (0.0s)
+2026-12-29T14:30:15Z lock web1: check_state: started
+2026-12-29T14:30:15Z lock web2: check_state: started
+2026-12-29T14:30:15Z lock web3: check_state: started
+2026-12-29T14:30:15Z lock web1: check_state: done (0.0s)
+2026-12-29T14:30:15Z lock web2: check_state: done (0.0s)
+2026-12-29T14:30:15Z lock web3: check_state: done (0.0s)
 2026-12-29T14:30:15Z lock web1: take_lock: started
 2026-12-29T14:30:15Z lock web2: take_lock: started
 2026-12-29T14:30:15Z lock web3: take_lock: started
@@ -90,7 +102,7 @@
 2026-12-29T14:30:15Z preflight: 
 2026-12-29T14:30:15Z preflight: Not planned yet:
 2026-12-29T14:30:15Z preflight:   - routes and the ingress (M6): no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked
-2026-12-29T14:30:15Z preflight:   - secrets delivered to servers (M7): a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned
+2026-12-29T14:30:15Z preflight:   - secrets of a restored release (M7): a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned
 2026-12-29T14:30:15Z preflight:   - stateful services (Release 1): the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet
 2026-12-29T14:30:15Z preflight:   - hooks (M9): the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for
 2026-12-29T14:30:15Z preflight:   - images and server checks before the rollout (M5): the servers are not checked and their images are not looked for in the preflight phase; an image that a server does not hold is pulled by its digest when its container is created

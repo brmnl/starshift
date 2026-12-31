@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 
 	"github.com/brmnl/starshift/internal/engine"
@@ -92,6 +93,28 @@ type Image struct {
 	// scripts, by absolute path. A directory carries fs.ModeDir. A path
 	// that is missing here is not modelled.
 	Paths map[string]engine.PathStat
+	// StartPeriod states that the health check of the image has a start
+	// period. An image declares a health check when its Process scripts
+	// one.
+	StartPeriod bool
+	// Platform is the platform of the image, as <operating system>/
+	// <architecture>. Empty means DefaultPlatform.
+	Platform string
+}
+
+// DefaultPlatform is the platform of an image of the model that names
+// none.
+const DefaultPlatform = "linux/amd64"
+
+// platform returns the operating system and the architecture of the
+// image.
+func (i Image) platform() (system, architecture string) {
+	name := i.Platform
+	if name == "" {
+		name = DefaultPlatform
+	}
+	system, architecture, _ = strings.Cut(name, "/")
+	return system, architecture
 }
 
 // processOf returns the script of the process of a container that is

@@ -166,20 +166,62 @@ func (d Definition) Secrets() []string {
 // names.
 //
 // It returns an *UnsupportedError for a definition whose environment
-// refers to a secret: the value is resolved when the container is created
-// (docs/spec/12-secrets.md, SCT-016), and nothing resolves a secret yet.
+// refers to a secret: the caller of Spec delivers none. SpecWith returns
+// the specification of such a definition.
 func (c Container) Spec() (engine.ContainerSpec, error) {
+	spec, _, err := c.spec(nil, false)
+	return spec, err
+}
+
+// Secrets returns the value of a resolved secret by its name, and false
+// for a secret that has no value.
+type Secrets func(name string) (engine.Secret, bool)
+
+// SpecWith returns what the container is created from, as Spec does, for
+// a definition whose environment may refer to secrets: a variable that
+// refers to one receives the value that secrets returns, as a secret
+// (docs/spec/12-secrets.md, SCT-016). The value is that of the moment of
+// the creation: the definition and a release record hold the name alone.
+//
+// A variable whose secret has no value is left without one, and the name
+// of the secret is returned among those that are missing, in ascending
+// order: such a specification describes the container, and none is
+// created from it. With a nil function every secret is missing.
+func (c Container) SpecWith(secrets Secrets) (spec engine.ContainerSpec, missing []string) {
+	spec, missing, _ = c.spec(secrets, true)
+	return spec, missing
+}
+
+// spec returns the specification of the container and the names of the
+// secrets without a value. delivered states that the caller delivers
+// secrets.
+func (c Container) spec(secrets Secrets, delivered bool) (engine.ContainerSpec, []string, error) {
 	d := c.Definition.normal()
 	environment := c.Metadata()
+	var missing []string
 	for _, variable := range d.Environment {
-		if variable.Secret != "" {
-			return engine.ContainerSpec{}, &UnsupportedError{
+		if variable.Secret == "" {
+			environment = append(environment, engine.Variable{Name: variable.Name, Value: variable.Value})
+			continue
+		}
+		if !delivered {
+			return engine.ContainerSpec{}, nil, &UnsupportedError{
 				Service:     c.Service,
 				Key:         "environment." + variable.Name,
 				Requirement: "SCT-016: a secret as an environment variable",
 			}
 		}
-		environment = append(environment, engine.Variable{Name: variable.Name, Value: variable.Value})
+		var value engine.Secret
+		resolved := false
+		if secrets != nil {
+			value, resolved = secrets(variable.Secret)
+		}
+		if !resolved || value == nil {
+			missing = append(missing, variable.Secret)
+			environment = append(environment, engine.Variable{Name: variable.Name})
+			continue
+		}
+		environment = append(environment, engine.Variable{Name: variable.Name, Secret: value})
 	}
 	spec := engine.ContainerSpec{
 		Image:          c.Image,
@@ -232,7 +274,7 @@ func (c Container) Spec() (engine.ContainerSpec, error) {
 			Size:     mount.Size,
 		})
 	}
-	return spec, nil
+	return spec, set(missing), nil
 }
 
 // Comparison is the result of the comparison of an observed container

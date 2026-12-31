@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -56,9 +57,27 @@ func TestInjector_Classes(t *testing.T) {
 		{"VolumeInspect", false, false, func() error { _, err := eng.VolumeInspect(ctx, "none"); return err }},
 		{"VolumeList", false, false, func() error { _, err := eng.VolumeList(ctx, nil); return err }},
 		{"VolumeRemove", true, true, func() error { return eng.VolumeRemove(ctx, "none") }},
-		{"ImagePull", true, false, func() error { return eng.ImagePull(ctx, "none") }},
+		{"ImagePull", true, false, func() error { return eng.ImagePull(ctx, "none", engine.RegistryAuth{}) }},
+		// The question to a registry pulls nothing and changes nothing on
+		// the server (F-912).
+		{"ImageResolve", false, false, func() error { _, err := eng.ImageResolve(ctx, "none", engine.RegistryAuth{}); return err }},
 		{"ImageInspect", false, false, func() error { _, err := eng.ImageInspect(ctx, "none"); return err }},
 		{"ImageRemove", true, false, func() error { return eng.ImageRemove(ctx, "none") }},
+	}
+	// The table holds every request of the interface once, so that a new
+	// request cannot be added without its class.
+	methods := reflect.TypeFor[engine.Engine]()
+	listed := map[string]int{}
+	for _, request := range requests {
+		listed[request.op]++
+	}
+	for i := range methods.NumMethod() {
+		if name := methods.Method(i).Name; listed[name] != 1 {
+			t.Errorf("requests of the table: got %d entries for the request %s of the interface, want one", listed[name], name)
+		}
+	}
+	if len(requests) != methods.NumMethod() {
+		t.Fatalf("requests of the table: got %d, want the %d of the interface", len(requests), methods.NumMethod())
 	}
 	for _, request := range requests {
 		// The error is the answer of the model to a request for nothing.

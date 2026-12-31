@@ -97,8 +97,7 @@ services:
     command: [bin/web]
   worker:
     command: [bin/worker]
-    environment:
-      DATABASE_PASSWORD: {secret: db_password}
+    secrets: [db_password]
 `
 	// fourServers has four servers and batches of half of them.
 	fourServers = `version: 1

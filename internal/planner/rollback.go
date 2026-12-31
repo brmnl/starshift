@@ -816,7 +816,7 @@ func (d *RollbackDraft) member(s *site, service string, record state.Release, en
 		}
 	}
 	if secrets := container.Definition.Secrets(); len(secrets) > 0 {
-		feature, milestone := featureOf("secrets")
+		feature, milestone := featureOf("environment")
 		return Member{}, &Unplanned{Service: service, Key: "environment", Feature: feature, Milestone: milestone}, ""
 	}
 	member := Member{
@@ -1201,7 +1201,7 @@ func rollbackUnbuilt() []Unbuilt {
 			Detail: "no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked",
 		},
 		{
-			Feature: "secrets delivered to servers", Milestone: "M7",
+			Feature: "secrets of a restored release", Milestone: "M7",
 			Detail: "a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned",
 		},
 		{

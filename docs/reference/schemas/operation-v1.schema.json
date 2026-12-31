@@ -1,0 +1,1218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "operation/v1",
+  "description": "The result of a command that changes servers: the release and the version acted on, what is being served afterwards, the lifecycle phases, one entry for each targeted server with its outcome and its services, the commands that settle a mixed state, and the plan. A reader ignores a member that it does not know, treats a value of an open enumeration that it does not know as unknown, and rejects a major version that it does not know.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "description": "Schema identifier: the kind of the document and the major version of its form.",
+      "type": "string",
+      "enum": [
+        "operation/v1"
+      ]
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "command": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "operation": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "started_at": {
+      "description": "Timestamp in RFC 3339 form in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "description": "Timestamp in RFC 3339 form in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "duration_ms": {
+      "type": "integer"
+    },
+    "outcome": {
+      "description": "Closed enumeration: no value is added within a major version.",
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "unchanged",
+        "failed",
+        "usage_error",
+        "invalid_configuration",
+        "refused",
+        "declined",
+        "partial",
+        "unknown",
+        "live_with_failures",
+        "problems_found",
+        "interrupted",
+        "exited"
+      ]
+    },
+    "exit_class": {
+      "type": "integer"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "description": "Open enumeration of warning codes: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "server",
+              "service",
+              "release",
+              "operation",
+              "phase"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "scope"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "class": {
+            "type": "integer"
+          },
+          "code": {
+            "description": "Open enumeration of error codes: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "server",
+              "service",
+              "release",
+              "operation",
+              "phase"
+            ],
+            "additionalProperties": true
+          },
+          "cause": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary"
+            ],
+            "additionalProperties": true
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "command"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "class",
+          "code",
+          "message",
+          "scope",
+          "cause",
+          "observed",
+          "next"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "log_file": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "release": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "state_after": {
+      "description": "Closed enumeration: no value is added within a major version.",
+      "type": "string",
+      "enum": [
+        "unchanged",
+        "changed",
+        "partial",
+        "unknown"
+      ]
+    },
+    "phases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Open enumeration of lifecycle phases: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "duration_ms"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "batch": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "Closed enumeration: no value is added within a major version.",
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "unchanged",
+              "failed",
+              "partial",
+              "not_started",
+              "unknown"
+            ]
+          },
+          "release": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "description": "Closed enumeration: no value is added within a major version.",
+                  "type": "string",
+                  "enum": [
+                    "done",
+                    "failed",
+                    "not_started",
+                    "stopped",
+                    "unknown"
+                  ]
+                },
+                "duration_ms": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "outcome",
+                "duration_ms"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "name",
+          "batch",
+          "outcome",
+          "release",
+          "before",
+          "detail",
+          "duration_ms",
+          "services"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "mixed": {
+      "type": "boolean"
+    },
+    "next": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "command"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "plan": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "observed": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        },
+        "release": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "manifest_hash": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string"
+            },
+            "recreate": {
+              "type": "boolean"
+            },
+            "reason_code": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "decided_without": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "manifest_hash",
+            "kind",
+            "recreate",
+            "reason_code",
+            "reason",
+            "decided_without"
+          ],
+          "additionalProperties": true
+        },
+        "limited_to_servers": {
+          "type": "boolean"
+        },
+        "limited_to_services": {
+          "type": "boolean"
+        },
+        "not_targeted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "host": {
+                "type": "string"
+              },
+              "account": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "Closed enumeration: no value is added within a major version.",
+                "type": "string",
+                "enum": [
+                  "rollout",
+                  "unchanged",
+                  "unobserved",
+                  "not_planned",
+                  "offline",
+                  "refused"
+                ]
+              },
+              "batch": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "first_deployment": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "record_only": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "interrupted": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "current_release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unreadable_records": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cause": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "services": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "description": "Closed enumeration: no value is added within a major version.",
+                      "type": "string",
+                      "enum": [
+                        "create",
+                        "replace",
+                        "routes",
+                        "record",
+                        "unchanged",
+                        "remove",
+                        "not_selected",
+                        "held",
+                        "not_planned",
+                        "unknown"
+                      ]
+                    },
+                    "reason_code": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "replacement": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "place": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "stage": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "image": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "definition_hash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "needs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "leftovers": {
+                      "type": "integer"
+                    },
+                    "held_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "definition": {
+                      "description": "The rendered definition of a service in an offline plan, or null."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "action",
+                    "reason_code",
+                    "reason",
+                    "replacement",
+                    "place",
+                    "stage",
+                    "image",
+                    "definition_hash",
+                    "needs",
+                    "changes",
+                    "leftovers",
+                    "held_by",
+                    "definition"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "stateful": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "reason_code": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "planned": {
+                      "type": "boolean"
+                    },
+                    "left": {
+                      "type": "boolean"
+                    },
+                    "image": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "definition_hash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "not_applied": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "volumes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "external": {
+                            "type": "boolean"
+                          },
+                          "exists": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "external",
+                          "exists"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "needs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "leftovers": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "action",
+                    "reason_code",
+                    "reason",
+                    "planned",
+                    "left",
+                    "image",
+                    "definition_hash",
+                    "not_applied",
+                    "volumes",
+                    "needs",
+                    "leftovers"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "required": [
+              "name",
+              "host",
+              "account",
+              "status",
+              "batch",
+              "first_deployment",
+              "record_only",
+              "interrupted",
+              "current_release",
+              "unreadable_records",
+              "cause",
+              "order",
+              "stages",
+              "services",
+              "stateful"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "batches": {
+          "type": "object",
+          "properties": {
+            "configured": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            },
+            "pause_ms": {
+              "type": "integer"
+            },
+            "parallel_services": {
+              "type": "boolean"
+            },
+            "list": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "integer"
+                  },
+                  "servers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "number",
+                  "servers"
+                ],
+                "additionalProperties": true
+              }
+            }
+          },
+          "required": [
+            "configured",
+            "size",
+            "pause_ms",
+            "parallel_services",
+            "list"
+          ],
+          "additionalProperties": true
+        },
+        "unchanged": {
+          "type": "boolean"
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "needed": {
+              "type": "boolean"
+            },
+            "impact": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "needed",
+            "impact"
+          ],
+          "additionalProperties": true
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "server",
+              "service"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "service": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "service",
+              "text"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "safety": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "service": {
+                "type": "string"
+              },
+              "exceptions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "service",
+              "exceptions"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "point": {
+                "type": "string"
+              },
+              "entries": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "point",
+              "entries"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "not_planned": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "feature": {
+                "type": "string"
+              },
+              "milestone": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "feature",
+              "milestone",
+              "detail"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "rollback": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "target": {
+              "type": "object",
+              "properties": {
+                "release": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "manifest_hash": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "named": {
+                  "type": "boolean"
+                },
+                "reason_code": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "release",
+                "version",
+                "manifest_hash",
+                "named",
+                "reason_code",
+                "reason"
+              ],
+              "additionalProperties": true
+            },
+            "again": {
+              "type": "string"
+            },
+            "refused": {
+              "type": "boolean"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "server": {
+                    "type": "string"
+                  },
+                  "records": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "seq": {
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "all": {
+                          "type": "boolean"
+                        },
+                        "scope": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "services": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "seq",
+                        "kind",
+                        "all",
+                        "scope",
+                        "created_at",
+                        "services"
+                      ],
+                      "additionalProperties": true
+                    }
+                  }
+                },
+                "required": [
+                  "server",
+                  "records"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "condition": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "server": {
+                          "type": "string"
+                        },
+                        "result": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "server",
+                        "result",
+                        "detail"
+                      ],
+                      "additionalProperties": true
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "condition",
+                  "results"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "not_restored": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "target",
+            "again",
+            "refused",
+            "sources",
+            "checks",
+            "not_restored"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "mode",
+        "observed",
+        "version",
+        "release",
+        "limited_to_servers",
+        "limited_to_services",
+        "not_targeted",
+        "services",
+        "servers",
+        "order",
+        "batches",
+        "unchanged",
+        "confirmation",
+        "warnings",
+        "notices",
+        "safety",
+        "hooks",
+        "not_planned",
+        "rollback"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "command",
+    "project",
+    "environment",
+    "operation",
+    "started_at",
+    "finished_at",
+    "duration_ms",
+    "outcome",
+    "exit_class",
+    "warnings",
+    "errors",
+    "log_file",
+    "release",
+    "version",
+    "state_after",
+    "phases",
+    "servers",
+    "mixed",
+    "next",
+    "plan"
+  ],
+  "additionalProperties": true
+}

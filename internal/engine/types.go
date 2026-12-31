@@ -6,6 +6,25 @@ import (
 	"time"
 )
 
+// Secret is a secret value as a request takes it: a value of the type
+// secret.Value, which renders itself as a fixed text wherever it is
+// formatted, logged or serialised. The interface names that type by its
+// methods, so that the packages that only describe a container do not
+// reach the package that resolves secrets. Nil stands for no secret.
+type Secret interface {
+	// Reveal returns the bytes of the secret. An implementation of the
+	// engine interface calls it where the value enters its request, and
+	// nothing else does.
+	Reveal() []byte
+	// IsZero reports whether the value holds no secret.
+	IsZero() bool
+}
+
+// held reports whether a secret holds a value.
+func held(s Secret) bool {
+	return s != nil && !s.IsZero()
+}
+
 // Info describes the engine of a server.
 type Info struct {
 	// ID is the identifier of the daemon, which it keeps for its life
@@ -17,7 +36,47 @@ type Info struct {
 	// image store (F-580). Without it no image is deleted (design, section
 	// 7.2, rule 5).
 	ContainerdImageStore bool
+	// Name is the host name that the daemon reports, and Kernel the
+	// release of the kernel that it runs on. Both are compared with what
+	// the server itself states (docs/spec/02-servers-and-ssh.md,
+	// HST-032).
+	Name   string
+	Kernel string
+	// CgroupVersion is the version of the control groups of the server,
+	// "1" or "2".
+	CgroupVersion string
+	// SecurityOptions holds the security options that the daemon lists,
+	// each as the daemon writes it: "name=seccomp,profile=builtin" and
+	// "name=cgroupns" for a daemon with its default settings, and
+	// "name=userns" as well for one that remaps user namespaces (F-950).
+	SecurityOptions []string
+	// Swarm is the state of the node in a swarm, "inactive" for a daemon
+	// that is no part of one.
+	Swarm string
+	// InsecureRegistries holds what the daemon lists as insecure
+	// registries, in ascending order: the address of each registry that
+	// it reaches without verified TLS, and each address range, written as
+	// a prefix, of which the same holds. A daemon whose settings name no
+	// insecure registry lists the loopback ranges "127.0.0.0/8" and
+	// "::1/128"; with entries in its settings, Docker Engine 29.8.2 still
+	// lists the two ranges and 29.10.2 does not (F-951).
+	InsecureRegistries []string
 }
+
+// The security options that the checks of a server look for (HST-033).
+const (
+	// SecuritySeccompBuiltin is the option of a daemon whose built-in
+	// seccomp profile is active.
+	SecuritySeccompBuiltin = "name=seccomp,profile=builtin"
+	// SecurityUserNamespace is the option of a daemon that remaps user
+	// namespaces (F-950). SecurityRootless is the option that is taken
+	// for a daemon in rootless mode: no test and no source reading has
+	// established it (F-950).
+	SecurityRootless      = "name=rootless"
+	SecurityUserNamespace = "name=userns"
+	// SwarmInactive is the state of a node that is no part of a swarm.
+	SwarmInactive = "inactive"
+)
 
 // State is the state of a container, as the engine names it.
 type State string
@@ -149,6 +208,18 @@ type Variable struct {
 	Name string
 	// Value is its value, which reaches the process as it is.
 	Value string
+	// Secret is the value of a variable that receives a secret
+	// (docs/spec/12-secrets.md, SCT-016), or nil. When it holds a value,
+	// that is the value of the variable and Value is empty. It is set
+	// only in what a container is created from: the engine keeps the
+	// value in the configuration of the container and returns it as
+	// Value (F-147, F-956).
+	Secret Secret `json:"-"`
+}
+
+// IsSecret reports whether the variable receives a secret.
+func (v Variable) IsSecret() bool {
+	return held(v.Secret)
 }
 
 // HealthCheck is the health check that a container is created with. The
@@ -414,12 +485,32 @@ type Exec struct {
 	ExitCode *int
 }
 
-// NetworkSpec is what a network is created from.
+// GatewayNAT is the gateway mode of a network whose published ports are
+// reached through address translation, and whose other ports are not
+// reached from outside the server (F-559).
+const GatewayNAT = "nat"
+
+// NetworkSpec is what a network is created from: a local network of the
+// driver bridge (docs/spec/11-networking.md, NET-001).
 type NetworkSpec struct {
 	Name   string
 	Labels map[string]string
 	// Internal makes a network without a route to other networks (F-183).
 	Internal bool
+	// IPv4Prefix is the length of the prefix of the IPv4 subnet that the
+	// engine takes from its address pools, for example 24 (F-171, F-955).
+	// Zero leaves the size to the engine.
+	IPv4Prefix int
+	// IPv6Prefix is the length of the prefix of the IPv6 subnet that the
+	// engine takes from its address pools, for example 64 (F-955). Zero
+	// makes a network without IPv6. A network with an IPv6 subnet has an
+	// IPv4 subnet in every case.
+	IPv6Prefix int
+	// GatewayMode is the gateway mode that is requested for every address
+	// family of the network, for example GatewayNAT. Empty requests none:
+	// the default of the daemon applies (F-559), and a listing states no
+	// gateway mode for the network (F-955).
+	GatewayMode string
 }
 
 // Network is one network of a server.
@@ -428,6 +519,54 @@ type Network struct {
 	Name     string
 	Labels   map[string]string
 	Internal bool
+	// Driver is the driver of the network, for example "bridge".
+	Driver string
+	// IPv6 states that the network has IPv6.
+	IPv6 bool
+	// Subnets holds the subnets of the network, each as a prefix, in the
+	// order in which the engine lists them. The form of a prefix tells
+	// its address family (F-955).
+	Subnets []string
+	// GatewayModeIPv4 and GatewayModeIPv6 are the gateway modes that the
+	// options of the network state, or empty where it states none: the
+	// engine lists an option only where the request named it, also the
+	// one for IPv6 on a network without IPv6 (F-955).
+	GatewayModeIPv4 string
+	GatewayModeIPv6 string
+}
+
+// RegistryAuth holds the credentials of one registry, which are sent with
+// a request that makes the daemon contact that registry and are stored
+// nowhere on the server (docs/spec/03-build-and-images.md, IMG-031;
+// F-258). The zero value sends none.
+type RegistryAuth struct {
+	// Registry is the address of the registry that the credentials are
+	// for.
+	Registry string
+	// Username and Password are the credentials.
+	Username Secret
+	Password Secret
+}
+
+// IsZero reports whether the value holds no credentials.
+func (a RegistryAuth) IsZero() bool {
+	return a.Registry == "" && !held(a.Username) && !held(a.Password)
+}
+
+// Descriptor is what a registry states about an image that a reference
+// names (F-912, F-953).
+type Descriptor struct {
+	// Digest is the digest of the top-level descriptor of the image: the
+	// image index when the image is one, and otherwise the image manifest
+	// (docs/spec/03-build-and-images.md, IMG-007).
+	Digest string
+	// Platforms holds the platforms that an image index names, each as
+	// <operating system>/<architecture>, in ascending order. Entries
+	// without a platform, such as attestations, are left out. It is empty
+	// for an image that is a single image manifest: the engine states no
+	// platform for such an image, which is known only once the server
+	// holds the image (Image.OS and Image.Architecture; F-953).
+	Platforms []string
 }
 
 // VolumeSpec is what a volume is created from.
@@ -447,9 +586,20 @@ type Volume struct {
 type Image struct {
 	ID string
 	// References are the references under which the server holds the
-	// image.
+	// image, each once and in ascending order. An image that was pulled
+	// by digest has the reference of the pull (F-959).
 	References []string
 	// Volumes are the paths that the image declares as volumes. A path
 	// that no mount covers gets an anonymous volume (F-128).
 	Volumes []string
+	// OS and Architecture are the platform of the image as the server
+	// holds it, for example "linux" and "amd64".
+	OS           string
+	Architecture string
+	// HealthCheck states that the image declares a health check, and
+	// StartPeriod that this health check has a start period
+	// (docs/spec/08-services.md, SVC-015 and SVC-018). An image whose
+	// health check is switched off declares none (F-954).
+	HealthCheck bool
+	StartPeriod bool
 }

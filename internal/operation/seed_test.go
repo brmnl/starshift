@@ -125,7 +125,7 @@ func (w *world) seed(run int, release planner.Release) {
 		if !runs {
 			continue
 		}
-		wanted, err := handoff.Plan(run)
+		wanted, err := handoff.Plan(run, nil)
 		if err != nil {
 			w.tb.Fatalf("handoff.Plan: got error %v, want the plan of %s", err, server.Name)
 		}
@@ -133,10 +133,22 @@ func (w *world) seed(run int, release planner.Release) {
 		if err != nil {
 			w.tb.Fatalf("Open: got error %v, want the run of %s", err, server.Name)
 		}
+		// The network of the project, which the first deployment creates
+		// after its pending record.
+		if _, err := reached[server.Name].CreateNetworks(ctx, w.namespace, kernelIPv6()); err != nil {
+			w.tb.Fatalf("CreateNetworks: got error %v, want the default network of %s", err, server.Name)
+		}
 		if report, err := rollout.Run(ctx); err != nil || report.Outcome != deploy.ServerSucceeded {
 			w.tb.Fatalf("run of the starting state on %s: got the outcome %s and %v, want succeeded", server.Name, report.Outcome, err)
 		}
 	}
+}
+
+// kernelIPv6 reports whether the machine of the test has IPv6, as the
+// fixed script of the facts states it for a model server.
+func kernelIPv6() bool {
+	info, err := os.Stat("/proc/sys/net/ipv6")
+	return err == nil && info.IsDir()
 }
 
 // seeded returns a world whose servers hold the first release of the

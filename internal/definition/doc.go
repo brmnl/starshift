@@ -73,10 +73,22 @@
 // not built, with an *UnsupportedError that names the key: routes, with
 // the ingress network and the HTTP probe; secrets, the secrets that are
 // delivered as files; files; assets; publish. Spec refuses a definition
-// whose environment refers to a secret, because nothing resolves a secret
-// yet. No key is left out silently. BuildTask refuses a task that would
-// receive secret files or provisioned files; routes, assets and published
-// ports of its base service are not taken over and do not refuse it.
+// whose environment refers to a secret: its caller delivers none.
+// SpecWith returns the specification of such a definition, with the
+// values that its caller resolved. No key is left out silently.
+// BuildTask refuses a task that would receive secret files or provisioned
+// files; routes, assets and published ports of its base service are not
+// taken over and do not refuse it.
+//
+// # The manifest of a release
+//
+// NewManifest returns the manifest hash of a release
+// (docs/spec/04-deployment-and-releases.md, REL-001): the digest of one
+// text that holds the project, the environment, the version, and for
+// every application service its image digest, its rendered definition as
+// the configuration states it for every server, and its map
+// server_environment, unresolved. It refuses a service with a route: the
+// routes of a release are not built.
 //
 // The package is pure: it reads no file and no environment variable,
 // starts no program and opens no connection.

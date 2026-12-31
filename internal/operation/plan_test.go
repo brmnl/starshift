@@ -280,9 +280,10 @@ func TestDeploy_NoConfirmationNeeded(t *testing.T) {
 	if run.result.Class != exit.Success || len(run.events.questions) != 0 {
 		t.Errorf("result: got the class %d with %d confirmations and %s, want 0 without a confirmation", run.result.Class, len(run.events.questions), codes(run.result))
 	}
-	// Every server is read once more, before its lock is taken.
+	// Every server is read once more, before its lock is taken and after
+	// its engine was asked.
 	read := "state-list " + compareSteps + " " + compareSteps
-	if got := run.boundaries(web1); !strings.HasPrefix(got, read+" "+startSteps+" "+read+" ") {
+	if got := run.boundaries(web1); !strings.HasPrefix(got, identifySteps+" "+read+" "+auditSteps+" "+checkSteps+" "+read+" ") {
 		t.Errorf("boundaries of %s: got %q, want the reading of the server before the start entry and after it", web1, got)
 	}
 	w.settled(releaseOne)
@@ -295,7 +296,8 @@ const (
   pre-switch:
     - {run: bin/migrate}
 `
-	// shopSealed is shop with a service that refers to a secret.
+	// shopSealed is shop with a service that receives a secret as a
+	// file.
 	shopSealed = `version: 1
 project: shop
 servers:
@@ -307,8 +309,7 @@ services:
     command: [bin/web]
   worker:
     command: [bin/worker]
-    environment:
-      DATABASE_PASSWORD: {secret: db_password}
+    secrets: [db_password]
 `
 )
 
@@ -338,8 +339,8 @@ func TestDeploy_PlanThatIsNotBuilt(t *testing.T) {
 			cause: "the hook point pre-switch has 1 entries, and no hook entry runs yet",
 		},
 		{
-			name: "service_with_a_secret", text: shopSealed, yes: true,
-			cause: "worker on web1: the service uses the key environment: secrets delivered to servers are not planned yet (milestone M7)",
+			name: "service_with_a_secret_file", text: shopSealed, yes: true,
+			cause: "worker on web1: the service uses the key secrets: secrets delivered as files are not planned yet (milestone M7)",
 			audit: "start end:one:not_started:4:plan.not_built",
 		},
 	}
@@ -527,7 +528,7 @@ func TestDeploy_RetentionFails(t *testing.T) {
 	w := newWorld(t, shop)
 	// The connection to web2 is lost when its retention begins, after
 	// its record was closed.
-	const atRetention = 30
+	const atRetention = 37
 	run := w.attempt(t.Context(), 1, w.one(), at(fault.LostBefore, web2, atRetention), nil)
 	w.check(t, run, expectation{
 		outcomes: "web1:succeeded web2:succeeded web3:succeeded", class: exit.LiveWithFailures, outcome: output.OutcomeLiveWithFailures, state: output.AfterChanged,

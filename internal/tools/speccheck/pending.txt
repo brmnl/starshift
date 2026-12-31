@@ -160,9 +160,9 @@ HST-028 partial
 HST-029 partial
 HST-030 partial
 HST-032 partial
-HST-033
-HST-034
-HST-035
+HST-033 partial
+HST-034 partial
+HST-035 partial
 HST-036 partial
 HST-037 partial
 HST-038 partial
@@ -179,10 +179,10 @@ HST-049 partial
 HST-052
 IMG-001 partial
 IMG-002 partial
-IMG-004
+IMG-004 partial
 IMG-005 partial
-IMG-007
-IMG-008
+IMG-007 partial
+IMG-008 partial
 IMG-009
 IMG-010
 IMG-011
@@ -199,10 +199,10 @@ IMG-024
 IMG-025
 IMG-026
 IMG-027
-IMG-028
-IMG-029
+IMG-028 partial
+IMG-029 partial
 IMG-030
-IMG-031
+IMG-031 partial
 IMG-032
 IMG-033
 IMG-034
@@ -211,7 +211,7 @@ IMG-036
 IMG-037
 IMG-038
 IMG-039
-IMG-042
+IMG-042 partial
 IMG-043
 IMG-044
 IMG-046
@@ -254,9 +254,9 @@ ING-045
 ING-047
 ING-048
 ING-049 partial
-NET-001
-NET-002
-NET-003
+NET-001 partial
+NET-002 partial
+NET-003 partial
 NET-004 partial
 NET-005
 NET-006
@@ -271,8 +271,8 @@ NET-014
 NET-015
 NET-016
 NET-025 partial
-NET-026
-NET-027
+NET-026 partial
+NET-027 partial
 NET-028
 NET-029
 NET-030
@@ -323,7 +323,7 @@ REL-006 partial
 REL-007 partial
 REL-008 partial
 REL-009 partial
-REL-011
+REL-011 partial
 REL-012 partial
 REL-013 partial
 REL-014
@@ -356,7 +356,7 @@ SCT-004 partial
 SCT-005 partial
 SCT-006 partial
 SCT-009 partial
-SCT-010
+SCT-010 partial
 SCT-011 partial
 SCT-012 partial
 SCT-013 partial
@@ -367,7 +367,7 @@ SCT-017 partial
 SCT-018
 SCT-019
 SCT-021
-SCT-022
+SCT-022 partial
 SCT-023
 SCT-025
 SCT-026 partial

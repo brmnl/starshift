@@ -144,7 +144,7 @@ func TestPlan(t *testing.T) {
 		t.Fatalf("runs: got %d, want one for each server", len(draft.Runs))
 	}
 	run := draft.Runs[0]
-	plan, err := Plan(run)
+	plan, err := Plan(run, nil)
 	if err != nil {
 		t.Fatalf("Plan: got error %v, want the plan of the run", err)
 	}
@@ -199,7 +199,7 @@ func TestPlan_AgainstTheRecordsOfARun(t *testing.T) {
 	records := map[string]deploy.Records{}
 	observed := map[string]planner.Observation{}
 	for _, run := range first.Runs {
-		plan, err := Plan(run)
+		plan, err := Plan(run, nil)
 		if err != nil {
 			t.Fatalf("Plan: got error %v, want the plan of the run", err)
 		}
@@ -238,7 +238,7 @@ func TestPlan_AgainstTheRecordsOfARun(t *testing.T) {
 		t.Fatalf("Plan: got error %v, want a plan", err)
 	}
 	for _, run := range again.Runs {
-		converted, err := Plan(run)
+		converted, err := Plan(run, nil)
 		if err != nil {
 			t.Fatalf("Plan: got error %v, want the plan of the run", err)
 		}
@@ -258,7 +258,7 @@ func TestPlan_AgainstTheRecordsOfARun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare: got error %v, want a draft", err)
 	}
-	converted, err := Plan(limited.Runs[1])
+	converted, err := Plan(limited.Runs[1], nil)
 	if err != nil {
 		t.Fatalf("Plan: got error %v, want the plan of the run", err)
 	}
@@ -293,7 +293,7 @@ func TestPlan_NotBuilt(t *testing.T) {
 			run := draft.Runs[0]
 			change(&run)
 			var notBuilt *NotBuiltError
-			if _, err := Plan(run); !errors.As(err, &notBuilt) || notBuilt.Server != "web1" || len(notBuilt.Parts) != 1 || !strings.Contains(err.Error(), "web1") {
+			if _, err := Plan(run, nil); !errors.As(err, &notBuilt) || notBuilt.Server != "web1" || len(notBuilt.Parts) != 1 || !strings.Contains(err.Error(), "web1") {
 				t.Errorf("Plan: got error %v, want a *NotBuiltError for web1 with one part", err)
 			}
 		})
@@ -301,7 +301,7 @@ func TestPlan_NotBuilt(t *testing.T) {
 	t.Run("release_without_an_identifier", func(t *testing.T) {
 		run := draft.Runs[0]
 		run.Release = ""
-		if _, err := Plan(run); err == nil {
+		if _, err := Plan(run, nil); err == nil {
 			t.Errorf("Plan: got no error, want one for a run without a release identifier")
 		}
 	})
@@ -409,7 +409,7 @@ func TestStateful(t *testing.T) {
 	if !runs {
 		t.Fatalf("run of web1: got none, want one")
 	}
-	converted, err := Plan(run)
+	converted, err := Plan(run, nil)
 	if err != nil || len(converted.Stateful) != 2 {
 		t.Fatalf("Plan: got %+v and error %v, want the plan of the run with two stateful services", converted.Stateful, err)
 	}
@@ -429,7 +429,7 @@ func TestStateful(t *testing.T) {
 	if wanted, err := Stateful(draft.Runs[0]); err != nil || len(wanted) != 1 || wanted[0].Name != "search" {
 		t.Errorf("Stateful without the image of db: got %+v and error %v, want search alone", wanted, err)
 	}
-	converted, err = Plan(draft.Runs[0])
+	converted, err = Plan(draft.Runs[0], nil)
 	if err != nil || len(converted.Stateful) != 2 || converted.Stateful[1].Name != "db" || converted.Stateful[1].Service != nil || converted.Stateful[1].Action != "none" {
 		t.Errorf("Plan without the image of db: got %+v and error %v, want db listed without a wanted state", converted.Stateful, err)
 	}
@@ -527,7 +527,7 @@ func TestStateful_FromThePlanToTheRun(t *testing.T) {
 		if !runs {
 			return plan, nil
 		}
-		converted, err := Plan(run)
+		converted, err := Plan(run, nil)
 		if err != nil {
 			t.Fatalf("Plan: got error %v, want the plan of the run", err)
 		}

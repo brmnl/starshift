@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,13 +166,67 @@ type world struct {
 	// busy names the servers whose lock another operation of the test
 	// holds.
 	busy map[string]bool
+	// sockets holds, for each server, the path of the Unix socket that
+	// stands for the socket of its engine: the fixed script of the facts
+	// looks at it.
+	sockets map[string]string
+}
+
+// engineSocket creates a Unix socket that stands for the socket of the
+// engine of a model server, and returns its path. The path of a Unix
+// socket is short, so the socket lies in a directory of its own below
+// the temporary directory of the system.
+func engineSocket(tb testing.TB) string {
+	tb.Helper()
+	dir, err := os.MkdirTemp("", "engine")
+	if err != nil {
+		tb.Fatalf("create the directory of the socket: got %v, want no error", err)
+	}
+	socket := filepath.Join(dir, "docker.sock")
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", socket)
+	if err != nil {
+		tb.Fatalf("listen on the socket: got %v, want no error", err)
+	}
+	tb.Cleanup(func() {
+		// Closing the listener removes the socket.
+		_ = listener.Close()
+		if err := os.RemoveAll(dir); err != nil {
+			tb.Errorf("remove the directory of the socket: got %v, want no error", err)
+		}
+	})
+	return socket
 }
 
 // newWorld returns the servers of the configuration as "server setup"
-// leaves them, each with the images of both versions and with the
-// default network of the project and environment: the operation creates
-// no network yet.
+// leaves them, each with the images of both versions. The images declare
+// a health check with a start period. No server holds a network of the
+// project: the first deployment creates it.
 func newWorld(tb testing.TB, text string) *world {
+	tb.Helper()
+	return newWorldOf(tb, text, shape{})
+}
+
+// shape states how the servers of a world differ from those of newWorld.
+type shape struct {
+	// options returns the properties of the model of a server. Nil means
+	// the default of the model.
+	options func(server string) model.Options
+	// registry puts the images of both versions into the registry of
+	// every server, under their digests and under the tags of their
+	// versions, and not into its image store: a deployment pulls them.
+	registry bool
+}
+
+// The references by which the registry of a world holds the images of
+// the two versions under their tags.
+const (
+	repositoryShop = "registry.example.com/shop"
+	taggedOne      = repositoryShop + ":" + versionOne
+	taggedTwo      = repositoryShop + ":" + versionTwo
+)
+
+// newWorldOf returns a world as newWorld does, in the given shape.
+func newWorldOf(tb testing.TB, text string, built shape) *world {
 	tb.Helper()
 	requireTools(tb)
 	dir := tb.TempDir()
@@ -194,19 +249,24 @@ func newWorld(tb testing.TB, text string) *world {
 	if err != nil {
 		tb.Fatalf("NewNamespace: got %v, want no error", err)
 	}
-	w := &world{tb: tb, effective: effective, inventory: inv, namespace: namespace, servers: map[string]*model.Server{}, clock: model.NewClock()}
+	w := &world{tb: tb, effective: effective, inventory: inv, namespace: namespace, servers: map[string]*model.Server{}, clock: model.NewClock(), sockets: map[string]string{}}
 	for _, entry := range inv.Servers {
-		server := model.New(tb, model.NewClock(), model.Options{})
-		server.AddImage(model.Image{Process: healthy()}, imageOne)
-		server.AddImage(model.Image{Process: healthy()}, imageTwo)
-		labels := map[string]string{deploy.LabelProject: "shop", deploy.LabelEnvironment: effective.Environment}
-		if _, err := server.NetworkCreate(tb.Context(), engine.NetworkSpec{Name: "shop-" + effective.Environment + "-default", Labels: labels}); err != nil {
-			tb.Fatalf("NetworkCreate: got %v, want no error", err)
+		var options model.Options
+		if built.options != nil {
+			options = built.options(entry.Name)
 		}
-		// The directory of the lock files, which "server setup" creates.
-		if err := os.MkdirAll(filepath.Join(server.Files().Root(), state.LocksDir), 0o750); err != nil {
-			tb.Fatalf("create the directory of the lock files: got %v, want no error", err)
+		server := model.New(tb, model.NewClock(), options)
+		if built.registry {
+			server.Publish(model.Image{Process: healthy(), StartPeriod: true}, imageOne, taggedOne)
+			server.Publish(model.Image{Process: healthy(), StartPeriod: true}, imageTwo, taggedTwo)
+		} else {
+			server.AddImage(model.Image{Process: healthy(), StartPeriod: true}, imageOne)
+			server.AddImage(model.Image{Process: healthy(), StartPeriod: true}, imageTwo)
 		}
+		// The state directory, with the directory of the lock files and
+		// the file VERSION, which "server setup" creates.
+		server.SetUp(tb)
+		w.sockets[entry.Name] = engineSocket(tb)
 		w.names = append(w.names, entry.Name)
 		w.servers[entry.Name] = server
 	}
@@ -236,7 +296,7 @@ func (w *world) direct() fleet {
 	f := fleet{links: map[string]Link{}, down: map[string]error{}}
 	for _, name := range w.names {
 		server := w.servers[name]
-		f.links[name] = Link{Engine: server, Runner: server.Runner(), Account: account, Root: server.Files().Root(), clock: server.Clock()}
+		f.links[name] = Link{Engine: server, Runner: server.Runner(), Account: account, Root: server.Files().Root(), Socket: w.sockets[name], clock: server.Clock()}
 	}
 	return f
 }
@@ -251,7 +311,7 @@ func (w *world) through(servers []fault.Server) fleet {
 			w.tb.Fatalf("runner of %s: got %T, want one that starts lock sessions", server.Name, server.Runner)
 		}
 		inner := w.servers[server.Name]
-		f.links[server.Name] = Link{Engine: server.Engine, Runner: runner, Account: account, Root: inner.Files().Root(), clock: inner.Clock()}
+		f.links[server.Name] = Link{Engine: server.Engine, Runner: runner, Account: account, Root: inner.Files().Root(), Socket: w.sockets[server.Name], clock: inner.Clock()}
 	}
 	return f
 }

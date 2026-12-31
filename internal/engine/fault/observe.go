@@ -533,7 +533,12 @@ func describeFiles(ctx context.Context, files Files, history bool) ([]string, ma
 	}
 	plain := func(file string) error {
 		data, found, err := read(file)
-		if found {
+		switch {
+		case found && file == state.VersionFile:
+			// The engine identity is that of one server: it is new for
+			// every server of a test and no run writes it.
+			lines = append(lines, "file "+file+": "+normaliseWithout(data, "engine_id"))
+		case found:
 			lines = append(lines, "file "+file+": "+normalise(data))
 		}
 		return err

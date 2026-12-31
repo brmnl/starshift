@@ -413,6 +413,13 @@ func TestEnvironment_NoVariableStandsForAnOption(t *testing.T) {
 				if !isRecognised || name != wantName || v.option != opt.name {
 					t.Errorf("default of --%s: got the variable %q for the option %q, want %s", opt.name, v.name, v.option, wantName)
 				}
+			case opt.name == optionVersion:
+				// STARSHIFT_VERSION is the version to build (CLI-010,
+				// IMG-010). It does not stand for --version of deploy,
+				// which names an existing version and skips the build.
+				if isRecognised && v.option != "" {
+					t.Errorf("variable %s: got it as the default of --%s, want a variable that stands for no option", name, v.option)
+				}
 			case isRecognised:
 				t.Errorf("variable %s: got it recognised, want no variable that stands for --%s", name, opt.name)
 			}

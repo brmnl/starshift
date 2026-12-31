@@ -27,10 +27,19 @@ func docker(ctx context.Context, timeout time.Duration, args ...string) (string,
 // deadline, and returns what it wrote. No shell is involved: each argument
 // reaches the program as it is.
 func run(ctx context.Context, timeout time.Duration, program string, args ...string) (stdout, stderr string, err error) {
+	return runInput(ctx, timeout, "", program, args...)
+}
+
+// runInput is run with a standard input for the program: the text of a
+// fixed script, or the content of a file that the program writes.
+func runInput(ctx context.Context, timeout time.Duration, input, program string, args ...string) (stdout, stderr string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // The program is one of two fixed names. The arguments are constants, names that this package generates and paths of temporary directories.
+	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // The program is one of two fixed names. The arguments are constants, names that this package generates, paths of temporary directories and what a test passes to the docker program of its test server.
 	cmd.Env = environment()
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	var stdoutBuffer, stderrBuffer bytes.Buffer
 	cmd.Stdout = &stdoutBuffer
 	cmd.Stderr = &stderrBuffer

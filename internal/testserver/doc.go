@@ -12,9 +12,19 @@
 // control group namespace and a network of its own, and its SSH port is
 // published on the loopback address only.
 //
-// Every object that a test server creates carries a name that begins with
-// "starshift-test-" and is removed when the test ends. A test process that
-// is killed removes nothing; what it leaves is found by that prefix.
+// A test that needs a registry starts one with StartRegistry: the
+// official registry image as a container on the networks of its test
+// servers, which answers with TLS only. The engines of the servers reach
+// it by its name and verify it with a certificate authority that the test
+// generates. Its port is published nowhere, and it keeps its images in
+// memory. Publish makes an image from programs of a test server and
+// pushes it, so that no other registry is contacted.
+//
+// Every object that a test server or a registry creates carries a name
+// that begins with "starshift-test-" and is removed when the test ends. A
+// test process that is killed removes nothing; what it leaves is found by
+// that prefix. The image of the registry is pulled once and stays on the
+// machine, as the base image of the test server does.
 //
 // All files of the package but this one carry the build tag "integration".
 package testserver

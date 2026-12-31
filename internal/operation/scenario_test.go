@@ -56,14 +56,24 @@ func matrix(text string, setup func(w *world), release func(w *world) planner.Re
 // setup builds the state on new servers, and command runs the command
 // once, as the attempt with a number.
 func scenarioOf(text string, setup func(w *world), command func(ctx context.Context, w *world, attempt int, reach fleet, events *recorder, held *locks) Result) fault.Scenario {
+	return scenarioIn(func(tb testing.TB) *world {
+		tb.Helper()
+		w := newWorld(tb, text)
+		setup(w)
+		return w
+	}, command)
+}
+
+// scenarioIn returns the scenario of a command in a world that build
+// returns: new servers in their starting state for every run.
+func scenarioIn(build func(tb testing.TB) *world, command func(ctx context.Context, w *world, attempt int, reach fleet, events *recorder, held *locks) Result) fault.Scenario {
 	return fault.Scenario{
 		PerServer: true,
 		History:   true,
 		Options:   fault.Options{Release: true},
 		Setup: func(tb testing.TB) fault.Stage {
 			tb.Helper()
-			w := newWorld(tb, text)
-			setup(w)
+			w := build(tb)
 			held := &locks{}
 			return fault.Stage{
 				Targets: w.targets(),
@@ -272,7 +282,7 @@ func TestScenario_OverAPreviousRelease(t *testing.T) {
 	t.Parallel()
 	s := matrix(shop, (*world).deployed, (*world).two)
 	result := run(t, s, part{kinds: []fault.Kind{fault.DeathAfter, fault.Signal}, only: on(web2, atWebCurrent, atWorkerMark)})
-	steps := startSteps + " state-list state-read " + compareSteps + " " + compareSteps +
+	steps := startSteps + " state-list state-read " + compareSteps + " " + compareSteps + " " + imageSteps +
 		" state-write " + overlapSteps + " " + stopFirstSteps +
 		" state-write state-list state-read state-read state-list " + endSteps
 	for _, name := range []string{web1, web2, web3} {
@@ -290,9 +300,10 @@ func TestScenario_OverAPreviousRelease(t *testing.T) {
 func TestScenario_NothingDeployed(t *testing.T) {
 	t.Parallel()
 	s := matrix(shop, func(*world) {}, (*world).one)
-	// The directories follow the start entry, the listing of the records
-	// and the comparison of the two services.
-	const secondDirectory = 8
+	// The directories follow the request to the engine, the start entry,
+	// the checks of the server, the listing of the records, the
+	// comparison of the two services and the look-up of the image.
+	const secondDirectory = 13
 	result := run(t, s, part{kinds: []fault.Kind{fault.DeathAfter}, only: on(web1, secondDirectory)})
 	if call := result.Calls; !full() && (result.Cases != 1 || boundariesOf(call, web1) == "" || strings.Fields(boundariesOf(call, web1))[secondDirectory-1] != "state-mkdir") {
 		t.Errorf("interrupted runs: got %d with the boundaries %q of %s, want one at the creation of a directory", result.Cases, boundariesOf(call, web1), web1)

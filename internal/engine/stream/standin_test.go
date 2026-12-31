@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -42,11 +43,14 @@ type standin struct {
 	mu      sync.Mutex
 	replies map[string]reply
 	// requests holds each request as its method and its path without the
-	// API version, and headers the headers of each. inputs holds what
-	// followed each request on its stream.
+	// API version, and headers, bodies and queries the headers, the body
+	// and the parameters of each. inputs holds what followed each request
+	// on its stream.
 	requests []string
 	paths    []string
 	headers  []http.Header
+	bodies   []string
+	queries  []url.Values
 	inputs   []string
 	opened   int
 	open     int
@@ -122,6 +126,28 @@ func (s *standin) count(request string) int {
 	return n
 }
 
+// received is one request as it arrived at the stand-in.
+type received struct {
+	header http.Header
+	body   string
+	query  url.Values
+}
+
+// last returns the last request that arrived with the method and the path.
+// The test fails when none arrived.
+func (s *standin) last(request string) received {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.requests) - 1; i >= 0; i-- {
+		if s.requests[i] == request {
+			return received{header: s.headers[i], body: s.bodies[i], query: s.queries[i]}
+		}
+	}
+	s.t.Fatalf("requests of the stand-in: got %q, want %q among them", s.requests, request)
+	return received{}
+}
+
 // dial opens a stream to the stand-in.
 func (s *standin) dial(ctx context.Context) (Stream, error) {
 	if err := ctx.Err(); err != nil {
@@ -151,10 +177,11 @@ func (s *standin) serve(in *io.PipeReader, out *io.PipeWriter, gone <-chan struc
 	if err != nil {
 		return
 	}
+	var body []byte
 	if request.Header.Get("Upgrade") == "" {
 		// The body of a request that takes over its connection is read
 		// with the request; what follows it is the input of the process.
-		_, _ = io.Copy(io.Discard, request.Body)
+		body, _ = io.ReadAll(request.Body)
 	}
 	path := request.URL.Path
 	if rest, versioned := strings.CutPrefix(path, "/v"+apiVersion); versioned {
@@ -165,6 +192,8 @@ func (s *standin) serve(in *io.PipeReader, out *io.PipeWriter, gone <-chan struc
 	s.requests = append(s.requests, key)
 	s.paths = append(s.paths, request.URL.Path)
 	s.headers = append(s.headers, request.Header.Clone())
+	s.bodies = append(s.bodies, string(body))
+	s.queries = append(s.queries, request.URL.Query())
 	answer, known := s.replies[key]
 	s.mu.Unlock()
 	// What follows the request is the input of a process. It is read to

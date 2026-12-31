@@ -21,10 +21,23 @@ const (
 	ConfirmationRequired            Code = "confirmation.required"
 	ContainerNotRemoved             Code = "container.not_removed"
 	ContainerNotStopped             Code = "container.not_stopped"
+	DeployNotBuilt                  Code = "deploy.not_built"
+	DockerCgroup                    Code = "docker.cgroup"
+	DockerEngine                    Code = "docker.engine"
+	DockerIdentity                  Code = "docker.identity"
+	DockerInsecureRegistry          Code = "docker.insecure_registry"
+	DockerLocal                     Code = "docker.local"
+	DockerMode                      Code = "docker.mode"
+	DockerSecurity                  Code = "docker.security"
+	DockerSwarm                     Code = "docker.swarm"
+	DockerVersion                   Code = "docker.version"
 	EngineRequestFailed             Code = "engine.request_failed"
 	FindingsBlocking                Code = "findings.blocking"
 	HookFailed                      Code = "hook.failed"
 	HookTimedOut                    Code = "hook.timed_out"
+	ImageNotResolved                Code = "image.not_resolved"
+	ImagePlatformMismatch           Code = "image.platform_mismatch"
+	ImagePullFailed                 Code = "image.pull_failed"
 	InternalUnexpected              Code = "internal.unexpected"
 	InterruptedSignal               Code = "interrupted.signal"
 	LockChangeInProgress            Code = "lock.change_in_progress"
@@ -37,9 +50,12 @@ const (
 	LogDirectoryNotPrivate          Code = "log.directory_not_private"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
+	NetGatewayMode                  Code = "net.gateway_mode"
+	NetworkCreateFailed             Code = "network.create_failed"
 	PlanNotBuilt                    Code = "plan.not_built"
 	PlanNotConfirmed                Code = "plan.not_confirmed"
 	PlanNotObserved                 Code = "plan.not_observed"
+	PlatformTools                   Code = "platform.tools"
 	ReleaseNotRecorded              Code = "release.not_recorded"
 	RetentionFailed                 Code = "retention.failed"
 	RollbackCurrentReleaseUnknown   Code = "rollback.current_release_unknown"
@@ -54,23 +70,6 @@ const (
 	RolloutHeldBack                 Code = "rollout.held_back"
 	RolloutNotReady                 Code = "rollout.not_ready"
 	RuntimeDirectory                Code = "runtime.directory"
-	SecretCommandFailed             Code = "secret.command_failed"
-	SecretCommandTimeout            Code = "secret.command_timeout"
-	SecretEmpty                     Code = "secret.empty"
-	SecretFieldMissing              Code = "secret.field_missing"
-	SecretFieldNotString            Code = "secret.field_not_string"
-	SecretFilePermissions           Code = "secret.file_permissions"
-	SecretNotDeliverable            Code = "secret.not_deliverable"
-	SecretSourceInvalid             Code = "secret.source_invalid"
-	SecretSourceMissing             Code = "secret.source_missing"
-	SecretTooLarge                  Code = "secret.too_large"
-	SecretValueInvalid              Code = "secret.value_invalid"
-	ServerClockUnreadable           Code = "server.clock_unreadable"
-	ServerLost                      Code = "server.lost"
-	ServerUnreachable               Code = "server.unreachable"
-	ServiceDisabled                 Code = "service.disabled"
-	ServiceKindChanged              Code = "service.kind_changed"
-	ServiceNotDeployed              Code = "service.not_deployed"
 	SSHAuthentication               Code = "ssh.authentication"
 	SSHClientMissing                Code = "ssh.client_missing"
 	SSHClientUnsupported            Code = "ssh.client_unsupported"
@@ -91,8 +90,27 @@ const (
 	SSHTimeout                      Code = "ssh.timeout"
 	SSHUnclassified                 Code = "ssh.unclassified"
 	SSHUnreachable                  Code = "ssh.unreachable"
+	SecretCommandFailed             Code = "secret.command_failed"
+	SecretCommandTimeout            Code = "secret.command_timeout"
+	SecretEmpty                     Code = "secret.empty"
+	SecretFieldMissing              Code = "secret.field_missing"
+	SecretFieldNotString            Code = "secret.field_not_string"
+	SecretFilePermissions           Code = "secret.file_permissions"
+	SecretNotDeliverable            Code = "secret.not_deliverable"
+	SecretNotGiven                  Code = "secret.not_given"
+	SecretSourceInvalid             Code = "secret.source_invalid"
+	SecretSourceMissing             Code = "secret.source_missing"
+	SecretTooLarge                  Code = "secret.too_large"
+	SecretValueInvalid              Code = "secret.value_invalid"
+	ServerClockUnreadable           Code = "server.clock_unreadable"
+	ServerLost                      Code = "server.lost"
+	ServerUnreachable               Code = "server.unreachable"
+	ServiceDisabled                 Code = "service.disabled"
+	ServiceKindChanged              Code = "service.kind_changed"
+	ServiceNotDeployed              Code = "service.not_deployed"
 	StateDirectoryMissing           Code = "state.directory_missing"
 	StateDirectoryUnusable          Code = "state.directory_unusable"
+	StateOtherEngine                Code = "state.other_engine"
 	StateReadFailed                 Code = "state.read_failed"
 	StateRecordMissing              Code = "state.record_missing"
 	StateRecordTooLarge             Code = "state.record_too_large"
@@ -213,6 +231,66 @@ func Codes() []CodeDeclaration {
 			Next:    "Run `starshift service stop` again; `starshift status` shows the service as running while stopped until then",
 		},
 		{
+			Code:    DeployNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line or the configuration asks `deploy` for a part that this version of `starshift` does not hold yet: the build of an image, the delivery of an image without a registry, the verification of a signature, a stateful service, or an option of a later part. No server was contacted, and nothing was changed",
+			Next:    "Remove what the message names from the command line or the configuration, or use a later version of `starshift`",
+		},
+		{
+			Code:    DockerCgroup,
+			Classes: []Class{Refused},
+			Meaning: "A server does not use control groups version 2. The check refused before anything was changed on any server",
+			Next:    "Start the server with the unified control group hierarchy, then check it with `starshift server check`",
+		},
+		{
+			Code:    DockerEngine,
+			Classes: []Class{Refused},
+			Meaning: "The account cannot reach the Docker Engine of a server: the `docker` program is missing, the engine does not answer on its socket, or the account may not use the socket. Nothing was changed on any server",
+			Next:    "Install or start Docker Engine on the server and add the account to the group of the Docker socket; `starshift server setup` shows the steps",
+		},
+		{
+			Code:    DockerIdentity,
+			Classes: []Class{Refused},
+			Meaning: "The engine identity of a server is not the one that the project records for it in `.starshift/engines`, or two or more servers that the invocation contacts report the same engine identity. Nothing was changed on any server",
+			Next:    "Correct the inventory, or record the new identity of a server whose engine was replaced on purpose with `starshift server trust --replace`",
+		},
+		{
+			Code:    DockerInsecureRegistry,
+			Classes: []Class{Refused},
+			Meaning: "The Docker Engine of a server lists a registry of the configuration as insecure. No request for that registry was sent to that engine, and nothing was changed on any server",
+			Next:    "Remove the entry from `insecure-registries` in the settings of the Docker daemon of the server, or use another registry",
+		},
+		{
+			Code:    DockerLocal,
+			Classes: []Class{Refused},
+			Meaning: "The engine that answers for a server is not the engine of that server: `/var/run/docker.sock` is no Unix socket, or the engine reports another host name or kernel release than the server. Nothing was changed on any server",
+			Next:    "Make the `docker` program of the account reach the engine of the server itself, without a relay to another machine",
+		},
+		{
+			Code:    DockerMode,
+			Classes: []Class{Refused},
+			Meaning: "The engine of a server runs in a mode that is not supported, such as rootless mode. Nothing was changed on any server",
+			Next:    "Run Docker Engine as the system service of the server",
+		},
+		{
+			Code:    DockerSecurity,
+			Classes: []Class{Refused},
+			Meaning: "The built-in seccomp support of the engine of a server is not active. Nothing was changed on any server",
+			Next:    "Remove the seccomp setting from the configuration of the Docker daemon of the server, so that the built-in profile applies",
+		},
+		{
+			Code:    DockerSwarm,
+			Classes: []Class{Refused},
+			Meaning: "The engine of a server is part of a swarm. Nothing was changed on any server",
+			Next:    "Leave the swarm on the server, or deploy to another server",
+		},
+		{
+			Code:    DockerVersion,
+			Classes: []Class{Refused},
+			Meaning: "A server runs a Docker Engine that is older than the minimum version, or reports a version that is not understood. Nothing was changed on any server",
+			Next:    "Upgrade Docker Engine on the server to the version that the message names or to a later one",
+		},
+		{
 			Code:    EngineRequestFailed,
 			Classes: []Class{Failed, Refused},
 			Meaning: "Docker Engine answered a request that observes a server with an error. The class is 4 when nothing was changed on the server before",
@@ -235,6 +313,24 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial, LiveWithFailures},
 			Meaning: "A hook entry did not end within its `timeout`, or within a shorter limit that the message names. The entry and the processes that it started were ended. The class follows the hook point and what the command had changed, as for `hook.failed`",
 			Next:    "Make sure that the entry needs no input and no terminal, or give it a longer `timeout`, then run the command again",
+		},
+		{
+			Code:    ImageNotResolved,
+			Classes: []Class{Refused},
+			Meaning: "A reference of an image could not be resolved to its digest in its registry: the tag or the version does not exist in the repository, the registry cannot be reached from the server that was asked, or it rejects the credentials. No lock was taken, and nothing was changed",
+			Next:    "Check the reference, the version and the credentials of the registry, then run the command again",
+		},
+		{
+			Code:    ImagePlatformMismatch,
+			Classes: []Class{Refused},
+			Meaning: "The image that a server holds under the digest of the release has another operating system or architecture than the declared platform of the server. No service on any server was touched",
+			Next:    "Deploy an image that offers the platform of the server, or correct the key `platform` of the server",
+		},
+		{
+			Code:    ImagePullFailed,
+			Classes: []Class{Refused},
+			Meaning: "A targeted server does not hold an image of the release and could not pull it by its digest. No service on any server was touched; layers that were downloaded stay, and a repeated run continues from them",
+			Next:    "Make the image available in its registry and check that the server reaches the registry, then run the command again",
 		},
 		{
 			Code:    InternalUnexpected,
@@ -309,6 +405,18 @@ func Codes() []CodeDeclaration {
 			Next:    "Remove or rename the named object, then run the command again",
 		},
 		{
+			Code:    NetGatewayMode,
+			Classes: []Class{Refused},
+			Meaning: "A network that carries the labels of the project and environment has, for an address family, another gateway mode than `nat`. Nothing was changed on any server",
+			Next:    "Remove what uses the network with `starshift remove` and deploy again, so that the network is created anew",
+		},
+		{
+			Code:    NetworkCreateFailed,
+			Classes: []Class{Failed},
+			Meaning: "A network of the project and environment could not be created on a server. No service was touched there; networks that were created stay and are used again",
+			Next:    "Correct the cause that the error names, such as exhausted address pools of the engine, then deploy again",
+		},
+		{
 			Code:    PlanNotBuilt,
 			Classes: []Class{Refused},
 			Meaning: "The plan holds something that this version of `starshift` does not carry out yet: a service that uses a feature of a later milestone, the removal of a service, or hook entries. Nothing was changed",
@@ -325,6 +433,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The plan of a deployment or of a rollback cannot be computed, because a targeted server could not be observed. Nothing was changed",
 			Next:    "Make the server reachable, or limit the command to the other servers with `--servers`",
+		},
+		{
+			Code:    PlatformTools,
+			Classes: []Class{Refused},
+			Meaning: "A server does not provide what the fixed scripts need: Bash 4.0 or later, `flock` and the named utilities. Nothing was changed on any server",
+			Next:    "Install the programs that the message names on the server",
 		},
 		{
 			Code:    ReleaseNotRecorded,
@@ -451,6 +565,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The value of a secret cannot be delivered in the form that a consumer declares. As an environment variable, a value is valid UTF-8, holds no NUL byte and has at most 64 KiB",
 			Next:    "Give the secret a value that meets the conditions, or deliver it in another form",
+		},
+		{
+			Code:    SecretNotGiven,
+			Classes: []Class{Refused},
+			Meaning: "A release record of a server names a secret for a service to which the configuration on the operator machine does not give that secret on that server. No secret was resolved for the server, and no running service was touched",
+			Next:    "Give the secret to the service in the configuration, or deploy a release whose definition does not name it",
 		},
 		{
 			Code:    SecretSourceInvalid,
@@ -643,6 +763,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The state directory of a server, or a lock file in it, is not what it must be: it is a symbolic link, or it is no directory or no regular file. Nothing was read through it",
 			Next:    "Look at the named path on the server, then check the server with `starshift server check`",
+		},
+		{
+			Code:    StateOtherEngine,
+			Classes: []Class{Refused},
+			Meaning: "The state directory of a server was set up for another Docker Engine than the one that answers. Nothing was changed on any server",
+			Next:    "Run `starshift server setup`, which repairs the state directory for the engine that answers after a confirmation",
 		},
 		{
 			Code:    StateReadFailed,

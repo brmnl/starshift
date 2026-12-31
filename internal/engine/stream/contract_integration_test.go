@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/engine/stream"
+	"github.com/brmnl/starshift/internal/secret"
 	"github.com/brmnl/starshift/internal/testserver"
 	"github.com/brmnl/starshift/internal/transport"
 )
@@ -48,7 +51,46 @@ const (
 
 	// label marks every object that a situation creates.
 	label = "dev.starshift.contract"
+
+	// The repository of the images that the registry of a world holds, and
+	// their tags: an image without a health check, one whose health check
+	// has a start period, one whose health check has none, one whose
+	// health check is switched off, and an image index that names the
+	// first image.
+	repository = "contract/web"
+	tagPlain   = "plain"
+	tagPeriod  = "period"
+	tagCheck   = "check"
+	tagNone    = "none"
+	tagIndex   = "index"
+
+	// modelRegistry is the address of the registry of the model.
+	modelRegistry = "registry.example.com:5000"
+	// refusedRegistry is the address of a registry that refuses every
+	// connection: a port of the server itself on which nothing listens.
+	refusedRegistry = "127.0.0.1:1"
+	// absentDigest is a digest that no registry holds.
+	absentDigest = "sha256:" + missingID
+
+	// kernelFile holds the release of the kernel of the machine, which a
+	// test server shares.
+	kernelFile = "/proc/sys/kernel/osrelease"
 )
+
+// platform returns the platform of the images of the situations: the one
+// of the machine.
+func platform() string { return "linux/" + runtime.GOARCH }
+
+// instructions returns the Dockerfile instructions of the images that the
+// registry of a world holds, by their tags.
+func instructions() map[string][]string {
+	return map[string][]string{
+		tagPlain:  nil,
+		tagPeriod: {"HEALTHCHECK --start-period=5s --interval=7s CMD /usr/bin/true"},
+		tagCheck:  {"HEALTHCHECK CMD /usr/bin/true"},
+		tagNone:   {"HEALTHCHECK NONE"},
+	}
+}
 
 // imagesScript makes the images of the situations on the test server from
 // three programs of the server and the libraries that they load, so no
@@ -104,6 +146,41 @@ func modelImages(s *model.Server) {
 	s.AddImage(model.Image{Process: process}, spareImage, spareAlias)
 }
 
+// modelRegistryImages puts the images of the registry of a world into the
+// registry of a model server, each under its tag and under its digest, and
+// returns the digests by the tags. The model computes no digest: each is
+// one digit, 64 times.
+func modelRegistryImages(s *model.Server) map[string]string {
+	plain := model.Process{Exec: execScript}
+	checked := model.Process{Health: engine.HealthHealthy, Exec: execScript}
+	images := []struct {
+		tag   string
+		image model.Image
+	}{
+		{tagPlain, model.Image{Process: plain}},
+		{tagPeriod, model.Image{Process: checked, StartPeriod: true}},
+		{tagCheck, model.Image{Process: checked}},
+		{tagNone, model.Image{Process: plain}},
+		{tagIndex, model.Image{Process: plain}},
+	}
+	digests := map[string]string{}
+	for i, published := range images {
+		digests[published.tag] = "sha256:" + strings.Repeat(strconv.Itoa(i+1), 64)
+		published.image.Platform = platform()
+		references := []string{
+			modelRegistry + "/" + repository + ":" + published.tag,
+			modelRegistry + "/" + repository + "@" + digests[published.tag],
+		}
+		if published.tag == tagIndex {
+			s.PublishIndex(published.image, references...)
+			continue
+		}
+		s.Publish(published.image, references...)
+	}
+	s.RefuseRegistry(refusedRegistry)
+	return digests
+}
+
 // world is one of the two engines of the contract tests: the Docker
 // Engine of a test server through the client of this package, or the
 // model server.
@@ -114,6 +191,14 @@ type world struct {
 	// client is the engine as the client of this package, or nil for the
 	// model.
 	client *stream.Engine
+	// server is the test server of the engine, or nil for the model.
+	server *testserver.Server
+	// host is the host name of the server of the engine.
+	host string
+	// registry is the address of the registry of the world, and digests
+	// holds the digest of each image that it holds, by the tag.
+	registry string
+	digests  map[string]string
 	// request returns the context of one request.
 	request func(t *testing.T) context.Context
 	// limit returns a context whose deadline passes after the duration:
@@ -123,6 +208,14 @@ type world struct {
 	// the request is in progress. It returns the error of the request and
 	// the engine as a new connection reaches it.
 	interrupted func(t *testing.T, request func(ctx context.Context, e engine.Engine) error) (engine.Engine, error)
+}
+
+// tagged returns the reference of an image of the registry by a tag, and
+// pinned its reference by the digest of that tag.
+func (w *world) tagged(tag string) string { return w.registry + "/" + repository + ":" + tag }
+
+func (w *world) pinned(tag string) string {
+	return w.registry + "/" + repository + "@" + w.digests[tag]
 }
 
 // situation is one situation of the table: requests and the answers that
@@ -146,7 +239,7 @@ type scene struct {
 // that a fact of docs/design/assumptions.md states and that a test can
 // provoke.
 //
-// Spec: HST-032, HST-038, HST-041
+// Spec: HST-032, HST-033, HST-038, HST-041, IMG-007, IMG-008, IMG-031, IMG-042, NET-001, SCT-016, SCT-022
 func TestContract(t *testing.T) {
 	var mu sync.Mutex
 	var servers []string
@@ -156,10 +249,13 @@ func TestContract(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			server := testserver.Start(ctx, t, version)
+			began := time.Now()
+			registry := testserver.StartRegistry(ctx, t, server)
+			t.Logf("the registry started in %s", time.Since(began).Round(time.Millisecond))
 			mu.Lock()
-			servers = append(servers, server.Name())
+			servers = append(servers, server.Name(), registry.Name())
 			mu.Unlock()
-			worlds := []*world{realWorld(t, server, version), modelWorld(t, version)}
+			worlds := []*world{realWorld(t, server, registry, version), modelWorld(t, version)}
 			for _, w := range worlds {
 				t.Run(w.name, func(t *testing.T) {
 					for _, s := range situations() {
@@ -176,12 +272,20 @@ func TestContract(t *testing.T) {
 }
 
 // realWorld returns the engine of a test server, reached through the
-// client over a shared connection.
-func realWorld(t *testing.T, server *testserver.Server, version string) *world {
+// client over a shared connection, with the images of the situations in
+// the engine and in the registry.
+func realWorld(t *testing.T, server *testserver.Server, registry *testserver.Registry, version string) *world {
 	t.Helper()
 	s := newSite(t, server)
 	connection := s.connect(t.Context())
 	run(t.Context(), t, connection, imagesScript)
+	began := time.Now()
+	digests := map[string]string{}
+	for tag, changes := range instructions() {
+		digests[tag] = registry.Publish(t.Context(), t, repository, tag, changes...)
+	}
+	digests[tagIndex] = registry.PublishIndex(t.Context(), t, repository, tagIndex, tagPlain)
+	t.Logf("the registry holds %d images after %s", len(digests), time.Since(began).Round(time.Millisecond))
 	e := newEngine(t, connection)
 	deadline := func(t *testing.T, d time.Duration) context.Context {
 		t.Helper()
@@ -190,10 +294,14 @@ func realWorld(t *testing.T, server *testserver.Server, version string) *world {
 		return ctx
 	}
 	return &world{
-		name:    "engine",
-		version: version,
-		engine:  e,
-		client:  e,
+		name:     "engine",
+		version:  version,
+		engine:   e,
+		client:   e,
+		server:   server,
+		host:     server.Name(),
+		registry: registry.Address,
+		digests:  digests,
 		request: func(t *testing.T) context.Context {
 			t.Helper()
 			return deadline(t, requestTimeout)
@@ -246,10 +354,18 @@ func modelWorld(t *testing.T, version string) *world {
 	clock := model.NewClock()
 	s := model.New(t, clock, model.Options{Version: version})
 	modelImages(s)
+	// The model reports the host name of the machine of the test.
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatalf("host name of the machine: got %v, want a name", err)
+	}
 	return &world{
-		name:    "model",
-		version: version,
-		engine:  s,
+		name:     "model",
+		version:  version,
+		engine:   s,
+		host:     host,
+		registry: modelRegistry,
+		digests:  modelRegistryImages(s),
 		request: func(t *testing.T) context.Context {
 			t.Helper()
 			return t.Context()
@@ -325,6 +441,21 @@ func want(t *testing.T, request string, err error, expected string) {
 	t.Helper()
 	if got := answer(err); got != expected {
 		t.Errorf("%s: got %s (%v), want %s", request, got, err, expected)
+	}
+}
+
+// refusal ends the message of the engine for a registry that refuses the
+// connection (F-952, F-953).
+const refusal = "connect: connection refused"
+
+// wantMessage fails the test when the error of a request is a
+// ResponseError whose message does not begin and end as expected. Another
+// error is the subject of want.
+func wantMessage(t *testing.T, request string, err error, begins, ends string) {
+	t.Helper()
+	var response *engine.ResponseError
+	if errors.As(err, &response) && (!strings.HasPrefix(response.Message, begins) || !strings.HasSuffix(response.Message, ends)) {
+		t.Errorf("%s: got the message %q, want one that begins with %q and ends with %q", request, response.Message, begins, ends)
 	}
 }
 
@@ -479,6 +610,31 @@ func situations() []situation {
 			if err != nil || again.ID != info.ID {
 				t.Errorf("Info a second time: got %+v and %v, want the same identifier", again, err)
 			}
+			// What the checks of a server read (HST-032, HST-033): the
+			// host name and the kernel release of the server, which a test
+			// server shares with the machine, the version of the control
+			// groups and the state of the swarm.
+			kernel, err := os.ReadFile(kernelFile)
+			if err != nil {
+				t.Fatalf("kernel release of the machine: got %v, want it", err)
+			}
+			if info.Name != w.host || info.Kernel != strings.TrimSpace(string(kernel)) || info.CgroupVersion != "2" || info.Swarm != engine.SwarmInactive {
+				t.Errorf("Info: got the host name %q, the kernel release %q, control groups version %q and the swarm state %q, want %q, %q, \"2\" and %q",
+					info.Name, info.Kernel, info.CgroupVersion, info.Swarm, w.host, strings.TrimSpace(string(kernel)), engine.SwarmInactive)
+			}
+			// F-950: the built-in seccomp profile, and neither rootless mode
+			// nor user namespace remapping.
+			if !slices.Contains(info.SecurityOptions, engine.SecuritySeccompBuiltin) ||
+				slices.Contains(info.SecurityOptions, engine.SecurityRootless) || slices.Contains(info.SecurityOptions, engine.SecurityUserNamespace) {
+				t.Errorf("Info: got the security options %q, want %q among them and neither %q nor %q",
+					info.SecurityOptions, engine.SecuritySeccompBuiltin, engine.SecurityRootless, engine.SecurityUserNamespace)
+			}
+			// F-951: a daemon whose settings name no insecure registry
+			// lists the loopback ranges.
+			if expected := []string{"127.0.0.0/8", "::1/128"}; !slices.Equal(info.InsecureRegistries, expected) {
+				t.Errorf("Info: got the insecure registries %q, want the loopback ranges %q", info.InsecureRegistries, expected)
+			}
+			t.Logf("Info: %+v", info)
 		}},
 		{"container_with_every_property", func(s *scene) {
 			t, w := s.T, s.world
@@ -1099,6 +1255,55 @@ func situations() []situation {
 				t.Errorf("state after the failed start: got %q, want %q", c.State, engine.StateCreated)
 			}
 		}},
+		{"networks_with_subnets_by_size", func(s *scene) {
+			t, w := s.T, s.world
+			// F-171, F-559, F-955: a subnet is asked for by its size, and
+			// the listing states the subnets that the engine took and the
+			// gateway modes that the request named. NET-001.
+			families := func(n engine.Network) (ipv4, ipv6 []string) {
+				for _, subnet := range n.Subnets {
+					if strings.Contains(subnet, ":") {
+						ipv6 = append(ipv6, subnet)
+					} else {
+						ipv4 = append(ipv4, subnet)
+					}
+				}
+				return ipv4, ipv6
+			}
+			tests := []struct {
+				name string
+				spec engine.NetworkSpec
+				// ipv4 is the ending of the one IPv4 subnet, or empty where
+				// the engine chooses its size. ipv6 is the ending of the
+				// one IPv6 subnet, or empty for a network without IPv6.
+				ipv4, ipv6 string
+				mode       string
+			}{
+				{name: "contract-sized", spec: engine.NetworkSpec{IPv4Prefix: 24, IPv6Prefix: 64, GatewayMode: engine.GatewayNAT}, ipv4: "/24", ipv6: "/64", mode: engine.GatewayNAT},
+				{name: "contract-plain", spec: engine.NetworkSpec{}},
+				{name: "contract-sized-4", spec: engine.NetworkSpec{IPv4Prefix: 24, GatewayMode: engine.GatewayNAT}, ipv4: "/24", mode: engine.GatewayNAT},
+				{name: "contract-sized-6", spec: engine.NetworkSpec{IPv6Prefix: 64}, ipv6: "/64"},
+			}
+			for _, test := range tests {
+				test.spec.Name = test.name
+				test.spec.Labels = map[string]string{label: "yes", "dev.starshift.network": test.name}
+				id := w.network(t, test.spec)
+				found, err := w.engine.NetworkList(w.request(t), map[string]string{"dev.starshift.network": test.name})
+				if err != nil || len(found) != 1 || found[0].ID != id {
+					t.Errorf("NetworkList of %s: got %+v and %v, want the one network", test.name, found, err)
+					continue
+				}
+				got := found[0]
+				ipv4, ipv6 := families(got)
+				sized := len(ipv4) == 1 && strings.HasSuffix(ipv4[0], test.ipv4) &&
+					((test.ipv6 == "" && len(ipv6) == 0) || (test.ipv6 != "" && len(ipv6) == 1 && strings.HasSuffix(ipv6[0], test.ipv6)))
+				if got.Driver != "bridge" || got.IPv6 != (test.ipv6 != "") || !sized || got.GatewayModeIPv4 != test.mode || got.GatewayModeIPv6 != test.mode || got.Internal {
+					t.Errorf("listed network %s: got %+v, want the driver bridge, IPv6 %t, one IPv4 subnet %q, the IPv6 subnet %q and the gateway modes %q",
+						test.name, got, test.ipv6 != "", test.ipv4, test.ipv6, test.mode)
+				}
+				t.Logf("network %s: %+v", test.name, got)
+			}
+		}},
 		{"network_that_does_not_exist_for_a_container_that_does_not_run", func(s *scene) {
 			t, w := s.T, s.world
 			// F-748, F-780.
@@ -1178,6 +1383,180 @@ func situations() []situation {
 				t.Errorf("ExecInspect on a new connection: got %+v and %v, want an exec that runs", inspected, err)
 			}
 		}},
+		{"variable_that_receives_a_secret", func(s *scene) {
+			t, w := s.T, s.world
+			// F-147, F-956: the request carries the value of the secret as
+			// the value of the variable, the container keeps it, and an
+			// inspection returns it as every other value. SCT-016.
+			const value = "a value = with signs\nand a second line"
+			id := w.start(t, engine.ContainerSpec{
+				Name: "contract-secret", Image: runImage, Command: sleeping(),
+				Environment: []engine.Variable{
+					{Name: "CONTRACT_PLAIN", Value: "plain"},
+					{Name: "CONTRACT_SECRET", Secret: secret.New([]byte(value))},
+				},
+			})
+			held := map[string]string{}
+			for _, variable := range w.inspect(t, id).Environment {
+				if variable.IsSecret() {
+					t.Errorf("inspected container: got the variable %s as a secret, want every variable with its value", variable.Name)
+				}
+				held[variable.Name] = variable.Value
+			}
+			if held["CONTRACT_PLAIN"] != "plain" || held["CONTRACT_SECRET"] != value {
+				t.Errorf("inspected container, environment: got %d variables without the two of the creation with their values, want both", len(held))
+			}
+			if w.client == nil {
+				return
+			}
+			// The process of the container has the value in its
+			// environment. A process of the model has no environment.
+			execID, err := w.engine.ExecCreate(w.request(t), id, engine.ExecSpec{Command: []string{shell, "-c", `printf '%s' "$CONTRACT_SECRET"`}})
+			want(t, "ExecCreate", err, ok)
+			var stdout bytes.Buffer
+			want(t, "ExecStart", w.engine.ExecStart(w.limit(t, requestTimeout), execID, engine.Streams{Stdout: &stdout}), ok)
+			if stdout.String() != value {
+				t.Errorf("variable in the environment of a process of the container: got %d bytes, want the %d bytes of the value", stdout.Len(), len(value))
+			}
+		}},
+		{"image_that_a_registry_names", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			none := engine.RegistryAuth{}
+			// F-912, F-953: the registry is asked through the engine, and
+			// nothing is pulled. IMG-007, IMG-008.
+			tests := []struct {
+				name      string
+				reference string
+				auth      engine.RegistryAuth
+				// digest is the tag whose digest the answer states, and
+				// platforms what it lists.
+				digest    string
+				platforms []string
+			}{
+				// A single image manifest: the answer lists no platform.
+				{name: "tag", reference: w.tagged(tagPlain), digest: tagPlain},
+				{name: "digest", reference: w.pinned(tagPlain), digest: tagPlain},
+				{name: "other_tag", reference: w.tagged(tagPeriod), digest: tagPeriod},
+				// An image index: the answer lists the platforms that it
+				// names, and the digest is the one of the index.
+				{name: "tag_of_an_index", reference: w.tagged(tagIndex), digest: tagIndex, platforms: []string{platform()}},
+				{name: "digest_of_an_index", reference: w.pinned(tagIndex), digest: tagIndex, platforms: []string{platform()}},
+				// IMG-031: credentials that the registry does not ask for
+				// change nothing.
+				{
+					name: "with_credentials", reference: w.tagged(tagPlain), digest: tagPlain,
+					auth: engine.RegistryAuth{Registry: w.registry, Username: secret.New([]byte("contract")), Password: secret.New([]byte("a password of the tests"))},
+				},
+			}
+			for _, test := range tests {
+				got, err := e.ImageResolve(w.request(t), test.reference, test.auth)
+				if err != nil || got.Digest != w.digests[test.digest] || !slices.Equal(got.Platforms, test.platforms) {
+					t.Errorf("ImageResolve, %s: got %+v and %v, want the digest %s and the platforms %q", test.name, got, err, w.digests[test.digest], test.platforms)
+				}
+			}
+			if w.digests[tagIndex] == w.digests[tagPlain] {
+				t.Errorf("digest of the index: got %s, the digest of its image, want one of its own", w.digests[tagIndex])
+			}
+			// What the registry does not hold answers 404, with one message
+			// for a tag, a digest and a repository.
+			absent := map[string]string{
+				"a tag that the registry does not hold":        w.tagged("absent"),
+				"a digest that the registry does not hold":     w.registry + "/" + repository + "@" + absentDigest,
+				"a repository that the registry does not hold": w.registry + "/contract/absent:" + tagPlain,
+			}
+			for name, reference := range absent {
+				_, err := e.ImageResolve(w.request(t), reference, none)
+				want(t, "ImageResolve of "+name, err, notFoundResponse)
+				var response *engine.ResponseError
+				if errors.As(err, &response) && response.Message != "manifest unknown: manifest unknown" {
+					t.Errorf("ImageResolve of %s: got the message %q, want %q", name, response.Message, "manifest unknown: manifest unknown")
+				}
+			}
+			_, err := e.ImageResolve(w.request(t), refusedRegistry+"/"+repository+":"+tagPlain, none)
+			want(t, "ImageResolve in a registry that refuses the connection", err, serverError)
+			wantMessage(t, "ImageResolve in a registry that refuses the connection", err, "", refusal)
+			// The question pulled nothing.
+			_, err = e.ImageInspect(w.request(t), w.pinned(tagPlain))
+			want(t, "ImageInspect after the questions", err, noImage)
+		}},
+		{"pull", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			none := engine.RegistryAuth{}
+			drop := func(reference string) {
+				t.Cleanup(func() {
+					ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+					defer cancel()
+					if got := answer(e.ImageRemove(ctx, reference)); got != ok && got != noImage {
+						t.Errorf("removal of the image %s after the test: got %s, want it removed", reference, got)
+					}
+				})
+			}
+			// F-549, F-952, F-954, F-959: a pull by digest stores the image
+			// under the reference that was pulled, with the platform of
+			// the server and the health check that the image declares.
+			// IMG-008, IMG-042.
+			tests := []struct {
+				tag                string
+				check, startPeriod bool
+			}{
+				{tag: tagPlain},
+				{tag: tagPeriod, check: true, startPeriod: true},
+				{tag: tagCheck, check: true},
+				{tag: tagNone},
+				// The image of an index is the image for the platform of
+				// the server.
+				{tag: tagIndex},
+			}
+			system, architecture, _ := strings.Cut(platform(), "/")
+			_, err := e.ImageInspect(w.request(t), w.pinned(tagPlain))
+			want(t, "ImageInspect before the pull", err, noImage)
+			for _, test := range tests {
+				reference := w.pinned(test.tag)
+				drop(reference)
+				want(t, "ImagePull of "+test.tag, e.ImagePull(w.limit(t, requestTimeout), reference, none), ok)
+				got, err := e.ImageInspect(w.request(t), reference)
+				if err != nil || got.ID == "" || !slices.Equal(got.References, []string{reference}) || got.OS != system || got.Architecture != architecture ||
+					got.HealthCheck != test.check || got.StartPeriod != test.startPeriod {
+					t.Errorf("ImageInspect after the pull of %s: got %+v and %v, want the one reference %s, the platform %s, a health check %t and a start period %t",
+						test.tag, got, err, reference, platform(), test.check, test.startPeriod)
+				}
+				if test.tag != tagPlain {
+					continue
+				}
+				// A second pull succeeds and changes nothing. IMG-031: so
+				// does one with credentials that the registry does not ask
+				// for.
+				auth := engine.RegistryAuth{Registry: w.registry, Username: secret.New([]byte("contract")), Password: secret.New([]byte("a password of the tests"))}
+				want(t, "ImagePull a second time", e.ImagePull(w.limit(t, requestTimeout), reference, auth), ok)
+				again, err := e.ImageInspect(w.request(t), reference)
+				if err != nil || again.ID != got.ID || !slices.Equal(again.References, got.References) {
+					t.Errorf("ImageInspect after the second pull: got %+v and %v, want the image as before", again, err)
+				}
+			}
+			// A container is created from the reference that was pulled.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-pulled", Image: w.pinned(tagPlain), Command: sleeping()})
+			if c := w.inspect(t, id); c.State != engine.StateRunning || c.Image != w.pinned(tagPlain) {
+				t.Errorf("container of the pulled image: got the state %q and the image %q, want %q and %q", c.State, c.Image, engine.StateRunning, w.pinned(tagPlain))
+			}
+			want(t, "ContainerRemove", e.ContainerRemove(w.request(t), id, engine.RemoveOptions{Force: true}), ok)
+			// F-952: what the registry does not hold answers 404 before the
+			// pull begins, and a registry that refuses the connection 500.
+			for name, reference := range map[string]string{
+				"ImagePull by a digest that the registry does not hold":       w.registry + "/" + repository + "@" + absentDigest,
+				"ImagePull from a repository that the registry does not hold": w.registry + "/contract/absent@" + w.digests[tagPlain],
+			} {
+				err = e.ImagePull(w.limit(t, requestTimeout), reference, none)
+				want(t, name, err, notFoundResponse)
+				wantMessage(t, name, err, `failed to resolve reference "`+reference+`": `, reference+": not found")
+				_, err = e.ImageInspect(w.request(t), reference)
+				want(t, "ImageInspect after "+name, err, noImage)
+			}
+			err = e.ImagePull(w.limit(t, requestTimeout), refusedRegistry+"/"+repository+"@"+absentDigest, none)
+			want(t, "ImagePull from a registry that refuses the connection", err, serverError)
+			wantMessage(t, "ImagePull from a registry that refuses the connection", err, `failed to resolve reference "`+refusedRegistry+"/"+repository+"@"+absentDigest+`": `, refusal)
+		}},
 		{"images", func(s *scene) {
 			t, w := s.T, s.world
 			e := w.engine
@@ -1222,8 +1601,8 @@ func negotiated(version string) string {
 }
 
 // engineOnly holds what the model has no counterpart for: the API
-// version, a path that an image of the model does not script, a pull
-// without a registry, and the sessions of the connection.
+// version, a path that an image of the model does not script, a text that
+// is no reference, and the sessions of the connection.
 //
 // Spec: HST-039
 func engineOnly(s *scene) {
@@ -1249,13 +1628,14 @@ func engineOnly(s *scene) {
 	_, err = e.ImageInspect(w.request(t), "contract-missing")
 	want(t, "ImageInspect by a name without a tag", err, noImage)
 
-	// A pull needs a registry, and the tests contact none: only its
-	// failures are sent. The registry of the reference is a port of the
-	// test server itself on which nothing listens.
-	err = e.ImagePull(w.request(t), "127.0.0.1:1/contract/absent@sha256:"+missingID)
-	want(t, "ImagePull from a registry that does not answer", err, serverError)
-	err = e.ImagePull(w.request(t), "No Reference")
+	// A pull with a text that is no reference is not sent: the library
+	// refuses it. The question to a registry is sent with such a text,
+	// and the engine refuses it (F-953).
+	err = e.ImagePull(w.request(t), "No Reference", engine.RegistryAuth{})
 	want(t, "ImagePull with a text that is no reference", err, "ResponseError, status 0")
+	_, err = e.ImageResolve(w.request(t), "No Reference", engine.RegistryAuth{})
+	want(t, "ImageResolve with a text that is no reference", err, badRequest)
+	wantMessage(t, "ImageResolve with a text that is no reference", err, "invalid reference format", "")
 
 	// HST-039: twelve requests at the same moment are all answered. The
 	// connection carries at most eight sessions at the same time, so four

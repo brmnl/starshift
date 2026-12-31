@@ -11,6 +11,17 @@
 // Deploy makes these steps, and ends with the finalise phase on every way
 // out once it holds a lock:
 //
+//   - It reaches every targeted server, asks the engine of each for what
+//     it reports about itself, as the first request to it, and checks the
+//     server: the identity of its engine, the registries that the engine
+//     lists as insecure, the requirements of the engine, what the server
+//     provides to the fixed scripts, and its state directory
+//     (docs/spec/02-servers-and-ssh.md, HST-032 to HST-037). A blocking
+//     finding refuses the operation before a lock is taken.
+//   - Where the request names its images by references, it has the
+//     engine of one targeted server resolve each to its digest and
+//     computes the manifest hash of the release
+//     (docs/spec/03-build-and-images.md, IMG-028).
 //   - Without the option --yes it reads the targeted servers without a
 //     lock and computes the plan. A plan that needs a confirmation is
 //     shown, and the question is asked, before a lock is taken (REL-013,
@@ -20,13 +31,19 @@
 //     project and environment on all of them or on none
 //     (docs/spec/05-state-locking-and-recovery.md, STA-009), and appends
 //     the start entry to the audit log of each (STA-025).
-//   - preflight: it reads the release records of every server, decides
-//     the release, compares every selected service with what its server
-//     holds, and computes and shows the plan. A plan that was confirmed
-//     before the lock is checked against the plan that is computed under
-//     it. Nothing has changed up to here.
+//   - preflight: it compares the networks of the project with their
+//     options (docs/spec/11-networking.md, NET-003), reads the release
+//     records of every server, decides the release, compares every
+//     selected service with what its server holds, and computes and shows
+//     the plan. A plan that was confirmed before the lock is checked
+//     against the plan that is computed under it. It then makes sure that
+//     every server holds every image from which a container is created
+//     there, pulling what is absent (IMG-042), and resolves the secrets of
+//     those containers (docs/spec/12-secrets.md, SCT-013). No service has
+//     been touched up to here.
 //   - prepare: it writes the pending release record on every server on
-//     which the plan holds a change (REL-005).
+//     which the plan holds a change (REL-005), and creates the default
+//     network of the project where a server holds none (NET-002).
 //   - rollout: it rolls out the servers in the batches of the plan. The
 //     servers of a batch are processed at the same time, each by its own
 //     run. After a server that did not succeed, its batch runs to its end
@@ -70,14 +87,21 @@
 // of a later milestone, the removal of a service, or hook entries is
 // refused before anything changes: the operation never acts on what is
 // not planned. Stateful services are left as they are, as the plan
-// states. The operation creates no network, pulls no image in the
-// preflight phase and makes no server check: these come with their own
-// work. For a rollback this means that the checks of REL-039 on the
-// images, the server and the hook entries are not made: its plan states
-// each of them as not made, and an image that a server does not hold is
-// pulled when its container is created. A rollback runs no hook entry,
-// restores no route and leaves every stateful service as it is.
-// "recover --abort" is not built.
+// states. No hook entry runs. Of the output of a container that failed
+// (docs/spec/14-operations.md, OPR-028) the operation shows the kept log
+// tail, and not the state, the readiness checks and the timing. A server
+// that was not set up is refused with the finding of its state directory;
+// the capacity check and the check of needed services that a run does not
+// replace are not made.
+//
+// A rollback shares the phases, so it makes the checks of the servers,
+// looks its images up and pulls those that are absent. Its plan still
+// states the checks of REL-039 on the images, the server and the hook
+// entries as not made, and a service whose record names a secret is not
+// planned: a rollback delivers no secret. The readiness check of a
+// restored container is that of an image without a health check. A
+// rollback runs no hook entry, restores no route and leaves every
+// stateful service as it is. "recover --abort" is not built.
 package operation
 
 import (
@@ -86,10 +110,12 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/brmnl/starshift/internal/audit"
+	"github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/duration"
@@ -129,6 +155,10 @@ type Link struct {
 	// Root is the absolute path of the state directory. An empty Root
 	// means state.Dir.
 	Root string
+	// Socket is the path of the socket of the engine on the server, which
+	// the checks of the server look at. An empty Socket means the socket
+	// of docs/spec/02-servers-and-ssh.md, HST-032.
+	Socket string
 
 	// clock is the time of the procedures on the server. Nil means the
 	// clock of the operation. Only the tests of this package set it: a
@@ -177,6 +207,27 @@ type Request struct {
 	// Clock is the time of the operation: the pause between two batches
 	// and every duration come from it. Nil means the clock of the system.
 	Clock deploy.Clock
+	// Images names the image of every enabled application service as the
+	// configuration and the command line state it. The operation has the
+	// engine of one targeted server resolve each to its digest before the
+	// lock phase, fixes the image set and computes the manifest hash, and
+	// so completes Plan.Release (docs/spec/03-build-and-images.md,
+	// IMG-028, IMG-029). Without it, Plan.Release holds the images by
+	// their digests and the manifest hash already.
+	Images []Image
+	// Credentials returns the credentials of a registry that a server is
+	// asked to contact. Nil means that no request carries credentials.
+	Credentials Credentials
+	// Secrets resolves the secrets of the containers that the operation
+	// creates. Nil is the value of a command whose definitions name none.
+	Secrets Secrets
+	// Engines is the record of the engine identities of the project. Nil
+	// means that no identity is compared or recorded.
+	Engines Engines
+	// Redact returns a text that came from a container with every known
+	// form of a resolved secret replaced (docs/spec/12-secrets.md,
+	// SCT-028). Nil leaves the text as it is.
+	Redact func(text string) string
 
 	// take takes the locks. Nil means lock.Take. Only the tests of this
 	// package set it, to reach the locks of a run.
@@ -215,6 +266,17 @@ type site struct {
 	// outcome is decided and reported.
 	result   Server
 	finished bool
+	// observed is what the checks of the server were made from.
+	observed check.Observed
+	// networkMissing states that the server holds no default network of
+	// the project and environment: the prepare phase creates it.
+	networkMissing bool
+	// images holds the images of the run that the server holds, by their
+	// references, as the preflight phase read them, and secrets the names
+	// of the secrets that the configuration gives to a service on the
+	// server.
+	images  map[string]engine.Image
+	secrets map[string]bool
 }
 
 // deployment is one run of Deploy or of Rollback.
@@ -231,8 +293,23 @@ type deployment struct {
 	namespace state.Namespace
 	sites     []*site
 	services  []string
-	// connected states that every targeted server was reached.
-	connected bool
+	// connected states that every targeted server was reached, and
+	// identified that the engine of each was asked and passed the checks
+	// that precede every other request. record holds the engine
+	// identities that the project has no record of, by the name of their
+	// server.
+	connected  bool
+	identified bool
+	record     map[string]string
+	// resolved states that the image set of the operation is fixed.
+	// sources holds the registry of every image of the set by its
+	// reference, and auths the credentials that were resolved for a
+	// registry. mu guards both and the images of the sites while the
+	// servers are processed at the same time.
+	resolved bool
+	mu       sync.Mutex
+	sources  map[string]string
+	auths    map[string]engine.RegistryAuth
 	// set holds the locks, and endHold ends the context under which they
 	// are held.
 	set     *lock.Set
@@ -323,7 +400,7 @@ func (d *deployment) invalid(err error) Result {
 // begin checks a request and returns its run. With an error the run only
 // reports.
 func begin(request Request) (*deployment, error) {
-	d := &deployment{request: request, clock: request.Clock}
+	d := &deployment{request: request, clock: request.Clock, sources: map[string]string{}, auths: map[string]engine.RegistryAuth{}}
 	if d.clock == nil {
 		d.clock = deploy.SystemClock{}
 	}
@@ -336,7 +413,10 @@ func begin(request Request) (*deployment, error) {
 	for _, server := range request.Plan.Scope.Servers {
 		// The current release of a server is not known before it is read.
 		result := Server{Name: server.Name, BeforeUnknown: true, CurrentUnknown: true}
-		d.sites = append(d.sites, &site{server: server, result: result, told: map[string]bool{}})
+		d.sites = append(d.sites, &site{
+			server: server, result: result, told: map[string]bool{},
+			images: map[string]engine.Image{}, secrets: map[string]bool{},
+		})
 	}
 	for _, service := range request.Plan.Scope.Services {
 		if !service.Stateful {
@@ -474,6 +554,11 @@ func each(sites []*site, f func(s *site) error) []error {
 func (d *deployment) run(ctx context.Context) {
 	var shown *computed
 	asked := false
+	// The image set is fixed before the lock phase: the engine of one
+	// targeted server resolves the references (IMG-028).
+	if len(d.request.Images) > 0 && (!d.connect(ctx) || !d.resolve(ctx)) {
+		return
+	}
 	if !d.request.Yes {
 		// The servers are read without a lock, so that a plan that needs
 		// a confirmation is shown before a lock is taken (REL-013).
@@ -571,8 +656,11 @@ func (d *deployment) connect(ctx context.Context) bool {
 			d.fail(d.unreachable(s.server.Name, errs[index]))
 		}
 	}
-	d.connected = reached
-	return reached
+	// The engine of every server is asked first for what it reports
+	// about itself (HST-034), and the server is checked before it is
+	// observed and before its lock is taken (HST-033, HST-037).
+	d.connected = reached && d.identify(ctx) && d.inspect(ctx)
+	return d.connected
 }
 
 // reach returns a server as the run of a release reaches it, with the
@@ -595,6 +683,7 @@ func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory
 		Clock:     clock,
 		Operation: d.request.Operation,
 		Watch:     d.watch(s),
+		Auth:      d.auth,
 	}
 }
 
@@ -604,6 +693,16 @@ func (d *deployment) watch(s *site) func(deploy.Progress) {
 	return func(p deploy.Progress) {
 		place := output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: p.Service}
 		switch {
+		case len(p.Output) > 0:
+			// The output of a new container that failed, with every
+			// known form of a resolved secret replaced (OPR-028, SCT-028).
+			text := string(p.Output)
+			if d.request.Redact != nil {
+				text = d.request.Redact(text)
+			}
+			for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+				d.emit(output.ContainerOutput{Place: place, Container: p.Container, Stream: "output", Line: line})
+			}
 		case p.Step == "" && !p.Ended:
 			d.emit(output.ServiceStarted{Place: place})
 		case p.Step == "":
@@ -1171,6 +1270,11 @@ func (d *deployment) entry(release string) audit.Operation {
 // asked for and given.
 func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool) bool {
 	d.begins(output.PhasePreflight)
+	// The networks of the project are compared with their options before
+	// the servers are observed for the plan (NET-003).
+	if !d.networks(ctx) {
+		return d.ends(false)
+	}
 	under, observed := d.observe(ctx)
 	if !observed {
 		return d.ends(false)
@@ -1211,6 +1315,11 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	if d.stopped(ctx) {
 		return d.ends(false)
 	}
+	// Every targeted server holds every image before the rollout, and
+	// the secrets of the containers are resolved (IMG-042, SCT-013).
+	if !d.images(ctx) || !d.secrets(ctx) {
+		return d.ends(false)
+	}
 	// A server on which the plan holds no change takes no part in the
 	// run and gets no record (REL-019).
 	for _, server := range plan.Servers {
@@ -1247,7 +1356,10 @@ func (d *deployment) prepare(ctx context.Context) bool {
 	plans := make([]deploy.Plan, len(sites))
 	for index, s := range sites {
 		run, _ := d.plan.Run(s.server.Name)
-		plan, err := handoff.Plan(run)
+		if d.rollback == nil {
+			run = d.declared(s, run)
+		}
+		plan, err := handoff.Plan(run, d.secretsOf(s))
 		if err != nil {
 			d.fail(d.internal(err))
 			return d.ends(false)
@@ -1280,6 +1392,11 @@ func (d *deployment) prepare(ctx context.Context) bool {
 			// Whether the record was written is not known.
 			d.finish(s, output.ServerUnknown, failure.Message)
 		}
+	}
+	// The networks of the project are created where they are missing,
+	// after the pending record and before a service is touched (NET-002).
+	if opened && !d.provide(ctx, sites) {
+		opened = false
 	}
 	if !opened {
 		d.notStarted(ctx, sites)

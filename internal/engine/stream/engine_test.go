@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -305,23 +306,67 @@ func TestErrors_RecordedAnswers(t *testing.T) {
 			want:  &engine.ConflictError{Reason: engine.ConflictOther, Message: "conflict: unable to remove repository reference"},
 		},
 		{
-			name: "pull_from_a_registry_that_does_not_answer", request: "POST /images/create",
-			reply: reply{status: 500, body: message("failed to resolve reference")},
-			send:  func(e *Engine) error { return e.ImagePull(ctx, "registry.example.com/shop/web@sha256:"+containerID) },
-			want:  &engine.ResponseError{Status: 500, Message: "failed to resolve reference"},
+			// F-952.
+			name: "pull_from_a_registry_that_refuses_the_connection", request: "POST /images/create",
+			reply: reply{status: 500, body: message(`failed to resolve reference "` + pinnedImage + `": failed to do request: Head "https://` + registryAddress + `/v2/shop/web/manifests/` + imageDigest + `": dial tcp 192.0.2.1:443: connect: connection refused`)},
+			send:  func(e *Engine) error { return e.ImagePull(ctx, pinnedImage, engine.RegistryAuth{}) },
+			want:  &engine.ResponseError{Status: 500, Message: `failed to resolve reference "` + pinnedImage + `": failed to do request: Head "https://` + registryAddress + `/v2/shop/web/manifests/` + imageDigest + `": dial tcp 192.0.2.1:443: connect: connection refused`},
+		},
+		{
+			// F-952: a digest that the registry does not hold is answered
+			// before the pull begins, and it is no image that the server
+			// lacks.
+			name: "pull_by_a_digest_that_the_registry_does_not_hold", request: "POST /images/create",
+			reply: reply{status: 404, body: message(`failed to resolve reference "` + pinnedImage + `": ` + pinnedImage + `: not found`)},
+			send:  func(e *Engine) error { return e.ImagePull(ctx, pinnedImage, engine.RegistryAuth{}) },
+			want:  &engine.ResponseError{Status: 404, Message: `failed to resolve reference "` + pinnedImage + `": ` + pinnedImage + `: not found`},
+		},
+		{
+			// F-953: one answer for a tag, a digest and a repository that
+			// the registry does not hold.
+			name: "resolution_of_a_tag_that_the_registry_does_not_hold", request: "GET /distribution/" + taggedImage + "/json",
+			reply: reply{status: 404, body: message("manifest unknown: manifest unknown")},
+			send:  func(e *Engine) error { _, err := e.ImageResolve(ctx, taggedImage, engine.RegistryAuth{}); return err },
+			want:  &engine.ResponseError{Status: 404, Message: "manifest unknown: manifest unknown"},
+		},
+		{
+			// F-953.
+			name: "resolution_in_a_registry_that_refuses_the_connection", request: "GET /distribution/" + taggedImage + "/json",
+			reply: reply{status: 500, body: message(`Get "https://` + registryAddress + `/v2/": dial tcp 192.0.2.1:443: connect: connection refused`)},
+			send:  func(e *Engine) error { _, err := e.ImageResolve(ctx, taggedImage, engine.RegistryAuth{}); return err },
+			want:  &engine.ResponseError{Status: 500, Message: `Get "https://` + registryAddress + `/v2/": dial tcp 192.0.2.1:443: connect: connection refused`},
+		},
+		{
+			// F-957: a registry whose certificate the daemon cannot verify.
+			name: "resolution_in_a_registry_that_the_daemon_does_not_trust", request: "GET /distribution/" + taggedImage + "/json",
+			reply: reply{status: 500, body: message(`Get "https://` + registryAddress + `/v2/": tls: failed to verify certificate: x509: certificate signed by unknown authority`)},
+			send:  func(e *Engine) error { _, err := e.ImageResolve(ctx, taggedImage, engine.RegistryAuth{}); return err },
+			want:  &engine.ResponseError{Status: 500, Message: `Get "https://` + registryAddress + `/v2/": tls: failed to verify certificate: x509: certificate signed by unknown authority`},
+		},
+		{
+			// F-604: the answer that the API documents for credentials that
+			// the registry refuses and for an image that it does not hold.
+			name: "resolution_that_the_registry_refuses", request: "GET /distribution/" + taggedImage + "/json",
+			reply: reply{status: 401, body: message("unauthorized: authentication required")},
+			send:  func(e *Engine) error { _, err := e.ImageResolve(ctx, taggedImage, credentials()); return err },
+			want:  &engine.ResponseError{Status: 401, Message: "unauthorized: authentication required"},
 		},
 		{
 			// A failure that the engine reports in the progress of a
 			// pull, after the status 200.
 			name: "pull_that_fails_in_its_progress", request: "POST /images/create",
 			reply: reply{status: 200, body: `{"status":"Pulling from shop/web"}` + "\n" + `{"errorDetail":{"message":"manifest unknown"},"error":"manifest unknown"}` + "\n"},
-			send:  func(e *Engine) error { return e.ImagePull(ctx, "registry.example.com/shop/web@sha256:"+containerID) },
-			want:  &engine.ResponseError{Message: "manifest unknown"},
+			send: func(e *Engine) error {
+				return e.ImagePull(ctx, "registry.example.com/shop/web@sha256:"+containerID, engine.RegistryAuth{})
+			},
+			want: &engine.ResponseError{Message: "manifest unknown"},
 		},
 		{
 			name: "pull", request: "POST /images/create",
 			reply: reply{status: 200, body: `{"status":"Pulling from shop/web"}` + "\n" + `{"status":"Digest: sha256:` + containerID + `"}` + "\n"},
-			send:  func(e *Engine) error { return e.ImagePull(ctx, "registry.example.com/shop/web@sha256:"+containerID) },
+			send: func(e *Engine) error {
+				return e.ImagePull(ctx, "registry.example.com/shop/web@sha256:"+containerID, engine.RegistryAuth{})
+			},
 		},
 		{
 			// An error answer without a message.
@@ -469,7 +514,7 @@ func TestEngine_EnvironmentHasNoEffect(t *testing.T) {
 	e := s.engine()
 	info, err := e.Info(context.Background())
 	want := engine.Info{ID: "269b41fe-88d2-4969-8f17-c8eba55eaaca", Version: "29.10.2", ContainerdImageStore: true}
-	if err != nil || info != want {
+	if err != nil || !reflect.DeepEqual(info, want) {
 		t.Fatalf("Info with the variables set: got %+v and %v, want %+v", info, err, want)
 	}
 	if got := e.APIVersion(); got != apiVersion {
