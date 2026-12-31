@@ -340,14 +340,17 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `operation.started` | After the targets are known | `servers`, `services`, `release`, `version` |
 | `phase.started`, `phase.finished` | Around each lifecycle phase | `outcome`, `duration_ms` |
 | `server.started`, `server.finished` | Around the work on each server | `outcome`, `duration_ms` |
-| `step.started`, `step.progress`, `step.finished` | Around each step on a server or on the operator machine | `outcome`, `duration_ms`, `detail` |
+| `service.started`, `service.finished` | Around the work on each service of a server; `service.finished` also for a stateful service that the command created or updated | `outcome`, `duration_ms` |
+| `step.started`, `step.progress`, `step.finished` | Around each step on a server or on the operator machine. A step whose result was not received ends with a `step.progress` event with the outcome `unknown` (CLI-036) | `outcome`, `duration_ms`, `detail` |
+| `step.output` | A line of output of a step, such as a build | `line` |
 | `hook.started`, `hook.output`, `hook.finished` | Around each hook entry | `hook_point`, `entry`, `exit_code`, `duration_ms`, `line` |
 | `container.output` | Output captured from a failed container | `container`, `stream`, `line` |
 | `confirmation` | A confirmation was needed | `question`, `answer` (`yes`, `no`, `preset`, `absent`) |
 | `signal` | A signal was received | `signal`, `count` |
+| `notice` | A notice was shown, such as the targets of the command or its plan; the text is the `message` | None |
 | `warning` | A warning was raised | `code` |
 | `error` | An error was raised | The structured error (CLI-030) |
-| `debug` | Detail for diagnosis | Not specified |
+| `debug` | Detail for diagnosis: a request to the Docker Engine, a command that was run, a diagnostic of a connection | Not specified |
 | `operation.finished` | Last line. Its `message` holds the final summary (CLI-020) | `outcome`, `exit_class`, `state_after`, `duration_ms`, `omitted_events` (CLI-035) |
 
 ### CLI-026 Redaction in all output

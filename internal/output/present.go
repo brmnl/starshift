@@ -62,14 +62,18 @@ func (r *Run) apply(e Event, at time.Time) []line {
 		return r.serverFinished(e, at)
 	case ServiceStarted:
 		r.begin(&workItem{kind: workService, place: e.Place, started: at, reported: at})
-		r.debug(at, e.Place, "the work on the service started", logDebugData{Kind: "service.started"})
+		ev := r.logEvent(at, logServiceStarted, levelInfo, e.Place, "", "the work on the service started")
+		ev.Data = logSpanData{}
+		r.log.add(kindNormal, ev)
 		return nil
 	case ServiceFinished:
 		return r.serviceFinished(e, at)
 	case StatefulFinished:
 		r.stateful = append(r.stateful, StatefulResult{Server: e.Server, Service: e.Service, Outcome: e.Outcome})
 		text := "stateful service: " + e.Outcome
-		r.debug(at, e.Place, text, logDebugData{Kind: "stateful.finished", Outcome: e.Outcome})
+		ev := r.logEvent(at, logServiceFinished, levelInfo, e.Place, "", text)
+		ev.Data = logSpanData{Outcome: Optional(e.Outcome)}
+		r.log.add(kindNormal, ev)
 		return []line{{category: Notices, place: e.Place, after: text}}
 	case StepStarted:
 		return r.stepStarted(e, at)
@@ -106,7 +110,7 @@ func (r *Run) apply(e Event, at time.Time) []line {
 	case Errored:
 		return r.errored(e, at)
 	case Notice:
-		r.debug(at, e.Place, e.Text, logDebugData{Kind: "notice"})
+		r.log.add(kindNormal, r.logEvent(at, logNotice, levelInfo, e.Place, "", e.Text))
 		return []line{{category: Notices, place: e.Place, after: e.Text}}
 	case CommandRun:
 		text := "command: " + commandText(e.Arguments)
@@ -253,7 +257,9 @@ func (r *Run) serviceFinished(e ServiceFinished, at time.Time) []line {
 	s := r.server(e.Server)
 	s.services = append(s.services, ServiceResult{Name: e.Service, Outcome: e.Outcome, Duration: spent})
 	text := "service " + string(e.Outcome) + " (" + spanText(spent) + ")"
-	r.debug(at, e.Place, text, logDebugData{Kind: "service.finished", Outcome: string(e.Outcome), DurationMS: milliseconds(spent)})
+	ev := r.logEvent(at, logServiceFinished, levelInfo, e.Place, "", text)
+	ev.Data = logSpanData{Outcome: Optional(string(e.Outcome)), DurationMS: milliseconds(spent)}
+	r.log.add(kindNormal, ev)
 	return []line{{category: Steps, place: e.Place, after: text}}
 }
 
@@ -298,10 +304,10 @@ func (r *Run) stepProgress(e StepProgress, at time.Time) []line {
 }
 
 func (r *Run) stepOutput(e StepOutput, at time.Time) []line {
-	base := r.logEvent(at, logStepProgress, levelInfo, e.Place, e.Step, "output of the step")
+	base := r.logEvent(at, logStepOutput, levelInfo, e.Place, e.Step, "output of the step")
 	r.log.output(stepSource(e.Place, e.Step), e.Line, func(text string) logEvent {
 		ev := base
-		ev.Data = logStepData{Detail: &text}
+		ev.Data = logLineData{Line: text}
 		return ev
 	})
 	return []line{{category: ProcessOutput, place: e.Place, after: e.Line}}

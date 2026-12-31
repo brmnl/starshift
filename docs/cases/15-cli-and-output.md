@@ -116,6 +116,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-024-4 | CLI-024 | Every schema file is named `<kind>-v<major>.schema.json`, declares draft 2020-12, has no `$id` and accepts a document of its kind with a member that the schema does not name, at the top level and in a nested object. |
 | CLI-025-1 | CLI-025 | `starshift deploy --log-file deploy.jsonl`: every line is a valid JSON object, the first has the type `log.header` with `"schema": "operation-log/v1"`, the last the type `operation.finished`, and `seq` increases by 1 from 1. |
 | CLI-025-2 | CLI-025 | A deployment that delivers a secret to a service: the value is found neither in the operation log nor in the local log file; the name of the secret is. |
+| CLI-025-3 | CLI-025 | A deployment with a build, a notice and one service: the log holds each line of the build as a `step.output` event with `line`, the notice as a `notice` event, and the outcome of the service as a `service.finished` event with `outcome` and `duration_ms`; none of them has the type `debug`. |
 | CLI-026-1 | CLI-026 | A hook prints the value of a secret it was given, and the deployment runs with `-v -v`: the terminal output and the local log file show the redaction marker in place of the value. |
 | CLI-026-2 | CLI-026 | The help of every command contains no option that turns redaction off. |
 | CLI-027-1 | CLI-027 | A script that uses only commands, options, exit classes and JSON members keeps working without change after an upgrade of `starshift` within one major version. |
