@@ -34,21 +34,33 @@ mkdir -p /run/sshd
 # of its own. The engine creates the groups of its containers below the
 # root group, which is possible only when the root group holds no process
 # and delegates its controllers. So every process moves to the group "init"
-# first.
+# first. A process that enters the container meanwhile, such as the command
+# with which the package testserver asks whether the engine answers, joins
+# the root group and keeps the controllers from being delegated. The
+# processes are therefore moved again until the delegation succeeds, at
+# most 100 times, 0.1s apart.
 if [[ ! -f /sys/fs/cgroup/cgroup.controllers ]]; then
   fail 'control groups version 2 are needed'
 fi
 mkdir -p /sys/fs/cgroup/init
-mapfile -t processes < /sys/fs/cgroup/cgroup.procs
-for process in "${processes[@]}"; do
-  # A process that has ended in the meantime cannot be moved.
-  echo "$process" > /sys/fs/cgroup/init/cgroup.procs 2> /dev/null || true
-done
 read -r -a controllers < /sys/fs/cgroup/cgroup.controllers || true
 if ((${#controllers[@]} == 0)); then
   fail 'the control group of the container has no controllers'
 fi
-if ! printf '+%s ' "${controllers[@]}" > /sys/fs/cgroup/cgroup.subtree_control; then
+delegated=false
+for _ in {1..100}; do
+  mapfile -t processes < /sys/fs/cgroup/cgroup.procs
+  for process in "${processes[@]}"; do
+    # A process that has ended in the meantime cannot be moved.
+    echo "$process" > /sys/fs/cgroup/init/cgroup.procs 2> /dev/null || true
+  done
+  if printf '+%s ' "${controllers[@]}" > /sys/fs/cgroup/cgroup.subtree_control 2> /dev/null; then
+    delegated=true
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$delegated" != true ]]; then
   fail 'the controllers of the root control group cannot be delegated'
 fi
 
