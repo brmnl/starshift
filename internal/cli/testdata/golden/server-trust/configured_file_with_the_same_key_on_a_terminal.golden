@@ -1,0 +1,21 @@
+$ starshift server trust --servers web1
+exit class: 0
+--- standard output ---
+web1: recorded, confirmed by the typed answer
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  recorded  ssh-rsa  SHA256:1pqzW+/y8JkxbCxcS0qrwjvI6FiMjWb58Txwdvcxzys
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 1 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Server web1 at 192.0.2.11 port 22 offers these host keys:
+  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  ssh-rsa  SHA256:1pqzW+/y8JkxbCxcS0qrwjvI6FiMjWb58Txwdvcxzys
+Keys that trust sources hold for it:
+  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA  the file "<home>/keys/known_hosts", line 2
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for web1 in .starshift/known_hosts? Type "yes" to confirm: 
+(no line feed at the end)
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1
+192.0.2.11 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCDg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4OD web1

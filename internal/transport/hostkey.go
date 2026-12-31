@@ -386,6 +386,13 @@ type HostKeyOffer struct {
 // ends the connection when it has received the host key, before it sends
 // a credential. Host key checking is in force as for every connection.
 //
+// With the operator profile, the client first prints its effective
+// configuration for the server, which names the trust sources of the
+// operator: RecordedKeys reads them from it afterwards, without another
+// start of the client and also when ctx has ended meanwhile. A
+// configuration that cannot be read is reported before a connection is
+// opened.
+//
 // A failure to reach the server is reported as for Connect, and a
 // transient failure is tried again in the same way.
 func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer, error) {
@@ -400,6 +407,11 @@ func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer
 	ctx, release := d.whileOpen(ctx)
 	defer release()
 
+	if d.configuration.settings.Profile == ProfileOperator {
+		if _, err := d.resolved(ctx, entry); err != nil {
+			return HostKeyOffer{}, err
+		}
+	}
 	offer := HostKeyOffer{Server: entry.Name}
 	for _, algorithms := range keyAlgorithms() {
 		var fetched *fetchedKey

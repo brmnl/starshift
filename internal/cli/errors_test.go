@@ -183,6 +183,35 @@ func remoteFailures(t *testing.T) []failure {
 			name: "fingerprint_that_matches_no_key", args: trust("--fingerprint", hostKey(t, 2).Fingerprint()), ownDocument: true, wantCode: "trust.fingerprint_mismatch",
 			remote: &remoteFailure{host: offered1},
 		},
+		{
+			name: "offered_key_that_a_trust_source_revokes", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.host_key_revoked",
+			remote: &remoteFailure{host: offered1, recorded: "@revoked " + knownHostsLine("*", hostKey(t, 1), "")},
+		},
+		{
+			name: "certificate_authority_for_a_server_without_a_key", args: trust("--accept-new"), ownDocument: true, wantCode: "trust.certificate_authority",
+			remote: &remoteFailure{host: offered1, recorded: "@cert-authority " + knownHostsLine("192.0.2.*", hostKey(t, 7), "")},
+		},
+		{
+			name: "program_for_known_host_keys_in_the_configuration_of_the_operator", args: trust("--accept-new"), env: map[string]string{"STARSHIFT_SSH_PROFILE": "operator"},
+			ownDocument: true, wantCode: "trust.known_hosts_command",
+			remote: &remoteFailure{host: offered1, prepare: func(_ *testing.T, s *site) {
+				s.behave(standInBehaviour{
+					Version: clientVersion, Hosts: map[string]standInHost{addressWeb1: offered1},
+					KnownHosts: "globalknownhostsfile none\nuserknownhostsfile none\nknownhostscommand /usr/local/bin/host-keys %H\n",
+				})
+			}},
+		},
+		{
+			name: "known_hosts_file_of_the_operator_that_is_a_folder", args: trust("--accept-new"), env: map[string]string{"STARSHIFT_SSH_PROFILE": "operator"},
+			ownDocument: true, wantCode: "trust.source_unreadable",
+			remote: &remoteFailure{host: offered1, prepare: func(_ *testing.T, s *site) {
+				s.write(s.home, "keys/known_hosts/keep", "")
+				s.behave(standInBehaviour{
+					Version: clientVersion, Hosts: map[string]standInHost{addressWeb1: offered1},
+					KnownHosts: "globalknownhostsfile none\nuserknownhostsfile " + filepath.Join(s.home, "keys", "known_hosts") + "\n",
+				})
+			}},
+		},
 	}
 }
 
@@ -555,7 +584,6 @@ func notYetReachable() map[exit.Code]string {
 		exit.SSHAuthentication: "#27",
 		exit.SSHConnectionLost: "#27",
 		exit.SSHControlSocket:  "#27",
-		exit.SSHHostKeyRevoked: "#27",
 		exit.SSHHostKeyUnknown: "#27",
 		exit.SSHSessionLimit:   "#27",
 		// internal/transport reports these codes for the identity file of

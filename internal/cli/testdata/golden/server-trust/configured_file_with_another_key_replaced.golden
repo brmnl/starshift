@@ -1,0 +1,18 @@
+$ starshift server trust --servers web1 --replace --fingerprint SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+exit class: 0
+--- standard output ---
+web1: replaced, confirmed by a given fingerprint
+  recorded  ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 1 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+The host keys that the server web1 at 192.0.2.11 port 22 offers differ from every key recorded for it.
+Recorded keys:
+  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA  the file "<home>/keys/known_hosts", line 2
+Offered keys:
+  ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+Either the server was replaced or reinstalled, or the connection is intercepted.
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC web1

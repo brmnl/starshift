@@ -1,0 +1,8 @@
+class: 4
+code: trust.source_unreadable
+server: web1
+message: a trust source for the server web1 cannot be read
+cause: with the operator profile, the known hosts files of the operator and of the system are trust sources for the server web1, looked up under [203.0.113.10]:2222, and it cannot be told what they hold: the known hosts file "<files>/locked" cannot be read: "permission denied"; no trust source that was read holds a key that the server offers, so the offered keys can be new, known or changed
+observed: nothing was recorded for the server, and no server was changed
+next: make each named file a regular file that the account which runs starshift can read, and name every file of UserKnownHostsFile and GlobalKnownHostsFile in the SSH configuration of the operator by an absolute path without a space
+next: or run the command with --ssh-profile isolated, which reads the project file and the variable STARSHIFT_KNOWN_HOSTS only

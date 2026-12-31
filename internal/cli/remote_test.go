@@ -59,6 +59,11 @@ type standInBehaviour struct {
 	// Hosts states, by its address, what each server does. A server
 	// without an entry refuses the connection.
 	Hosts map[string]standInHost `json:"hosts"`
+	// KnownHosts holds the lines of the effective configuration that
+	// state where the client looks known host keys up, for every server.
+	// Without it the client states the files that it reads by default:
+	// those of the home directory and those of the system.
+	KnownHosts string `json:"known_hosts"`
 }
 
 // standInHost is one server of a stand-in.
@@ -129,6 +134,12 @@ func standIn() {
 	}
 	destination := arguments[len(arguments)-1]
 	host, known := b.Hosts[destination]
+	if arguments[0] == "-G" {
+		if _, err := fmt.Fprint(os.Stdout, effectiveConfiguration(destination, host, b.KnownHosts)); err != nil {
+			panic(err)
+		}
+		syscall.Exit(0)
+	}
 	if host.Hang {
 		hang(directory, destination)
 	}
@@ -182,6 +193,20 @@ func hang(directory *os.Root, destination string) {
 		}
 	}
 	time.Sleep(time.Minute)
+}
+
+// effectiveConfiguration returns what a client prints that states its
+// effective configuration for a server and opens no connection: the
+// address, the port and where it looks known host keys up. The home
+// directory is the one of the environment of the stand-in, which is the
+// home directory of the account of the test.
+func effectiveConfiguration(destination string, host standInHost, knownHosts string) string {
+	if knownHosts == "" {
+		folder := filepath.Join(os.Getenv("HOME"), ".ssh")
+		knownHosts = "globalknownhostsfile /etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2\n" +
+			"userknownhostsfile " + filepath.Join(folder, "known_hosts") + " " + filepath.Join(folder, "known_hosts2") + "\n"
+	}
+	return fmt.Sprintf("host %s\nhostname %s\nport %d\n", destination, destination, max(host.Port, 22)) + knownHosts
 }
 
 // offeredKeyLog returns what a client writes that fetches a host key of
@@ -417,9 +442,36 @@ func (s *site) leftovers() []string {
 	return left
 }
 
-// starts returns how the stand-in was started, in the order of its
-// starts, without the starts that only read the version.
+// starts returns how the stand-in was started to open a connection, in
+// the order of its starts: without the starts that only read the version
+// or print the effective configuration.
 func (s *site) starts() []standInStart {
+	s.t.Helper()
+	var starts []standInStart
+	for _, start := range s.allStarts() {
+		if start.Args[0] != "-G" {
+			starts = append(starts, start)
+		}
+	}
+	return starts
+}
+
+// resolutions returns the starts of the stand-in that printed the
+// effective configuration of a server, in their order.
+func (s *site) resolutions() []standInStart {
+	s.t.Helper()
+	var starts []standInStart
+	for _, start := range s.allStarts() {
+		if start.Args[0] == "-G" {
+			starts = append(starts, start)
+		}
+	}
+	return starts
+}
+
+// allStarts returns how the stand-in was started, in the order of its
+// starts, without the starts that only read the version.
+func (s *site) allStarts() []standInStart {
 	s.t.Helper()
 	data, err := os.ReadFile(filepath.Join(s.client, standInStartsFile))
 	if errors.Is(err, fs.ErrNotExist) {

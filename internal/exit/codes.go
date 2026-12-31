@@ -66,9 +66,12 @@ const (
 	StateRecordTooLarge             Code = "state.record_too_large"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
 	TimeoutInvocation               Code = "timeout.invocation"
+	TrustCertificateAuthority       Code = "trust.certificate_authority"
 	TrustFile                       Code = "trust.file"
 	TrustFingerprintMismatch        Code = "trust.fingerprint_mismatch"
+	TrustKnownHostsCommand          Code = "trust.known_hosts_command"
 	TrustLock                       Code = "trust.lock"
+	TrustSourceUnreadable           Code = "trust.source_unreadable"
 	UsageConflictingOptions         Code = "usage.conflicting_options"
 	UsageEmptySelection             Code = "usage.empty_selection"
 	UsageEnvironmentRequired        Code = "usage.environment_required"
@@ -436,6 +439,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Run the command again with a longer `--timeout`, after `starshift status` where servers were changed",
 		},
 		{
+			Code:    TrustCertificateAuthority,
+			Classes: []Class{Refused},
+			Meaning: "A trust source names a certificate authority for a server, and no trust source holds a host key that the server offers. `starshift server trust` reads host keys and no certificate, so it cannot tell whether the server is trusted through the authority. Nothing was recorded for the server",
+			Next:    "Record nothing for a server that presents a host certificate of the authority; otherwise change the names of the `@cert-authority` line so that they no longer hold the server",
+		},
+		{
 			Code:    TrustFile,
 			Classes: []Class{Refused},
 			Meaning: "The file `.starshift/known_hosts` of the project, its folder or its lock file cannot be read or written, or is not a regular file below the project root",
@@ -448,10 +457,22 @@ func Codes() []CodeDeclaration {
 			Next:    "Obtain the fingerprint of a host key of the server through a trusted channel and compare it with the offered ones, which the message lists",
 		},
 		{
+			Code:    TrustKnownHostsCommand,
+			Classes: []Class{Refused},
+			Meaning: "With the operator profile, the SSH configuration of the operator names a `KnownHostsCommand` for a server, and no trust source that was read holds a host key that the server offers. The program is not started, so the keys that it holds are not known. Nothing was recorded for the server",
+			Next:    "Run the command with `--ssh-profile isolated`, or remove `KnownHostsCommand` for the host from the SSH configuration of the operator",
+		},
+		{
 			Code:    TrustLock,
 			Classes: []Class{Refused},
 			Meaning: "The lock on `.starshift/trust.lock` was not obtained within 30s, because another invocation was recording trust in the same project. Nothing was recorded",
 			Next:    "Run the command again when the other invocation has ended",
+		},
+		{
+			Code:    TrustSourceUnreadable,
+			Classes: []Class{Refused},
+			Meaning: "With the operator profile, a known hosts file that the OpenSSH client reads for a server exists and cannot be read, or the list of these files cannot be told, and no trust source that was read holds a host key that the server offers. Nothing was recorded for the server",
+			Next:    "Make the file a regular file that the account can read, name every file of `UserKnownHostsFile` and `GlobalKnownHostsFile` in the SSH configuration of the operator by an absolute path without a space, or run the command with `--ssh-profile isolated`",
 		},
 		{
 			Code:    UsageConflictingOptions,

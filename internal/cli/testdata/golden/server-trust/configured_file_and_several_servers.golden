@@ -1,0 +1,35 @@
+$ starshift server trust --accept-new
+exit class: 4
+--- standard output ---
+web1: recorded, not verified
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  engine identity: not recorded; the first command that reaches the engine records it
+web2: recorded, held by another trust source
+  recorded  ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+  engine identity: not recorded; the first command that reaches the engine records it
+db1: not trusted (ssh.refused)
+tools: not trusted (ssh.host_key_changed)
+  offered   ssh-rsa  SHA256:1pqzW+/y8JkxbCxcS0qrwjvI6FiMjWb58Txwdvcxzys
+.starshift/known_hosts trusts 2 of 4 selected servers.
+--- standard error ---
+Reading the host keys of 4 servers of the environment default: web1, web2, db1, tools.
+Server db1, hop db1: attempt 1 failed (ssh.refused: connection refused); it is made again.
+Server db1, hop db1: attempt 2 failed (ssh.refused: connection refused); it is made again.
+Server db1, hop db1: attempt 3 failed (ssh.refused: connection refused); it is made again.
+Warning: the host keys of the server web1 were recorded without verification: ssh-ed25519 SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA; compare these fingerprints with values obtained through a trusted channel
+Server web2: recorded ssh-ed25519 SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA, which another trust source holds: the file "<home>/keys/known_hosts", line 1.
+Error: the server db1 refused the connection (ssh.refused)
+  Scope:     server db1
+  Cause:     the server refused the connection
+  Observed:  4 attempts were made; no connection was opened and no server was changed
+  Next:      check that the SSH service of the server runs and that port names its port
+Error: the host key of the server tools has changed (ssh.host_key_changed)
+  Scope:     server tools
+  Cause:     the server tools at 192.0.2.14 port 22 offers ssh-rsa SHA256:1pqzW+/y8JkxbCxcS0qrwjvI6FiMjWb58Txwdvcxzys, which differs from every key recorded for it: the ssh-ed25519 key with the fingerprint SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA in the file "<home>/keys/known_hosts", line 2; either the server was replaced or reinstalled, or the connection is intercepted
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      obtain the fingerprint of the new key through a trusted channel and compare it with the offered one, which is only what the network presented; then record the key in place of the recorded ones with --replace
+               starshift server trust --servers tools --replace
+             remove the stale key from every other trust source by hand: starshift changes the project file only
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1
+[192.0.2.12]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC web2

@@ -1,0 +1,7 @@
+class: 4
+code: ssh.host_key_revoked
+server: web1
+message: the host key of the server web1 is revoked
+cause: the server web1, looked up under [203.0.113.10]:2222, offers a key that a trust source marks as revoked: the ssh-ed25519 key with the fingerprint SHA256:mKqU+0K8OhKmA8bBQi9Rz0Q5l7/g160hIP+rJYSTNj4 in the file "<files>/one", line 1; a revoked key is never accepted
+observed: nothing was recorded for the server, and no server was changed
+next: replace the host key of the server, or correct the line that revokes it

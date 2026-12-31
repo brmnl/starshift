@@ -482,6 +482,7 @@ func TestIntegration(t *testing.T) {
 		t.Run("known_hosts_variable_with_another_key", w.testKnownHostsVariableWithAnotherKey)
 		t.Run("identity_files", w.testIdentityFiles)
 		t.Run("identity_effective_configuration", w.testEffectiveConfiguration)
+		t.Run("known_hosts_of_the_configuration", w.testKnownHostsOfTheConfiguration)
 	})
 }
 

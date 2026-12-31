@@ -103,8 +103,9 @@ type DialerOptions struct {
 	// client verifies host keys: the project file and the value of the
 	// variable STARSHIFT_KNOWN_HOSTS. With the isolated profile the client
 	// reads no other known hosts file; with the operator profile it reads
-	// its own files and the system-wide files as well. Host key checking
-	// is in force for every connection, and nothing switches it off.
+	// the files of the user that its configuration names and the
+	// system-wide files as well. Host key checking is in force for every
+	// connection, and nothing switches it off.
 	Trust *Trust
 	// OnRetry is called before each retry of the establishment of a
 	// connection, from the goroutine that connects. It may be nil.
@@ -156,6 +157,9 @@ type Dialer struct {
 	// servers holds the servers that have a connection or are being
 	// connected to; the value is nil while a connection is established.
 	servers map[string]*Connection
+	// resolutions holds, by the name of its server, each effective
+	// configuration that the client printed or is printing.
+	resolutions map[string]*resolution
 }
 
 // NewDialer returns a dialer for the servers of the configuration. From
@@ -210,6 +214,7 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		factor:         randomFactor,
 		closing:        make(chan struct{}),
 		servers:        map[string]*Connection{},
+		resolutions:    map[string]*resolution{},
 	}, nil
 }
 

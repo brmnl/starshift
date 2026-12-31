@@ -387,19 +387,10 @@ func TestTrust_RecordedOfTheSources(t *testing.T) {
 		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}
 
-	files := OperatorKnownHosts(home)
-	if want := []string{file, filepath.Join(home, ".ssh", "known_hosts2"), "/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}; !slices.Equal(files, want) {
-		t.Errorf("OperatorKnownHosts: got %q, want %q", files, want)
-	}
-	for _, unknown := range []string{"", "home/operator"} {
-		if got, want := OperatorKnownHosts(unknown), []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}; !slices.Equal(got, want) {
-			t.Errorf("OperatorKnownHosts(%q): got %q, want the files of the system alone, %q", unknown, got, want)
-		}
-	}
-
-	// The files of the system are left out here, so that the test reads
-	// no file of the machine.
-	ofOperator := files[:2]
+	// The files of the operator are given as the effective configuration
+	// of the client names them. The files of the system are left out here,
+	// so that the test reads no file of the machine.
+	ofOperator := []string{file, filepath.Join(home, ".ssh", "known_hosts2")}
 	tests := []struct {
 		name  string
 		files []string
@@ -424,9 +415,14 @@ func TestTrust_RecordedOfTheSources(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := trust.Recorded("WEB1.example.com", test.files)
-			if !slices.Equal(got, test.want) {
-				t.Fatalf("Recorded: got\n%+v\nwant\n%+v", got, test.want)
+			found, err := trust.held("WEB1.example.com", test.files)
+			got := found.keys
+			if err != nil || !slices.Equal(got, test.want) || len(found.authorities)+len(found.revoked)+len(found.problems) != 0 {
+				t.Fatalf("held: got\n%+v\nand the error %v, want the keys\n%+v\nand nothing else", found, err, test.want)
+			}
+			// The keys of a message are the same keys.
+			if listed := trust.recorded("WEB1.example.com", test.files); !slices.Equal(listed, test.want) {
+				t.Errorf("recorded: got\n%+v\nwant\n%+v", listed, test.want)
 			}
 			for i, key := range got {
 				if inProject := key.InProjectFile(); inProject != (i == 0) {
@@ -438,12 +434,7 @@ func TestTrust_RecordedOfTheSources(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"", "*", "web1.example.com,203.0.113.10", "[web1.example.com]", "web 1"} {
-		if got := trust.Recorded(name, ofOperator); len(got) != 0 {
-			t.Errorf("Recorded(%q): got %+v, want no key for a text that is no lookup name", name, got)
-		}
-	}
-	if got := trust.Recorded("203.0.113.10", ofOperator); len(got) != 1 || got[0].Fingerprint != third.Fingerprint() {
-		t.Errorf("Recorded for the address: got %+v, want the one key of the file of the operator", got)
+	if found, err := trust.held("203.0.113.10", ofOperator); err != nil || len(found.keys) != 1 || found.keys[0].Fingerprint != third.Fingerprint() {
+		t.Errorf("held for the address: got %+v and the error %v, want the one key of the file of the operator", found, err)
 	}
 }

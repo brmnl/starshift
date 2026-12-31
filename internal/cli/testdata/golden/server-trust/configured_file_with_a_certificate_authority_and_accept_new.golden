@@ -1,0 +1,15 @@
+$ starshift server trust --servers web1 --accept-new
+exit class: 4
+--- standard output ---
+web1: not trusted (trust.certificate_authority)
+  offered   ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Error: a trust source names a certificate authority for the server web1 (trust.certificate_authority)
+  Scope:     server web1
+  Cause:     a line with the marker @cert-authority names the server web1, looked up under 192.0.2.11: the file "<home>/keys/known_hosts", line 2, with the ssh-rsa key SHA256:1pqzW+/y8JkxbCxcS0qrwjvI6FiMjWb58Txwdvcxzys; the host keys of a server are read and not its certificate, so it cannot be told whether the server is trusted through the authority, and no trust source holds a key that the server offers
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      record nothing for a server that presents a host certificate of the authority: a connection accepts the certificate
+             for a server without such a certificate, change the names of the line by hand so that they no longer hold the server, then run the command again
+--- no .starshift/known_hosts ---

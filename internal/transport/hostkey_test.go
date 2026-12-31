@@ -781,8 +781,9 @@ func TestHostKeyChecking_InEveryStart(t *testing.T) {
 
 					checked := 0
 					for _, start := range starts(t, f.directory) {
-						if slices.Contains(start.Args, "-O") || slices.Contains(start.Args, "-V") {
-							// A control command and the reading of the version
+						if slices.Contains(start.Args, "-O") || slices.Contains(start.Args, "-V") || slices.Contains(start.Args, "-G") {
+							// A control command, the reading of the version
+							// and the printing of the effective configuration
 							// open no connection.
 							continue
 						}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -36,6 +37,10 @@ const (
 	keywordCertificateFile = "certificatefile"
 	keywordHostName        = "hostname"
 	keywordPort            = "port"
+	// The settings that name where the client looks known host keys up.
+	keywordUserKnownHosts    = "userknownhostsfile"
+	keywordGlobalKnownHosts  = "globalknownhostsfile"
+	keywordKnownHostsCommand = "knownhostscommand"
 
 	observedIdentity = "the authentication was not completed and was not tried again; no server was changed"
 )
@@ -151,18 +156,14 @@ func (d *Dialer) checkIdentity(ctx context.Context, server Server) error {
 		// an identity.
 		return nil
 	}
-	// The client is started within the limit for connections that are
-	// being established, so that an invocation with many servers starts
-	// no more processes at the same time than that.
-	select {
-	case d.establishing <- struct{}{}:
-	case <-ctx.Done():
-		return d.ended(ctx, server.Name)
-	}
-	effective, err := d.effective(ctx, server)
-	<-d.establishing
+	effective, err := d.resolved(ctx, server)
 	if err != nil {
 		return err
+	}
+	if !effective.holds(server.IdentityFile) {
+		// Without the entry of the generated file, the output is not what
+		// the check reads, and nothing can be said about further entries.
+		return notResolved(server, "the effective configuration that the OpenSSH client printed does not name the identity file of the server")
 	}
 	if added := effective.added(server.IdentityFile, d.home); len(added) > 0 {
 		return identityConflict(server, effective, added)
@@ -221,6 +222,17 @@ type effectiveConfiguration struct {
 	// tokens of the client in place.
 	identityFiles    []string
 	certificateFiles []string
+	// userKnownHosts and globalKnownHosts hold the values of the two
+	// settings that list known hosts files, each value as the client
+	// prints it: the entries of the setting on one line, with a space
+	// between two of them. They are empty when the client printed no such
+	// setting.
+	userKnownHosts   []string
+	globalKnownHosts []string
+	// knownHostsCommand states that the client would start a program for
+	// known host keys: the setting is printed with a value other than
+	// "none". The value itself is not kept.
+	knownHostsCommand bool
 }
 
 // parseEffective reads the output of "ssh -G": one setting on each line,
@@ -238,6 +250,14 @@ func parseEffective(output string) effectiveConfiguration {
 			effective.identityFiles = append(effective.identityFiles, value)
 		case keywordCertificateFile:
 			effective.certificateFiles = append(effective.certificateFiles, value)
+		case keywordUserKnownHosts:
+			effective.userKnownHosts = append(effective.userKnownHosts, value)
+		case keywordGlobalKnownHosts:
+			effective.globalKnownHosts = append(effective.globalKnownHosts, value)
+		case keywordKnownHostsCommand:
+			if !strings.EqualFold(value, noKnownHosts) {
+				effective.knownHostsCommand = true
+			}
 		case keywordHostName:
 			if effective.hostName == "" && validHost(value) {
 				effective.hostName = value
@@ -369,18 +389,60 @@ func (d *Dialer) effective(ctx context.Context, server Server) (effectiveConfigu
 	default:
 		return effectiveConfiguration{}, notResolved(server, "the OpenSSH client could not be run: "+visible(err.Error()))
 	}
-	effective := parseEffective(output.String())
-	if !effective.holds(server.IdentityFile) {
-		// Without the entry of the generated file, the output is not what
-		// the check reads, and nothing can be said about further entries.
-		return effectiveConfiguration{}, notResolved(server, "the effective configuration that the OpenSSH client printed does not name the identity file of the server")
+	if len(output.data) >= clientTextLimit {
+		// The end of the output is missing, and with it possibly an entry.
+		return effectiveConfiguration{}, notResolved(server, "the effective configuration that the OpenSSH client printed is too long to be read to its end")
 	}
+	return parseEffective(output.String()), nil
+}
+
+// resolution is the effective configuration of one server, once the
+// client has printed it in this invocation.
+type resolution struct {
+	mu        sync.Mutex
+	done      bool
+	effective effectiveConfiguration
+}
+
+// resolved returns the effective configuration of a server with the
+// operator profile. The client is started once for a server in an
+// invocation: the check of the identity and the trust sources read the
+// same output. A start that failed is made again at the next call.
+//
+// The client is started within the limit for connections that are being
+// established, so that an invocation with many servers starts no more
+// processes at the same time than that.
+func (d *Dialer) resolved(ctx context.Context, server Server) (effectiveConfiguration, error) {
+	d.mu.Lock()
+	r := d.resolutions[server.Name]
+	if r == nil {
+		r = &resolution{}
+		d.resolutions[server.Name] = r
+	}
+	d.mu.Unlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return r.effective, nil
+	}
+	select {
+	case d.establishing <- struct{}{}:
+	case <-ctx.Done():
+		return effectiveConfiguration{}, d.ended(ctx, server.Name)
+	}
+	effective, err := d.effective(ctx, server)
+	<-d.establishing
+	if err != nil {
+		return effectiveConfiguration{}, err
+	}
+	r.effective, r.done = effective, true
 	return effective, nil
 }
 
 // notResolved reports that the effective configuration of the client for
 // a server could not be read, so that the check for further identities
-// could not be made.
+// could not be made or the trust sources of the server are not known.
 func notResolved(server Server, cause string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,

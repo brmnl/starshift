@@ -1,0 +1,15 @@
+$ starshift server trust --servers web1 --accept-new
+exit class: 4
+--- standard output ---
+web1: not trusted (trust.source_unreadable)
+  offered   ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Error: a trust source for the server web1 cannot be read (trust.source_unreadable)
+  Scope:     server web1
+  Cause:     with the operator profile, the known hosts files of the operator and of the system are trust sources for the server web1, looked up under 192.0.2.11, and it cannot be told what they hold: the setting UserKnownHostsFile of the effective configuration of the OpenSSH client holds the entry "keys/known_hosts", which is not read as a file: the entries of the list are separated by spaces, so only an absolute path without a space and without a control character names a file; no trust source that was read holds a key that the server offers, so the offered keys can be new, known or changed
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      make each named file a regular file that the account which runs starshift can read, and name every file of UserKnownHostsFile and GlobalKnownHostsFile in the SSH configuration of the operator by an absolute path without a space
+             or run the command with --ssh-profile isolated, which reads the project file and the variable STARSHIFT_KNOWN_HOSTS only
+--- no .starshift/known_hosts ---
