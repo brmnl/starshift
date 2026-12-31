@@ -148,7 +148,11 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 
 The tools run at pinned versions. `make tools` provides `golangci-lint` as the released binary in `bin/`, checked against the checksums in `tools/golangci-lint-checksums.txt`; `make fmt` formats the code with it. `govulncheck` and `actionlint` are pinned in `tools/go.mod`, a module of its own that holds no code, and run through `go tool`.
 
-`make integration` runs `go test -race -tags integration ./...` and needs Docker. `make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time.
+`make integration` runs `go test -race -tags integration ./...`. Most integration tests deploy to a test server: a privileged container with an SSH server and a Docker Engine of its own, which the package `internal/testserver` builds, starts and removes. The integration tests need Docker with BuildKit, the right to start a privileged container, the OpenSSH client, and access to the registry and the package repositories from which the images of the tests are built. A test removes the containers, networks, volumes and images that it created when it ends. The base images that were pulled and the build cache of Docker stay on the machine.
+
+`make integration-essential` runs the integration tests of every package except the suite of the setup script in `internal/script`, which takes long. CI runs this target on every pull request and on the main branch, in the job `integration` on amd64. The measurement of the traffic switch in `internal/ingress/switchtest` runs only when `STARSHIFT_SWITCHTEST_FORM` is set, and CI does not set it.
+
+`make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time.
 
 ## Writing
 
