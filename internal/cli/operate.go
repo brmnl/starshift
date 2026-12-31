@@ -30,9 +30,38 @@ type operating struct {
 	// skipped names the lifecycle phases before the lock phase that the
 	// command does not run and reports as skipped.
 	skipped []output.Phase
+	// output states that standard output belongs to the command, as that
+	// of "run" belongs to the output of its task: the final summary is
+	// then not written there.
+	output bool
 	// run runs the operation with what the invocation holds and returns
-	// its result.
-	run func(ctx context.Context, s *session) operations.Result
+	// how it ended.
+	run func(ctx context.Context, s *session) finished
+}
+
+// finished is how the operation of a command ended.
+type finished struct {
+	// final is what the command states when it ends its presentation.
+	final output.Final
+	// notices holds the lines that the command states last, after the
+	// connections were closed.
+	notices []string
+	// document returns the JSON document of the command for the summary
+	// of its presentation.
+	document func(summary output.Summary) any
+	// err is the error with which the command ends, or nil.
+	err error
+}
+
+// ended returns how a deployment or a rollback ended.
+func (a *app) ended(result operations.Result) finished {
+	return finished{
+		final: result.Final(),
+		document: func(summary output.Summary) any {
+			return operations.NewDocument(a.inv.Build.Version, summary, result)
+		},
+		err: ended(result),
+	}
 }
 
 // session is what the invocation of a command holds for its operation.
@@ -81,7 +110,7 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 		Known:       known,
 	})
 
-	presentation, closeLogs, err := a.presentRun(r, work.command, operation)
+	presentation, closeLogs, err := a.presentRun(r, work.command, operation, !work.output)
 	if err != nil {
 		return err
 	}
@@ -144,14 +173,17 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 	if err := r.close(ctx); err != nil {
 		presentation.Emit(output.Warned{Code: "ssh.close_failed", Message: fmt.Sprintf("the connections of the invocation could not be closed in an orderly way: %v", err)})
 	}
-	summary, _ := presentation.Finish(result.Final())
+	for _, notice := range result.notices {
+		presentation.Emit(output.Notice{Text: notice})
+	}
+	summary, _ := presentation.Finish(result.final)
 	closeLogs()
 	if a.form == outputJSON {
 		// The exit class of the command stands, whether or not the
 		// document could be written.
-		_ = output.WriteDocument(a.inv.Stdout, operations.NewDocument(a.inv.Build.Version, summary, result))
+		_ = output.WriteDocument(a.inv.Stdout, result.document(summary))
 	}
-	return ended(result)
+	return result.err
 }
 
 // ended returns the error with which a command that ran an operation
@@ -189,10 +221,12 @@ func confirms(effective *config.Effective) bool {
 }
 
 // presentRun opens the log files of the invocation of a command and
-// returns its presentation with the function that closes the files
+// returns its presentation with the function that closes the files.
+// summary states that the final summary is written to standard output,
+// unless the result is a JSON document
 // (docs/spec/15-cli-and-output.md, CLI-017 to CLI-020, CLI-025,
 // CLI-034).
-func (a *app) presentRun(r *remote, command, operation string) (*output.Run, func(), error) {
+func (a *app) presentRun(r *remote, command, operation string, summary bool) (*output.Run, func(), error) {
 	var sinks []output.LogSink
 	var files []*output.LogFile
 	var raised []output.WarningEntry
@@ -232,7 +266,7 @@ func (a *app) presentRun(r *remote, command, operation string) (*output.Run, fun
 		Now:      a.inv.Now,
 		Started:  a.started,
 	}
-	if a.form != outputJSON {
+	if summary && a.form != outputJSON {
 		setup.Stdout = a.inv.Stdout
 	}
 	presentation := output.NewRun(setup)

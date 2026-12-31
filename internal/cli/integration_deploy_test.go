@@ -124,6 +124,9 @@ type deployShape struct {
 	image string
 	// names are the servers of web, by their names. Empty means web1.
 	names []string
+	// more holds further top-level keys of the configuration, such as
+	// tasks and hooks, as text. Empty means none.
+	more string
 }
 
 // configuration returns the configuration of the project: web runs the
@@ -156,6 +159,7 @@ func (p *deployProject) configuration(shape deployShape) string {
 		"    environment:\n      MODE: " + shape.mode + "\n      TOKEN: {secret: token}\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: " + shape.stable + "\n      readiness_timeout: 30s\n" +
 		"  worker:\n    image: " + shape.image + "\n    servers: [web1]\n    command: [/usr/bin/sleep, \"600\"]\n    environment:\n      MODE: " + shape.mode + "\n" +
 		"    replacement: stop-first\n    needs: [web]\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n")
+	b.WriteString(shape.more)
 	return b.String()
 }
 

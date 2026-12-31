@@ -138,6 +138,10 @@ func globalsByCommand() map[string][]string {
 			optionConfig, optionEnvironment, optionServers, optionServices, optionOutput, optionYes, optionTimeout,
 			optionConnectTimeout, optionSSHProfile, optionConnectParallel, optionLockWait, optionLogFile,
 		},
+		commandRun: {
+			optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout,
+			optionConnectTimeout, optionSSHProfile, optionConnectParallel, optionLockWait, optionLogFile,
+		},
 		commandReleases:       {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandLockStatus:     {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandServerCheck:    {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
@@ -253,6 +257,10 @@ type line struct {
 	// empty value for an option that takes none.
 	given     map[string][]string
 	arguments []string
+	// passed holds the arguments after "--", which are the last ones of
+	// arguments: a command that defines such arguments passes them on
+	// unchanged.
+	passed []string
 }
 
 // list returns the list of an option that takes one: the values of every
@@ -332,6 +340,7 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 		}
 	}
 	ln.arguments = append(ln.arguments, passedOn...)
+	ln.passed = passedOn
 
 	if first != nil {
 		return ln, first
@@ -382,7 +391,13 @@ func check(ln line) *exit.StructuredError {
 			}
 		}
 	}
-	switch given := len(ln.arguments); {
+	given := len(ln.arguments)
+	if cmd.passes {
+		// The arguments after "--" belong to the command that the command
+		// line passes them on to, and are not counted.
+		given -= len(ln.passed)
+	}
+	switch {
 	case given > 0 && cmd.maxArguments == 0:
 		return unexpectedArgument(cmd, fmt.Sprintf("%s takes no argument", cmd.name), "the command line holds the argument "+quote(ln.arguments[0]))
 	case given > cmd.maxArguments:

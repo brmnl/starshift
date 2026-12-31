@@ -80,6 +80,18 @@
 // rollback and the identifier of the restored release, and its audit
 // entries the kind rollback.
 //
+// # The run of a task
+//
+// Task runs a named task or an ad hoc command in a new container on each
+// selected server (docs/spec/10-tasks-and-commands.md). It shares with a
+// deployment how the servers are reached and checked, how the locks are
+// taken and released, and the audit log, and it has none of the phases of
+// a release: it reads the image of the base service, renders the
+// definition of the container from the configuration, resolves its
+// secrets, creates and starts the container under the lock, releases the
+// lock, and waits for the end of the task without it. It writes no
+// release record and changes no service.
+//
 // # What is not built yet
 //
 // The operation carries out what the planner plans: application services
@@ -290,9 +302,13 @@ type deployment struct {
 	// for a deployment. reversal is the plan of the rollback that was
 	// computed under the lock, and target the release that a plan of the
 	// rollback resolved, or empty.
-	rollback  *planner.RollbackRequest
-	reversal  *planner.Rollback
-	target    string
+	rollback *planner.RollbackRequest
+	reversal *planner.Rollback
+	target   string
+	// task is the request of the command "run", or nil: the run of a task
+	// shares the reach of the servers, their checks, the locks and the
+	// audit log with a deployment, and none of its phases.
+	task      *TaskRequest
 	clock     deploy.Clock
 	namespace state.Namespace
 	sites     []*site
@@ -1140,7 +1156,10 @@ func (d *deployment) checked(plan computed) bool {
 // kind returns the kind of the operation, as the lock and the audit log
 // name it.
 func (d *deployment) kind() audit.Kind {
-	if d.rollback != nil {
+	switch {
+	case d.task != nil:
+		return audit.KindRun
+	case d.rollback != nil:
 		return audit.KindRollback
 	}
 	return audit.KindDeploy
@@ -1337,7 +1356,7 @@ func (d *deployment) auditLog(s *site) audit.Server {
 // entry returns what the entries of the operation in an audit log state.
 // The release is empty until it is decided, under the lock.
 func (d *deployment) entry(release string) audit.Operation {
-	return audit.Operation{
+	entry := audit.Operation{
 		ID:          d.request.Operation,
 		Kind:        d.kind(),
 		Namespace:   d.namespace,
@@ -1347,6 +1366,16 @@ func (d *deployment) entry(release string) audit.Operation {
 		Operator:    d.request.Plan.Release.Operator,
 		ToolVersion: d.request.Plan.Release.ToolVersion,
 	}
+	if d.task != nil {
+		// The entries of a run name its task, or "-" for an ad hoc
+		// command, and its run identifier, and nothing of its command
+		// (docs/spec/10-tasks-and-commands.md, TSK-030).
+		entry.Task, entry.Run = d.task.Task, d.task.Run
+		if entry.Task == "" {
+			entry.Task = definition.AdHoc
+		}
+	}
+	return entry
 }
 
 // preflight makes the preflight phase: it computes the plan under the

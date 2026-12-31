@@ -164,8 +164,8 @@ func runRollback(a *app, cmd *cobra.Command) error {
 		// configuration states today (REL-038, REL-040).
 		return a.operate(ctx, r, operating{
 			command: commandRollback,
-			run: func(ctx context.Context, s *session) operations.Result {
-				return operations.Rollback(ctx, operations.RollbackRequest{
+			run: func(ctx context.Context, s *session) finished {
+				return a.ended(operations.Rollback(ctx, operations.RollbackRequest{
 					Operation: s.operation,
 					Plan: planner.RollbackRequest{
 						Effective:        r.effective,
@@ -186,7 +186,7 @@ func runRollback(a *app, cmd *cobra.Command) error {
 					Secrets:     resolved{resolver: s.resolver, messages: a.messages},
 					Engines:     s.engines,
 					Redact:      redactor(s.known),
-				})
+				}))
 			},
 		})
 	})

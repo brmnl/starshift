@@ -101,7 +101,7 @@ Without `--servers`, `run` shall create exactly one container on exactly one ser
 
 ### TSK-007 Explicit fan-out
 **Tier:** Release 1
-`run` shall run on more than one server only when `--servers` resolves to more than one; `--servers all` selects every server of the base service. The task starts on the selected servers at the same time with one run identifier, and a failure on one server does not stop it on the others. Each line of output is prefixed with the name of its server, and the result lists the outcome per server. `--interactive`, `--tty` and `--raw` with more than one server are usage errors (exit class 2).
+`run` shall run on more than one server only when `--servers` resolves to more than one; `--servers all` selects every server of the base service. The task starts on the selected servers at the same time with one run identifier, and a failure on one server does not stop it on the others. What refuses the run before the lock is taken, on any selected server, refuses it on every one of them, and no container is created: a server that cannot be reached or fails a check, an image that cannot be determined, a secret that cannot be resolved, and a lock that is held (TSK-009). From the creation of the containers on, the servers are independent of each other. Each line of output is prefixed with the name of its server, and the result lists the outcome per server. `--interactive`, `--tty` and `--raw` with more than one server are usage errors (exit class 2).
 
 ### TSK-008 The image of a task
 **Tier:** Core
@@ -151,7 +151,7 @@ While it waits, `run` shall show the output of the task as it is produced: stand
 | `failed_to_start` | The error (TSK-009) | The container could not be created or started |
 | `unknown` | `outcome unknown` | The outcome could not be read (TSK-018) |
 
-With JSON output, the output of the task goes to standard error and standard output holds only the result document ([15-cli-and-output.md](15-cli-and-output.md), CLI-023). Its member `runs` has one entry per server with `run`, `server`, `task`, `service`, `image`, `outcome`, `exit_status`, `oom_killed`, `started` and `finished`, with the values of TSK-016; a member whose value does not apply is `null`, never absent: `task` for an ad hoc command, `exit_status` unless the outcome is `exited`, and `finished` while the task runs.
+With JSON output, the output of the task goes to standard error and standard output holds only the result document ([15-cli-and-output.md](15-cli-and-output.md), CLI-023). Its member `runs` has one entry per server with `run`, `server`, `task`, `service`, `image`, `outcome`, `exit_status`, `oom_killed`, `started` and `finished`, with the values of TSK-016; a member whose value does not apply is `null`, never absent: `task` for an ad hoc command, `exit_status` unless the outcome is `exited`, `finished` while the task runs, and `outcome` for a run that was refused before a container was created. The document is of the kind `operation` ([15-cli-and-output.md](15-cli-and-output.md), CLI-024): a run changes no release and no service, so `release`, `version` and `plan` are `null`, `state_after` is `unchanged`, and `servers` holds one entry per selected server with the outcome `succeeded` where the command exited with the status 0, `not_started` where the run was refused before a container was created, `unknown` where the outcome is unknown, and `failed` otherwise.
 
 ### TSK-011 Time limit of a run
 **Tier:** Core
@@ -175,6 +175,8 @@ When a task that is waited for on one server ends, `run` shall end with the exit
 | Several servers: a command exited with another status or timed out | Exit class 1 |
 | Several servers: an outcome is unknown | Exit class 5 |
 | `--detach`: the container was started on every selected server | 0 |
+
+Where several of these rows apply to a run on several servers, an unknown outcome gives exit class 5, otherwise an interruption by a signal gives 130 or 143, otherwise the exit class is 1. A run that was refused before a container was created on any server ends with exit class 4.
 
 ### TSK-013 Cancellation by a signal
 **Tier:** Core
@@ -338,7 +340,7 @@ Why: a hook entry can call them without starting itself again.
 
 ### TSK-030 Audit entries
 **Tier:** Core
-Every `run` that creates a container and every `exec` shall append the audit entries of [05-state-locking-and-recovery.md](05-state-locking-and-recovery.md) (STA-025), with the task name, or `-` for an ad hoc command, the run identifier of a run, and the exit status where `starshift` observed it. No entry holds command text, an argument or output.
+Every `run` that creates a container and every `exec` shall append the audit entries of [05-state-locking-and-recovery.md](05-state-locking-and-recovery.md) (STA-025), with the task name, or `-` for an ad hoc command, the run identifier of a run, and the exit status where `starshift` observed it. No entry holds command text, an argument or output. A run that has taken the lock and is refused under it, before a container was created, has both entries as well: its `end` entry states the outcome `failed_to_start` and the error code of the refusal.
 
 ## 6. Documentation
 

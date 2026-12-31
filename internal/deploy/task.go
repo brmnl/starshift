@@ -190,6 +190,9 @@ func runID(random io.Reader) (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
+// ValidRun reports whether s has the form of a run identifier.
+func ValidRun(s string) bool { return validRun(s) }
+
 // validRun reports whether s has the form of a run identifier.
 func validRun(s string) bool {
 	if len(s) != runLength {

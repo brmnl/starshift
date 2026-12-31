@@ -21,8 +21,6 @@ import (
 // three tasks, of which one has a variable of its own and one a variable
 // that a secret fills. The base service publishes a port, which no task
 // takes over.
-//
-//nolint:gosec // The text names the source of a secret and holds no value.
 const renderedTasks = `version: 1
 project: shop
 environments:

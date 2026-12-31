@@ -613,5 +613,6 @@
         "hooks: they are taken from the current configuration"
       ]
     }
-  }
+  },
+  "runs": []
 }

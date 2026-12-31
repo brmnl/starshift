@@ -343,8 +343,12 @@ func (m *Monitor) Before(_ context.Context, call Call) {
 			m.recorded(call, parts[1], parts[2])
 		}
 		// A run of a task keeps the log tail of its own container and
-		// changes no other file.
-		if tail := len(parts) == 5 && parts[0] == state.ProjectsDir && parts[3] == "logs"; m.options.Task && call.Changes && !tail {
+		// changes no other file of a project and environment. Its entries
+		// in the audit log and the kept log tail that it writes without
+		// the lock have scripts of their own, which write nothing else
+		// (TSK-030, TSK-011): the rule concerns the scripts that change a
+		// file of the state directory by its path.
+		if tail := len(parts) == 5 && parts[0] == state.ProjectsDir && parts[3] == "logs"; m.options.Task && call.Changes && strings.HasPrefix(call.Op, statePrefix) && !tail {
 			m.breachTask(ruleTaskOnly, call, "%s changes %s, which is no kept log tail", call.Op, call.Path)
 		}
 		return

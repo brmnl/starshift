@@ -138,7 +138,10 @@ func Rollback(ctx context.Context, request RollbackRequest) Result {
 
 // noun names the operation in a message: deployment or rollback.
 func (d *deployment) noun() string {
-	if d.rollback != nil {
+	switch {
+	case d.task != nil:
+		return "run"
+	case d.rollback != nil:
 		return "rollback"
 	}
 	return "deployment"
@@ -160,19 +163,28 @@ func (d *deployment) command() string {
 	return "starshift rollback"
 }
 
-// worded returns an error as a rollback reports it. The errors of the
+// worded returns an error as a rollback and a run of a task report it. The errors of the
 // run of a server and of the shared phases propose the next deployment;
 // a rollback proposes itself, with the identifier of its target. The
 // error of a deployment is returned as it is.
 func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
-	if d.rollback == nil {
+	if d.rollback == nil && d.task == nil {
 		return e
 	}
 	reported := *e
 	reported.Next = slices.Clone(e.Next)
 	words := strings.NewReplacer("deploy again", "run the rollback again", "limit the deployment", "limit the rollback")
+	if d.task != nil {
+		// A run of a task is a new run every time: no command continues
+		// one.
+		words = strings.NewReplacer("deploy again", "run the task again", "limit the deployment", "limit the run")
+	}
 	for i, next := range reported.Next {
-		if next.Command == "starshift deploy" {
+		switch {
+		case next.Command != "starshift deploy":
+		case d.task != nil:
+			reported.Next[i].Command = ""
+		default:
 			reported.Next[i].Command = d.command()
 		}
 		reported.Next[i].Action = words.Replace(next.Action)

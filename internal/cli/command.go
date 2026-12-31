@@ -82,11 +82,21 @@ type command struct {
 	// command has one of its own, by the name of the option. The help of
 	// the command shows it.
 	globalDefaults map[string]string
+	// globalMeanings states the meaning of a global option where the
+	// command gives it one of its own, and globalChecks the rule of its
+	// value, each by the name of the option
+	// (docs/spec/15-cli-and-output.md, CLI-009).
+	globalMeanings map[string]string
+	globalChecks   map[string]func(value string) string
 	// maxArguments is the largest number of arguments that the command
 	// takes. A command with zero takes none.
 	maxArguments int
-	examples     []string
-	classes      []classNote
+	// passes states that the command defines the arguments after "--":
+	// they are passed on unchanged and are not counted among its own
+	// (CLI-001).
+	passes   bool
+	examples []string
+	classes  []classNote
 	// documents declares the JSON documents that the command writes when
 	// it ran far enough to construct one.
 	documents []output.Declaration
@@ -124,6 +134,12 @@ func (c command) acceptedGlobals() []option {
 		if def, ok := c.globalDefaults[opt.name]; ok {
 			opt.def = def
 		}
+		if meaning, ok := c.globalMeanings[opt.name]; ok {
+			opt.meaning = meaning
+		}
+		if check, ok := c.globalChecks[opt.name]; ok {
+			opt.check = check
+		}
 		accepted = append(accepted, opt)
 	}
 	return accepted
@@ -138,7 +154,7 @@ func (c command) allOptions() []option {
 // commands returns every command of starshift, each with the global
 // options that the table of globalsByCommand names for it.
 func commands() []command {
-	all := []command{deployCommand(), rollbackCommand(), releasesCommand(), lockStatusCommand(), serverCheckCommand(), serverSetupCommand(), serverTrustCommand(), configValidateCommand(), configShowCommand(), doctorCommand(), versionCommand()}
+	all := []command{deployCommand(), rollbackCommand(), runCommand(), releasesCommand(), lockStatusCommand(), serverCheckCommand(), serverSetupCommand(), serverTrustCommand(), configValidateCommand(), configShowCommand(), doctorCommand(), versionCommand()}
 	accepted := globalsByCommand()
 	for i := range all {
 		all[i].globals = accepted[all[i].name]

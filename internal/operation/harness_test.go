@@ -113,13 +113,28 @@ func (w *world) attempt(ctx context.Context, run int, release planner.Release, i
 // the servers and with the reporter and the locks that it is given.
 func (w *world) watched(ctx context.Context, interruption fault.Interruption, command func(ctx context.Context, reach fleet, events *recorder, held *locks) Result) attempt {
 	w.tb.Helper()
+	var result Result
+	a := w.injected(ctx, interruption, fault.Options{Release: true}, func(ctx context.Context, reach fleet, events *recorder, held *locks) {
+		result = command(ctx, reach, events, held)
+	})
+	a.result = result
+	w.consistent(result)
+	return a
+}
+
+// injected runs one command of a test with an interruption, through an
+// injector and with the monitor of the invariants on every server, and
+// returns what the command reported and the boundaries of each server.
+// options states which invariants the monitors hold the servers against.
+func (w *world) injected(ctx context.Context, interruption fault.Interruption, options fault.Options, command func(ctx context.Context, reach fleet, events *recorder, held *locks)) attempt {
+	w.tb.Helper()
 	// What the test observes does not end with the work of the run.
 	observing := context.WithoutCancel(ctx)
 	injector := fault.NewInjector(interruption)
 	var monitors []*fault.Monitor
 	var servers []fault.Server
 	for _, target := range w.targets() {
-		monitor, err := fault.NewMonitor(observing, target.Name, target.Engine, target.Files, fault.Options{Release: true})
+		monitor, err := fault.NewMonitor(observing, target.Name, target.Engine, target.Files, options)
 		if err != nil {
 			w.tb.Fatalf("observe %s before the run: got %v, want no error", target.Name, err)
 		}
@@ -135,10 +150,10 @@ func (w *world) watched(ctx context.Context, interruption fault.Interruption, co
 	injector.OnLockLost(held.lose)
 	events := &recorder{}
 	runCtx, cancel := injector.Context(ctx)
-	result := command(runCtx, w.through(servers), events, held)
+	command(runCtx, w.through(servers), events, held)
 	cancel()
 
-	a := attempt{result: result, events: events, calls: map[string][]string{}}
+	a := attempt{events: events, calls: map[string][]string{}}
 	if interruption.Kind != fault.None && !injector.Fired() {
 		w.tb.Errorf("interruption %s: got a run that did not reach its boundary, want it applied", interruption)
 	}
@@ -161,7 +176,6 @@ func (w *world) watched(ctx context.Context, interruption fault.Interruption, co
 		}
 	}
 	w.locksFree(observing)
-	w.consistent(result)
 	return a
 }
 

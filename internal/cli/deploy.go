@@ -408,8 +408,8 @@ func (d *deployRun) run(ctx context.Context) error {
 	return a.operate(ctx, r, operating{
 		command: commandDeploy,
 		skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish},
-		run: func(ctx context.Context, s *session) operations.Result {
-			return operations.Deploy(ctx, operations.Request{
+		run: func(ctx context.Context, s *session) finished {
+			return a.ended(operations.Deploy(ctx, operations.Request{
 				Operation: s.operation,
 				Plan: planner.Request{
 					Effective: r.effective,
@@ -433,7 +433,7 @@ func (d *deployRun) run(ctx context.Context) error {
 				Secrets:     resolved{resolver: s.resolver, messages: a.messages},
 				Engines:     s.engines,
 				Redact:      redactor(s.known),
-			})
+			}))
 		},
 	})
 }
