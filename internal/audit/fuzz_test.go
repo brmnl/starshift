@@ -117,8 +117,12 @@ func FuzzEncode(f *testing.F) {
 				if !errors.As(err, &refused) || refused.Field != field {
 					t.Fatalf("field %q: got %v, want a FieldError for the field", field, err)
 				}
-				if len(text) > 3 && strings.Contains(err.Error(), text) {
-					t.Fatalf("field %q: got the message %q, want none that holds the value", field, err)
+				// The message is a function of the field alone, so it
+				// cannot hold the value. A search for the value in the
+				// message would also match a value that happens to be a
+				// piece of the fixed wording.
+				if want := (&FieldError{Field: field}).Error(); err.Error() != want {
+					t.Fatalf("field %q: got the message %q, want %q, which names the field and nothing of the value", field, err, want)
 				}
 				continue
 			}
