@@ -2,6 +2,8 @@ package script
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,11 +24,13 @@ func (f *fixture) reader() Reader {
 }
 
 // describe names the error of a read by its type and its distinguishing
-// fields: "" for none, "missing PATH", "large PATH", "refused PATH REASON"
-// or "failed STAGE".
+// fields: "" for none, "missing PATH", "large PATH LIMIT", "changed PATH
+// ATTEMPTS", "digest PATH", "refused PATH REASON" or "failed STAGE".
 func describe(err error) string {
 	var missing *MissingError
 	var large *TooLargeError
+	var changed *ChangedError
+	var digest *DigestError
 	var refused *RefusedError
 	var failed *FailedError
 	switch {
@@ -39,6 +43,10 @@ func describe(err error) string {
 		return "missing " + missing.Path
 	case errors.As(err, &large):
 		return "large " + large.Path + " " + strconv.Itoa(large.Limit)
+	case errors.As(err, &changed):
+		return "changed " + changed.Path + " " + strconv.Itoa(changed.Attempts)
+	case errors.As(err, &digest):
+		return "digest " + digest.Path
 	case errors.As(err, &refused):
 		return "refused " + refused.Path + " " + refused.Reason
 	case errors.As(err, &failed):
@@ -48,8 +56,27 @@ func describe(err error) string {
 	}
 }
 
-// A read returns the file as it is, whatever bytes it holds, needs no
-// lock and changes nothing.
+// digestOfContent returns the SHA-256 digest of a content in hexadecimal
+// form, as the script that reads a file states it.
+func digestOfContent(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
+// pieceOutput returns what the script that reads a file prints for a
+// piece of a file with a size and a digest.
+func pieceOutput(size int, digest, data string) string {
+	return fmt.Sprintf("starshift piece %d %s\n%sstarshift end\n", size, digest, data)
+}
+
+// wholeOutput returns what the script that reads a file prints for a
+// file of one piece.
+func wholeOutput(content string) string {
+	return pieceOutput(len(content), digestOfContent(content), content)
+}
+
+// A read returns the file as it is, whatever bytes it holds and whether
+// it takes one piece or several, needs no lock and changes nothing.
 //
 // Spec: STA-001
 func TestReader_ReadFile(t *testing.T) {
@@ -67,11 +94,16 @@ func TestReader_ReadFile(t *testing.T) {
 		{name: "no_line_feed_at_the_end", path: services + "/cut.json", content: "no line feed"},
 		{name: "only_line_feeds", path: services + "/blank.json", content: "\n\n\n"},
 		{name: "every_byte", path: services + "/binary.json", content: allBytes(40000)},
-		{name: "the_lines_of_the_script_as_content", path: services + "/line.json", content: "starshift missing\nstarshift content\nabc\nstarshift end\n"},
+		{name: "the_lines_of_the_script_as_content", path: services + "/line.json", content: "starshift missing\nstarshift piece 3 " + digestOfContent("abc") + "\nabc\nstarshift end\n"},
 		{name: "the_last_line_of_the_script_as_content", path: services + "/end.json", content: "starshift end\n"},
 		{name: "shell_syntax", path: services + "/shell.json", content: "$(touch marker); `touch marker`\n'\"\\\n-rf\n"},
 		{name: "file_at_the_top", path: state.VersionFile, content: "{\"format\": 1}\n"},
-		{name: "exactly_the_limit", path: services + "/limit.json", content: allBytes(MaxRead)},
+		{name: "exactly_one_piece", path: services + "/limit.json", content: allBytes(MaxRead)},
+		{name: "one_byte_more_than_a_piece", path: services + "/more.json", content: allBytes(MaxRead + 1)},
+		{name: "exactly_two_pieces", path: services + "/two.json", content: allBytes(2 * MaxRead)},
+		{name: "one_byte_less_than_three_pieces", path: services + "/less.json", content: allBytes(3*MaxRead - 1)},
+		{name: "several_hundred_kilobytes", path: services + "/large.json", content: allBytes(700001)},
+		{name: "the_last_line_of_the_script_at_the_end_of_a_piece", path: services + "/seam.json", content: allBytes(MaxRead-14) + "starshift end\n" + allBytes(100)},
 	}
 	for _, tt := range tests {
 		f.write(tt.path, tt.content)
@@ -117,14 +149,12 @@ func TestReader_ReadsUnderTheLockOfAnotherOperation(t *testing.T) {
 }
 
 // What does not exist is missing, for a file and for a directory, and
-// also when a directory on the way to it does not exist. What exceeds the
-// limit is not returned in part.
+// also when a directory on the way to it does not exist. Names of a
+// directory that exceed the limit are not returned in part.
 func TestReader_MissingAndTooLarge(t *testing.T) {
 	f := bareFixture(t)
 	services := f.namespace.ServicesDir()
 	f.mkdir(services)
-	f.write(services+"/large.json", allBytes(MaxRead+1))
-	f.write(services+"/huge.json", allBytes(3*MaxRead))
 	crowded := f.namespace.LogsDir()
 	f.mkdir(crowded)
 	// 1300 names of 50 bytes take more than the limit.
@@ -142,8 +172,6 @@ func TestReader_MissingAndTooLarge(t *testing.T) {
 		{name: "file_at_the_top", path: state.VersionFile, want: "missing " + state.VersionFile},
 		{name: "directory_on_the_way", path: f.namespace.ReleasesDir() + "/1-20261229-143015-3f9a1c2b.json", want: "missing " + f.namespace.ReleasesDir() + "/1-20261229-143015-3f9a1c2b.json"},
 		{name: "first_directory_on_the_way", path: "ingress/gen/7/Caddyfile", want: "missing ingress/gen/7/Caddyfile"},
-		{name: "one_byte_above_the_limit", path: services + "/large.json", want: "large " + services + "/large.json " + strconv.Itoa(MaxRead)},
-		{name: "far_above_the_limit", path: services + "/huge.json", want: "large " + services + "/huge.json " + strconv.Itoa(MaxRead)},
 	}
 	for _, tt := range files {
 		t.Run("ReadFile_"+tt.name, func(t *testing.T) {
@@ -411,11 +439,14 @@ func (r fixedRunner) Run(context.Context, Script, []byte) (Output, error) {
 }
 
 // The answer of a reading script is taken only from a result line, an
-// exit status and a number of bytes that agree. Everything else is a
-// failure of the shell, so that no output of a server is mistaken for the
-// content of a file, for its absence or for the names of a directory.
+// exit status and a number of bytes that agree, and a file only when it
+// has the digest that the result line states. Everything else is a
+// failure, so that no output of a server is mistaken for the content of a
+// file, for its absence or for the names of a directory.
 func TestReader_Interpret(t *testing.T) {
 	const path = "projects/shop/production/releases"
+	abc := digestOfContent("abc")
+	full := strings.Repeat("a", MaxRead)
 	tests := []struct {
 		name   string
 		status int
@@ -425,16 +456,15 @@ func TestReader_Interpret(t *testing.T) {
 		file      string
 		directory string
 	}{
-		{name: "content", status: 0, stdout: "starshift content\nabcstarshift end\n", file: "content abc", directory: "failed shell"},
-		{name: "empty_content", status: 0, stdout: "starshift content\nstarshift end\n", file: "content ", directory: "failed shell"},
-		{name: "content_with_a_line_feed", status: 0, stdout: "starshift content\na\nb\nstarshift end\n", file: "content a\nb\n", directory: "failed shell"},
-		{name: "content_that_ends_like_the_output", status: 0, stdout: "starshift content\nstarshift end\nstarshift end\n", file: "content starshift end\n", directory: "failed shell"},
-		{name: "content_at_the_limit", status: 0, stdout: "starshift content\n" + strings.Repeat("a", 61440) + "starshift end\n", file: "content " + strings.Repeat("a", 61440), directory: "failed shell"},
-		{name: "content_above_the_limit", status: 0, stdout: "starshift content\n" + strings.Repeat("a", 61441) + "starshift end\n", file: "large " + path + " 61440", directory: "failed shell"},
+		{name: "file", status: 0, stdout: wholeOutput("abc"), file: "content abc", directory: "failed shell"},
+		{name: "empty_file", status: 0, stdout: wholeOutput(""), file: "content ", directory: "failed shell"},
+		{name: "file_with_a_line_feed", status: 0, stdout: wholeOutput("a\nb\n"), file: "content a\nb\n", directory: "failed shell"},
+		{name: "file_that_ends_like_the_output", status: 0, stdout: wholeOutput("starshift end\n"), file: "content starshift end\n", directory: "failed shell"},
+		{name: "file_of_one_whole_piece", status: 0, stdout: wholeOutput(full), file: "content " + full, directory: "failed shell"},
 		{name: "names", status: 0, stdout: "starshift names 2 4\na\x00b\x00", file: "failed shell", directory: "names a,b"},
 		{name: "no_names", status: 0, stdout: "starshift names 0 0\n", file: "failed shell", directory: "names "},
 		{name: "missing", status: 91, stdout: "starshift missing\n", file: "missing " + path, directory: "missing " + path},
-		{name: "too_large", status: 92, stdout: "starshift too-large\n", file: "large " + path + " 61440", directory: "large " + path + " 61440"},
+		{name: "too_large", status: 92, stdout: "starshift too-large\n", file: "large " + path + " 16777216", directory: "large " + path + " 61440"},
 		{name: "refused_root", status: 82, stdout: "starshift refused root\n", file: "refused /var/lib/starshift root", directory: "refused /var/lib/starshift root"},
 		{name: "refused_path", status: 82, stdout: "starshift refused path\n", file: "refused " + path + " path", directory: "refused " + path + " path"},
 		{name: "refused_locks", status: 82, stdout: "starshift refused locks\n", file: "refused " + path + " locks", directory: "refused " + path + " locks"},
@@ -444,21 +474,38 @@ func TestReader_Interpret(t *testing.T) {
 		{name: "failed_open", status: 84, stdout: "starshift failed open\n", file: "failed open", directory: "failed open"},
 		{name: "failed_read", status: 84, stdout: "starshift failed read\n", file: "failed read", directory: "failed read"},
 
+		{name: "size_above_the_bound", status: 0, stdout: pieceOutput(MaxFile+1, abc, full), file: "large " + path + " 16777216", directory: "failed shell"},
+		{name: "digest_of_another_content", status: 0, stdout: pieceOutput(3, digestOfContent("abd"), "abc"), file: "digest " + path, directory: "failed shell"},
+		{name: "piece_shorter_than_the_size", status: 0, stdout: pieceOutput(3, abc, "ab"), file: "failed shell", directory: "failed shell"},
+		{name: "piece_longer_than_the_size", status: 0, stdout: pieceOutput(3, abc, "abcd"), file: "failed shell", directory: "failed shell"},
+		{name: "piece_for_an_empty_file", status: 0, stdout: pieceOutput(0, digestOfContent(""), "abc"), file: "failed shell", directory: "failed shell"},
+		{name: "piece_longer_than_a_piece", status: 0, stdout: pieceOutput(MaxRead+1, abc, full+"a"), file: "failed shell", directory: "failed shell"},
 		{name: "no_output", status: 0, stdout: "", file: "failed shell", directory: "failed shell"},
-		{name: "content_with_another_status", status: 84, stdout: "starshift content\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
-		{name: "content_cut", status: 0, stdout: "starshift content\nab", file: "failed shell", directory: "failed shell"},
-		{name: "content_cut_in_its_last_line", status: 0, stdout: "starshift content\nabcstarshift end", file: "failed shell", directory: "failed shell"},
-		{name: "content_without_its_last_line", status: 0, stdout: "starshift content\n", file: "failed shell", directory: "failed shell"},
-		{name: "content_without_line_feed", status: 0, stdout: "starshift content", file: "failed shell", directory: "failed shell"},
-		{name: "content_with_a_word_more", status: 0, stdout: "starshift content 3\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
-		{name: "content_more_than_the_script_prints", status: 0, stdout: "starshift content\n" + strings.Repeat("a", 61442) + "starshift end\n", file: "failed shell", directory: "failed shell"},
-		{name: "content_after_other_output", status: 0, stdout: "x\nstarshift content\nstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "piece_with_another_status", status: 84, stdout: wholeOutput("abc"), file: "failed shell", directory: "failed shell"},
+		{name: "piece_cut", status: 0, stdout: "starshift piece 3 " + abc + "\nab", file: "failed shell", directory: "failed shell"},
+		{name: "piece_cut_in_its_last_line", status: 0, stdout: "starshift piece 3 " + abc + "\nabcstarshift end", file: "failed shell", directory: "failed shell"},
+		{name: "piece_without_its_last_line", status: 0, stdout: "starshift piece 0 " + digestOfContent("") + "\n", file: "failed shell", directory: "failed shell"},
+		{name: "piece_without_line_feed", status: 0, stdout: "starshift piece 3 " + abc, file: "failed shell", directory: "failed shell"},
+		{name: "piece_without_a_digest", status: 0, stdout: "starshift piece 3\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "piece_without_a_size", status: 0, stdout: "starshift piece " + abc + "\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "piece_with_a_word_more", status: 0, stdout: "starshift piece 3 " + abc + " 3\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "size_with_a_leading_zero", status: 0, stdout: "starshift piece 03 " + abc + "\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "size_with_a_sign", status: 0, stdout: "starshift piece -3 " + abc + "\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "size_that_is_no_number", status: 0, stdout: "starshift piece 0x3 " + abc + "\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "size_beyond_every_number", status: 0, stdout: "starshift piece 99999999999999999999 " + abc + "\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "digest_too_short", status: 0, stdout: "starshift piece 3 " + abc[:63] + "\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "digest_too_long", status: 0, stdout: "starshift piece 3 " + abc + "0\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "digest_in_upper_case", status: 0, stdout: "starshift piece 3 " + strings.ToUpper(abc) + "\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "digest_with_another_character", status: 0, stdout: "starshift piece 3 " + abc[:63] + "g\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "piece_after_other_output", status: 0, stdout: "x\n" + wholeOutput(""), file: "failed shell", directory: "failed shell"},
 		{name: "only_the_last_line", status: 0, stdout: "starshift end\n", file: "failed shell", directory: "failed shell"},
+		{name: "file_without_size_and_digest", status: 0, stdout: "starshift content\nabcstarshift end\n", file: "failed shell", directory: "failed shell"},
 		{name: "names_cut", status: 0, stdout: "starshift names 2 4\na\x00b", file: "failed shell", directory: "failed shell"},
 		{name: "names_fewer_than_stated", status: 0, stdout: "starshift names 3 4\na\x00b\x00", file: "failed shell", directory: "failed shell"},
 		{name: "names_more_than_stated", status: 0, stdout: "starshift names 1 4\na\x00b\x00", file: "failed shell", directory: "failed shell"},
 		{name: "names_with_an_empty_name", status: 0, stdout: "starshift names 2 3\na\x00\x00", file: "failed shell", directory: "failed shell"},
 		{name: "names_without_the_last_nul_byte", status: 0, stdout: "starshift names 2 4\na\x00bc", file: "failed shell", directory: "failed shell"},
+		{name: "names_above_the_limit", status: 0, stdout: "starshift names 1 61441\n" + full + "\x00", file: "failed shell", directory: "failed shell"},
 		{name: "missing_with_status_zero", status: 0, stdout: "starshift missing\n", file: "failed shell", directory: "failed shell"},
 		{name: "missing_without_its_line", status: 91, stdout: "", file: "failed shell", directory: "failed shell"},
 		{name: "missing_with_content", status: 91, stdout: "starshift missing\nabc", file: "failed shell", directory: "failed shell"},
@@ -482,7 +529,7 @@ func TestReader_Interpret(t *testing.T) {
 				got = "content " + string(content)
 			}
 			if got != tt.file {
-				t.Errorf("ReadFile: got %q (%v), want %q", got, err, tt.file)
+				t.Errorf("ReadFile: got %.200q (%v), want %.200q", got, err, tt.file)
 			}
 			var failed *FailedError
 			if errors.As(err, &failed) && (failed.Script != "state-read" || failed.Status != tt.status || failed.Stderr != "diagnostics") {
@@ -509,7 +556,9 @@ func TestReader_ErrorsQuoteWhatAServerWrote(t *testing.T) {
 	hostile := "a\x1b[31mb\nc\x07"
 	errs := map[string]error{
 		"missing":   &MissingError{Path: hostile},
-		"too_large": &TooLargeError{Path: hostile, Limit: MaxRead},
+		"too_large": &TooLargeError{Path: hostile, Limit: MaxFile},
+		"changed":   &ChangedError{Path: hostile, Attempts: readAttempts},
+		"digest":    &DigestError{Path: hostile, Stated: digestOfContent("a"), Read: digestOfContent("b")},
 	}
 	for name, err := range errs {
 		t.Run(name, func(t *testing.T) {
@@ -520,8 +569,8 @@ func TestReader_ErrorsQuoteWhatAServerWrote(t *testing.T) {
 	}
 }
 
-// The reading scripts belong to the fixed scripts, and the limit of the
-// texts is the limit of the package.
+// The reading scripts belong to the fixed scripts, and the limits of the
+// texts are the limits of the package.
 //
 // Spec: HST-036
 func TestReadScripts(t *testing.T) {
@@ -534,29 +583,42 @@ func TestReadScripts(t *testing.T) {
 			t.Errorf("Scripts: got no script %q, want one", s.Name())
 		}
 	}
-	// The script that reads a file prints one byte more than the limit, by
-	// which its caller knows a file that exceeds it.
-	if want := "head -c " + strconv.Itoa(MaxRead+1) + " <&5"; strings.Count(StateRead().Text(), want) != 1 {
-		t.Errorf("state-read: got a text without %q, want the limit of the package in it", want)
+	// The script that reads a file refuses a length above one piece and a
+	// file above the bound, and the script that lists refuses names above
+	// one piece.
+	for _, want := range []string{"$length -gt " + strconv.Itoa(MaxRead) + " ]]", "$size -gt " + strconv.Itoa(MaxFile) + " ]]"} {
+		if strings.Count(StateRead().Text(), want) != 1 {
+			t.Errorf("state-read: got a text without %q, want the limit of the package in it", want)
+		}
 	}
-	if want := "-gt " + strconv.Itoa(MaxRead) + " ]]"; strings.Count(StateList().Text(), want) != 1 {
+	if want := "$total -gt " + strconv.Itoa(MaxRead) + " ]]"; strings.Count(StateList().Text(), want) != 1 {
 		t.Errorf("state-list: got a text without %q, want the limit of the package in it", want)
 	}
 	if StateRead().Name() != "state-read" || StateList().Name() != "state-list" {
 		t.Errorf("names: got %q and %q, want state-read and state-list", StateRead().Name(), StateList().Name())
 	}
+	// One piece and the two lines of the script stay below what a runner
+	// keeps of the output of a script.
+	if longest := len(pieceOutput(MaxFile, digestOfContent(""), strings.Repeat("a", MaxRead))); longest >= maxOutput {
+		t.Errorf("longest output of state-read: got %d bytes, want fewer than the %d bytes that a runner keeps", longest, maxOutput)
+	}
 }
 
-// The reading scripts run with Bash and head on the search path, and with
-// nothing else.
+// The reading scripts run with Bash and four core utilities on the search
+// path, and with nothing else.
 //
 // Spec: HST-037
 func TestReadScripts_NeedOnlyTheStatedUtilities(t *testing.T) {
 	f := bareFixture(t)
 	f.write(state.VersionFile, "{\"format\": 1}\n")
-	r := Reader{Runner: LocalRunner{Path: toolDir(t, "bash", "head")}, Root: f.root}
+	large := allBytes(2*MaxRead + 5)
+	f.write("large", large)
+	r := Reader{Runner: LocalRunner{Path: toolDir(t, "bash", "wc", "sha256sum", "tail", "head")}, Root: f.root}
 	if got, err := r.ReadFile(t.Context(), state.VersionFile); err != nil || string(got) != "{\"format\": 1}\n" {
 		t.Errorf("ReadFile: got %q and %v, want the content and no error", got, err)
+	}
+	if got, err := r.ReadFile(t.Context(), "large"); err != nil || string(got) != large {
+		t.Errorf("ReadFile of a file of three pieces: got %d bytes and %v, want its %d bytes and no error", len(got), err, len(large))
 	}
 	if _, err := r.ReadFile(t.Context(), "missing"); describe(err) != "missing missing" {
 		t.Errorf("ReadFile of a missing file: got %v, want a MissingError", err)
@@ -569,6 +631,21 @@ func TestReadScripts_NeedOnlyTheStatedUtilities(t *testing.T) {
 	if got, err := r.ReadDir(t.Context(), state.ProjectsDir); err != nil || !slices.Equal(got, []string{"shop"}) {
 		t.Errorf("ReadDir: got %q and %v, want the one name and no error", got, err)
 	}
+}
+
+// readValues returns the framed values of a reading script for a target:
+// those of the first piece for the script that reads a file.
+func readValues(t *testing.T, s Script, root, target string) []byte {
+	t.Helper()
+	values := []string{root, target}
+	if s.name == StateRead().name {
+		values = append(values, "0", strconv.Itoa(MaxRead))
+	}
+	framed, err := frame(values...)
+	if err != nil {
+		t.Fatalf("frame the values: got %v, want no error", err)
+	}
+	return framed
 }
 
 // A reading script whose text or values arrive cut returns no content
@@ -587,10 +664,7 @@ func TestReadScripts_CutInput(t *testing.T) {
 			if s.name == StateList().name {
 				target = "projects"
 			}
-			values, err := frame(f.root, target)
-			if err != nil {
-				t.Fatalf("frame the values: got %v, want no error", err)
-			}
+			values := readValues(t, s, f.root, target)
 			input := s.text + string(values)
 			before := f.snapshot()
 
@@ -611,7 +685,7 @@ func TestReadScripts_CutInput(t *testing.T) {
 				if err != nil {
 					t.Fatalf("cut at byte %d of %d: got %v, want a script that runs to its end", cut, len(input), err)
 				}
-				_, isContent := parseContent(out)
+				_, isContent := parsePiece(out)
 				_, isNames := parseNames(out)
 				if isContent || isNames {
 					t.Errorf("cut at byte %d of %d: got an answer, want none", cut, len(input))
@@ -620,7 +694,7 @@ func TestReadScripts_CutInput(t *testing.T) {
 			f.unchanged(before)
 
 			out, err := runner.Run(t.Context(), s, values)
-			_, isContent := parseContent(out)
+			_, isContent := parsePiece(out)
 			_, isNames := parseNames(out)
 			if err != nil || (!isContent && !isNames) {
 				t.Errorf("whole input: got %v and no answer, want an answer", err)
@@ -644,12 +718,9 @@ func TestReadScripts_BytesAfterTheValues(t *testing.T) {
 			if s.name == StateList().name {
 				target = "projects"
 			}
-			values, err := frame(f.root, target)
-			if err != nil {
-				t.Fatalf("frame the values: got %v, want no error", err)
-			}
+			values := readValues(t, s, f.root, target)
 			out, err := runner.Run(t.Context(), s, append(values, trailing...))
-			_, isContent := parseContent(out)
+			_, isContent := parsePiece(out)
 			_, isNames := parseNames(out)
 			if err != nil || (!isContent && !isNames) {
 				t.Errorf("got %v and no answer, want an answer", err)
@@ -669,14 +740,16 @@ func TestReadScripts_BytesAfterTheValues(t *testing.T) {
 //
 // Spec: SEC-032
 func FuzzReader_Output(f *testing.F) {
-	f.Add(0, []byte("starshift content\nabcstarshift end\n"))
-	f.Add(0, []byte("starshift content\nstarshift end\n"))
+	f.Add(0, []byte(wholeOutput("abc")))
+	f.Add(0, []byte(wholeOutput("")))
+	f.Add(0, []byte(pieceOutput(3, digestOfContent("abd"), "abc")))
+	f.Add(0, []byte(pieceOutput(MaxFile+1, digestOfContent("abc"), "abc")))
 	f.Add(0, []byte("starshift names 2 4\na\x00b\x00"))
 	f.Add(0, []byte("starshift names 0 0\n"))
 	f.Add(91, []byte("starshift missing\n"))
 	f.Add(92, []byte("starshift too-large\n"))
 	f.Add(82, []byte("starshift refused directory 2\n"))
-	f.Add(0, []byte("starshift content 99999999999999999999\n"))
+	f.Add(0, []byte("starshift piece 99999999999999999999 "+digestOfContent("")+"\n"))
 	f.Add(0, []byte("starshift names 99999999999999999999 0\n"))
 	f.Add(0, []byte("starshift names -1 0\n"))
 	f.Fuzz(func(t *testing.T, status int, stdout []byte) {
@@ -684,8 +757,9 @@ func FuzzReader_Output(f *testing.F) {
 		r := Reader{Runner: fixedRunner{out: out}, Root: "/var/lib/starshift"}
 		content, err := r.ReadFile(t.Context(), "projects/shop/production")
 		if err == nil {
-			want := fmt.Sprintf("starshift content\n%sstarshift end\n", content)
-			if status != 0 || string(stdout) != want || len(content) > MaxRead {
+			// The same output answers every run, so a file that is
+			// returned has one piece.
+			if status != 0 || string(stdout) != wholeOutput(string(content)) || len(content) > MaxRead {
 				t.Errorf("ReadFile: got %d bytes of content from the status %d and %.80q, want none", len(content), status, stdout)
 			}
 		}

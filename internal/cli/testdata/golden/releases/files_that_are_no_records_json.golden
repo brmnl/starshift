@@ -81,7 +81,7 @@ exit class: 0
         {
           "file": "/var/lib/starshift/projects/myapp/default/releases/1-20261230-090000-5d6e7f80.json",
           "reason": "too_large",
-          "detail": "the file has more than the 61440 bytes that are read of a file of the state directory",
+          "detail": "the file has more than the 16777216 bytes that are read of a file of the state directory",
           "seq": 1,
           "release": "20261230-090000-5d6e7f80"
         },
