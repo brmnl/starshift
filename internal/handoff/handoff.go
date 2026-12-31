@@ -132,6 +132,7 @@ func convert(run planner.Run) (deploy.Plan, error) {
 			ID:           run.Release,
 			ManifestHash: run.ManifestHash,
 			Version:      run.Version,
+			Rollback:     run.Rollback,
 			Operator:     run.Operator,
 			ToolVersion:  run.ToolVersion,
 		},
