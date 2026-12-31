@@ -1,0 +1,67 @@
+# The linter configuration of the Go module of this folder: the switch module
+# for Caddy and the program of the ingress image. It enables the linters of
+# the configuration at the root of the repository, with the same settings.
+# The list of allowed imports is its own. A test of internal/rules fails when
+# the two files differ in anything else.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - depguard
+    - errname
+    - errorlint
+    - forbidigo
+    - gochecknoglobals
+    - gochecknoinits
+    - gosec
+    - nilerr
+    - noctx
+    - nolintlint
+    - revive
+    - thelper
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        # The allow-list of imports. The module adds no Go module to the
+        # program of Caddy but itself (SEC-030): it imports the standard
+        # library, Caddy and the logging package that the interfaces of
+        # Caddy hand out, and nothing else.
+        dependencies:
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/brmnl/starshift/caddy/
+            - github.com/caddyserver/caddy/v2$
+            - github.com/caddyserver/caddy/v2/
+            - go.uber.org/zap$
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.Exit$
+          msg: The command of Caddy ends the process. The module never does.
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: The module writes through the logger that Caddy hands out.
+        - pattern: ^print(ln)?$
+          msg: The module writes through the logger that Caddy hands out.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: strict
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/brmnl/starshift
