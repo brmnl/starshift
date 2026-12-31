@@ -29,7 +29,7 @@ Read the relevant file before changing that area.
 ## Rules that tools do not enforce
 
 - No value is interpolated into a shell command line. Start programs with `exec.CommandContext` and an argument slice.
-- All Docker access goes through the interface in `internal/engine`.
+- Docker Engine on a server is reached only through the interface in `internal/engine`. The `docker` program on the operator machine is started only by `internal/localdocker`. Test fixtures are the one other place that starts `docker`.
 - Secrets use the `secret.Value` type. Never log, print or format one.
 - `internal/planner` performs no input or output.
 - A change in behaviour changes the specification in the same pull request.

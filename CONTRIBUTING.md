@@ -95,7 +95,7 @@ A maintainer reviews and merges. Nothing is pushed directly to the main branch.
 
 1. **No value is ever interpolated into a shell command line.** External programs are started with `exec.CommandContext` and an argument slice, an explicit environment, a deadline, and `--` before operands.
 2. **A shell is used in exactly three places:** hook entries, secret commands, and the fixed scripts sent to servers. Each lives in one package. Values reach a script through its environment or standard input, never through its text.
-3. **All Docker access goes through one interface.** No other package talks to the Docker Engine.
+3. **Docker is reached in three named places.** Docker Engine on a server is reached only through the interface of `internal/engine`; no other package talks to it. The `docker` program on the operator machine, which `doctor`, the build and the local registry use, is started only by `internal/localdocker`, in the functions that the rule check lists. Test fixtures that start `docker` are the third place, and they are test support only.
 4. **Secrets are a distinct type** that redacts itself in logs, formatted output and serialisation. A secret never appears in an argument list, a log line or an error message.
 5. **The planner has no side effects.** It turns configuration and observed state into a list of operations and performs no input or output.
 6. **Paths that come from configuration or from a server** are validated with `filepath.IsLocal` and opened through `os.Root`.

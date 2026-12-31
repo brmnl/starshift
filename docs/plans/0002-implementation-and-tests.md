@@ -34,7 +34,8 @@ The packages below are the intended structure. Each carries one of the project r
 | `internal/transport` | The OpenSSH client: generated configuration, the shared connection, sessions, host keys | No value in a shell command line |
 | `internal/script` | The fixed scripts sent to servers | One of the three places that use a shell |
 | `internal/remote` | The fixed scripts and the lock sessions over a shared connection | The remote command is the constant of `internal/script` |
-| `internal/engine` | The one interface to Docker Engine, and its implementation over the engine stream | All Docker access goes through one interface |
+| `internal/engine` | The one interface to Docker Engine on a server, and its implementation over the engine stream | Docker Engine on a server is reached through this interface only |
+| `internal/localdocker` | The `docker` program on the operator machine: the queries of `doctor`, and later the build and the local registry | The one package that starts the `docker` program on the operator machine |
 | `internal/state` | The files of the state directory and their formats | Every state file is replaced durably |
 | `internal/lock` | Lock sessions, heartbeats, the check of every file change | |
 | `internal/audit` | The audit log of a server: its entries, the append and the reader | No entry holds a secret, a command, an argument or output |
