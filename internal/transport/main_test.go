@@ -359,7 +359,9 @@ func standInMasterOf(socket string) (int, bool) {
 		return 0, false
 	}
 	pid, err := strconv.Atoi(string(data))
-	if err != nil || syscall.Kill(pid, 0) != nil {
+	// A master that has ended answers no control command, also while it
+	// is a zombie.
+	if err != nil || syscall.Kill(pid, 0) != nil || processEnded(pid) {
 		return 0, false
 	}
 	return pid, true
@@ -425,12 +427,13 @@ func starts(t *testing.T, directory string) []record {
 	return records
 }
 
-// processGone reports whether no process has the identifier any more. A
-// process that has ended may take a moment to leave the process table.
+// processGone reports whether the process with the identifier has ended
+// within a few seconds. A process that has ended may take a moment to
+// leave the process table.
 func processGone(pid int) bool {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		if processEnded(pid) {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -438,6 +441,26 @@ func processGone(pid int) bool {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// processEnded reports whether the process with the identifier has ended:
+// no process has the identifier, or the process is a zombie, which its
+// parent has not collected yet. A zombie still accepts signals, but it
+// runs no more and holds no connection. Its parent may be slow to collect
+// it on a loaded machine.
+func processEnded(pid int) bool {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		return true
+	}
+	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	// The state follows the name of the program, which stands in
+	// brackets and may hold a bracket itself.
+	text := string(stat)
+	end := strings.LastIndex(text, ") ")
+	return end >= 0 && strings.HasPrefix(text[end+2:], "Z")
 }
 
 // installStandIn places a stand-in for the OpenSSH client in a new
