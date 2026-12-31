@@ -384,17 +384,21 @@ func TestResolve_ReportsShortValues(t *testing.T) {
 	p := newProject(t)
 	p.set("PIN", "1234")
 	p.set("LONG", "a-value-that-is-long-enough")
-	p.set("LINES", "a-first-line-that-is-long\nend")
+	p.set("LINES", "end\na-second-line-that-is-long")
+	// A short last line is the rest of an encoded body in most key
+	// files, and it causes no warning.
+	p.set("REST", "a-first-line-that-is-long\nQ==\n")
 	p.set("EXACT", "123456")
 	definitions := []Definition{
 		{Name: "pin", Kind: SourceEnvironment, Source: "PIN"},
 		{Name: "long", Kind: SourceEnvironment, Source: "LONG"},
 		{Name: "lines", Kind: SourceEnvironment, Source: "LINES"},
 		{Name: "exact", Kind: SourceEnvironment, Source: "EXACT"},
+		{Name: "rest", Kind: SourceEnvironment, Source: "REST"},
 		{Name: "same_pin", Kind: SourceEnvironment, Source: "PIN"},
 	}
 	r := p.resolver(definitions...)
-	report, err := r.Resolve(t.Context(), "same_pin", "lines", "long", "pin", "exact")
+	report, err := r.Resolve(t.Context(), "same_pin", "lines", "long", "pin", "exact", "rest")
 	if err != nil || len(report.Failures) != 0 {
 		t.Fatalf("Resolve: got %+v, %v, want no failure", report.Failures, err)
 	}

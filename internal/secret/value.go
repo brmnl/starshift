@@ -36,10 +36,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+
+	"github.com/brmnl/starshift/internal/config"
 )
 
 // Redacted is the fixed text that stands in for a secret value (SCT-027).
-const Redacted = "[redacted]"
+// It is the text of the package config, which cannot import this package
+// and shows the same text for a value under a sensitive name (CFG-045):
+// the text has one definition.
+const Redacted = config.Redacted
 
 // Value is a secret value: a sequence of bytes that is never shown. The
 // zero Value holds no secret.
