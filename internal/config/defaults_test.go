@@ -461,6 +461,8 @@ func TestDefaults_FollowTheSpecification(t *testing.T) {
 
 // Spec: CFG-029
 // Spec: CFG-015
+// Spec: SVC-019
+// Spec: SVC-045
 func TestDefaults_ThatDependOnOtherValues(t *testing.T) {
 	const (
 		absent  = "<no value>"
@@ -659,6 +661,30 @@ func TestDefaults_ThatDependOnOtherValues(t *testing.T) {
 			want: map[string]string{"services.web.assets.keep_releases": "2"},
 		},
 		{
+			// The default is at most the number of releases that are kept
+			// for rollback, which is the upper end of the range of the key.
+			name: "asset_folder_and_one_kept_release", text: service("assets: {path: /app/public}") + "deploy: {keep_releases: 1}\n",
+			want: map[string]string{"services.web.assets.keep_releases": "1"},
+			held: map[string]string{"deploy.keep_releases": "1"},
+		},
+		{
+			// The default of the running period is shorter than the
+			// readiness timeout: half of a timeout of 20s or less.
+			name: "running_period_and_a_short_readiness_timeout", text: service("health: {readiness_timeout: 5s}"),
+			want: map[string]string{"services.web.health.stable_period": "2s500ms"},
+			held: map[string]string{"services.web.health.readiness_timeout": "5s"},
+		},
+		{
+			name: "running_period_and_a_short_readiness_timeout_of_the_project", text: minimal + "deploy: {readiness_timeout: 12s}\n",
+			want: map[string]string{"services.web.health.stable_period": "6s", "services.web.health.readiness_timeout": "12s"},
+			held: map[string]string{"deploy.readiness_timeout": "12s"},
+		},
+		{
+			name: "running_period_and_the_shortest_readiness_timeout", text: service("health: {readiness_timeout: 1s}"),
+			want: map[string]string{"services.web.health.stable_period": "1s"},
+			held: map[string]string{"services.web.health.readiness_timeout": "1s"},
+		},
+		{
 			name: "asset_folder_in_its_short_form", text: service("assets: /app/public"),
 			held: map[string]string{"services.web.assets": "/app/public"},
 		},
@@ -808,13 +834,13 @@ func TestResolve_NoRuleTakesADefaultForAWrittenValue(t *testing.T) {
 		// want holds the codes of the diagnostics.
 		want []string
 	}{
-		// The default of health.stable_period, 10s, is not shorter than
-		// this readiness timeout. Only a written period is refused.
+		// The default of health.stable_period follows this readiness
+		// timeout, so it is shorter. Only a written period is refused.
 		{name: "running_period_and_a_short_readiness_timeout", text: service("health: {readiness_timeout: 5s}")},
 		// The warning for a long stop timeout concerns the key of a
 		// service, which here follows that of the project.
 		{name: "stop_timeout_that_follows_the_project", text: minimal + "deploy: {stop_timeout: 10m}\n"},
-		// The default of assets.keep_releases, 2, is above this limit.
+		// The default of assets.keep_releases follows this limit.
 		{name: "kept_assets_and_one_kept_release", text: service("assets: {path: /app/public}") + "deploy: {keep_releases: 1}\n"},
 		// The keys of the HTTP probe and the drain timeout have no
 		// default on a service without a route, and the key replacement

@@ -121,7 +121,10 @@ read_platform() {
 # The package rules. They hold for every step that installs packages.
 #
 # Lock. The package manager waits at most 60 seconds for its lock. After
-# that the step fails, and later steps do not run.
+# that the step fails, and later steps do not run. It does not wait for
+# the lock of the package lists, which another process holds while it
+# refreshes them, as a new server does right after its first start: the
+# script tries the refresh again for up to 60 seconds.
 #
 # Preview. Every installation is simulated first. When the simulated
 # transaction would upgrade or remove an installed package, the script
@@ -161,10 +164,32 @@ package_manager() {
 
 # refresh_lists refreshes the package lists. A source that cannot be
 # refreshed is a failure, so that no installation works with old lists.
+#
+# The package manager ends at once while another process holds the lock
+# of the package lists, and its error names the lock file. Only then is
+# the refresh tried again, every 2 seconds for up to 60 seconds, which
+# are 30 further attempts. Every other error ends the step at once. What
+# the package manager writes to standard error is kept to look for the
+# name of the lock file, and passed on as it is.
 refresh_lists() {
 	say 'refreshing the package lists'
-	package_manager --error-on=any update ||
-		fail 'the package lists could not be refreshed'
+	lists_lock=/var/lib/apt/lists/lock
+	for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 last; do
+		{
+			refresh_errors=$(package_manager --error-on=any update 2>&1 >&3)
+			refresh_status=$?
+		} 3>&1
+		[ -z "$refresh_errors" ] || printf '%s\n' "$refresh_errors" >&2
+		[ "$refresh_status" -eq 0 ] && return 0
+		case "$refresh_errors" in
+		*"$lists_lock"*) ;;
+		*) fail 'the package lists could not be refreshed' ;;
+		esac
+		[ "$attempt" != last ] ||
+			fail 'the package lists could not be refreshed: another process held their lock for 60 seconds'
+		say 'another process holds the lock of the package lists; trying again'
+		sleep 2
+	done
 }
 
 # is_installed reports whether the package $1 is installed.

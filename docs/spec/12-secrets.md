@@ -59,20 +59,20 @@ Why: the standard error of a failing command can hold the value it could not del
 
 | Aspect | Behaviour |
 |---|---|
-| Shell | The string is the single argument of `/bin/sh -c`, unchanged. `starshift` adds no shell option and expands nothing; the variable substitution of [01-configuration.md](01-configuration.md) (CFG-017) is not applied to `command` |
+| Shell | The shell is always `/bin/sh`, whatever `SHELL` names, started as `/bin/sh -c -- <string>`: the string is the one operand after `--`, unchanged, so that a string which begins with `-` is a command and never an option of the shell ([16-security.md](16-security.md), SEC-016). `starshift` adds no shell option and expands nothing; the variable substitution of [01-configuration.md](01-configuration.md) (CFG-017) is not applied to `command` |
 | Working directory | The folder of the configuration file |
 | Standard input | `/dev/null` |
 | Terminal | None: a new session and an own process group |
 | Environment | SCT-005 |
-| Standard output | Held in memory as the value. Never displayed and never written to a log, at any verbosity. More than 1 MiB is `secret.too_large` |
+| Standard output | Held in memory as the value. Never displayed and never written to a log, at any verbosity. More than 1 MiB is `secret.too_large`. The output is complete at its end of file, as for a command substitution of a shell: a process that the command leaves behind and that holds the output open keeps the command running until its timeout, and one that does not hold it is left running and is not ended |
 | Standard error | Discarded: neither displayed nor written to a log, at any verbosity, also when the command fails. Only `secrets check --show-command-output` shows it (SCT-031) |
 | Exit status | A status other than 0, and a command that cannot be started, are `secret.command_failed` |
-| Timeout | `timeout`. At its end the process group receives SIGTERM, and SIGKILL `5s` later if it still exists; what was captured is discarded; the error is `secret.command_timeout`. For an `on-failure` or `finally` entry the limit of those hook points can end the command earlier ([13-hooks.md](13-hooks.md), HKS-013, HKS-014); the message names the limit that applied |
+| Timeout | `timeout`. At its end the process group receives SIGTERM, and SIGKILL `5s` later if it still exists; what was captured is discarded; the error is `secret.command_timeout`, which is final for the invocation. The resolution returns only when the process group is gone. A command that a signal to `starshift` or the limit of `--timeout` ended counts as not read. For an `on-failure` or `finally` entry the limit of those hook points can end the command earlier ([13-hooks.md](13-hooks.md), HKS-013, HKS-014); the message names the limit that applied |
 | Concurrency | One command at a time, in the order of the secrets in the configuration |
 
 ### SCT-005 Environment of a secret command
 **Tier:** Core
-A secret command shall receive only the variables of the table: it inherits nothing else from the `starshift` process and never receives the value of another secret. An element of `pass_environment` is a variable name matching `^[A-Za-z_][A-Za-z0-9_]*$`, or such a name followed by `*`, which selects every variable whose name begins with it; a bare `*` and a name beginning with `STARSHIFT_` make the configuration invalid (exit class 3). A variable that a defined secret names as its source `environment` is never passed to a secret command: it is left out of the variables of the first row, and an element of `pass_environment` that is its name, or a prefix selection that covers its name, makes the configuration invalid (exit class 3); the message names both secrets and the variable. An invocation of `starshift` that a secret command starts is a nested invocation and is restricted as [13-hooks.md](13-hooks.md) (HKS-021) defines.
+A secret command shall receive only the variables of the table: it inherits nothing else from the `starshift` process and never receives the value of another secret. An element of `pass_environment` is a variable name matching `^[A-Za-z_][A-Za-z0-9_]*$`, or such a name followed by `*`, which selects every variable whose name begins with it; a bare `*` and a name beginning with `STARSHIFT_` make the configuration invalid (exit class 3). A prefix selection never selects a variable whose name begins with `STARSHIFT_`, also where the prefix covers such names, as `STAR*` does: a secret command receives of these names only the variables of the table, with the values that `starshift` sets. A variable that a defined secret names as its source `environment` is never passed to a secret command: it is left out of the variables of the first row, and an element of `pass_environment` that is its name, or a prefix selection that covers its name, makes the configuration invalid (exit class 3); the message names both secrets and the variable. An invocation of `starshift` that a secret command starts is a nested invocation and is restricted as [13-hooks.md](13-hooks.md) (HKS-021) defines.
 
 | Variables | Value |
 |---|---|
@@ -83,7 +83,7 @@ A secret command shall receive only the variables of the table: it inherits noth
 
 ### SCT-006 Values and formats
 **Tier:** Core
-The value of a secret is a sequence of bytes. `starshift` shall keep it exact from the source to the consumer apart from the processing of the table, and shall never alter a value to make it fit a consumer. With `decode: base64` the result of that processing is decoded as base64 in the standard alphabet with padding, and the decoded bytes are the value; content that is not valid base64 is `secret.value_invalid`. A value of zero bytes after processing is `secret.empty`.
+The value of a secret is a sequence of bytes. `starshift` shall keep it exact from the source to the consumer apart from the processing of the table, and shall never alter a value to make it fit a consumer. With `decode: base64` the result of that processing is decoded as base64 in the standard alphabet with padding, and the decoded bytes are the value; line feeds and carriage returns in the content are passed over, as in the output of programs that wrap base64, and content that is otherwise not valid base64, missing padding included, is `secret.value_invalid`. The limit of 1 MiB applies to the content of a `file` and to the output of a `command`; for the source `environment` it applies to a JSON document (SCT-007), and a text from a variable has the limit of the operating system only. A value of zero bytes after processing is `secret.empty`.
 
 | `format` | Processing |
 |---|---|
@@ -103,7 +103,7 @@ With `format: json` the content of the source shall be one JSON document in UTF-
 
 ### SCT-008 One read for several secrets
 **Tier:** Release 1
-Within one invocation, sources with identical declarations shall be read once, and every secret with that declaration takes its value from the one result, each through its own `field`. Two `command` sources are identical when their `command` strings, `pass_environment` lists and `timeout` values are equal; two `file` sources when they resolve to the same path. A failure of a shared read is reported once and applies to every needed secret that uses it.
+Within one invocation, sources with identical declarations shall be read once, and every secret with that declaration takes its value from the one result, each through its own `field`. Two `command` sources are identical when their `command` strings, `pass_environment` lists and `timeout` values are equal, where an absent `timeout` equals `30s`; two `file` sources when they resolve to the same path. A failure of a shared read is reported once and applies to every needed secret that uses it.
 
 ## 2. References and scope
 
@@ -126,7 +126,7 @@ A secret shall be referred to by the map `{ secret: <name> }`, or by its bare na
 
 ### SCT-010 Scope of a secret
 **Tier:** Core
-A consumer shall receive only the secrets it refers to: no service, task, hook, build or command receives all secrets, and none receives a secret because another consumer refers to it. [13-hooks.md](13-hooks.md) (HKS-008) states which secrets a hook entry receives, including those of the base service of an entry with `in: release`. A defined secret that nothing refers to is delivered nowhere, and `config validate` reports it as a warning, not an error.
+A consumer shall receive only the secrets it refers to: no service, task, hook, build or command receives all secrets, and none receives a secret because another consumer refers to it. [13-hooks.md](13-hooks.md) (HKS-008) states which secrets a hook entry receives, including those of the base service of an entry with `in: release`. A defined secret that nothing refers to is delivered nowhere, and `config validate` reports it as a warning, not an error. The same holds for servers: a server receives a secret only when the configuration on the operator machine gives that secret to a consumer on that server, and nothing that is read from a server widens this (SCT-026).
 
 ## 3. Resolution
 
@@ -168,7 +168,7 @@ Each failure to resolve a secret shall be reported, in the terminal output and i
 | Code | Meaning |
 |---|---|
 | `secret.source_missing` | The environment variable is not set, or the file does not exist or cannot be read |
-| `secret.source_invalid` | The path does not refer to a regular file |
+| `secret.source_invalid` | The path does not refer to a regular file, or a relative path leaves the project root when it is resolved, through a symbolic link ([01-configuration.md](01-configuration.md), CFG-038) |
 | `secret.file_permissions` | The file is accessible to the group or to others |
 | `secret.command_failed` | The command ended with a status other than 0, or could not be started |
 | `secret.command_timeout` | The command did not end within its timeout |
@@ -187,7 +187,7 @@ Each failure to resolve a secret shall be reported, in the terminal output and i
 
 ### SCT-016 Secret as an environment variable
 **Tier:** Core
-In the `environment` or `server_environment` map of a service or task, `{ secret: <name> }` shall give the container the value of that secret in the variable named by the key, whatever the name of the secret, set when the container is created. The value is delivered unchanged, line feeds included, and passes through no command line, environment file or file on the server outside the storage of Docker. A value that does not meet the conditions of the table is `secret.not_deliverable`, reported when the secret is resolved, with the suggestion to deliver it as a file; a reference in these maps to a secret with `format: binary` makes the configuration invalid (exit class 3).
+In the `environment` or `server_environment` map of a service or task, `{ secret: <name> }` shall give the container the value of that secret in the variable named by the key, whatever the name of the secret, set when the container is created. The value is delivered unchanged, line feeds included, and passes through no command line, environment file or file on the server outside the storage of Docker. A value that does not meet the conditions of the table is `secret.not_deliverable`, with the suggestion to deliver it as a file. The conditions belong to the consumer, so the check is made for each consumer of a resolved value, before the container is created or the entry runs and at the time that SCT-013 states for the consumer; a reference in these maps to a secret with `format: binary` makes the configuration invalid (exit class 3).
 
 | Consumer that receives the value through its environment | Conditions |
 |---|---|
@@ -281,24 +281,38 @@ A container shall keep the secret values it was created with for its whole life,
 **Tier:** Core
 When `rollback`, `service start`, `service restart` or `recover` ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-023) creates a container from a stored record, `starshift` shall take the names of the secrets and the form of delivery from that record and resolve the values at that time through the sources of the local configuration. The password hash of a route that is restored from a record is resolved in the same way ([07-tls-and-request-handling.md](07-tls-and-request-handling.md), TLS-019). No earlier value is restored: a rollback cannot bring back a credential that was revoked at its source, and the user documentation shall say so. A record that refers to a secret which the local configuration no longer defines refuses the command with exit class 4, for `rollback` by the checks of [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-039); the message names the secret, and no running service is touched.
 
+A record is data of a server, and whoever controls that server can change it ([16-security.md](16-security.md), SEC-003). `starshift` shall therefore deliver a secret that a record names only where the configuration on the operator machine gives that secret to the same service on the same server, as the table states; the check is made before any secret is resolved for that server, and a refusal has exit class 4, names the server, the service and the secret, and touches no running service.
+Why: a record that was changed on one server could otherwise name a secret of another service or of another server, such as a registry credential, and receive its value.
+
+| The record of a service on a server names a secret | Behaviour |
+|---|---|
+| The local configuration declares the service, places it on that server and refers to the secret in its `environment`, in its `server_environment` for that server or in its `secrets` list | Delivered, in the form of delivery that the record states |
+| The local configuration defines the secret and does not give it to that service on that server: the service is not declared, is not placed there, or does not refer to the secret | Refused |
+| The local configuration does not define the secret | Refused, as the first paragraph states |
+
 ## 6. Redaction and leak surfaces
 
 ### SCT-027 A secret value is never rendered
 **Tier:** Core
-Wherever `starshift` renders its own data, a secret value shall appear as the fixed text `[redacted]`: in terminal output, the JSON result, the operation log, error messages, plans, displayed configuration, release records and the audit log, at every verbosity. Structured output shall be built from data in which a secret value is a distinct type that can only be rendered as `[redacted]`, not by filtering text afterwards.
+Wherever `starshift` renders its own data, a secret value shall appear as the fixed text `[redacted]`: in terminal output, the JSON result, the operation log, error messages, plans, displayed configuration, release records and the audit log, at every verbosity. Structured output shall be built from data in which a secret value is a distinct type that can only be rendered as `[redacted]`, not by filtering text afterwards. A secret value without content is rendered in the same way, so that the text does not tell whether a value is present, and in YAML output the text stands in quotes, so that a reader takes it for a string.
 
 ### SCT-028 Filter for known values in relayed output
 **Tier:** Core
-All output that `starshift` relays from other programs shall pass through a filter that replaces every known form of a secret value with `[redacted]` before it is displayed or stored, at every verbosity, for every destination, the operation log included, and however the output is divided into reads or writes. Relayed output is that of hooks, of build and publishing tools, of commands run on servers and of containers, including a kept log tail where the output of a failure shows it, and the standard error that SCT-031 shows. The file of a kept log tail on a server is the one exception: it is stored as read, without the filter, and `logs <service> --kept` prints it as stored ([14-operations.md](14-operations.md), OPR-028, OPR-016); SCT-023 lists it. A value, or a line of a value, shorter than 6 bytes is not filtered; `starshift` warns once per such secret, by name.
+All output that `starshift` relays from other programs shall pass through a filter that replaces every known form of a secret value with `[redacted]` before it is displayed or stored, at every verbosity, for every destination, the operation log included, and however the output is divided into reads or writes. Relayed output is that of hooks, of build and publishing tools, of commands run on servers and of containers, including a kept log tail where the output of a failure shows it, and the standard error that SCT-031 shows. The file of a kept log tail on a server is the one exception: it is stored as read, without the filter, and `logs <service> --kept` prints it as stored ([14-operations.md](14-operations.md), OPR-028, OPR-016); SCT-023 lists it. A value shorter than 6 bytes is not filtered in any form, and a line of a value that is shorter than 6 bytes is not filtered as a line; `starshift` warns once per such secret, by name. A value is known to the filter from the moment it is resolved: output that was relayed before is not looked at again. Forms that overlap in the output become one `[redacted]`, and forms that only touch become one each.
 Why: replacing a very short value would damage unrelated output.
 
-| Forms known for each secret resolved in the invocation |
-|---|
-| The value itself |
-| Its base64 encodings, in the standard and the URL-safe alphabet |
-| Its percent-encoded form |
-| Its form as an escaped JSON string |
-| Each line of a value that spans several lines |
+| Forms known for each secret resolved in the invocation | Detail |
+|---|---|
+| The value itself | |
+| Its base64 encodings | In the standard and the URL-safe alphabet, each with and without padding |
+| Its percent-encoded forms | Every byte other than a letter, a digit, `-`, `.`, `_` and `~` as `%` and two hexadecimal digits, with upper-case and with lower-case digits, and each of the two also with `+` for a space |
+| Its forms as an escaped JSON string, for a value of valid UTF-8 | With the escapes that JSON requires, and in addition with `<`, `>`, `&`, U+2028 and U+2029 written as `\u003c`, `\u003e`, `\u0026`, `\u2028` and `\u2029`, as Docker writes them in its JSON output |
+| Each line of a value that spans several lines | Without its line ending. A line that only frames a block of a key or certificate file, which begins with `-----BEGIN ` or `-----END ` and ends with `-----`, is not secret and is not a form |
+
+| Limit | Rule |
+|---|---|
+| A short last line | The last line of a value, and the last line before a line that ends a block of a key file, is often the short rest of an encoded body. Such a line below 6 bytes is not filtered and causes no warning |
+| A large value | For a value above `64KiB` the known forms are the value itself, its base64 encoding in the standard alphabet and each of its lines. The other forms are not prepared, because preparing every form of a value of `1MiB` takes hundreds of megabytes of memory in every invocation that resolves it |
 
 ### SCT-029 Limits of redaction
 **Tier:** Core
@@ -306,7 +320,7 @@ Redaction is a safeguard against accidental disclosure and not a guarantee; the 
 
 | Not recognised or not filtered | Reason |
 |---|---|
-| A value in a form that SCT-028 does not list: a digest, another encoding, a change of case, a value inside a longer encoded string | Only the listed forms are known |
+| A value in a form that SCT-028 does not list: a digest, another encoding, a change of case, or a value inside a longer encoded string. The last is recognised only where the encoding of the longer string happens to contain a known form, as base64 does when the value begins at a multiple of three bytes of the longer string | Only the listed forms are known |
 | A value that a program splits across lines or truncates | The filter matches whole values and whole lines of a value |
 | A value that the invocation did not resolve; `logs` resolves no secret and shows the output of applications unfiltered | Only values resolved in the invocation are known |
 | Interactive sessions and raw output streams ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-014, TSK-023, TSK-027) | They are passed through unchanged |

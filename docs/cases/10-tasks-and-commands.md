@@ -21,6 +21,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-004-1 | TSK-004 | `run migrate` for project `shop`, environment `production`, base service `web`: the container name is `shop-production-web-task-` followed by 12 hexadecimal characters, `dev.starshift.task` is `migrate` and `dev.starshift.run` equals those 12 characters. |
 | TSK-004-2 | TSK-004 | The `starshift` process is killed and the SSH connection closed while a task runs: the container keeps running to completion. |
 | TSK-004-3 | TSK-004 | A kept task container inspected an hour after it exited: its exit status is readable. |
+| TSK-004-4 | TSK-004 | A run of a task whose base service sets `hostname: web`: the host name inside the task container is not `web`, and no container of the service loses that name. |
 | TSK-005-1 | TSK-005 | Task `migrate` with `command: ["bin/rails", "db:migrate"]` and `run migrate -- VERSION=20260101`: the container runs `bin/rails db:migrate VERSION=20260101`. |
 | TSK-005-2 | TSK-005 | `run web -- sh -c 'echo $HOME; ls /tmp'`: the container receives the three arguments `sh`, `-c` and `echo $HOME; ls /tmp` unchanged, and `$HOME` is expanded inside the container. |
 | TSK-005-3 | TSK-005 | Tasks `migrate` and `console`, `run migrat`: exit class 2, and the message lists `migrate` and `console`. |
@@ -28,6 +29,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-006-1 | TSK-006 | A base service on `app1`, `app2` and `app3`, `run migrate`: one container is created, on `app1`, and none on `app2` or `app3`. |
 | TSK-006-2 | TSK-006 | The same service, `run migrate --servers app2`: the only container is on `app2`. |
 | TSK-006-3 | TSK-006 | `app1` cannot be reached, `run migrate`: no container is created on any server, and the command ends with exit class 4. |
+| TSK-006-4 | TSK-006 | The same service and a server `db1` on which it does not run: `run migrate --servers app2,db1` ends with exit class 2 and `usage.unknown_target`, names `db1` and the servers `app1`, `app2` and `app3`, and creates no container, also not on `app2`. |
 | TSK-007-1 | TSK-007 | A base service on `app1` and `app2`, `run web --servers all -- bin/clear-cache`: one container runs on each server, the output lines carry the prefixes `app1` and `app2`, and the result shows two outcomes. |
 | TSK-007-2 | TSK-007 | The same run with exit status 0 on `app1` and 3 on `app2`: the result names both statuses, and the exit class is 1. |
 | TSK-007-3 | TSK-007 | `run web --servers all --raw -- cat /etc/hostname`: exit class 2. |
@@ -38,6 +40,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-008-5 | TSK-008 | The state of `web` on the server is `record missing`, and an older release R6 is kept: `run migrate` creates no container, does not use the image of R6, names the file and ends with exit class 4. |
 | TSK-008-6 | TSK-008 | A deployment of release Q made `web` current and then failed on `worker`, so that the newest `succeeded` record is P: `run migrate`, based on `web`, uses the digest of `web` in Q. |
 | TSK-008-7 | TSK-008 | `run db --release R5 -- true` for the stateful service `db`: exit class 2. |
+| TSK-008-8 | TSK-008 | A task whose image is not on the server, and a registry that refuses the pull: `run` ends with exit class 4, no container of the run exists afterwards, and the message names the image and the server. |
 | TSK-009-1 | TSK-009 | A deployment of the same project and environment is in progress, `run migrate`: exit class 4, and no container is created. |
 | TSK-009-2 | TSK-009 | A task that runs for an hour, `deploy` started ten minutes after it: the deployment is not refused because of the task. |
 | TSK-009-3 | TSK-009 | The source of a secret of the task fails, `run migrate`: no container is created. |
@@ -47,6 +50,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-009-7 | TSK-009 | A `pre-deploy` entry that calls `starshift run migrate` during `deploy`, which holds the lock: the inner command ends with exit class 4, creates no container, and its message names an entry with `in: release`. |
 | TSK-009-9 | TSK-009 | A `post-deploy` entry that calls `starshift run web -- sh -c 'exit 3'` after a deployment released the lock: the task container is created and the inner command ends with exit status 3. |
 | TSK-009-8 | TSK-009 | A freeze is set while a detached task runs: `run migrate` ends with exit class 4, and `run --cancel <id>` stops and removes the running task. |
+| TSK-009-10 | TSK-009 | The lock of the server is lost after the start of the task container was answered and before `run` released the lock: `run` ends with exit class 5 and the outcome `unknown`, prints the run identifier with `run --status`, `run --wait` and `run --cancel`, and the container still runs after its time limit has passed. |
 | TSK-010-1 | TSK-010 | A task that prints `one` to standard output and `two` to standard error, with standard output of `run` redirected to a file: the file holds exactly the line `one`. |
 | TSK-010-2 | TSK-010 | A task that prints the value of a secret it received: the value is replaced in the output as redaction defines. |
 | TSK-010-3 | TSK-010 | A task that the kernel kills for exceeding its memory limit: the final line contains `killed: out of memory`. |
@@ -83,6 +87,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-017-2 | TSK-017 | `run migrate` that exits with 1: the container exists, and `run --logs <id>` prints its output. |
 | TSK-017-3 | TSK-017 | 25 finished task containers on a server, then a further `run` there: the 5 oldest are removed and 20 remain. |
 | TSK-017-4 | TSK-017 | A task container that mounted the managed volume `uploads` is removed: the volume and its data are unchanged. |
+| TSK-017-5 | TSK-017 | A server that keeps 20 exited task containers, of which the one that was started first ran for an hour and finished last: the next `run` removes the container that finished first, and the one that was started first is kept. |
 | TSK-018-1 | TSK-018 | `run migrate` and a network failure longer than the reconnection limit: exit class 5, the final line says `outcome unknown`, the run identifier is printed, and the task container still runs on the server. |
 | TSK-018-2 | TSK-018 | That task then exits with 0, and `run --status <id>` runs after the network is back: the state is `exited` with status 0. |
 | TSK-018-3 | TSK-018 | A connection that is restored within the limit, after which the task exits with 0: `run` ends with exit status 0, and the task ran once. |

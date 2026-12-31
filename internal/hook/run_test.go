@@ -46,7 +46,7 @@ func TestRunEntry_Succeeds(t *testing.T) {
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "3 findings"},
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "to standard error"},
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "last"},
-		output.HookFinished{Place: place(), Point: "pre-build", Entry: "scan", State: output.StateDone, Exited: true},
+		output.HookFinished{Place: place(), Point: "pre-build", Entry: "scan", State: output.StateDone, Status: output.HookSucceeded, Exited: true},
 	}
 	if got := p.emitted(); !reflect.DeepEqual(got, want) {
 		t.Errorf("events:\n got %+v\nwant %+v", got, want)
@@ -94,7 +94,7 @@ func TestRunEntry_Fails(t *testing.T) {
 
 			events := p.emitted()
 			finished, ok := events[len(events)-1].(output.HookFinished)
-			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed, Exited: tt.signal == 0, ExitCode: tt.status}
+			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed, Status: output.HookFailed, Exited: tt.signal == 0, ExitCode: tt.status}
 			if !ok || finished != want {
 				t.Errorf("last event: got %+v, want %+v", events[len(events)-1], want)
 			}
@@ -114,11 +114,11 @@ func TestRunEntry_SyntaxError(t *testing.T) {
 	}
 }
 
-// The text of run is the one argument of the shell after "-c": the shell
-// receives no option and no further argument, and the text reaches it as
-// it is written, byte for byte.
+// The text of run is the one operand of the shell after "-c" and "--":
+// the shell receives no option and no further argument, and the text
+// reaches it as it is written, byte for byte.
 //
-// Spec: HKS-005, SEC-015
+// Spec: HKS-005, SEC-015, SEC-016
 func TestRunEntry_TextUnchanged(t *testing.T) {
 	// The first line writes the arguments of the shell to a file. The
 	// lines after it make sure that the shell stays the process that
@@ -141,7 +141,7 @@ func TestRunEntry_TextUnchanged(t *testing.T) {
 			p := newProject(t)
 			run := first + tt.rest
 			wantStatus(t, runOne(t, p, local("pre-build[1]", run)), StatusSucceeded)
-			want := "/bin/sh\x00-c\x00" + run + "\x00"
+			want := "/bin/sh\x00-c\x00--\x00" + run + "\x00"
 			if got := string(p.read("arguments")); got != want {
 				t.Errorf("arguments of the shell:\n got %q\nwant %q", got, want)
 			}
@@ -162,6 +162,33 @@ func TestRunEntry_TextUnchanged(t *testing.T) {
 			t.Errorf("output: got %q, want %q", got, want)
 		}
 	})
+}
+
+// HKS-005-6: a text that begins with "-" is the command of the entry.
+// The shell reads no part of it as its own options, because the text
+// follows "--".
+//
+// Spec: HKS-005, SEC-016
+func TestRunEntry_TextThatBeginsWithADash(t *testing.T) {
+	tests := []struct {
+		name string
+		run  string
+	}{
+		// Without "--" the shell takes each text for its options and
+		// ends with a usage error before it runs anything.
+		{name: "a_word_that_is_no_option", run: "-starshift-no-such-program 2>/dev/null; printf ran >marker"},
+		{name: "letters_of_shell_options", run: "-eu 2>/dev/null; printf ran >marker"},
+		{name: "two_dashes", run: "-- 2>/dev/null; printf ran >marker"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newProject(t)
+			wantStatus(t, runOne(t, p, local("pre-build[1]", tt.run)), StatusSucceeded)
+			if got := string(p.read("marker")); got != "ran" {
+				t.Errorf("marker of the entry: got %q, want %q: the text ran as a command", got, "ran")
+			}
+		})
+	}
 }
 
 // HKS-005-1 at the level of the package: the working directory is the
@@ -311,7 +338,7 @@ func TestRunEntry_Refused(t *testing.T) {
 				t.Errorf("file that the entry writes: got one, want none, because the entry does not run")
 			}
 			checkFailure(t, result.Failure(exit.Failed), exit.HookFailed, exit.Failed, "migrate", "pre-build", "did not run", tt.cause)
-			want := []output.Event{output.HookFinished{Place: place(), Point: "pre-build", Entry: "migrate", State: output.StateFailed}}
+			want := []output.Event{output.HookFinished{Place: place(), Point: "pre-build", Entry: "migrate", State: output.StateFailed, Status: output.HookFailed}}
 			if got := p.emitted(); !reflect.DeepEqual(got, want) {
 				t.Errorf("events: got %+v, want %+v", got, want)
 			}
@@ -333,7 +360,7 @@ func TestRunEntry_NotStarted(t *testing.T) {
 	checkFailure(t, result.Failure(exit.Failed), exit.HookFailed, exit.Failed, "check", "pre-build", "could not be started")
 	want := []output.Event{
 		output.HookStarted{Place: place(), Point: "pre-build", Entry: "check"},
-		output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed},
+		output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed, Status: output.HookFailed},
 	}
 	if got := p.emitted(); !reflect.DeepEqual(got, want) {
 		t.Errorf("events: got %+v, want %+v", got, want)
@@ -375,7 +402,7 @@ func TestRunEntry_Timeout(t *testing.T) {
 			checkFailure(t, result.Failure(exit.Failed), exit.HookTimedOut, exit.Failed, "slow", "pre-build", "timed_out", "timeout of 5s", "after "+spanOf(result.Duration))
 
 			events := p.emitted()
-			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "slow", State: output.StateFailed}
+			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "slow", State: output.StateFailed, Status: output.HookTimedOut}
 			if finished, ok := events[len(events)-1].(output.HookFinished); !ok || finished != want {
 				t.Errorf("last event: got %+v, want %+v", events[len(events)-1], want)
 			}
@@ -480,7 +507,7 @@ func TestRunEntry_HandlesTheTerminationSignal(t *testing.T) {
 		t.Errorf("Failure of a cancelled entry: got %v, want none: the command reports the interruption", failure)
 	}
 	events := p.emitted()
-	want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "tidy", State: output.StateFailed}
+	want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "tidy", State: output.StateFailed, Status: output.HookCancelled}
 	if finished, ok := events[len(events)-1].(output.HookFinished); !ok || finished != want {
 		t.Errorf("last event: got %+v, want %+v", events[len(events)-1], want)
 	}

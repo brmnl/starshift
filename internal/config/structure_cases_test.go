@@ -859,7 +859,7 @@ func TestStructure_FileModeInQuotes(t *testing.T) {
 		{name: "mode_of_a_secret_file_in_double_quotes", text: service("image: nginx", "secrets:", `  - {source: api_key, mode: "0440"}`) + source},
 		{name: "mode_of_a_secret_file_in_single_quotes", text: service("image: nginx", "secrets:", "  - {source: api_key, mode: '0440'}") + source},
 		{
-			// Case CFG-007-6.
+			// Case CFG-007-7.
 			name: "mode_of_a_secret_file_without_quotes",
 			text: service("image: nginx", "secrets:", "  - {source: api_key, mode: 0400}") + source,
 			want: unquoted("services.web.secrets[0].mode", "0400"),

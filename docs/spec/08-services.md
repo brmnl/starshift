@@ -229,7 +229,7 @@ A service without another readiness check shall be ready when, for `health.stabl
 
 | Key | Type | Default | Allowed values |
 |---|---|---|---|
-| `health.stable_period` | duration | `10s` | `1s` to `10m`, and shorter than the readiness timeout of the service; otherwise invalid (exit class 3) |
+| `health.stable_period` | duration | `10s`, or half of the readiness timeout of the service where that is shorter, and never less than `1s` | `1s` to `10m`, and shorter than the readiness timeout of the service; otherwise invalid (exit class 3) |
 
 ### SVC-020 Readiness timeout and failure
 **Tier:** Core
@@ -519,7 +519,7 @@ Pages of one release refer to static files whose names contain a fingerprint of 
 |---|---|---|---|
 | `assets` | string, or map | none | A string is the short form of `assets.path` |
 | `assets.path` | string | required | Absolute path of a directory in the image of the service; not `/`; no `.` or `..` segments |
-| `assets.keep_releases` | integer | `2` | 0 up to `deploy.keep_releases`: the number of previous releases whose files are kept besides those of the release of the current container |
+| `assets.keep_releases` | integer | `2`, or `deploy.keep_releases` where that is lower | 0 up to `deploy.keep_releases`: the number of previous releases whose files are kept besides those of the release of the current container |
 
 | Rejected in the validate phase (exit class 3) |
 |---|

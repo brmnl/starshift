@@ -37,7 +37,7 @@ func (c *Call) loadConfiguration(ctx context.Context) (*config.Config, error) {
 	if c.EmptyConfigOption {
 		return nil, &exit.StructuredError{
 			Class:    exit.InvalidConfiguration,
-			Code:     exit.ConfigInvalid,
+			Code:     exit.ConfigNotFound,
 			Message:  "the path of the configuration file, given with --config, is empty",
 			Cause:    "an empty path names no file",
 			Observed: "no configuration was loaded and nothing was changed",
@@ -50,14 +50,22 @@ func (c *Call) loadConfiguration(ctx context.Context) (*config.Config, error) {
 // sourceFailure returns the structured error of a configuration file that
 // cannot be found, is ambiguous or cannot be read.
 func sourceFailure(e *config.SourceError) *exit.StructuredError {
-	return &exit.StructuredError{
+	failure := &exit.StructuredError{
 		Class:    exit.InvalidConfiguration,
-		Code:     exit.ConfigInvalid,
+		Code:     exit.ConfigUnreadable,
 		Message:  e.Message,
 		Cause:    e.Cause,
 		Observed: e.Observed,
 		Next:     []exit.Action{{Action: e.Next}},
 	}
+	switch e.Kind {
+	case config.SourceNotFound:
+		failure.Code = exit.ConfigNotFound
+	case config.SourceAmbiguous:
+		failure.Code = exit.ConfigAmbiguous
+	case config.SourceUnreadable:
+	}
+	return failure
 }
 
 // unknownEnvironment returns the usage error of an environment that was

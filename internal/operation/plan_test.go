@@ -212,7 +212,7 @@ func TestDeploy_ConfirmationEndedWhileItWaits(t *testing.T) {
 		errors  string
 	}{
 		{
-			// Cases REL-033-4 and CLI-032-7.
+			// Cases REL-033-4 and CLI-032-9.
 			name: "signal", reason: &stop.EndError{Signal: stop.Interrupt},
 			class: exit.Interrupted, outcome: output.OutcomeInterrupted, errors: "interrupted.signal/130",
 		},

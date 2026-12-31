@@ -132,16 +132,20 @@ func (t *Trust) files() []string {
 // client only reads. With the isolated profile the client is given no
 // other file, so it uses the project file and the variable only, and
 // nothing when neither exists. With the operator profile the client reads
-// in addition its own known hosts files, as its configuration names them,
-// and the system-wide files.
-//
-// The last option keeps a configuration of the operator from accepting
-// every host key of a loopback address.
-func (t *Trust) arguments(profile Profile) []string {
+// in addition its own known hosts files of the user, as its configuration
+// names them, and the global files of the operator, which follow those of
+// starshift in the list: the option on the command line would otherwise
+// replace them. They are the files that operatorGlobal returned for the
+// server, and no file with the isolated profile.
+func (t *Trust) arguments(profile Profile, operator []string) []string {
 	files := t.files()
 	var arguments []string
 	if profile == ProfileOperator {
-		files = append(files, t.system...)
+		for _, file := range operator {
+			if !slices.Contains(files, file) {
+				files = append(files, file)
+			}
+		}
 	} else {
 		arguments = append(arguments, "-o", "UserKnownHostsFile=none")
 	}
@@ -155,10 +159,7 @@ func (t *Trust) arguments(profile Profile) []string {
 		}
 		value = strings.Join(quoted, " ")
 	}
-	return append(arguments,
-		"-o", "GlobalKnownHostsFile="+value,
-		"-o", "NoHostAuthenticationForLocalhost=no",
-	)
+	return append(arguments, "-o", "GlobalKnownHostsFile="+value)
 }
 
 // consulted names the trust sources of the profile, for a message.

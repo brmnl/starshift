@@ -62,14 +62,18 @@ func (r *Run) apply(e Event, at time.Time) []line {
 		return r.serverFinished(e, at)
 	case ServiceStarted:
 		r.begin(&workItem{kind: workService, place: e.Place, started: at, reported: at})
-		r.debug(at, e.Place, "the work on the service started", logDebugData{Kind: "service.started"})
+		ev := r.logEvent(at, logServiceStarted, levelInfo, e.Place, "", "the work on the service started")
+		ev.Data = logSpanData{}
+		r.log.add(kindNormal, ev)
 		return nil
 	case ServiceFinished:
 		return r.serviceFinished(e, at)
 	case StatefulFinished:
 		r.stateful = append(r.stateful, StatefulResult{Server: e.Server, Service: e.Service, Outcome: e.Outcome})
 		text := "stateful service: " + e.Outcome
-		r.debug(at, e.Place, text, logDebugData{Kind: "stateful.finished", Outcome: e.Outcome})
+		ev := r.logEvent(at, logServiceFinished, levelInfo, e.Place, "", text)
+		ev.Data = logSpanData{Outcome: Optional(e.Outcome)}
+		r.log.add(kindNormal, ev)
 		return []line{{category: Notices, place: e.Place, after: text}}
 	case StepStarted:
 		return r.stepStarted(e, at)
@@ -98,7 +102,7 @@ func (r *Run) apply(e Event, at time.Time) []line {
 	case SignalReceived:
 		return r.signalReceived(e, at)
 	case StopLimitReached:
-		text := stopLimitText(e, r.header.Operation)
+		text := stopLimitText(e, r.header.Operation, true)
 		r.debug(at, Place{}, text, logDebugData{Kind: "stop.limit"})
 		return []line{{always: true, after: text}}
 	case Warned:
@@ -106,7 +110,7 @@ func (r *Run) apply(e Event, at time.Time) []line {
 	case Errored:
 		return r.errored(e, at)
 	case Notice:
-		r.debug(at, e.Place, e.Text, logDebugData{Kind: "notice"})
+		r.log.add(kindNormal, r.logEvent(at, logNotice, levelInfo, e.Place, "", e.Text))
 		return []line{{category: Notices, place: e.Place, after: e.Text}}
 	case CommandRun:
 		text := "command: " + commandText(e.Arguments)
@@ -253,7 +257,9 @@ func (r *Run) serviceFinished(e ServiceFinished, at time.Time) []line {
 	s := r.server(e.Server)
 	s.services = append(s.services, ServiceResult{Name: e.Service, Outcome: e.Outcome, Duration: spent})
 	text := "service " + string(e.Outcome) + " (" + spanText(spent) + ")"
-	r.debug(at, e.Place, text, logDebugData{Kind: "service.finished", Outcome: string(e.Outcome), DurationMS: milliseconds(spent)})
+	ev := r.logEvent(at, logServiceFinished, levelInfo, e.Place, "", text)
+	ev.Data = logSpanData{Outcome: Optional(string(e.Outcome)), DurationMS: milliseconds(spent)}
+	r.log.add(kindNormal, ev)
 	return []line{{category: Steps, place: e.Place, after: text}}
 }
 
@@ -298,10 +304,10 @@ func (r *Run) stepProgress(e StepProgress, at time.Time) []line {
 }
 
 func (r *Run) stepOutput(e StepOutput, at time.Time) []line {
-	base := r.logEvent(at, logStepProgress, levelInfo, e.Place, e.Step, "output of the step")
+	base := r.logEvent(at, logStepOutput, levelInfo, e.Place, e.Step, "output of the step")
 	r.log.output(stepSource(e.Place, e.Step), e.Line, func(text string) logEvent {
 		ev := base
-		ev.Data = logStepData{Detail: &text}
+		ev.Data = logLineData{Line: text}
 		return ev
 	})
 	return []line{{category: ProcessOutput, place: e.Place, after: e.Line}}
@@ -361,23 +367,47 @@ func (r *Run) hookOutput(e HookOutput, at time.Time) []line {
 func (r *Run) hookFinished(e HookFinished, at time.Time) []line {
 	label := hookLabel(e.Point, e.Entry)
 	spent := r.end(workHook, e.Place, label, at)
-	word := e.State.word()
-	text := label + ": " + word.String() + " (" + spanText(spent)
+	status, word, level := hookEnd(e)
+	text := label + ": " + word + " (" + spanText(spent)
 	var code *int
 	if e.Exited {
 		text += ", exit code " + strconv.Itoa(e.ExitCode)
 		code = &e.ExitCode
 	}
 	text += ")"
-	ev := r.logEvent(at, logHookFinished, levelOf(e.State), e.Place, "", text)
+	ev := r.logEvent(at, logHookFinished, level, e.Place, "", text)
 	r.log.endOutput(hookSource(e.Place, e.Point, e.Entry), ev)
-	ev.Data = logHookData{HookPoint: e.Point, Entry: e.Entry, ExitCode: code, DurationMS: milliseconds(spent)}
+	named := string(status)
+	ev.Data = logHookData{HookPoint: e.Point, Entry: e.Entry, Status: &named, ExitCode: code, DurationMS: milliseconds(spent)}
 	r.log.add(kindNormal, ev)
 	return []line{{category: ProgressLines, place: e.Place, after: text}}
 }
 
+// hookEnd returns the status of a hook entry that has ended, the word
+// that its line shows and the level of its event. An entry that timed out
+// has failed and is shown as timed out. An entry that was cancelled, or
+// that was not started because the invocation had ended, did not fail by
+// itself: its event is a warning.
+func hookEnd(e HookFinished) (status HookStatus, word, level string) {
+	switch e.Status {
+	case HookTimedOut:
+		return e.Status, "timed out", levelError
+	case HookCancelled:
+		return e.Status, "cancelled", levelWarn
+	case HookNotRun:
+		return e.Status, "not run", levelWarn
+	case HookSucceeded, HookFailed:
+		return e.Status, e.State.word().String(), levelOf(e.State)
+	}
+	status = HookFailed
+	if e.State == StateDone {
+		status = HookSucceeded
+	}
+	return status, e.State.word().String(), levelOf(e.State)
+}
+
 func (r *Run) signalReceived(e SignalReceived, at time.Time) []line {
-	text := signalText(e, r.header.Operation)
+	text := signalText(e, r.header.Operation, true)
 	ev := r.logEvent(at, logSignal, levelWarn, Place{}, "", text)
 	ev.Data = logSignalData(e)
 	r.log.add(kindNormal, ev)
@@ -386,30 +416,37 @@ func (r *Run) signalReceived(e SignalReceived, at time.Time) []line {
 
 // signalText returns the line that states a signal. For the first signal
 // it says that starshift is stopping and that a second signal ends it at
-// once. For the second it says that the state on servers can be
-// incomplete, and it names the operation identifier, where the
-// invocation has one, and the next actions.
-func signalText(e SignalReceived, operation string) string {
+// once. For the second it says what the end at once leaves behind, as
+// atOnceText states it. changes is true for a command that changes
+// servers.
+func signalText(e SignalReceived, operation string, changes bool) string {
 	if e.Count <= 1 {
 		return e.Signal + " received: stopping in an orderly way; a second signal ends starshift at once"
 	}
-	return e.Signal + " received again: " + atOnceText(operation)
+	return e.Signal + " received again: " + atOnceText(operation, changes)
 }
 
 // stopLimitText returns the line that states that the orderly stop
 // reached its limit, after which starshift ends as after a second signal.
-func stopLimitText(e StopLimitReached, operation string) string {
+func stopLimitText(e StopLimitReached, operation string, changes bool) string {
 	limit := duration.Format(e.Limit)
 	if e.Limit%time.Second == 0 {
 		// The limit is stated in seconds, as the documents state it.
 		limit = strconv.FormatInt(int64(e.Limit/time.Second), 10) + "s"
 	}
-	return "the orderly stop did not end within " + limit + ": " + atOnceText(operation)
+	return "the orderly stop did not end within " + limit + ": " + atOnceText(operation, changes)
 }
 
 // atOnceText states that starshift ends at once and what follows from
-// that.
-func atOnceText(operation string) string {
+// that. For a command that changes servers it says that the state on
+// servers can be incomplete, and it names the operation identifier, where
+// the invocation has one, and the next actions. A command that changes
+// no server leaves nothing incomplete there: its line says so and names
+// the one next action.
+func atOnceText(operation string, changes bool) string {
+	if !changes {
+		return "ending at once; the command changes no server; next: run the command again"
+	}
 	text := "ending at once; the state on servers can be incomplete"
 	if operation != "" {
 		text += "; operation " + operation

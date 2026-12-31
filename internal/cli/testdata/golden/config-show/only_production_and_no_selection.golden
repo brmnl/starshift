@@ -8,4 +8,4 @@ Error: no environment is selected: the configuration declares production, which 
   Next:      run the command with --environment production
              see the help of the command
                starshift config show --help
-Usage: starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]
+Usage: starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]

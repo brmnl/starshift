@@ -193,8 +193,11 @@ func (c *Connection) markLost() {
 
 // masterArguments returns the argument list of the client process that
 // opens the shared connection to a server and stays as its master.
-func (d *Dialer) masterArguments(server Server, name string) []string {
-	arguments := d.configuration.enforced(d.file)
+//
+// global holds the global known hosts files of the operator for the
+// server, which follow the files of starshift with the operator profile.
+func (d *Dialer) masterArguments(server Server, name string, global []string) []string {
+	arguments := d.configuration.enforced(d.file, server.Name)
 	arguments = append(arguments,
 		"-o", "LogLevel="+masterLogLevel,
 		"-E", name+logSuffix,
@@ -202,7 +205,7 @@ func (d *Dialer) masterArguments(server Server, name string) []string {
 		"-o", "ControlMaster=yes",
 		"-o", "ControlPersist="+strconv.Itoa(controlPersist),
 	)
-	arguments = append(arguments, d.trust.arguments(d.configuration.settings.Profile)...)
+	arguments = append(arguments, d.trust.arguments(d.configuration.settings.Profile, global)...)
 	return append(arguments, "-N", "--", server.destination())
 }
 
@@ -214,7 +217,7 @@ func (d *Dialer) masterArguments(server Server, name string) []string {
 // second, so such a connection ends before authentication, and the remote
 // command runs through the master or not at all.
 func (c *Connection) sessionArguments(log string, command Command) []string {
-	arguments := c.dialer.configuration.enforced(c.dialer.file)
+	arguments := c.dialer.configuration.enforced(c.dialer.file, c.server)
 	return append(arguments,
 		"-o", "LogLevel="+sessionLogLevel,
 		"-E", log,
@@ -222,7 +225,6 @@ func (c *Connection) sessionArguments(log string, command Command) []string {
 		"-o", "UserKnownHostsFile=none",
 		"-o", "GlobalKnownHostsFile=none",
 		"-o", "KnownHostsCommand=none",
-		"-o", "NoHostAuthenticationForLocalhost=no",
 		"-o", "ConnectTimeout="+strconv.Itoa(sessionConnectTimeout),
 		"--", c.destination, command.text,
 	)
@@ -306,14 +308,14 @@ func parseMasterPID(output string) (int, bool) {
 
 // establish makes one attempt to open the shared connection to a server.
 // It returns the connection, or the failure of the attempt.
-func (d *Dialer) establish(ctx context.Context, target Target, server Server) (*Connection, *failure) {
+func (d *Dialer) establish(ctx context.Context, target Target, server Server, global []string) (*Connection, *failure) {
 	name := d.next()
 	if len(name) > maxSocketName {
 		return nil, d.socketFailure(name, "its name is too long")
 	}
 	// The connection outlives the context of the call that opens it.
 	background := context.WithoutCancel(ctx)
-	text, err := d.runMaster(ctx, target, server, name)
+	text, err := d.runMaster(ctx, target, server, name, global)
 	if err == nil {
 		connection, err := d.adopt(background, server, name, text)
 		if err == nil {
@@ -380,7 +382,7 @@ func (d *Dialer) establishment() time.Duration {
 // it has moved to the background as the master, which it does when the
 // connection is authenticated. It returns what the client wrote. An error
 // means that no master runs.
-func (d *Dialer) runMaster(ctx context.Context, target Target, server Server, name string) (clientText, error) {
+func (d *Dialer) runMaster(ctx context.Context, target Target, server Server, name string, global []string) (clientText, error) {
 	log, err := d.runtime.createFile(name + logSuffix)
 	if err != nil {
 		return clientText{}, err
@@ -390,7 +392,7 @@ func (d *Dialer) runMaster(ctx context.Context, target Target, server Server, na
 	ctx, cancelDeadline := context.WithTimeoutCause(ctx, d.establishment(), errEstablishmentDeadline)
 	defer cancelDeadline()
 
-	cmd := command(ctx, d.client.Path, d.masterArguments(server, name), d.environment.Client(target.Agent, false))
+	cmd := command(ctx, d.client.Path, d.masterArguments(server, name, global), d.environment.Client(target.Agent, false))
 	cmd.Dir = d.runtime.Path()
 	// Whatever the client and the programs it starts write to standard
 	// error joins the log. The master gives the file up when it moves to

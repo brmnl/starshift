@@ -1,8 +1,35 @@
 # 0003. Traffic switch by a Caddy module of the project
 
-**Status:** proposed
+**Status:** accepted
 **Date:** 31 December 2026
 **Issue:** none yet; it is opened with the pull request of this proposal
+
+Accepted on 31 December 2026. The amendments are made in the specification, the cases, the design and the other documents, and [decision 0023](../decisions/0023-traffic-switch-by-a-module-in-the-ingress.md) records the mechanism. [Plan 0003](../plans/0003-switch-module-and-ingress-image.md) holds the remaining work in its steps 2 to 13. The body of this proposal is unchanged and gives the state before the acceptance.
+
+The remaining decisions were answered on 31 December 2026. The letters are those of the options in "Remaining decisions for the maintainer".
+
+| Decision | Answer |
+|---|---|
+| R-1 | a: an image of an operator is supported and must hold the switch module. Without it `starshift` refuses with a finding that names the build recipe. Nothing falls back to a reload |
+| R-2 | a: the program is built from the module files of the repository with recorded checksums, on the same minimal base as the official image |
+| R-3 | a: no request fails at a traffic switch. The test passes only with no failed request in 100 switches, and no image is published without it |
+| R-4 | b: `starshift` verifies the signature of the image where `cosign` is installed on the operator machine, and states in the plan and in the output whether it was verified. Without `cosign` the image is installed and stated as not verified |
+| The later web application firewall | The same image, switched off unless the configuration of an application turns it on, as the section on it states |
+| The delay for a new release of Caddy | No delay. A new release of Caddy is built, tested and published at once, and the tests of the image pipeline are the gate. The delay of 7 days stays for every other dependency of the repository |
+
+Where the documents differ from the body:
+
+| Point | In the documents |
+|---|---|
+| The delay of 7 days for a release of Caddy without a security advisory, in "The image pipeline" and in "Risks and limits" | It does not apply to the Caddy dependency of the switch module, to the base images and to the toolchain of the image. DST-044 states that these updates are proposed without a waiting period |
+| R-4, for which the body gives no wording | ING-002 states the verification, ING-042 the plan of `ingress upgrade`, SEC-020 the connection of `cosign`. A signature that is not confirmed refuses the image with the finding `ing.image_signature_invalid`, which is open decision D-305 in [docs/open-decisions.md](../open-decisions.md) |
+| ING-002: "the check has the result `unknown` and the severity `info`", for a registry that does not answer the question for a newer image | Not made: OPR-023 counts the result `unknown` as a `blocking` finding. ING-002 states the limit of `10s` and that an unanswered question fails nothing, and names no result. Open decision D-306 |
+| The order of a changed route and the traffic switch in one release, which the body does not state | The design makes the change of the configuration first ([docs/design/ingress.md](../design/ingress.md), section 4.4). Open decision D-307 |
+| DST-021: the container suite runs "against the minimum and against the newest supported version of Docker Engine" | The other components of a server that have a version, Bash and the core utilities, stay in the sentence and in case DST-021-1 |
+| Decisions 0013 and 0018, which the body says gain a sentence each | An accepted record is not edited. Decision 0023 states that a traffic switch is no activation, and DST-043 states the identity of the image pipeline |
+| Document 18 | Two deferred rows follow the amendments of ING-035 as well: the row on a request that was accepted and not yet passed on, and the row on the drain of a former container, which is removed because that drain now exists |
+| The count of requirements | 688, of which 49 are in document 06 and 43 in document 17: the count had moved by one after the body was written |
+| Cases beyond those of the body | ING-002-11 to ING-002-13 and ING-042-11 for R-4, ING-036-8 for a request that a common client would send again, and DST-044-8 for the update without a waiting period |
 
 This proposal replaces [proposal 0001](0001-traffic-switch-by-upstream-file.md). It carries out the answer to open decision D-076: at the end of a deployment, traffic moves to the new version through a module that the project writes for Caddy and builds into an image of the ingress that the project publishes.
 

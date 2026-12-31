@@ -46,7 +46,9 @@ func (m *Messages) Debug(text string) error {
 // Stopping writes the line of an event of the orderly stop, for an
 // invocation without a Run: a SignalReceived, or a StopLimitReached. The
 // line is written at every level. operation is the operation identifier
-// of the invocation, or the empty string when it has none. With terminal,
+// of the invocation, or the empty string when it has none: a command that
+// changes servers has one, and only its line says that the state on
+// servers can be incomplete. With terminal,
 // standard error is a terminal, whose current line may hold a question or
 // the keys of an interrupt: the line then starts on a line of its own.
 // Every other event writes nothing.
@@ -54,9 +56,9 @@ func (m *Messages) Stopping(e Event, operation string, terminal bool) error {
 	var text string
 	switch e := e.(type) {
 	case SignalReceived:
-		text = signalText(e, operation)
+		text = signalText(e, operation, operation != "")
 	case StopLimitReached:
-		text = stopLimitText(e, operation)
+		text = stopLimitText(e, operation, operation != "")
 	default:
 		return nil
 	}

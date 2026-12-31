@@ -172,7 +172,9 @@ func (r *Runner) RunEntry(ctx context.Context, point Point, entry Entry, variabl
 	finish := func(status Status) Result {
 		result.Status = status
 		result.Duration = max(r.now().Sub(result.Started), 0)
-		finished := output.HookFinished{Place: place, Point: string(point), Entry: entry.ID, State: output.StateFailed}
+		// The statuses that an entry can end with have the same words in
+		// the event of its end (HKS-016, HKS-022).
+		finished := output.HookFinished{Place: place, Point: string(point), Entry: entry.ID, State: output.StateFailed, Status: output.HookStatus(status)}
 		if status == StatusSucceeded {
 			finished.State = output.StateDone
 		}

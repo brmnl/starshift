@@ -257,6 +257,12 @@
     "template": {
       "type": "boolean"
     },
+    "server": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "config": {
       "description": "The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."
     }
@@ -278,6 +284,7 @@
     "log_file",
     "file",
     "template",
+    "server",
     "config"
   ],
   "additionalProperties": true

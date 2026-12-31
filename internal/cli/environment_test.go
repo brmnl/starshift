@@ -33,23 +33,26 @@ func TestVariables_AreThoseOfTheSpecification(t *testing.T) {
 	type row struct {
 		name         string
 		conventional bool
+		given        bool
 	}
 	name := regexp.MustCompile("`([A-Z][A-Z_]*)`")
 	var want []row
-	conventional := false
+	conventional, given := false, false
 	for _, line := range strings.Split(requirement, "\n") {
 		cells := strings.Split(line, "|")
 		if len(cells) < 3 {
 			continue
 		}
-		switch first := strings.TrimSpace(cells[1]); first {
-		case "Variable":
-			conventional = false
-		case "Conventional variable":
-			conventional = true
+		switch first := strings.TrimSpace(cells[1]); {
+		case first == "Variable":
+			conventional, given = false, false
+		case first == "Conventional variable":
+			conventional, given = true, false
+		case strings.HasPrefix(first, "Variable that "):
+			conventional, given = false, true
 		default:
 			for _, m := range name.FindAllStringSubmatch(first, -1) {
-				want = append(want, row{name: m[1], conventional: conventional})
+				want = append(want, row{name: m[1], conventional: conventional, given: given})
 			}
 		}
 	}
@@ -59,7 +62,7 @@ func TestVariables_AreThoseOfTheSpecification(t *testing.T) {
 
 	var got []row
 	for _, v := range variables() {
-		got = append(got, row{name: v.name, conventional: v.conventional})
+		got = append(got, row{name: v.name, conventional: v.conventional, given: v.given})
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("recognised variables:\n got %v\nwant those of CLI-010, %v", got, want)
@@ -143,6 +146,14 @@ func TestEnvironment_Values(t *testing.T) {
 		{variable: "SSH_AUTH_SOCK", value: "no/such/socket"},
 		{variable: "PATH", value: "relative"},
 		{variable: "HOME", value: "relative"},
+		{variable: "USER", value: "no such account"},
+		{variable: "LOGNAME", value: "no such account"},
+		{variable: "TMPDIR", value: "relative/tmp"},
+
+		// A variable that starshift gives to hooks is no error either,
+		// and one of the two alone marks nothing.
+		{variable: "STARSHIFT_HOOK", value: "no-such-hook-point"},
+		{variable: "STARSHIFT_OPERATION_ID", value: "not an identifier"},
 	}
 	recognised := map[string]bool{}
 	for _, v := range variables() {
@@ -462,6 +473,11 @@ func validEnvironment() map[string]string {
 		"SSH_AUTH_SOCK":              "/run/user/1000/ssh-agent.socket",
 		"PATH":                       "/usr/bin:/bin",
 		"HOME":                       "/home/operator",
+		"USER":                       "operator",
+		"LOGNAME":                    "operator",
+		"TMPDIR":                     "/tmp",
+		"STARSHIFT_HOOK":             "pre-deploy",
+		"STARSHIFT_OPERATION_ID":     "5c1e9a0b-3f9a-4c2d-8b1f-4e7a0d4e5f6c",
 	}
 }
 
@@ -607,9 +623,45 @@ func FuzzEnvironment(f *testing.F) {
 			t.Errorf("errors on standard error with %q: got %d, want one for each of %v", env, count, invalid)
 		}
 		for _, variable := range invalid {
-			if !strings.Contains(got.stderr, "the environment variable "+variable+" has the invalid value") {
+			if !strings.Contains(got.stderr, "the environment variable "+variable+" has an invalid value") {
 				t.Errorf("standard error with %q: got %q, want it to name %s", env, got.stderr, variable)
 			}
 		}
 	})
+}
+
+// Case CLI-010-9: the error for an invalid value names the variable and
+// the values that it takes, and never the value itself. A value that was
+// put into the wrong variable, such as a credential, then reaches neither
+// the terminal nor the JSON document, and so no log of a CI system.
+//
+// Spec: CLI-010
+func TestEnvironment_InvalidValueIsNotRepeated(t *testing.T) {
+	const marker = "made-up-credential-7Qx2"
+	variables := []string{
+		"STARSHIFT_OUTPUT", "STARSHIFT_LOG_FILES", "STARSHIFT_LOG_DIR", "STARSHIFT_LOG_MAX_FILES",
+		"STARSHIFT_LOG_MAX_AGE_DAYS", "STARSHIFT_SSH_PROFILE", "STARSHIFT_SSH_LOG_LEVEL", "STARSHIFT_VERSION",
+	}
+	for _, variable := range variables {
+		for _, args := range [][]string{{"version"}, {"version", "--output", "json"}} {
+			t.Run(variable+"_"+args[len(args)-1], func(t *testing.T) {
+				// The value is invalid for every variable: it holds a space.
+				got := run(t, map[string]string{variable: marker + " x"}, args...)
+				if got.class != exit.Usage || codeOf(got.err) != "usage.invalid_environment_variable" {
+					t.Fatalf("result: got the exit class %d and the code %q, want 2 and usage.invalid_environment_variable", got.class, codeOf(got.err))
+				}
+				if !strings.Contains(got.stderr, "the environment variable "+variable+" has an invalid value") {
+					t.Errorf("standard error: got %q, want it to name %s", got.stderr, variable)
+				}
+				if !strings.Contains(got.stderr, "set "+variable+" to ") {
+					t.Errorf("standard error: got %q, want the values that %s takes as the next action", got.stderr, variable)
+				}
+				for stream, text := range map[string]string{"standard error": got.stderr, "standard output": got.stdout} {
+					if strings.Contains(text, marker) {
+						t.Errorf("%s: got %q, want no part of the value of %s", stream, text, variable)
+					}
+				}
+			})
+		}
+	}
 }

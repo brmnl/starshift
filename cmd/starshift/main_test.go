@@ -38,9 +38,15 @@ const (
 	// a stand-in keeps locked while it lives.
 	hangingFile = "hanging"
 	alivePrefix = "alive."
+	// inheritedDescriptor is the number under which the process of the
+	// test receives an open file from the test, as a terminal or a CI
+	// system leaves one, and inheritedPrefix begins the name of the file
+	// that a stand-in creates when it finds that descriptor open.
+	inheritedDescriptor = 10
+	inheritedPrefix     = "inherited."
 
 	firstSignalText  = " received: stopping in an orderly way; a second signal ends starshift at once\n"
-	secondSignalText = " received again: ending at once; the state on servers can be incomplete"
+	secondSignalText = " received again: ending at once; the command changes no server; next: run the command again\n"
 
 	// oneServer is a valid configuration with the one server web1.
 	oneServer = `version: 1
@@ -86,13 +92,21 @@ func TestSystemKnownHosts(t *testing.T) {
 // other start it stays until it is ended: it holds the lock of a file of
 // its own for as long as it lives, and it tells the test that it runs.
 func standIn() {
+	directory := filepath.Dir(os.Args[0])
+	// A file that was open when starshift was started is open in no
+	// program that it starts (SEC-011).
+	var inherited syscall.Stat_t
+	if syscall.Fstat(inheritedDescriptor, &inherited) == nil {
+		if err := os.WriteFile(filepath.Join(directory, inheritedPrefix+strconv.Itoa(os.Getpid())), nil, 0o600); err != nil { //nolint:gosec // The file lies in a temporary directory of the test.
+			panic(err)
+		}
+	}
 	if slices.Equal(os.Args[1:], []string{"-V"}) {
 		if _, err := fmt.Fprint(os.Stderr, "OpenSSH_9.9p1, OpenSSL 3.0.13 30 Jan 2024\n"); err != nil {
 			panic(err)
 		}
 		syscall.Exit(0)
 	}
-	directory := filepath.Dir(os.Args[0])
 	alive, err := os.OpenFile(filepath.Join(directory, alivePrefix+strconv.Itoa(os.Getpid())), os.O_RDONLY|os.O_CREATE, 0o600) //nolint:gosec // The file lies in a temporary directory of the test.
 	if err != nil {
 		panic(err)
@@ -269,6 +283,11 @@ func (w *watched) String() string {
 // Cases HST-011-2 and HST-042-3, for server trust, and case CLI-033-1 as
 // far as server trust shows it.
 //
+// The process is started with one more open file than its standard
+// streams, and no client that it starts holds that file (case SEC-011-8,
+// for the OpenSSH client).
+//
+// Spec: SEC-011
 // Spec: CLI-032
 // Spec: CLI-033
 // Spec: CLI-028
@@ -321,6 +340,15 @@ func TestSignals_ProcessThatReceivesRealSignals(t *testing.T) {
 					}
 				}()
 			}
+			// The process inherits an open file under the number
+			// inheritedDescriptor: the entries before it stay closed.
+			left, err := os.Open(os.DevNull)
+			if err != nil {
+				t.Fatalf("open the file that the process inherits: got error %v, want none", err)
+			}
+			defer func() { _ = left.Close() }()
+			cmd.ExtraFiles = make([]*os.File, inheritedDescriptor-2)
+			cmd.ExtraFiles[inheritedDescriptor-3] = left
 			stderrPipe, err := cmd.StderrPipe()
 			if err != nil {
 				t.Fatalf("open standard error of the process: got error %v, want none", err)
@@ -374,9 +402,14 @@ func TestSignals_ProcessThatReceivesRealSignals(t *testing.T) {
 					t.Errorf("standard output: got %q, want %q", stdout.String(), want)
 				}
 			} else {
-				for _, want := range []string{tt.secondName + secondSignalText, "starshift status", "starshift recover", "run the command again"} {
-					if !strings.Contains(stderr.String(), want) {
-						t.Errorf("standard error: got %q, want it to contain %q", stderr.String(), want)
+				// The command changes no server, so its line says that and
+				// names neither status nor recover.
+				if want := tt.secondName + secondSignalText; !strings.Contains(stderr.String(), want) {
+					t.Errorf("standard error: got %q, want it to contain %q", stderr.String(), want)
+				}
+				for _, unwanted := range []string{"starshift status", "starshift recover", "can be incomplete"} {
+					if strings.Contains(stderr.String(), unwanted) {
+						t.Errorf("standard error: got %q, want it without %q", stderr.String(), unwanted)
 					}
 				}
 				if strings.Contains(stderr.String(), "Error:") {
@@ -390,6 +423,9 @@ func TestSignals_ProcessThatReceivesRealSignals(t *testing.T) {
 			}
 			if started, ended := s.standInsEnded(t); started == 0 || !ended {
 				t.Errorf("stand-ins of the process: got %d started and all ended: %t, want one or more, all ended", started, ended)
+			}
+			if holders, err := filepath.Glob(filepath.Join(s.client, inheritedPrefix+"*")); err != nil || len(holders) != 0 {
+				t.Errorf("clients that hold the file which the process inherited: got %q and the error %v, want none", holders, err)
 			}
 			if _, err := os.Stat(filepath.Join(s.project, ".starshift", "known_hosts")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("project file: got the error %v, want no file: nothing was recorded", err)

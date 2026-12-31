@@ -2,5 +2,4 @@ $ starshift config show
 exit class: 143
 --- standard output ---
 --- standard error ---
-SIGHUP received: stopping in an orderly way; a second signal ends starshift at once
 --- no .starshift/known_hosts ---

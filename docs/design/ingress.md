@@ -1,14 +1,16 @@
 # Ingress
 
-How `starshift` changes the configuration of the shared ingress and creates, replaces and removes the ingress container. The rules R1 to R4 and the state directory are defined in [design.md](design.md); the server-wide lock in [locking.md](locking.md).
+How `starshift` changes the configuration of the shared ingress, makes the traffic switch through the switch module, and creates, replaces and removes the ingress container. The rules R1 to R4 and the state directory are defined in [design.md](design.md); the server-wide lock in [locking.md](locking.md).
 
-**Guarantee.** `live.caddy` always names one complete generation, and the ingress container starts from it. An activation whose outcome was not recorded is never trusted: the next holder of the server-wide lock replaces the ingress container before it does anything else.
+**Guarantee.** `live.caddy` always names one complete generation, and the ingress container starts from it. An activation whose outcome was not recorded is never trusted: the next holder of the server-wide lock replaces the ingress container before it does anything else. A pointer file always holds one complete upstream alias. A traffic switch is the durable replacement of one pointer file, which the switch module confirms: it reloads nothing, closes no connection and fails no request, and every request stays on the container that it was admitted to.
 
-**Limits.** A reload, for whatever project, closes the proxied WebSocket connections on the server (F-310), and clients reconnect. Requests in progress finish under the old configuration (F-620, F-627). A request that the proxy accepted before a switch and has not yet passed to an upstream can fail ([design.md](design.md), section 11, limit 2). While the ingress container is replaced, requests to all projects on the server are refused.
+**Limits.** A reload, for whatever project, closes the proxied WebSocket connections on the server (F-310), and clients reconnect. Requests in progress finish under the old configuration (F-620, F-627). A request that the proxy accepted before a reload and that the module has not yet admitted can fail ([design.md](design.md), section 11, limit 2). A traffic switch is no reload, and none of this follows from one. The module counts requests in the memory of the ingress process: after a restart or a replacement of the ingress container nothing is counted for a former container, whose connections ended with the process. While the ingress container is replaced, requests to all projects on the server are refused.
 
 ## 1. Principle
 
 A configuration is loaded by `caddy reload`, run by exec in the ingress container. That process is not ended when its client disappears (F-516) and its request has no timeout (F-615), so it can load its generation later, and Caddy offers no way to refuse it. The barrier is the forced removal of the container: it ends every process in it, also one started by exec (F-665, F-701), and an exec created for a removed container cannot start (F-664).
+
+A traffic switch needs no barrier. The truth is the pointer file of the service, which is replaced as a whole under the locks. The one request that changes what the module forwards to, "load", names no container: it makes the module read the file. A "load" that runs late therefore makes the module agree with the file as it then is, and can do no harm (section 3.1).
 
 ## 2. State
 
@@ -22,6 +24,7 @@ Files below `/var/lib/starshift/ingress/`, changed under the server-wide lock by
 | `gen/<n>/settings.json` | Server-level settings and the definition of the ingress container | Never |
 | `live.caddy` | A regular file: a byte copy of the main file of the live generation. Caddy starts from it. | Replaced when an activation was accepted, and in a container change |
 | `activation.json` | Marker of the last activation | At every activation and container change |
+| `upstreams/<project>-<environment>/<service>` | Pointer file of one service with a route: the upstream alias of its container, followed by one line feed, and nothing else | Replaced as a whole in a traffic switch (4.4), and written before an activation that gives the entry of the service its `upstream` |
 
 `<n>` is the highest number present plus 1. The **live generation** is the one whose number the first line of `live.caddy` states.
 
@@ -31,6 +34,7 @@ Main file and site file, in outline:
 # starshift generation 42; operation ...; manual changes are overwritten
 {
 	persist_config off
+	order starshift before reverse_proxy
 }
 import /etc/caddy/gen/42/sites/*.caddy
 ```
@@ -38,31 +42,38 @@ import /etc/caddy/gen/42/sites/*.caddy
 ```
 # starshift generation 42; shop production
 shop.example.com {
-	reverse_proxy web-20261229-143015-3f9a1c2b-k7q2:8080
+	starshift shop-production web
+	reverse_proxy {starshift.upstream}:8080
 }
 ```
 
-1. The main file imports the site files of its own generation by absolute path, so the content of `live.caddy` fixes every file that Caddy reads. A glob without a match is accepted (F-337).
-2. An upstream is the upstream alias of one container and a port, never a container name, because a name of more than 63 characters cannot be resolved (F-728): `<service>-<release>-<suffix>` for an application container, `<service>-<suffix>` for a stateful one ([design.md](design.md), R3, step 1). Generated files contain no environment placeholder, which the adapting process would resolve (F-626).
+1. The main file imports the site files of its own generation by absolute path, so the content of `live.caddy` fixes every file of the configuration that Caddy reads. A glob without a match is accepted (F-337).
+2. A generation names no container. The handler of a route names its service to the switch module with the directive `starshift`, by the two parts `<project>-<environment>` and `<service>`, and the forwarding takes the upstream alias from the placeholder that the module sets for the request (F-316, F-901) and the port from the configuration. The outline shows the form; the name of the placeholder is defined with the module. The main file gives the directive its place with the global option `order`, directly before the forwarding (F-893), and names the line of the interface that it expects of the module, so that a module of another line rejects the configuration. Generated files contain no environment placeholder, which the adapting process would resolve (F-626).
 3. No generation has an `admin` section: the admin endpoint stays on the loopback address of the container (F-329), and no reload moves it. With `persist_config off` and without `--resume`, no saved configuration replaces the file (F-330).
+4. A pointer file holds the upstream alias of one container, never a container name, because a name of more than 63 characters cannot be resolved (F-728): `<service>-<release>-<suffix>` for an application container, `<service>-<suffix>` for a stateful one ([design.md](design.md), R3, step 1). The module forms the path of a pointer file from the two parts of the directive, below `/etc/caddy/upstreams/`, and refuses a part with a path separator or a dot at its start. A file without the final line feed counts as damaged, so a file that was cut short is recognised. The module accepts only a host name of at most 253 characters and reads at most 256 bytes.
 
 `settings.json`:
 
 ```json
-{"format": 1, "image": "caddy@sha256:...", "http_port": 80, "https_port": 443, "bind": "public",
+{"format": 1, "image": "ghcr.io/brmnl/starshift-ingress@sha256:...", "image_setting": null, "image_replaced": null,
+ "http_port": 80, "https_port": 443, "bind": "public",
  "stop_timeout": "30s", "settings": {}, "operation": "..."}
 ```
 
-Site record. Its entries define the current container of every service with a route ([design.md](design.md), section 4.2):
+`image` is the recorded digest of the image: every creation and replacement of the ingress container uses it (section 7.6). `image_setting` is the value of `ingress.image` that fixed the image, or `null` where the image follows the line. `image_replaced` is the reference of the image that the last upgrade replaced, or `null`.
+
+Site record. Together with the pointer files, its entries define the current container of every service with a route ([design.md](design.md), section 4.2):
 
 ```json
 {"format": 1, "project": "shop", "environment": "production", "operation": "...", "network": "shop-production-ingress",
  "services": {"web": {
-   "upstream": {"id": "...", "alias": "web-20261229-143015-3f9a1c2b-k7q2", "port": 8080},
+   "upstream": {"port": 8080},
    "replacing": false, "stopped": false, "maintenance": null,
    "routes": [{"hosts": ["shop.example.com"], "paths": ["/"], "snippets": [], "files": []}]}},
  "sha256": "..."}
 ```
+
+An entry names no container. `upstream` holds the port, and the container is the one whose upstream alias the pointer file of the service holds. `upstream` is `null` while the service has no current container.
 
 Marker `activation.json`:
 
@@ -78,18 +89,68 @@ Marker `activation.json`:
 |---|---|---|
 | Exec `caddy reload --config /etc/caddy/gen/<n>/Caddyfile --adapter caddyfile` | Loads generation `n`, possibly after its client is gone | Only while the marker is `started` |
 | Exec `caddy adapt` | None: it converts and reports errors without provisioning (F-335) | Step A6 |
-| Exec `cmp`, `sync` with operands, `wget` of `http://127.0.0.1:2019/reverse_proxy/upstreams` | None that can harm when it runs late | Sections 6 and 8 |
+| Exec `cmp`, `sync` with operands | None that can harm when it runs late | Section 6 |
+| Exec `wget` of the request "load" of the switch module for one service, at `http://127.0.0.1:2019` | The module reads the pointer file of the service and makes its content the current target. A "load" that runs late reads the file as it then is | Sections 4.1 and 4.4 |
+| Exec `wget` of the requests "idle" and "state" of the switch module, at the same address | None | Sections 4.4 and 8 |
 | Archive upload | A new file under a new identifier | Section 6 |
 | Network connect | An attachment | Section 7.5 |
 | Network disconnect | Detaches the container, possibly after its client is gone (F-519) | Only while the marker is `started` (section 7.5) |
 
 The request to the admin endpoint names the address `127.0.0.1`, never the name `localhost`: in the container the name also stands for the IPv6 loopback address, the endpoint listens on one address only, and `wget` tries one address (F-884). Every request names the container by identifier (R1). The exit status of an exec is read from its inspection after the stream ended (F-662). If it cannot be read, for example because the record went with the container (F-663), the outcome is unknown.
 
+### 3.1 The switch module
+
+The module is compiled into the program of Caddy (F-361). Caddy is neither changed nor forked. The module has two parts.
+
+**The handler** stands in every route that forwards, directly before the forwarding. For each request it does three things.
+
+1. It admits the request: in one short critical section it reads the current target of the service and adds one lease to it. A switch uses the same critical section. Every request is therefore admitted either before a switch or after it, and never to a target that is no longer current.
+2. It hands the forwarding the upstream alias of that target, as a value that is fixed for the request. Every attempt to open a connection uses it (F-901). A request never moves to another container: when its container is gone, it ends with status 502 after the time of ING-023.
+3. It releases the lease when the rest of the route has returned: after the response was passed on to its last byte, after an upgraded connection has closed, after the forwarding gave up, or when the client left. The release is a deferred step, so it also runs when the forwarding leaves by a panic (F-901).
+
+A **target** is one container of a service as the module knows it: its upstream alias and an identity that the module gives it. The identity is a value that is drawn when the process starts, and a number that counts the switches of the service.
+
+**The requests on the administration endpoint**, which `starshift` sends by exec as the table above states:
+
+| Request | Effect | Answer |
+|---|---|---|
+| "load" for one service | The module reads the pointer file of the service and makes its content the current target. Loads of one service run one after the other | The current target and the target that it replaced, each with its identity and its number of leases; the version and the line of the module. Status 422 and no change when the file is missing or damaged |
+| "idle" for one target, by its identity, with a wait of at most `5s` | None | Whether a lease on the target is left, and how many. With a wait, the answer comes when the last lease ends or when the wait is over. An identity of an earlier process, and a service that is not in the table, are answered as idle |
+| "state" | None | For every service: the pointer file, the current target, the targets that still have leases, and the last fault. The version and the line of the module |
+
+**The table.** The targets and their leases are kept in the memory of the process, outside any one configuration, so a reload of the configuration keeps them (F-894, F-901). A service stays in the table while a configuration names it or a request holds a lease on one of its targets. The module reads nothing for a request.
+
+**When the module reads a pointer file:** when the ingress starts, when it loads a configuration, and on the request "load". It never watches a file. The switch is therefore a synchronous act with a confirmation.
+
+| Situation | Behaviour |
+|---|---|
+| Start of the ingress container | Every pointer file of a service that the configuration names is read. Routes forward as the files say, without `starshift` being run. The table starts empty: the connections of the earlier process ended with it |
+| Reload of the configuration | The table, the leases and a pending "idle" outlast it. Every pointer file is read again, which changes nothing when no file changed |
+| A pointer file is missing or damaged, in a running ingress | Nothing changes. Requests go to the last target that was read with success. "load" answers 422, and the fault appears in the log and in "state" |
+| The same, at the start of the ingress | The routes of that service answer 503 until a file is read with success. Other services are not affected |
+
+At a reload Caddy shuts the earlier administration server down and logs an error when a request is still open after 10 seconds (F-895, F-903). The module accepts a wait of at most `5s`, and `starshift` repeats the question, so no request to the module lasts longer than that limit.
+
+| Extension point of Caddy | Used for | How stable it is stated to be |
+|---|---|---|
+| A handler of the namespace `http.handlers` | Admission and lease | Listed without an experimental mark (F-892) |
+| Routes of the namespace `admin.api` | "load", "idle", "state" | Listed without an experimental mark (F-892, F-895) |
+| The module lifecycle and `caddy.UsagePool` | The table that outlasts a reload | Documented for this purpose, without a mark (F-894) |
+| A value set in the replacer of the request, read by a placeholder in the upstream address | Hands the forwarding the alias of the lease | Placeholders in upstream addresses are documented (F-316, F-326). The namespace of dynamic upstreams is marked experimental (F-892) and is not used |
+| A Caddyfile directive, registered with `RegisterHandlerDirective` | The line of the generated configuration that names the service | No mark. The function that gives a directive a default place in the order is marked experimental (F-893) and is not used: the generated configuration states the order itself |
+
+No statement was found that the Go interfaces of Caddy stay compatible within a major version (F-896). The image pipeline answers this: an update of Caddy that breaks the module fails the build or a test, and nothing is published (section 7.6).
+
 ## 4. Activation
 
-Every change of the ingress configuration, by any command, is one activation under the server-wide lock.
+Every change of the ingress configuration, by any command, is one activation under the server-wide lock. A traffic switch is no activation: it is an operation of its own (4.4), which writes no generation and no marker and loads no configuration.
 
-The traffic switch is behind one internal interface of the engine. Its operations are: settle and read the entries of a project and environment (4.1), attach the ingress to an ingress network (7.5), activate changed entries (4.2), and drain a container (section 8). The procedures of [design.md](design.md) reach the ingress through these operations only, so the mechanism behind them can be replaced without changing its callers.
+| Change | Made by |
+|---|---|
+| The container of a service is replaced with overlap, and its entry forwards before and after | A traffic switch (4.4) |
+| The first deployment of a service; an added or removed route; a changed host name, TLS setting or supplied certificate; maintenance mode; a service that is stopped, started or replaced stop-first, and the update of a stateful service; the settings of the shared ingress | An activation (4.2), with the losses of a reload that the top of this document states |
+
+The ingress is behind one internal interface of the engine. Its operations are: settle and read the entries and the pointer files of a project and environment (4.1), attach the ingress to an ingress network (7.5), activate changed entries (4.2), switch a service to a container (4.4), and drain a container (section 8). The procedures of [design.md](design.md) reach the ingress through these operations only, so the mechanism behind them can be replaced without changing its callers.
 
 ### 4.1 Settling on obtaining the lock
 
@@ -100,6 +161,7 @@ Every operation that obtains the server-wide lock does this first, in this order
 3. **`ingress setup`** on an installed ingress does not settle either: its own steps (section 7.3) write the settings and the marker new and include the forced removal.
 4. **Otherwise**, if the marker is `started` or unreadable, the ingress container is replaced (section 4.3).
 5. A project operation that needs the ingress and finds the container absent or not running is refused before any change (`ing.not_running`, exit class 4) and names `ingress setup`.
+6. A traffic switch leaves nothing to settle, because no marker is written for one. Instead, an operation that handles a service whose entry forwards sends "load" for it and reads the answer before it clears, drains or retires a container of that service. The module then forwards as the pointer file says, also after a run that died between the rename of the file and its own "load". The answer, or "state" where this "load" replaced nothing, gives the targets of the service that still have leases, each with its identity.
 
 ### 4.2 Sequence
 
@@ -107,7 +169,7 @@ Every operation that obtains the server-wide lock does this first, in this order
 |---|---|
 | A1 | Settle (4.1). |
 | A2 | Compute generation `n`: a copy of the live generation in which only the files of this operation are replaced. If nothing differs, the activation ends here. A host name of another site record refuses it. |
-| A3 | Deliver the files that `n` names and the live generation does not (section 6). |
+| A3 | Deliver the files that `n` names and the live generation does not (section 6). For every service whose entry gains its `upstream` in `n`, write the pointer file that names its container, durably (4.4, step S1). |
 | A4 | Attach the ingress container to an ingress network that `n` names and the container lacks (section 7.5). |
 | A5 | Write `gen/<n>/` durably; the directory `gen/` is flushed after the new entry. |
 | A6 | Run `caddy adapt` on the main file of `n` by exec. On an error the directory is deleted and the activation fails with nothing changed. |
@@ -118,7 +180,7 @@ Every operation that obtains the server-wide lock does this first, in this order
 
 | Seen in A8 | Meaning | A9 |
 |---|---|---|
-| Exit status 0 | The instance runs `n`: the command returns after the load completed (F-683, F-616) | `live.caddy` is replaced by a copy of the main file of `n`: the durable point at which current containers change. Then the container is inspected: same identifier, running, start time of A7: marker `done`. Otherwise unknown, because a container that restarted in between runs the previous generation. |
+| Exit status 0 | The instance runs `n`: the command returns after the load completed (F-683, F-616) | `live.caddy` is replaced by a copy of the main file of `n`: the durable point at which an entry gains or loses its `upstream`, and with it a current container ([design.md](design.md), section 4.2). The module read the pointer files when it loaded `n`. Then the container is inspected: same identifier, running, start time of A7: marker `done`. Otherwise unknown, because a container that restarted in between runs the previous generation. |
 | Exit status 1 with the message that the instance answered with an error status (F-684) | The instance refused `n` and keeps the previous configuration (F-687) | Marker `rejected`. `live.caddy` was not touched; what is served is unchanged. |
 | Anything else | Unknown: every failure has exit status 1 (F-683), and a request that broke off may still be loaded | Replacement (4.3) at once, if the operation still holds its locks. The live generation afterwards decides: `n`, done; otherwise failed. |
 
@@ -139,6 +201,26 @@ Used by the settling, by an unknown outcome and, from step C3, by section 7.
 
 A project operation that finds `not running` changes nothing further on the server (exit class 5 if it changed anything before, otherwise 4) and names `ingress setup`.
 
+A new ingress container reads every pointer file when it starts (section 3.1), so it forwards as the files say. Its table of leases is empty.
+
+### 4.4 The traffic switch
+
+For a service whose entry forwards and whose new container has passed readiness, under the lock of the project and the server-wide lock, after the settling of 4.1:
+
+| Step | Action |
+|---|---|
+| S1 | Replace the pointer file of the service by one that names the new container: the content is written to a new file beside it, flushed, and renamed over it, and the directory is flushed ([design.md](design.md), section 3.2). This is the one durable write at which the current container changes. A failure before the rename leaves the old container current, and the switch has failed. |
+| S2 | Send "load" for the service and read the answer. The switch is complete when the answer names the new container as the current target, and its time is reported. An answer that does not come is asked for again, for at most `60s`. |
+| S3 | Drain the target that "load" named as replaced (section 8). |
+| S4 | The caller retires the old container ([design.md](design.md), R4). |
+
+1. No marker is written and nothing is settled afterwards: the pointer file states the current container at every moment, and a repeated "load" changes nothing where the module had already read the file.
+2. When S2 gets no confirmation within `60s`, nothing is stopped: the pointer file names the new container, which is current, and both containers keep running. The run ends for this server with the outcome `unknown` (exit class 5), and the next run that handles the service starts with the "load" of 4.1, step 6.
+3. A change of the entry of the same service by the same release, such as a changed route, is made by an activation before S1. A rejected activation therefore leaves the old container current and serving, and the new container is cleared. Between that activation and S2 the old container serves under the changed entry.
+4. A service whose entry does not forward, because it is in maintenance or stopped on purpose, has no directive in its handler and need not be in the table of the module. Its container is replaced by S1 alone: the module reads the pointer file with the activation that makes the routes forward again. The former container is drained as section 8 states.
+5. Services that are replaced at the same time on a server each have their own switch, one after the other under the server-wide lock.
+6. The request "load" took 70 to 100 ms in the trial, nearly all of it the start of a process in the ingress container (F-899).
+
 ## 5. What the next holder finds after an interruption
 
 | The holder died | Left on the server | The next holder of the server-wide lock |
@@ -147,10 +229,12 @@ A project operation that finds `not running` changes nothing further on the serv
 | From A7 until `live.caddy` was replaced | Marker `started`; `live.caddy` names `previous`. Caddy runs `previous` or `n`; a reload may run or start. | Replacement from `previous`; marker `rejected`. The container that the dead run created is not current; the next run of its project clears it. |
 | After `live.caddy` was replaced, marker still `started` | `live.caddy` names `n`. Caddy runs `n`, or `previous` if the container restarted in between. | Replacement from `n`; marker `done`. The new container is current; the former one is a leftover. |
 | After the marker was written | Marker `done` or `rejected` | Nothing |
+| In a traffic switch, between the rename of the pointer file and the answer to "load" (4.4) | No marker. The pointer file names the new container, which is current. The module forwards to the old container or to the new one; both run and both passed readiness. | Nothing to settle, and no replacement of the ingress container. The next run that handles the service sends "load" (4.1, step 6), drains the former container and retires it. A restart or a reload of the ingress in between has the effect of "load". |
+| In a traffic switch, after "load" was answered | No marker. The new container current and serving; the former one running, with or without leases | The same: "load" changes nothing, and the former container is drained by the answer of "state" and retired. |
 | In a replacement of the container (4.3, 7.3), or after a disconnect was requested (7.5) | Marker `started`; the container absent, created, running or losing an attachment; `live.caddy` names the generation to start from | Replacement, with the fallback of C5. The new container is attached to every ingress network that exists on the server (C3), also to one whose disconnect was interrupted; `remove`, run again, detaches it and removes the network. |
 | In a first creation (7.2) | Marker `started` with `previous` `null`; `live.caddy` present or not; perhaps a container | Not installed: the creation starts from its step 1 |
 
-Until then the ingress serves a complete generation whose upstreams have all passed readiness.
+Until then the ingress serves a complete generation, and every pointer file names a container that has passed readiness.
 
 ## 6. Delivered files
 
@@ -163,7 +247,7 @@ Delivery, in step A3:
 3. `sync` with the new files and their directory as operands is run by exec.
 4. `cmp` compares each new file with its content. A difference fails the activation before A5.
 
-The official image provides `cmp`, a `sync` with operands and `wget` through BusyBox (F-691). No digest of a secret value is stored.
+The official image provides `cmp`, a `sync` with operands and `wget` through BusyBox (F-691), and the image of the project is built on the same base (section 7.6). No digest of a secret value is stored.
 
 Removal, in step A10, by a helper container, so that the deletion is fenced like every container: name `starshift-ingress-helper`, label `dev.starshift.component=ingress-helper`, the image of the ingress, the volume `starshift-ingress-data`, no network, restart policy `no`, and one fixed command `rm -f --` with the listed paths below `/data/starshift/`. It is created, started, waited for at most `30s`, and removed with force whatever the wait returned. Every holder of the server-wide lock removes a container of this name first (4.1); a start that arrives later fails (F-534). A file is listed only while no kept generation names it and only after an activation that ended `done`. The next A10 lists again.
 
@@ -171,14 +255,17 @@ Removal, in step A10, by a helper container, so that the deletion is fenced like
 
 ### 7.1 Definition
 
-Derived from `settings.json` of the live generation and, for the ingress networks, from what exists on the server; from nothing else.
+Derived from `settings.json` of the live generation, from the constants of the release and, for the ingress networks, from what exists on the server; from nothing else.
 
 | Property | Value |
 |---|---|
+| Image | The reference `image` of `settings.json`, which holds a digest. No creation and no replacement asks a registry which image a tag names (section 7.6). |
 | Name, label | `starshift-ingress`; `dev.starshift.component=ingress` |
 | Command | `caddy run --config /etc/caddy/live.caddy --adapter caddyfile`, in place of the command of the image (F-689) |
-| Mounts | The directory `ingress/`, read-only, at `/etc/caddy`; the volumes `starshift-ingress-data` at `/data` and `starshift-ingress-config` at `/config` (F-296). The directory is mounted, not the file, so that a restarted container reads the `live.caddy` that was renamed into place (F-703). |
+| Mounts | The directory `ingress/`, read-only, at `/etc/caddy`; the volumes `starshift-ingress-data` at `/data` and `starshift-ingress-config` at `/config` (F-296). The directory is mounted, not the file, so that a restarted container reads the `live.caddy` that was renamed into place (F-703). The pointer files lie below the same directory, so the module reads them at `/etc/caddy/upstreams/` and cannot write them. |
 | Networks | `starshift-edge` with the highest gateway priority, and the ingress network of every project and environment that `starshift` manages on the server, whether a site record of the live generation names it or not. They are found by label: a network that carries the labels of a project and environment, which are fixed for its life (F-113), has the name of the ingress network formed from the label values, and is internal. A network without the labels, or one that is not internal, is never attached. These networks are internal (F-183), so the default route and the port bindings stay on the edge network (F-681). |
+| Temporary file system | One at `/tmp`, read and write, because the root file system is read-only (ING-006) |
+| Safety settings | Those of ING-008, which are constants of the release and not configurable: the user and group, no capability, no new privileges, the read-only root file system, the process limit and the kernel settings of the network namespace; the memory limit is the one setting among them that `settings.json` holds |
 | Restart policy | `unless-stopped` |
 
 `starshift` starts an ingress container once. One that stopped is replaced.
@@ -187,17 +274,17 @@ Derived from `settings.json` of the live generation and, for the ingress network
 
 The ingress is not installed in the two cases of section 4.1, step 2. The first operation that needs it, or `ingress setup`, creates it under the server-wide lock, always from step 1:
 
-1. Whatever exists below `ingress/`, and a container named `starshift-ingress` with the label, is left from an earlier attempt and is removed. The edge network and the volumes are created where missing; an existing network name answers 409 (F-677) and an existing volume is returned (F-667), so the labels are checked; a container, network or volume that has a needed name but not the ingress label is `name.collision`. The image is pulled by digest.
-2. Generation 1 is written: a main file with the settings that need no delivered file, and no site file. The marker is written: `started`, `kind` `container`, `generation` 1, `previous` `null`. `live.caddy` is written.
+1. Whatever exists below `ingress/`, and a container named `starshift-ingress` with the label, is left from an earlier attempt and is removed. The edge network and the volumes are created where missing; an existing network name answers 409 (F-677) and an existing volume is returned (F-667), so the labels are checked; a container, network or volume that has a needed name but not the ingress label is `name.collision`. The digest of the image was established in the preflight phase (section 7.6), and the image is pulled by that digest.
+2. Generation 1 is written: a main file with the settings that need no delivered file, no site file, and a `settings.json` that records the digest. The marker is written: `started`, `kind` `container`, `generation` 1, `previous` `null`. `live.caddy` is written.
 3. Steps C3 and C4, then marker `done`. If the check fails, the container is removed with force and `live.caddy` is deleted.
 
 Settings that name delivered files, and the site file of the caller, follow by an ordinary activation.
 
 ### 7.3 `ingress setup` and `ingress upgrade`
 
-A replacement is needed when the image, the published ports or the bind address change, or when the container does not run. Under the server-wide lock for the whole command:
+A replacement is needed when the image, the published ports or the bind address change, or when the container does not run. `ingress setup` keeps the recorded image. `ingress upgrade` establishes its target once, before it takes a lock (section 7.6), and writes the new digest and the replaced reference into the `settings.json` of generation `n`. Under the server-wide lock for the whole command:
 
-1. Remove the helper container (4.1, step 1). Pull the target image. The live generation is the one that `live.caddy` names or, if that cannot be read, the one that the marker names (section 10).
+1. Remove the helper container (4.1, step 1). Pull the target image by its digest where the server does not hold it. The live generation is the one that `live.caddy` names or, if that cannot be read, the one that the marker names (section 10).
 2. Write generation `n`: the site files of the live generation, with the main file and `settings.json` from the configuration, so that neither is read from the live generation. A helper container of the target image, as in section 6 but with `ingress/` mounted read-only and the command `caddy adapt` for the main file of `n`, is run and removed with force. On an error the directory is deleted and nothing has changed. Without a change of settings, and with a readable live generation, no generation is written.
 3. Write the marker: `started`, `kind` `container`, `generation` `n`, `previous` the live generation. Replace `live.caddy` by the main file of `n`. If the marker was `started` or unreadable before, step 4 is the forced removal of C2 instead of the retirement.
 4. Retire the old container ([design.md](design.md), R4, steps 2 to 5). Caddy leaves gracefully on its stop signal (F-300) and has no finite grace period (F-301), so the stop timeout bounds it.
@@ -216,14 +303,44 @@ Nothing listens between step 4 and the start. Other settings and new delivered f
 3. After the request, answered or not (F-518), `starshift` inspects the container. An existing attachment is answered 403 (F-679); the inspection decides in every case. A failed connect is repeated after the inspection, because the stored settings after a failure differ between engine versions (F-682). A network that is not internal is refused.
 4. Only `remove` in the project scope detaches, under the server-wide lock, after the activation that removed the site record. It writes the marker (`started`, `kind` `disconnect`, `generation` and `previous` the live generation), sends the disconnect request (F-519; 500 when not attached, F-680), inspects the container, and writes the marker `done` when the attachment is gone. Then it removes the network, which the daemon refuses while an endpoint is attached (F-678). A disconnect that is not confirmed leaves the marker `started`: the next holder replaces the ingress container before its attachments are used, and a late disconnect then names a container that is gone. The new container is attached to the network while it exists (C3); `remove`, run again, detaches it and removes the network.
 
+### 7.6 The image
+
+**Content.** The image of the project is `ghcr.io/brmnl/starshift-ingress`: Caddy at one exact version, built from its source with the switch module at one exact version, and nothing else in the first release. The program holds the Go modules of the Caddy version, at the versions that this version requires, and the switch module (F-902). Public images of that registry are pulled without an account (F-905).
+
+**Build.** The program is built from the module files in the folder `caddy/` of the repository, which name the Caddy version and record the checksum of every dependency (F-890). It is placed on the same minimal base that the official image uses, with the same packages for certificates and media types (F-891), so the image holds the programs of section 6. Every base image is pinned by digest, and the image is built for `linux/amd64` and `linux/arm64`. One file states the Caddy version, and the build does not wait for the official image of a new release. The image holds one program: the build fails when the compressed image is more than 10 % larger than the official image of the same Caddy version (F-902). The program carries no file capability: the ingress container binds its ports through a kernel setting and runs without capabilities (ING-008), so the capability that the official image sets on its program is not needed (F-297).
+
+**Tags.** The line tag `line-<n>` names the newest published image of a line that is not withdrawn. The precise tag, such as `2.11.9-1.0.0-20270104T0915Z`, holds the Caddy version, the version of the module and the time of the commit that last changed what the image is built from; it is never moved and never deleted. The first number of the version of the module is its line. The registry offers no tags that cannot be moved (F-285, F-905), so a server never runs from a tag: it runs from the recorded digest.
+
+**The digest of a server.** `starshift` holds the lines that it supports and no version and no digest of an image.
+
+| Occasion | What happens |
+|---|---|
+| An ingress is created, or `ingress upgrade` runs, and the configuration fixes no image | In the preflight phase `starshift` asks the Docker Engine of one server which digest the tag of the highest supported line names. The Engine asks the registry and pulls nothing (F-912). The same digest is used on every server of the command. No answer is `ing.image_unresolved`, and nothing is created or replaced |
+| The same, with a fixed image | A precise tag is resolved in the same way; a reference with a digest needs no question |
+| After the question | Where `cosign` is found on the operator machine, it verifies the signature of the digest with the identity of the image workflow (F-465, F-466). The plan and the output state the result. Without `cosign` the image is used and stated as not verified. A signature that is not confirmed within `60s` refuses the image (`ing.image_signature_invalid`; F-467) |
+| Then | The image is pulled by the digest, checked as ING-003 states, and the digest is written into `settings.json` before the container is created |
+| Every later creation or replacement of the container, by any command | The recorded digest, without a question to a registry |
+| `ingress status`, `server check`, `doctor --remote`, and the final report of `deploy` and `rollback`, on a server whose image follows the line | The same question, with a limit of `10s`. Another digest than the recorded one is the finding `ing.image_update_available`. A question without an answer reports nothing and fails nothing |
+
+The checks of ING-003 find a missing module before an image is used: `caddy list-modules` must list the switch module, and the generated configuration, which names the line, must be accepted. On a running ingress the module and its line are read from the answer of "state". An image without the module, or with a module of a line that the build does not support, is refused (`ing.module_missing`, `ing.module_incompatible`). There is no second mechanism and no fallback to a reload.
+
+**The image pipeline.** A workflow of the repository builds, tests and publishes an image when the content of `caddy/` on the main branch has no published image: after a change of the module, after an update of the Caddy version, and after a new digest of a base image or of the toolchain. It also runs once a day and on request, and a run that finds the image published does nothing. Updates of Caddy, of the base images and of the toolchain are proposed daily and without a waiting period, and are merged without a person when the checks have passed: the delay that the project uses for its other dependency updates does not apply to them. The tests of DST-044 are the gate, the acceptance test of ING-036 among them. When the build or a test fails, nothing is published and no tag moves. A release of `starshift` builds no image.
+
+**Withdrawal.** A pull request adds the precise tag of a faulty image to a list in the repository. The pipeline then moves the line tag back to the newest image that is not listed and never moves it to a listed image again. The precise tag stays, so a server that runs the image stays reproducible, and it receives the notice above.
+
 ## 8. Drain
 
-After an activation that takes a container out of the routes, and before that container is retired:
+After a traffic switch, after an activation that takes a container out of the routes, and for a former container that an interrupted run left, before that container is retired:
 
-1. The upstream list is read every second with the `wget` of section 3. It holds every address with requests in flight, also addresses no longer configured (F-324, F-631).
-2. The drain ends when the address of the container, its upstream alias and port, is absent or at zero in two readings at least one second apart, when the container no longer runs, or at the drain timeout. If the list cannot be read, it lasts the full timeout.
+1. The target of the container is taken from the answer of "load", or from "state" (4.1, step 6): the target of the service that carries the upstream alias of the container. A container that the module holds no target for has no lease.
+2. The module is asked "idle" for that target, by its identity, with a wait of `5s`. The question is repeated.
+3. The drain ends at the first answer that no lease is left, when the container no longer runs, or at the drain timeout. If no answer can be read, it lasts the full timeout.
 
-A request that still buffers its body or waits in another handler has no upstream yet (F-628, F-631), is not counted and can fail ([design.md](design.md), section 11, limit 2). Requests still open at the timeout are cut.
+The answer is exact. A request holds its lease from the admission, which stands before the forwarding, so a request whose body the forwarding still reads (F-628) is counted, and so is an upgraded connection until it closes (F-901). An open WebSocket connection or event stream of the replaced service therefore keeps the drain until its timeout. Requests still open at the timeout are cut.
+
+After a restart or a replacement of the ingress container the table is empty: the identity of a target of the earlier process is answered as idle, and nothing needs to be drained, because the restart closed every connection.
+
+At a reload that takes a container out of the routes, a request that the proxy accepted and the module has not yet admitted holds no lease and can fail ([design.md](design.md), section 11, limit 2).
 
 ## 9. Upstream and maintenance
 
@@ -232,10 +349,12 @@ A request that still buffers its body or waits in another handler has no upstrea
 | `maintenance` | `upstream` and `stopped` | Handler |
 |---|---|---|
 | Set | Any | Status 503 with the message of `maintenance` |
-| `null` | A container, `stopped` `false` | Forwards to it |
+| `null` | `upstream` set, `stopped` `false` | The snippets of the route, then the directive `starshift` for the service, then the forwarding to the upstream alias of the lease and the port of `upstream` |
 | `null` | `upstream` `null`, or `stopped` `true` | Status 503 |
 
-`maintenance on` and `off` change `maintenance` only; `maintenance off` for a service that is stopped or has no upstream leaves status 503. A replacement, `service stop` and `service start` change `upstream`, `replacing` and `stopped` only; a service in maintenance is replaced as usual and stays in maintenance. Route definitions stay in the entry whatever these fields say, so the host names keep their certificates.
+The admission stands directly before the forwarding. Operator-defined snippets stand before it, and so would a later web application firewall, whose handler is placed first by the global option `order` (F-898): a request that an earlier handler refuses is never admitted and holds no lease. Operator-defined text may not use the directive `starshift` or give it an order (ING-013).
+
+`maintenance on` and `off` change `maintenance` only; `maintenance off` for a service that is stopped or has no upstream leaves status 503. A replacement with overlap changes no entry: it replaces the pointer file (4.4). A stop-first replacement, `service stop` and `service start` change `upstream`, `replacing` and `stopped` only; a service in maintenance is replaced as usual and stays in maintenance. Route definitions stay in the entry whatever these fields say, so the host names keep their certificates.
 
 ## 10. Unreadable files
 
@@ -246,26 +365,32 @@ A request that still buffers its body or waits in another handler has no upstrea
 | `live.caddy` and the marker | `ingress setup` refuses and lists the generations | The operator copies the main file of the chosen generation to `live.caddy`, then runs `ingress setup` |
 | `settings.json` of the live generation | The container cannot be created; a settling ends with `not running` | `ingress setup` writes a new generation with the settings of the configuration before it removes the container (7.3) |
 | Site file or site record of the live generation (`sha256` does not match) | As a missing service record ([design.md](design.md), section 3.4) | `deploy`, `rollback` or `recover` of that project, after its confirmation, activates a generation in which both are written new and every entry carries the mark, then continues as [design.md](design.md), section 5.7, row 3 |
+| The pointer file of a service whose entry has an `upstream`: missing, or not exactly one upstream alias and a line feed | The finding `ing.pointer_unreadable`. A running ingress keeps forwarding to the target that it read last; after a restart of the ingress container the routes of the service answer 503. As a missing service record ([design.md](design.md), section 3.4): a run that handles the service is refused | `deploy`, `rollback` or `recover` of that project, after its confirmation, sets the mark in the entry by an activation and continues as [design.md](design.md), section 5.7, row 3: the pointer file is written new for the container that becomes current |
 | A generation that is not live | None | Deleted by the next A10 |
 
 ## 11. Invariants
 
 1. A generation directory is not changed after it is written.
 2. `live.caddy` is a byte copy of the main file of a generation that a running Caddy accepted, or that a container change under a `started` marker starts from.
-3. A reload and a disconnect are requested only while the marker is `started`; a reload by the path of the generation's own main file. It is the only exec with a lasting effect in the ingress container.
+3. A reload and a disconnect are requested only while the marker is `started`; a reload by the path of the generation's own main file. It is the only exec in the ingress container whose late arrival could change what is served. The request "load" only makes the module agree with the pointer file and needs no marker.
 4. The marker leaves `started` only after the exit status of the reload was seen and the container was found unchanged, or after the container was replaced and checked, or, for the kind `disconnect`, after the inspection confirmed that the attachment is gone. Every holder of the server-wide lock settles a `started` marker first, or creates the ingress anew (4.1).
 5. A generation is activated only after every file it names was flushed and compared equal. A delivered file is never changed, no identifier is used twice, and a file is deleted only by the helper container while no kept generation names it.
 6. The ingress container is created only from `live.caddy`, the settings of the generation it names and the ingress networks found on the server by label, is started once, and is detached from an ingress network only by `remove`, before the network is removed.
+7. A pointer file is only ever replaced as a whole, by a durable rename under the lock of its project and the server-wide lock. It names a container that has passed readiness, or the kept container of a service that is stopped on purpose.
+8. The module forwards a request only to the target that it admitted the request to, and learns a target only from a pointer file. `starshift` retires a container of a service whose entry forwards only after "load" was answered for that service in the same run.
+9. The image of the ingress container is the recorded digest of `settings.json`, which changes only in `ingress upgrade`.
 
 ## 12. What the specification must state
 
-1. The ingress configuration is kept as generations of Caddyfile text. `live.caddy` is a regular file, a copy of the main file of the active generation; the 5 generations before it are kept.
+1. The ingress configuration is kept as generations of Caddyfile text. `live.caddy` is a regular file, a copy of the main file of the active generation; the 5 generations before it are kept. A generation names no container: one pointer file for each service with a route holds the upstream alias of its current container.
 2. After an interrupted activation, `ingress setup`, `ingress upgrade` or detachment in `remove`, the next command that uses the ingress of that server, of whatever project, replaces the ingress container first; requests to all projects are refused for the seconds this takes, also when the interrupted reload had in fact completed.
 3. A deployment creates the ingress on a server that has none. An ingress that does not run is not repaired by a project operation: `ing.not_running`, exit class 4, naming `ingress setup`.
 4. Ingress states in `status` and `ingress status`: `running`, `not running`, `not installed`, `activation interrupted`; `ingress status` ends with exit class 7 when an activation was interrupted. The engine does not compare the running configuration with the files.
 5. A route answers 503 while its service is in maintenance, stopped or being replaced stop-first; maintenance and the upstream are independent (section 9).
-6. Delivered files are in the ingress data volume. The ingress image must contain `cmp`, a `sync` that accepts operands, `wget` and `rm`. A delivered file that no kept generation names is deleted after the next successful activation.
-7. The drain ends early only on the evidence of section 8. The ingress stays attached to the ingress network of a project until `remove` removes the network. A container that replaces the ingress container is attached to every ingress network of a project and environment that `starshift` manages on the server, found by label, also to one that no route uses yet.
+6. Delivered files are in the ingress data volume. The ingress image must contain `cmp`, a `sync` that accepts operands, `wget` and `rm`, and the switch module of a supported line. A delivered file that no kept generation names is deleted after the next successful activation.
+7. The drain ends at the first answer of the module that no admitted request is left (section 8), also for a former container that an interrupted run left. The ingress stays attached to the ingress network of a project until `remove` removes the network. A container that replaces the ingress container is attached to every ingress network of a project and environment that `starshift` manages on the server, found by label, also to one that no route uses yet.
 8. A replacement keeps no previous container; nothing listens from the stop of the old container until the new one listens. A failed replacement creates a container with the previous settings. Probes of host names are not part of it.
 9. Operator-defined global options must not contain an `admin` section.
 10. The limits stated at the top of this document.
+11. A traffic switch is the replacement of a pointer file and its confirmation by the module. It is no change of the configuration, has no unknown outcome and never leads to a replacement of the ingress container. A switch that is not confirmed within `60s` stops no container and ends with exit class 5.
+12. The image of the ingress is an image of the project of a supported line, or a fixed image with the switch module. Its digest is established when the ingress is created or upgraded and is recorded on the server; a newer image is reported and applied only by `ingress upgrade`. The signature of an image of the project is verified where `cosign` is installed on the operator machine, and the plan and the output state whether it was.

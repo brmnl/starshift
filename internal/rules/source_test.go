@@ -287,6 +287,7 @@ func expect(t *testing.T, got []finding, texts map[string]string, also ...string
 func rules() map[string]rule {
 	return map[string]rule{
 		"context":      contextRule(),
+		"descriptors":  descriptorRule(),
 		"docker":       dockerRule(),
 		"dot_import":   dotImportRule(),
 		"network":      networkRule(),

@@ -8,7 +8,7 @@
 // hook point as a value, with the result of every entry.
 //
 // An entry with in: local is text for /bin/sh: the text of its key run is
-// passed as the configuration writes it, as the one argument after "-c"
+// passed as the configuration writes it, as the one operand after "-c" and "--"
 // (HKS-005, SEC-015). Nothing else is ever started: no file is looked
 // for, and no file runs because of its name, its place or its permission
 // bits (HKS-003). The package is one of the three places that use a

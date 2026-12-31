@@ -28,19 +28,22 @@ import (
 func (w *world) operatorSite(t *testing.T, addresses []address, section func(s *site) string) *site {
 	t.Helper()
 	s := w.build(t, surroundings{settings: Settings{Profile: ProfileOperator}, addresses: addresses, noProjectFile: true})
-	own, _, found := strings.Cut(string(s.dialer.configuration.Content()), "\nMatch all\n")
-	if !found {
-		t.Fatalf("generated file: got no section that includes the files of the operator, want one with the operator profile")
-	}
 	text := section(s)
 	for _, setting := range []string{"UserKnownHostsFile ", "GlobalKnownHostsFile "} {
 		if !strings.Contains(text, setting) {
 			t.Fatalf("section of the test: got none of %s, want both lists of known hosts files named, so that no file of the account is read", setting)
 		}
 	}
+	// Every server has a generated file of its own.
 	file := filepath.Join(t.TempDir(), "ssh_config")
-	if err := os.WriteFile(file, []byte(own+"\nMatch all\n"+text), 0o600); err != nil {
-		t.Fatalf("writing the configuration file: %v", err)
+	for _, server := range s.dialer.configuration.Servers() {
+		own, _, found := strings.Cut(string(s.dialer.configuration.Content(server)), "\nMatch all\n")
+		if !found {
+			t.Fatalf("generated file of %s: got no section that includes the files of the operator, want one with the operator profile", server)
+		}
+		if err := os.WriteFile(FileOf(file, server), []byte(own+"\nMatch all\n"+text), 0o600); err != nil {
+			t.Fatalf("writing the configuration file: %v", err)
+		}
 	}
 	s.dialer.file = file
 	s.dialer.trust.system = []string{filepath.Join(s.home, "system_known_hosts"), filepath.Join(s.home, "system_known_hosts2")}
@@ -136,10 +139,11 @@ func (w *world) testKnownHostsOfTheConfiguration(t *testing.T) {
 		}
 	})
 
-	// A global file of the configuration is consulted for the decision,
-	// so that a key in it is not passed over. A connection is given the
-	// files of starshift and the system-wide files as its global files,
-	// and does not read it.
+	// Case HST-023-8 with the real client: a global file of the
+	// configuration of the operator is consulted for the decision, and a
+	// connection is given it after the files of starshift, so that it
+	// accepts a key that only this file holds, as the client of the
+	// operator does.
 	t.Run("global_file_of_the_configuration", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -155,18 +159,43 @@ func (w *world) testKnownHostsOfTheConfiguration(t *testing.T) {
 		if err != nil || !slices.Equal(keys, want) {
 			t.Fatalf("RecordedKeys: got %+v and the error %v, want %+v and none", keys, err, want)
 		}
+		connection := s.connect(ctx)
+		if got, ok := connection.HostKey(); !ok || got.Source != want[0].Source || got.Line != 1 {
+			t.Errorf("HostKey: got %+v and %t, want the key in the global file of the configuration", got, ok)
+		}
+	})
+
+	// A configuration that names global files of its own replaces the
+	// system-wide files for the client, and so for a connection and for
+	// the decision: a key that only a system-wide file holds is unknown.
+	t.Run("system_wide_file_that_the_configuration_replaces", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		_, addresses := w.relayed(t)
+		s := w.operatorSite(t, addresses, func(s *site) string {
+			return "    UserKnownHostsFile none\n    GlobalKnownHostsFile " + filepath.Join(s.home, "global_known_hosts") + "\n"
+		})
+		s.keep("system_known_hosts2", recordLine(lookupName(addresses[0]), key, "")+"\n")
+
+		keys, err := s.dialer.RecordedKeys(ctx, s.offer(ctx))
+		if err != nil || len(keys) != 0 {
+			t.Fatalf("RecordedKeys: got %+v and the error %v, want no key and none", keys, err)
+		}
 		_, _ = s.refused(ctx, exit.SSHHostKeyUnknown)
 	})
 
-	// The system-wide files, which every connection of the profile is
-	// given, are trust sources whatever the configuration names.
+	// The system-wide files are trust sources where the configuration
+	// states the default of the client for its global files. The files of
+	// the test stand for them: the option of the connection names them,
+	// and the client reads no system-wide file of the machine.
 	t.Run("system_wide_file", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		_, addresses := w.relayed(t)
 		s := w.operatorSite(t, addresses, func(*site) string {
-			return "    UserKnownHostsFile none\n    GlobalKnownHostsFile none\n"
+			return "    UserKnownHostsFile none\n    GlobalKnownHostsFile " + strings.Join(defaultGlobalKnownHosts(), " ") + "\n"
 		})
 		file := s.keep("system_known_hosts2", recordLine(lookupName(addresses[0]), key, "")+"\n")
 

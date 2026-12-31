@@ -291,9 +291,9 @@ func TestSignal_AfterTheWorkOfServerTrust(t *testing.T) {
 }
 
 // A second signal during the orderly stop, and the limit of the orderly
-// stop, end the invocation at once: one line states that the state on
-// servers can be incomplete and names the next actions, nothing more is
-// written, no process and no runtime directory stays behind, and the exit
+// stop, end the invocation at once: one line states it, which for a
+// command that changes no server says so and names the one next action,
+// nothing more is written, no process and no runtime directory stays behind, and the exit
 // class is that of the first signal. Standard output takes nothing in
 // these runs, so that the orderly stop cannot end before the second
 // signal.
@@ -306,7 +306,7 @@ func TestSignal_AfterTheWorkOfServerTrust(t *testing.T) {
 func TestSignal_EndAtOnce(t *testing.T) {
 	golden := goldenFolder(t, "signals")
 	hosts := map[string]standInHost{addressWeb1: {Hang: true}}
-	const atOnce = "ending at once; the state on servers can be incomplete; next: starshift status, starshift recover, or run the command again\n"
+	const atOnce = "ending at once; the command changes no server; next: run the command again\n"
 	tests := []struct {
 		name      string
 		send      []os.Signal
@@ -363,8 +363,8 @@ func TestSignal_EndAtOnce(t *testing.T) {
 }
 
 // A command that contacts no server has nothing to stop in an orderly
-// way: the first signal is stated and ends it at once, with the exit
-// class of the signal and without a result.
+// way: the first signal ends it at once, with the exit class of the
+// signal, without a result and without a line about stopping.
 //
 // Spec: CLI-032
 // Spec: CLI-028
@@ -375,13 +375,12 @@ func TestSignal_StaticCommands(t *testing.T) {
 		args      []string
 		signal    os.Signal
 		wantClass exit.Class
-		wantLine  string
 	}{
-		{name: "version", args: []string{"version"}, signal: syscall.SIGINT, wantClass: exit.Interrupted, wantLine: signalLine("SIGINT")},
-		{name: "version_as_json", args: []string{"version", "--output", "json"}, signal: syscall.SIGTERM, wantClass: exit.Terminated, wantLine: signalLine("SIGTERM")},
-		{name: "config_validate", args: []string{"config", "validate"}, signal: syscall.SIGINT, wantClass: exit.Interrupted, wantLine: signalLine("SIGINT")},
-		{name: "config_show", args: []string{"config", "show"}, signal: syscall.SIGHUP, wantClass: exit.Terminated, wantLine: signalLine("SIGHUP")},
-		{name: "help", args: []string{"--help"}, signal: syscall.SIGINT, wantClass: exit.Interrupted, wantLine: signalLine("SIGINT")},
+		{name: "version", args: []string{"version"}, signal: syscall.SIGINT, wantClass: exit.Interrupted},
+		{name: "version_as_json", args: []string{"version", "--output", "json"}, signal: syscall.SIGTERM, wantClass: exit.Terminated},
+		{name: "config_validate", args: []string{"config", "validate"}, signal: syscall.SIGINT, wantClass: exit.Interrupted},
+		{name: "config_show", args: []string{"config", "show"}, signal: syscall.SIGHUP, wantClass: exit.Terminated},
+		{name: "help", args: []string{"--help"}, signal: syscall.SIGINT, wantClass: exit.Interrupted},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -394,8 +393,8 @@ func TestSignal_StaticCommands(t *testing.T) {
 			if got.class != tt.wantClass || codeOf(got.err) != string(exit.InterruptedSignal) {
 				t.Errorf("run: got the exit class %d and the code %q, want %d and %q", got.class, codeOf(got.err), tt.wantClass, exit.InterruptedSignal)
 			}
-			if got.stdout != "" || got.stderr != tt.wantLine {
-				t.Errorf("output: got %q on standard output and %q on standard error, want nothing and the line of the signal, %q", got.stdout, got.stderr, tt.wantLine)
+			if got.stdout != "" || got.stderr != "" {
+				t.Errorf("output: got %q on standard output and %q on standard error, want nothing on either", got.stdout, got.stderr)
 			}
 			if starts := s.starts(); len(starts) != 0 || len(s.leftovers()) != 0 {
 				t.Errorf("after the run: got %d starts of the client and the runtime directories %q, want none", len(starts), s.leftovers())
@@ -456,7 +455,7 @@ func TestServerTrust_OrderlyStopAfterTheLimitOfTheInvocationThatDoesNotEnd(t *te
 		t.Errorf("run: got the exit class %d and the code %q, want %d and %q", got.class, codeOf(got.err), exit.Failed, exit.TimeoutInvocation)
 	}
 	want := "Reading the host keys of 1 server of the environment default: web1.\n" +
-		"the orderly stop did not end within 60s: ending at once; the state on servers can be incomplete; next: starshift status, starshift recover, or run the command again\n"
+		"the orderly stop did not end within 60s: ending at once; the command changes no server; next: run the command again\n"
 	if got.stdout != "" || got.stderr != want {
 		t.Errorf("output: got %q on standard output and %q on standard error, want nothing and %q", got.stdout, got.stderr, want)
 	}

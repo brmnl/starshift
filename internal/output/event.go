@@ -336,12 +336,42 @@ type HookOutput struct {
 	Line  string
 }
 
+// HookStatus is the status of a hook entry that an event of its end
+// states, in the words of the result of a command (HKS-016). The statuses
+// form a closed enumeration.
+type HookStatus string
+
+// The statuses of a hook entry at its end.
+const (
+	// HookSucceeded: the entry ended with the exit status 0.
+	HookSucceeded HookStatus = "succeeded"
+	// HookFailed: the entry ended with another exit status, or could not
+	// be started.
+	HookFailed HookStatus = "failed"
+	// HookTimedOut: the entry was ended at its timeout or at the time
+	// limit of its hook point.
+	HookTimedOut HookStatus = "timed_out"
+	// HookCancelled: the entry was ended because the work of the
+	// invocation was stopped.
+	HookCancelled HookStatus = "cancelled"
+	// HookNotRun: the entry was not started, because the invocation had
+	// ended.
+	HookNotRun HookStatus = "not_run"
+)
+
 // HookFinished reports the end of a hook entry.
 type HookFinished struct {
 	Place
 	Point string
 	Entry string
+	// State is StateDone for an entry that succeeded and StateFailed for
+	// every other end.
 	State State
+	// Status is the status of the entry. An event without one has the
+	// status that its state gives: HookSucceeded or HookFailed. An entry
+	// that timed out or was cancelled is shown with its own word and not
+	// as failed (HKS-022).
+	Status HookStatus
 	// Exited states that the entry ran to its end, and ExitCode is then
 	// its exit code.
 	Exited   bool

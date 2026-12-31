@@ -1,6 +1,6 @@
 -G
 -F
-<runtime directory>/ssh_config
+<runtime directory>/ssh_config.web1
 -o
 StrictHostKeyChecking=yes
 -o
@@ -11,6 +11,8 @@ CheckHostIP=no
 PreferredAuthentications=publickey
 -o
 PubkeyAuthentication=yes
+-o
+NoHostAuthenticationForLocalhost=no
 -o
 ClearAllForwardings=yes
 -o

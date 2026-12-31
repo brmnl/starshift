@@ -216,8 +216,14 @@ func TestFilter_CasesOfTheRequirement(t *testing.T) {
 			}
 		}
 		for i, line := range lines {
-			if got := filtered(t, set, "> "+line+" <\n"); got != "> "+Redacted+" <\n" {
-				t.Errorf("line %d of the value: got %q, want it replaced", i+1, got)
+			// The first and the last line frame the block of the key. They
+			// stand in every such file and are no form of the value.
+			want := "> " + Redacted + " <\n"
+			if i == 0 || i == len(lines)-1 {
+				want = "> " + line + " <\n"
+			}
+			if got := filtered(t, set, "> "+line+" <\n"); got != want {
+				t.Errorf("line %d of the value: got %q, want %q", i+1, got, want)
 			}
 		}
 	})
@@ -814,4 +820,60 @@ func TestFilter_ConcurrentUse(t *testing.T) {
 	if count := strings.Count(got, "token="+Redacted+" end\n"); count != streams*lines {
 		t.Errorf("shared stream: got %d whole lines with the replacement, want %d", count, streams*lines)
 	}
+}
+
+// Cases SCT-028-6 to SCT-028-8 at the level of the filter: the forms in
+// which the JSON output of Docker, a URL and form data hold a value, the
+// lines that frame a key file, and a value above the limit for every
+// form.
+//
+// Spec: SCT-028
+func TestFilter_FurtherForms(t *testing.T) {
+	const value = "p<ss w&rd>/1"
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "json_as_docker_writes_it",
+			input: `{"message":"invalid reference format: p<ss w&rd>/1"}` + "\n",
+			want:  `{"message":"invalid reference format: ` + Redacted + `"}` + "\n",
+		},
+		{name: "percent_encoding_with_lower_case_digits", input: "GET /?token=p%3css%20w%26rd%3e%2f1 HTTP/1.1\n", want: "GET /?token=" + Redacted + " HTTP/1.1\n"},
+		{name: "form_data_with_a_plus_for_the_space", input: "token=p%3Css+w%26rd%3E%2F1&x=1\n", want: "token=" + Redacted + "&x=1\n"},
+		{name: "form_data_with_lower_case_digits", input: "token=p%3css+w%26rd%3e%2f1&x=1\n", want: "token=" + Redacted + "&x=1\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checkSplits(t, known(value), tt.input, tt.want)
+		})
+	}
+
+	// SCT-028-7: the lines that frame a key file stay in unrelated
+	// output, and the body is replaced.
+	t.Run("lines_that_frame_a_key_file", func(t *testing.T) {
+		key := keyOfLines(27)
+		lines := strings.Split(key, "\n")
+		other := lines[0] + "\nanother-body-that-is-no-secret\n" + lines[len(lines)-1] + "\n"
+		checkSplits(t, known(key), other, other)
+	})
+
+	// SCT-028-8: of a value above the limit, the value, its base64
+	// encoding in the standard alphabet and its lines are replaced, and
+	// its percent-encoded form is not prepared.
+	t.Run("value_above_the_limit", func(t *testing.T) {
+		line := strings.Repeat("made up/", 8)
+		large := strings.Repeat(line+"\n", LargeValue/len(line)+1)
+		set := known(large)
+		for _, form := range []string{large, base64.StdEncoding.EncodeToString([]byte(large)), line} {
+			if got, want := filtered(t, set, "> "+form+" <\n"), "> "+Redacted+" <\n"; got != want {
+				t.Errorf("a form of %d bytes of the large value: got %d bytes, want %q", len(form), len(got), want)
+			}
+		}
+		encoded := string(percentEncode([]byte(line)))
+		if got, want := filtered(t, set, "> "+encoded+" <\n"), "> "+encoded+" <\n"; got != want {
+			t.Errorf("the percent-encoded form of a line of the large value: got %q, want %q: the form is not prepared", got, want)
+		}
+	})
 }

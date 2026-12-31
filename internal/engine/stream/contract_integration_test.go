@@ -510,7 +510,7 @@ func situations() []situation {
 			// Nothing starts a container but ContainerStart (F-085), and
 			// the identifier of its network is stated once it was started
 			// (F-790).
-			if created.State != engine.StateCreated || !created.StartedAt.IsZero() {
+			if created.State != engine.StateCreated || !created.StartedAt.IsZero() || !created.FinishedAt.IsZero() {
 				t.Errorf("container before its start: got the state %q and the start time %s, want %q and none", created.State, created.StartedAt, engine.StateCreated)
 			}
 			if len(created.Networks) != 1 || created.Networks[0].Network != "contract-properties" || created.Networks[0].NetworkID != "" {
@@ -702,7 +702,7 @@ func situations() []situation {
 				t.Errorf("ContainerWait: got the status %d and %v, want 7", status, err)
 			}
 			// F-121.
-			if c := w.inspect(t, id); c.State != engine.StateExited || c.ExitCode != 7 || c.StartedAt.IsZero() {
+			if c := w.inspect(t, id); c.State != engine.StateExited || c.ExitCode != 7 || c.StartedAt.IsZero() || c.FinishedAt.Before(c.StartedAt) {
 				t.Errorf("container after its end: got the state %q, the exit status %d and the start time %s, want %q, 7 and a start time", c.State, c.ExitCode, c.StartedAt, engine.StateExited)
 			}
 			// F-673. The two output streams reach the log in either order.

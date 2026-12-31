@@ -372,6 +372,19 @@ func TestServerTrust_AcceptNew(t *testing.T) {
 			wantStderr:    []string{"Warning: the host keys of the server web1 were recorded without verification: ssh-ed25519 " + keyA.Fingerprint() + "; ssh-rsa " + keyC.Fingerprint()},
 		},
 		{
+			// Cases HST-004-3 and HST-011-6: two servers at one address
+			// with different ports are enrolled together, each with the
+			// values of its own entry and under its own lookup name.
+			name: "two_servers_with_one_address", hosts: map[string]standInHost{addressWeb1: {Keys: offered(keyA)}},
+			configuration: strings.Replace(
+				strings.Replace(oneServerConfiguration, "services:", "  web2:\n    host: "+addressWeb1+"\n    user: deploy\n    port: 2222\nservices:", 1),
+				"    port: 8080\n", "    port: 8080\n    servers: [web1]\n", 1),
+			in:            invocation{args: []string{"server", "trust", "--accept-new", "--quiet"}, env: isolated()},
+			wantFile:      knownHostsLine(addressWeb1, keyA, "web1") + knownHostsLine("["+addressWeb1+"]:2222", keyA, "web2"),
+			wantContacted: []string{addressWeb1},
+			wantStdout:    []string{"web1: recorded, not verified\n", "web2: recorded, not verified\n"},
+		},
+		{
 			// Case HST-031-2.
 			name: "accept_new_and_another_key_in_the_project_file", hosts: offersB,
 			recorded:      knownHostsLine(addressWeb1, keyA, "web1"),
@@ -745,8 +758,6 @@ func TestServerTrust_BeforeAServerIsContacted(t *testing.T) {
 	one := map[string]standInHost{addressWeb1: {Keys: offered(key)}}
 	withoutUser := strings.Replace(oneServerConfiguration, "    user: deploy\n", "", 1)
 	withJump := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    jump: ops@bastion.example.com\n", 1)
-	sameAddress := strings.Replace(oneServerConfiguration, "services:", "  web2:\n    host: 192.0.2.11\n    user: deploy\n    port: 2222\nservices:", 1)
-	sameAddress = strings.Replace(sameAddress, "    port: 8080\n", "    port: 8080\n    servers: [web1]\n", 1)
 	tests := []struct {
 		name string
 		trustCase
@@ -829,14 +840,6 @@ func TestServerTrust_BeforeAServerIsContacted(t *testing.T) {
 				in:        invocation{args: []string{"server", "trust", "--connect-parallel", "65"}, env: isolated()},
 				wantClass: exit.Usage, wantCode: exit.UsageInvalidValue, wantNoFile: true,
 				wantStderr: []string{"from 1 to 64"},
-			},
-		},
-		{
-			name: "two_servers_with_one_address",
-			trustCase: trustCase{
-				configuration: sameAddress,
-				in:            invocation{args: []string{"server", "trust", "--accept-new"}, env: isolated()},
-				wantClass:     exit.Refused, wantCode: exit.SSHSharedAddress, wantNoFile: true,
 			},
 		},
 		{
@@ -1069,8 +1072,8 @@ func TestServerTrust_StartsOfTheClient(t *testing.T) {
 		}
 		// The generated file lies in the runtime directory of the
 		// invocation, which is the working directory of the client.
-		if file := start.Args[1]; start.Args[0] != "-F" || file != filepath.Join(start.Dir, "ssh_config") || !strings.HasPrefix(start.Dir, filepath.Join(s.runtime, "starshift")+string(filepath.Separator)) {
-			t.Errorf("start of the client: got %q in %s, want -F with the generated file of the runtime directory below %s", start.Args[:2], start.Dir, s.runtime)
+		if file := start.Args[1]; start.Args[0] != "-F" || file != filepath.Join(start.Dir, "ssh_config.web1") || !strings.HasPrefix(start.Dir, filepath.Join(s.runtime, "starshift")+string(filepath.Separator)) {
+			t.Errorf("start of the client: got %q in %s, want -F with the generated file of the server in the runtime directory below %s", start.Args[:2], start.Dir, s.runtime)
 		}
 		for _, option := range []string{"StrictHostKeyChecking=yes", "UpdateHostKeys=no", "BatchMode=yes", "UserKnownHostsFile=none", "GlobalKnownHostsFile=none", "IdentityAgent=none"} {
 			if !slices.Contains(start.Args, option) {

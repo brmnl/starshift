@@ -13,23 +13,24 @@ The command line shall have the form `starshift [global options] <command> [<sub
 | Commands and subcommands | Lower-case words, those of CLI-042. Case sensitive; abbreviations are not accepted |
 | Options | A long form with two hyphens; a value follows as `--name value` or `--name=value`; an option without a value is a switch. Case sensitive; abbreviations are not accepted |
 | Short forms | Only `-h` (`--help`), `-v` (`--verbose`), `-q` (`--quiet`), `-y` (`--yes`), and those that a command defines for its own options |
-| Option that takes a list | Values are separated by commas; the option can be repeated, and repetitions add to the list |
-| Option that takes one value | Given more than once with different values, it is a usage error. An option from the value of an alias is a default: the same option typed replaces it before this check ([13-hooks.md](13-hooks.md), HKS-026) |
+| Option that takes a list | Values are separated by commas; the option can be repeated, and repetitions add to the list. An empty value and a repeated value stay in the list, and the rule of the list decides on them: in a selection an empty term is a usage error and a repeated term selects nothing further (CLI-007) |
+| Option that takes one value | Given more than once with different values, it is a usage error (`usage.conflicting_options`). The values are compared as they are typed, not by their meaning: `--timeout 10m --timeout 10m` is accepted, and `--timeout 10m --timeout 600s` is a usage error. An option from the value of an alias is a default: the same option typed replaces it before this check ([13-hooks.md](13-hooks.md), HKS-026) |
 | Global options | Accepted before and after the command name |
 | `--` | Ends the options. Everything after it is passed on unchanged to the command that defines such arguments |
 
 ### CLI-002 Help
 **Tier:** Core
-`starshift --help` shall print an overview of all commands, and `--help` or `-h` after a command or subcommand the help of that command, to standard output with exit class 0 and with the content of the table. `--help` takes precedence over every other option and argument; help needs no configuration file and writes no file. The list of aliases is best effort: without a configuration file it is left out, and when the file cannot be read, rendered or parsed it is left out with one line on standard error that names the reason; neither changes the rest of the help or its exit class ([01-configuration.md](01-configuration.md), CFG-030). `starshift` without a command shall write a short usage text to standard error and end with exit class 2.
+`starshift --help` shall print an overview of all commands, and `--help` or `-h` after a command or subcommand the help of that command, to standard output with exit class 0 and with the content of the table. `--help` takes precedence over every other option and argument, and over an invalid value of a variable of CLI-010: after a word that is not a command it prints the overview, because the word is neither looked up as an alias nor reported. Help is text, whatever `--output` selects; help needs no configuration file and writes no file. The list of aliases is best effort: without a configuration file it is left out, and when the file cannot be read, rendered or parsed it is left out with one line on standard error that names the reason; neither changes the rest of the help or its exit class ([01-configuration.md](01-configuration.md), CFG-030). `starshift` without a command shall write a short usage text to standard error and end with exit class 2.
 
 | Output | Content, in this order |
 |---|---|
-| Overview | The commands in groups, one line of purpose each: everyday commands (`init`, `deploy`, `rollback`, `status`, `logs`, `run`, `exec`); releases and recovery (`build`, `releases`, `recover`, `lock`, `audit`); services (`service`, `maintenance`, `volume`); servers and ingress (`server`, `ingress`); configuration and secrets (`config`, `secrets`); diagnosis and clean-up (`doctor`, `remove`, `prune`); the tool itself (`version`, `completion`). Then the aliases of a configuration file that is found, with their values ([13-hooks.md](13-hooks.md), HKS-025) |
-| Help of a command | One line of purpose; the synopsis; a short description, including whether the command changes servers and whether it asks for confirmation; its options, each with value, default and meaning, and with the mark of CLI-005; the global options that apply; at least one example, and at least two for a command that changes servers, each a complete command line; the exit classes the command can end with |
+| Overview | The commands in groups, one line of purpose each: everyday commands (`init`, `deploy`, `rollback`, `status`, `logs`, `run`, `exec`); releases and recovery (`build`, `releases`, `recover`, `lock`, `audit`); services (`service`, `maintenance`, `volume`); servers and ingress (`server`, `ingress`); configuration and secrets (`config`, `secrets`); diagnosis and clean-up (`doctor`, `remove`, `prune`); the tool itself (`version`, `completion`). A command that has subcommands is listed with one line for each subcommand, such as `config validate` and `config show`. Then the aliases of a configuration file that is found, with their values ([13-hooks.md](13-hooks.md), HKS-025) |
+| Help of a command that has subcommands, such as `starshift config --help` | One line of purpose; the synopsis; the subcommands, one line of purpose each |
+| Help of a command | One line of purpose; the synopsis; a short description, including whether the command changes servers and whether it asks for confirmation; its options, each with value, default and meaning, and with the mark of CLI-005; the global options that apply; at least one example, and at least two for a command that changes servers, each a complete command line; the exit classes the command can end with, 130 and 143 among them. A default that is no fixed value is stated in words, as that of `--environment` is |
 
 ### CLI-003 Usage errors
 **Tier:** Core
-When the command line is not valid, `starshift` shall write to standard error what is wrong, the synopsis of the command concerned and the command line that prints its help, and shall end with exit class 2 before it loads the configuration or contacts a server. For an unknown command or option the message shall suggest the closest existing name when one differs by at most 2 characters. Two checks need more than the command line and are made later, as the table states.
+When the command line is not valid, `starshift` shall write to standard error what is wrong, the synopsis of the command concerned and the command line that prints its help, and shall end with exit class 2 before it loads the configuration or contacts a server. For an unknown command or option the message shall suggest the closest existing name when one differs by at most 2 characters. A command line without a command, and a command that has subcommands without one of them, has the code `usage.missing_command`; an argument that the command does not take has the code `usage.unexpected_argument`. When the command line and variables of CLI-010 are both invalid, each problem is reported as one error, the variables first in the order of CLI-010, and of the command line the first problem in the order in which it is typed. Two checks need more than the command line and are made later, as the table states.
 
 | Check | Made | Result |
 |---|---|---|
@@ -38,7 +39,7 @@ When the command line is not valid, `starshift` shall write to standard error wh
 
 ### CLI-004 No hidden commands
 **Tier:** Core
-Every command, subcommand and option that `starshift` accepts shall appear in the help, and every environment variable that it reads in CLI-010. `starshift` shall have no command, option or variable that skips a check, a confirmation or the lock for repair purposes.
+Every command, subcommand and option that `starshift` accepts shall appear in the help, and every environment variable that it reads in CLI-010. `starshift` shall have no command, option or variable that skips a check, a confirmation or the lock for repair purposes. The one exception to the first sentence is the request for completion candidates: a completion script (CLI-039) calls `starshift` with a first word that starts with two underscores, which no help lists and which is no command of CLI-042. Such a call produces candidates under the rules of CLI-040 and does nothing else, and a version without the command `completion` does not accept it.
 
 ### CLI-005 Options that count only when typed
 **Tier:** Release 1
@@ -49,7 +50,7 @@ Why: a file of the project cannot give the approval that protects the operator f
 
 ### CLI-006 Global options
 **Tier:** Core
-The options of the table shall have one meaning for every command that accepts them. No global option selects the environment or the targets implicitly, and none skips a check, a hook, a confirmation or the lock: `--skip-hook` is therefore not a global option: the option table of each command that runs a hook point lists it ([13-hooks.md](13-hooks.md), HKS-019). A duration is a whole number with a unit, such as `30s`, `10m` or `1h` ([01-configuration.md](01-configuration.md), CFG-008). Options of a single command are defined in its owning document.
+The options of the table shall have one meaning for every command that accepts them. No global option selects the environment or the targets implicitly, and none skips a check, a hook, a confirmation or the lock: `--skip-hook` is therefore not a global option: the option table of each command that runs a hook point lists it ([13-hooks.md](13-hooks.md), HKS-019). A duration has the syntax of the configuration ([01-configuration.md](01-configuration.md), CFG-008), such as `30s`, `10m`, `1h` or `1m30s`; the range `1s` to `24h` of that requirement does not apply to an option, whose range the table states. A whole number is written in decimal digits without a sign; leading zeros are accepted and change nothing, so `08` is 8. An empty value of `--config`, `--log-file` or `--environment` is no error of the command line: the command that uses the value reports it, as a file that cannot be read or as an environment that is not declared. Options of a single command are defined in its owning document.
 
 | Option | Value | Default | Effect | Accepted by |
 |---|---|---|---|---|
@@ -57,16 +58,16 @@ The options of the table shall have one meaning for every command that accepts t
 | `--environment` | Environment name | As [01-configuration.md](01-configuration.md) (CFG-024) defines | Selects the environment. For `config validate` it limits the validation to that environment (CFG-041) | Commands that read the configuration |
 | `--servers` | Selection (CLI-007) | All servers that the command targets | Limits the command to the selected servers | Commands that contact servers; `config show` |
 | `--services` | Selection (CLI-007) | All services that the command targets | Limits the command to the selected services | Commands that act on or report services |
-| `--output` | `text` or `json` | `STARSHIFT_OUTPUT`, otherwise `text` | Selects the form of the result (CLI-016, CLI-023) | Commands that produce a result document. Not accepted where standard output is a payload that the owning document defines, such as a completion script, a rendered configuration, or the output of `run` and `exec` with `--raw` or `--tty` ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-027) |
-| `--verbose`, `-v` | None; can be given twice | Off | More detail (CLI-021) | All commands |
+| `--output` | `text` or `json` | `STARSHIFT_OUTPUT`, otherwise `text` | Selects the form of the result (CLI-016, CLI-023) | Commands that produce a result document. Where standard output is a payload that the owning document defines, such as a completion script, a rendered configuration, or the output of `run` and `exec` with `--raw` or `--tty` ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-027), `--output json` is rejected (CLI-008), `--output text` is accepted and changes nothing, and `STARSHIFT_OUTPUT` has no effect |
+| `--verbose`, `-v` | None; can be given twice, and given more often it counts as twice | Off | More detail (CLI-021) | All commands |
 | `--quiet`, `-q` | None | Off | Less output (CLI-021) | All commands |
-| `--yes`, `-y` | None | Off | Answers confirmation questions with yes (CLI-014) | Commands that can ask for confirmation |
+| `--yes`, `-y` | None | Off | Answers confirmation questions with yes (CLI-014) | Commands that can ask for confirmation. Not `server trust`, whose question about a host key is no confirmation ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-029) |
 | `--no-color` | None | Off | Turns colour off (CLI-022) | All commands |
-| `--timeout` | Duration | None | Limit for the work of the invocation (CLI-009) | Commands that contact servers or build |
+| `--timeout` | Duration above zero, without an upper limit | None | Limit for the work of the invocation (CLI-009) | Commands that contact servers or build |
 | `--connect-timeout` | Duration from `1s` to `5m` | `15s` | Limit for establishing the connection to each hop on the way to a server ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-038) | Commands that contact servers |
 | `--ssh-profile` | `operator` or `isolated` | `STARSHIFT_SSH_PROFILE`, otherwise `operator` | Selects the SSH profile ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-010) | Commands that contact servers |
 | `--connect-parallel` | Whole number from 1 to 64 | `8` | Number of connections established at the same time ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-039) | Commands that contact servers |
-| `--lock-wait` | Duration | None: a held lock refuses at once | Tries again for a held lock until the duration has passed ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-010) | Commands that take a lock |
+| `--lock-wait` | Duration above zero, without an upper limit | None: a held lock refuses at once | Tries again for a held lock until the duration has passed ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-010) | Commands that take a lock |
 | `--log-file` | File path | None | Writes the operation log of the invocation to the file (CLI-034) | Commands that contact servers or build |
 | `--help`, `-h` | None | Off | Prints help (CLI-002) | All commands |
 
@@ -78,8 +79,8 @@ The options of the table shall have one meaning for every command that accepts t
 |---|---|
 | A term selects nothing that is declared | Usage error, exit class 2, `usage.unknown_target`; the message lists the declared names, and no server is contacted |
 | The selection leaves nothing to act on, for example a service that runs on none of the selected servers | Usage error, exit class 2, `usage.empty_selection` |
-| `remove`, `status`, `logs`, `volume remove`: a service name, written in full, that the configuration does not declare and that a release record or the record of a stateful service on a targeted server names | Accepted, after the targeted servers were read; the output or the plan states that the service is not in the configuration. `all` and patterns select declared services only. A name that neither the configuration nor those records know is the usage error of the first row |
-| The commands of the row above: the name, written in full, of a service that is disabled for the environment ([01-configuration.md](01-configuration.md), CFG-028) and that such a record names | Accepted in the same way; the output or the plan states that the service is disabled. `all` and patterns do not select it. Without such a record, and in every other command, the name is refused with exit class 4, `service.disabled` |
+| `remove`, `status`, `logs`, `volume remove`: a service name, written in full, that the configuration does not declare and that a release record or the record of a stateful service on a targeted server names | Accepted, after the targeted servers were read; the output or the plan states that the service is not in the configuration. For every command, `all` and patterns select the enabled services of the configuration only ([01-configuration.md](01-configuration.md), CFG-028); a disabled service and a service of the records are selected by a name written in full. A name that neither the configuration nor those records know is the usage error of the first row |
+| The commands of the row above: the name, written in full, of a service that is disabled for the environment ([01-configuration.md](01-configuration.md), CFG-028) and that such a record names | Accepted in the same way; the output or the plan states that the service is disabled. Without such a record, and in every other command, the name is refused with exit class 4, `service.disabled` |
 | `rollback`: a service name, written in full, that the configuration does not declare and that the release record to be deployed names | Accepted in the same way ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-038) |
 | `audit`: any name | Accepted as a filter, declared or not ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-028) |
 
@@ -93,13 +94,14 @@ A global option given to a command that does not accept it (CLI-006), and option
 | `--yes` | Commands that change no server and never ask for confirmation |
 | `--timeout`, `--log-file` | Commands that neither contact a server nor build |
 | `--connect-timeout`, `--ssh-profile`, `--connect-parallel` | Commands that contact no server |
-| `--output json` | Commands whose standard output is a payload |
+| `--output json` | Commands whose standard output is a payload; `--output text` is accepted there (CLI-006) |
+| `--output json` together with an option that selects another form of the result, such as `version --short` | Every command that has such an option (`usage.conflicting_options`). JSON output that only `STARSHIFT_OUTPUT` selects is no contradiction: the typed option takes precedence (CLI-011) |
 | `--skip-hook` | Commands that run no hook point ([13-hooks.md](13-hooks.md), HKS-004, HKS-019) |
 | `--quiet` together with `--verbose` | Every command |
 
 ### CLI-009 Timeouts
 **Tier:** Core
-Every wait of `starshift` for a step of its own shall be bounded by a timeout that the document of the subject defines; when one expires, the error shall name the timeout, its value and the configuration key or option that sets it. `--timeout` limits the work of the whole invocation, not the life of the process: when the limit is reached, `starshift` stops as after a first signal and can last longer by the bound of CLI-032. The error then has the code `timeout.invocation` and names the phase and step in progress, and the exit class follows CLI-029. A duration of zero or less is a usage error, and the commands of the table give `--timeout` a meaning of their own.
+Every wait of `starshift` for a step of its own shall be bounded by a timeout that the document of the subject defines; when one expires, the error shall name the timeout, its value and the configuration key or option that sets it. `--timeout` limits the work of the whole invocation, not the life of the process: when the limit is reached, `starshift` stops as after a first signal and can last longer by the bound of CLI-032. The error then has the code `timeout.invocation` and names the phase and step in progress, and the exit class follows CLI-029. When the orderly stop that the limit began reaches its own bound, `starshift` ends as after a second signal (CLI-033) and keeps the code `timeout.invocation`: a server on which a change had begun and whose result was not received then counts as `unknown`, so by CLI-029 the exit class is 5 for a command that had begun to change a server, 5 for a command that reports state and could not observe a server, and 1 for every other command. A duration of zero is a usage error, and a negative duration cannot be written (CFG-008); the commands of the table give `--timeout` a meaning of their own.
 
 | Command | Meaning of `--timeout` |
 |---|---|
@@ -111,35 +113,41 @@ Every wait of `starshift` for a step of its own shall be bounded by a timeout th
 
 ### CLI-010 Recognised environment variables
 **Tier:** Core
-`starshift` shall read the environment variables of the two tables, and no others, as inputs of its own; variables that a configuration refers to are defined in [01-configuration.md](01-configuration.md) (CFG-016). A variable that is set to the empty string counts as not set; an invalid value of a variable of the first table is a usage error with exit class 2 and the code `usage.invalid_environment_variable`, and the message names the variable. A variable with the prefix `STARSHIFT_` that is not listed has no effect, and `doctor` reports it ([14-operations.md](14-operations.md), OPR-024). The variables that `starshift` gives to hooks, tasks and containers ([13-hooks.md](13-hooks.md), HKS-007; [08-services.md](08-services.md), SVC-007) are outputs: setting one in the environment of `starshift` has no effect, except that `STARSHIFT_HOOK` together with `STARSHIFT_OPERATION_ID` marks an invocation as started from a hook, which only ever causes a refusal (HKS-021).
+`starshift` shall read the environment variables of the three tables, and no others, as inputs of its own; variables that a configuration refers to are defined in [01-configuration.md](01-configuration.md) (CFG-016), and the variables that `starshift` passes on to a hook entry, to a secret command and to the OpenSSH client in [13-hooks.md](13-hooks.md) (HKS-006), [12-secrets.md](12-secrets.md) (SCT-005) and [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-013). A variable that is set to the empty string counts as not set, and the values of `CI` and `TERM` are compared as they are written, so `CI=FALSE` selects plain line output and `TERM=DUMB` is not `dumb`. An invalid value of a variable of the first table is a usage error with exit class 2 and the code `usage.invalid_environment_variable`; the message names the variable, the rule that the value breaks and the values that the variable takes, and never repeats the value, which can be a credential that was put into the wrong variable (CLI-035). The value is checked at the start of every command, whether or not the command uses the setting and whether or not an option on the command line replaces it, so that a variable has the same effect on every command; only `--help` precedes the check (CLI-002). The table states what is checked at the start; what it does not name is checked by the command that uses the value. A variable with the prefix `STARSHIFT_` that is not listed has no effect, and `doctor` reports it ([14-operations.md](14-operations.md), OPR-024). The variables that `starshift` gives to hooks, tasks and containers ([13-hooks.md](13-hooks.md), HKS-007; [08-services.md](08-services.md), SVC-007) are outputs: setting one in the environment of `starshift` has no effect, apart from the two of the third table.
 
 | Variable | Value | Effect |
 |---|---|---|
-| `STARSHIFT_CONFIG` | File path | Default of `--config` ([01-configuration.md](01-configuration.md), CFG-002) |
+| `STARSHIFT_CONFIG` | File path; checked when the configuration is loaded | Default of `--config` ([01-configuration.md](01-configuration.md), CFG-002) |
 | `STARSHIFT_OUTPUT` | `text` or `json` | Default of `--output` |
 | `STARSHIFT_LOG_FILES` | `on` or `off`; default `on` | `off` turns the local log files off (CLI-034) |
-| `STARSHIFT_LOG_DIR` | Absolute directory path | Directory of the local log files (CLI-034) |
+| `STARSHIFT_LOG_DIR` | Absolute directory path. At the start only the form is checked: a path that is not absolute is invalid. Whether the directory exists and is private is checked by the command that writes a log file (CLI-034) | Directory of the local log files (CLI-034) |
 | `STARSHIFT_LOG_MAX_FILES` | Whole number from 1; default `100` | Number of local log files kept (CLI-037) |
 | `STARSHIFT_LOG_MAX_AGE_DAYS` | Whole number from 1; default `30` | Age in days after which local log files are deleted (CLI-037) |
 | `STARSHIFT_SSH_PROFILE` | `operator` or `isolated` | Default of `--ssh-profile` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-010) |
-| `STARSHIFT_KNOWN_HOSTS` | Content of a known hosts file | Trust source for host keys ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-028) |
-| `STARSHIFT_SSH_LOG_LEVEL` | `ERROR`, `VERBOSE`, `DEBUG1`, `DEBUG2` or `DEBUG3` | Log level of the OpenSSH client ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-053) |
+| `STARSHIFT_KNOWN_HOSTS` | Content of a known hosts file; checked when a command reads the trust sources | Trust source for host keys ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-028) |
+| `STARSHIFT_SSH_LOG_LEVEL` | `ERROR`, `VERBOSE`, `DEBUG1`, `DEBUG2` or `DEBUG3` | Log level of the OpenSSH client. The value is checked in every version; its effect has the tier Release 1 ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-053) |
 | `STARSHIFT_VERSION` | A version | Version to build, and version of a deployment that builds ([03-build-and-images.md](03-build-and-images.md), IMG-010). It is also given to hooks and containers |
 | `NO_COLOR` | Any non-empty value | Turns colour off (CLI-022) |
 
 | Conventional variable | Value | Effect |
 |---|---|---|
 | `CI` | Any value other than empty, `0` or `false` | Selects plain line output (CLI-018). It has no other effect |
-| `TERM` | `dumb` | Selects plain line output and turns colour off |
+| `TERM` | `dumb` | Selects plain line output and turns colour off. Every other value, and a variable that is not set or empty, changes nothing: on a terminal, live progress and colour are then used |
 | `XDG_STATE_HOME` | Absolute directory path | Base directory of the local log files (CLI-034) |
 | `XDG_RUNTIME_DIR` | Absolute directory path | Base directory of the runtime folder ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-011; [16-security.md](16-security.md), SEC-026) |
 | `XDG_CACHE_HOME` | Absolute directory path | Base directory of the cache folder ([16-security.md](16-security.md), SEC-026) |
 | `SSH_AUTH_SOCK` | Socket path | The SSH agent used for connections and for `build.ssh` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-010; [03-build-and-images.md](03-build-and-images.md), IMG-015) |
 | `PATH`, `HOME` | As usual | Program lookup ([16-security.md](16-security.md), SEC-014) and default locations |
+| `USER`, `LOGNAME` | As usual | Read by a command that connects, and given unchanged to the OpenSSH client ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-013) |
+| `TMPDIR` | Absolute directory path | Base directory of the runtime folder where `XDG_RUNTIME_DIR` names no usable directory (HST-011; SEC-026; [17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-016) |
+
+| Variable that `starshift` gives to hooks | Value | Effect when it is set in the environment of `starshift` |
+|---|---|---|
+| `STARSHIFT_HOOK` together with `STARSHIFT_OPERATION_ID` | Any non-empty values | Marks the invocation as started from a hook, which only ever causes a refusal ([13-hooks.md](13-hooks.md), HKS-021). Neither is checked at the start, and neither has another effect |
 
 ### CLI-011 Precedence of settings
 **Tier:** Core
-For a setting that can be given in more than one place, `starshift` shall use the option on the command line, otherwise the environment variable, otherwise the built-in default. With `--verbose` it shall state, for each setting that an environment variable supplied, which variable it was.
+For a setting that can be given in more than one place, `starshift` shall use the option on the command line, otherwise the environment variable, otherwise the built-in default. With `--verbose` it shall state, for each setting that an environment variable supplied, which variable it was: one line for each on standard error, written before the command runs and therefore also when the command then fails.
 
 ### CLI-012 What no environment variable can do
 **Tier:** Core
@@ -153,12 +161,12 @@ No environment variable shall set a single configuration key; select the environ
 
 ### CLI-014 Confirmation
 **Tier:** Core
-A command that needs confirmation, as its owning document defines, shall behave as the first table states; when the selected environment sets `confirm: true` ([01-configuration.md](01-configuration.md), CFG-025), every command that changes servers needs it, so every such command accepts `--yes`. The confirmation is asked before a lock is taken, before a hook runs and before anything is changed. After the answer the command takes the lock and computes the impact again from what it then observes: unless its owning document states otherwise, an impact that holds anything to remove, stop, interrupt or delete that was not shown ends the command with exit class 4, with the difference printed and nothing changed, and with `--yes` the impact is computed under the lock, printed and carried out. `--yes` answers these confirmations and nothing else, as the second table states, and each confirmation is recorded with its answer in the operation log.
+A command that needs confirmation, as its owning document defines, shall behave as the first table states; when the selected environment sets `confirm: true` ([01-configuration.md](01-configuration.md), CFG-025), every command that changes servers needs it, so every such command accepts `--yes`. The confirmation is asked before a lock is taken, before a hook runs and before anything is changed. After the answer the command takes the lock and computes the impact again from what it then observes: unless its owning document states otherwise, an impact that holds anything to remove, stop, interrupt or delete that was not shown ends the command with exit class 4, with the difference printed and nothing changed, and with `--yes` the impact is computed under the lock, printed and carried out. `--yes` answers these confirmations and nothing else, as the second table states, and each confirmation is recorded with its answer in the operation log. The impact and the question are written at every verbosity level, also with `--quiet`.
 Why: a lock is not held while `starshift` waits for a person. A confirmation is the acknowledgement of the person who runs the command, not an authorisation by a second person.
 
 | Situation | Behaviour |
 |---|---|
-| Interactive, without `--yes` | Prints the impact: the project, the environment, the servers, what will be removed, stopped, interrupted or deleted, and what is kept. Asks on standard error and reads the answer from standard input. `y` or `yes`, in any letter case, confirms, unless the owning document demands a typed text, as for `volume remove` ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-042, DAT-043). Any other answer, an empty answer and the end of input decline |
+| Interactive, without `--yes` | Prints the impact: the project, the environment, the servers, what will be removed, stopped, interrupted or deleted, and what is kept. Asks on standard error and reads the answer from standard input. `y` or `yes`, in any letter case, confirms, unless the owning document demands a typed text, as for `volume remove` ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-042, DAT-043); a typed text confirms only when it matches exactly, letter case included. Any other answer, an empty answer and the end of input decline |
 | With `--yes` | Prints the impact and proceeds without a question |
 | Not interactive, without `--yes` | Prints the impact and changes nothing; exit class 4, `confirmation.required`; the error names `--yes` |
 | Declined | States that nothing was changed; exit class 4, `confirmation.declined` |
@@ -177,7 +185,7 @@ The same configuration and the same command line shall lead to the same lifecycl
 
 ### CLI-016 Standard output and standard error
 **Tier:** Core
-`starshift` shall write the result of a command to standard output and everything else to standard error, as the table states. With `--output json`, standard output holds exactly one JSON document followed by a line feed, and nothing else; `logs` is the exception that [14-operations.md](14-operations.md) (OPR-022) defines. Text output is UTF-8, tables and status words use only ASCII characters, and `starshift` never starts a pager or an editor. When the reader closes standard output, a command that only reads ends without an error message, and a command that changes servers continues to its end; its result remains in the local log file.
+`starshift` shall write the result of a command to standard output and everything else to standard error, as the table states. With `--output json`, standard output holds exactly one JSON document followed by a line feed, and nothing else. The exceptions are `logs`, as [14-operations.md](14-operations.md) (OPR-022) defines; help, which is text (CLI-002); and a command line that cannot be read far enough to know the form, after which standard output is empty (CLI-023). A JSON document is never styled, and an error is written in both forms: as text on standard error and as an element of `errors` in the document (CLI-030). Text output is UTF-8, tables and status words use only ASCII characters, and `starshift` never starts a pager or an editor. When the reader closes standard output, a command that only reads ends without an error message, and a command that changes servers continues to its end; its result remains in the local log file.
 
 | Stream | Content |
 |---|---|
@@ -186,7 +194,7 @@ The same configuration and the same command line shall lead to the same lifecycl
 
 ### CLI-017 Progress on a terminal
 **Tier:** Core
-When standard error is a terminal, text output is selected and plain line output is not forced (CLI-018), `starshift` shall show live progress on standard error with the content of the table. Lines that change are redrawn in place; when a phase ends, its final state and duration remain as an ordinary line. Output of a build and of hooks is shown as it arrives, below the progress lines.
+When standard error is a terminal, text output is selected and plain line output is not forced (CLI-018), `starshift` shall show live progress on standard error with the content of the table. Lines that change are redrawn in place; when a phase ends, its final state and duration remain as an ordinary line. Output of a build and of hooks is shown as it arrives, as ordinary lines above the lines that change, with its control characters shown in an escaped form.
 
 | Shown | Content |
 |---|---|
@@ -197,11 +205,11 @@ When standard error is a terminal, text output is selected and plain line output
 
 ### CLI-018 Plain line output
 **Tier:** Core
-`starshift` shall use plain line output for progress when standard error is not a terminal, when `CI` is set to a value other than the empty string, `0` or `false`, when `TERM` is `dumb`, or with `--output json`. Every line is complete when written: nothing is redrawn and no control sequence is written. Each line starts with a UTC timestamp in RFC 3339 form, followed by the scope (the phase, and the server and service where applicable) and the message. The start and the end of each phase and of each step on each server are one line each, the end line with the duration, and a step that lasts longer than `30s` writes a further line at least every `30s` that states what it waits for and the elapsed time.
+`starshift` shall use plain line output for progress when standard error is not a terminal, when `CI` is set to a value other than the empty string, `0` or `false`, when `TERM` is `dumb`, or with `--output json`. Every line is complete when written: nothing is redrawn, no control sequence is written and no colour is used. Each line starts with a UTC timestamp in RFC 3339 form with whole seconds, followed by the scope (the phase, and the server and service where applicable) and the message. This holds for every line that a command which reports progress writes to standard error, a notice, a warning and each line of an error included; a command that reports no progress, such as a static command, writes its notices, warnings and errors without a timestamp. The start and the end of each phase and of each step on each server are one line each, at the normal verbosity level, the end line with the duration, and a step that lasts longer than `30s` writes a further line at least every `30s` that states what it waits for and the elapsed time.
 Why: a run that is working cannot be mistaken for one that hangs.
 
 ```
-2026-12-29T10:16:39Z rollout web-1/web: waiting for readiness (30s elapsed, limit 60s)
+2026-12-29T10:16:39Z rollout web-1/web: waiting for readiness (30s elapsed, limit 1m)
 ```
 
 ### CLI-019 Honest progress
@@ -222,18 +230,18 @@ Every command that changes servers shall end with a summary on standard output t
 
 ### CLI-021 Verbosity
 **Tier:** Core
-Output on standard error shall have the four levels of the table. Verbosity changes neither the result on standard output, nor the exit class, nor any confirmation, nor the content of the local log file (CLI-035). The result, warnings and errors are never suppressed.
+Output on standard error shall have the four levels of the table. Verbosity changes neither the result on standard output, nor the exit class, nor any confirmation, nor the content of the local log file (CLI-035); the one exception is the line of the final summary that names the local log file, which `--verbose` adds after a success (CLI-020). The result, warnings, errors, the impact and the question of a confirmation (CLI-014) and the lines about signals (CLI-032, CLI-033) are never suppressed.
 
 | Level | Selected by | Standard error shows |
 |---|---|---|
 | Quiet | `--quiet` | Warnings and errors only; no progress |
 | Normal | Default | Progress, notices, warnings and errors; output of builds and hooks |
-| Verbose | `--verbose` | In addition: every step on every server with its duration, and each command that `starshift` runs on the operator machine or on a server, with secret values redacted |
-| Debug | `--verbose` given twice | In addition: requests to the Docker Engine, diagnostics of the SSH connections, timing details and, after an internal error, a stack trace |
+| Verbose | `--verbose` | In addition: with live progress, every step on every server with its duration as an ordinary line, which plain line output writes at the normal level (CLI-018); and each command that `starshift` runs on the operator machine or on a server, with secret values redacted |
+| Debug | `--verbose` given twice or more often | In addition: requests to the Docker Engine, diagnostics of the SSH connections, timing details and, after an internal error, a stack trace |
 
 ### CLI-022 Colour
 **Tier:** Core
-`starshift` shall use colour on a stream only when the stream is a terminal, `--no-color` is not given, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`. No information shall be conveyed by colour alone: every state is also stated as a word.
+`starshift` shall use colour on a stream only when the stream is a terminal, `--no-color` is not given, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`. No information shall be conveyed by colour alone: every state is also stated as a word. `--no-color` and `NO_COLOR` turn off colour only and leave live progress as it is; a JSON document and plain line output are never coloured, and in the text form of an error only the word `Error` is.
 
 ### CLI-023 JSON result document
 **Tier:** Core
@@ -248,9 +256,9 @@ With `--output json`, a command shall write one JSON object to standard output w
 | `operation` | String or `null` | Operation identifier, for commands that change servers |
 | `started_at`, `finished_at` | Timestamp | Start and end, on the clock of the operator machine |
 | `duration_ms` | Integer | Duration in milliseconds |
-| `outcome` | Enumeration | See the second table |
+| `outcome` | Enumeration | See the second table. The schema of every kind lists all of these values |
 | `exit_class` | Integer | The exit class the process ends with |
-| `warnings` | List of `{code, message, scope}` | Warnings |
+| `warnings` | List of `{code, message, scope}` | Warnings; `scope` has the five members of the scope of an error (CLI-030) |
 | `errors` | List of structured errors | Errors (CLI-030); empty on success |
 | `log_file` | String or `null` | Path of the local log file of the invocation |
 
@@ -280,19 +288,21 @@ With `--output json`, a command shall write one JSON object to standard output w
 | Convention for all documents | Rule |
 |---|---|
 | Member names | Lower case with underscores; object keys are unique |
-| Timestamps, durations, sizes | Strings in RFC 3339 form in UTC; integers in milliseconds with the suffix `_ms`; integers in bytes with the suffix `_bytes` |
-| Presence | Every member of a schema is present in every document. A value that does not exist is `null`; a state that could not be observed is the string `unknown` |
+| Timestamps, durations, sizes | Strings in RFC 3339 form in UTC, with whole seconds in a result document and with milliseconds in the operation log (CLI-025); integers in milliseconds with the suffix `_ms`; integers in bytes with the suffix `_bytes` |
+| Presence | Every member that a schema names is present in every document. A value that does not exist is `null`; a state that could not be observed is the string `unknown`. An object that is defined as open holds further members that depend on its content: `observed` of an error, whose further members depend on the code (CLI-030), and `data` of a `debug` event (CLI-025) |
+| Layout | A document is written indented by two spaces. The layout is no interface: a program parses the document |
 | Order of lists | Servers in inventory order, services in configuration order, events in order of occurrence |
 | Secrets | No document contains a secret value |
 
 | Failure before the document of the command can be constructed | Written |
 |---|---|
 | A usage error; a missing or invalid configuration, for every command other than `config validate`; for `config validate`, a configuration file that cannot be found, cannot be read or is ambiguous because more than one candidate exists ([01-configuration.md](01-configuration.md), CFG-001 to CFG-003, CFG-041) | A document of the kind `error` |
+| An internal error before the document of the command exists | A document of the kind `error` with the outcome `failed` |
 | Any of these, when the command line cannot be read far enough to know that `--output json` was given | The error as text on standard error; standard output is empty |
 
 ### CLI-024 Schema identifiers and their versioning
 **Tier:** Core
-Every JSON document and every JSON-lines stream shall carry a schema identifier of the form `<kind>/v<major>`, for example `status/v1`, with the kinds of the table. Within one major version members may be added, no member is removed or renamed or changes its type or meaning, and no value is added to an enumeration unless it is open; the open enumerations are error and warning codes, drift kinds, finding identifiers, and the step names and event types of the operation log. Every other change needs a new major version, after which `starshift` writes only the new one. A JSON Schema file for each kind and major version shall be published with every release; a program that reads these documents ignores members it does not know, treats an unknown value of an open enumeration as unknown, and rejects a major version it does not know.
+Every JSON document and every JSON-lines stream shall carry a schema identifier of the form `<kind>/v<major>`, for example `status/v1`, with the kinds of the table. Within one major version members may be added, no member is removed or renamed or changes its type or meaning, and no value is added to an enumeration unless it is open; the open enumerations are error and warning codes, drift kinds, finding identifiers, and the step names and event types of the operation log. Every other change needs a new major version, after which `starshift` writes only the new one. A JSON Schema file for each kind and major version that the release can write shall be published with every release, in the form of the second table; a program that reads these documents ignores members it does not know, treats an unknown value of an open enumeration as unknown, and rejects a major version it does not know.
 
 | Kind | Used by |
 |---|---|
@@ -304,13 +314,20 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `operation-log` | The operation log (CLI-025) |
 | Any other | The kind that the owning document names. Where it names none: `operation` for a command that changes servers, and for a command that reads its command name with spaces replaced by hyphens |
 
+| Aspect of a schema file | Rule |
+|---|---|
+| Dialect and name | JSON Schema, draft 2020-12, in the file `<kind>-v<major>.schema.json`, for example `status-v1.schema.json`. The file has no `$id`: the schema identifier of the documents names it |
+| Kinds | One file for each kind that a command of the release writes. The file of a kind is published from the first release in which a command writes it, so the file of the operation log arrives with the first command that writes the log |
+| Enumerations | A closed enumeration lists its values. An open enumeration is a string whose description says that it is open. `exit_class` and `class` are integers without listed values (CLI-028) |
+| Further members | Every object, also a nested one, allows members that the schema does not name |
+
 ### CLI-025 Operation log
 **Tier:** Core
 `starshift` shall record an operation log in JSON-lines form, one JSON object per event, written as the events occur: to a local file for every invocation that changes servers or runs a build (CLI-034), and to the file that `--log-file` names for every invocation that contacts a server or runs a build. Every event has the members of the first table and one of the types of the second. The log contains no secret value, no log lines retrieved by `logs`, and no output of commands run with `exec`, `run`, `server exec` or `server shell`. The text of `message` and the `data` of `debug` events are no stable interface; every other member follows CLI-024.
 
 | Member | Type | Meaning |
 |---|---|---|
-| `seq` | Integer | Position of the event, starting at 1 and increasing by 1 |
+| `seq` | Integer | Position of the event among the written events, starting at 1 and increasing by 1. An event that is left out (CLI-035) takes no position |
 | `time` | Timestamp | Time on the operator machine, with milliseconds |
 | `type` | String | Event type |
 | `level` | `debug`, `info`, `warn`, `error` | Level of the event |
@@ -318,7 +335,7 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `phase`, `server`, `service`, `release`, `step` | String or `null` | Scope of the event. Step names include `connect`, `take_lock`, `release_lock`, `check_server`, `pull_image`, `create_network`, `create_container`, `start_container`, `wait_ready`, `run_task`, `apply_route`, `remove_route`, `drain`, `stop_container`, `remove_container`, `remove_image`, `write_record` and `run_hook` |
 | `elapsed_ms` | Integer | Time since the start of the invocation |
 | `message` | String | Text for a person |
-| `data` | Object | Further members that depend on the type |
+| `data` | Object | Further members that depend on the type. The members that the second table names for a type are present in every event of the type, with `null` where one has no value |
 
 | `type` | When | `data` |
 |---|---|---|
@@ -326,15 +343,18 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `operation.started` | After the targets are known | `servers`, `services`, `release`, `version` |
 | `phase.started`, `phase.finished` | Around each lifecycle phase | `outcome`, `duration_ms` |
 | `server.started`, `server.finished` | Around the work on each server | `outcome`, `duration_ms` |
-| `step.started`, `step.progress`, `step.finished` | Around each step on a server or on the operator machine | `outcome`, `duration_ms`, `detail` |
-| `hook.started`, `hook.output`, `hook.finished` | Around each hook entry | `hook_point`, `entry`, `exit_code`, `duration_ms`, `line` |
+| `service.started`, `service.finished` | Around the work on each service of a server; `service.finished` also for a stateful service that the command created or updated | `outcome`, `duration_ms` |
+| `step.started`, `step.progress`, `step.finished` | Around each step on a server or on the operator machine. A step whose result was not received ends with a `step.progress` event with the outcome `unknown` (CLI-036) | `outcome`, `duration_ms`, `detail` |
+| `step.output` | A line of output of a step, such as a build | `line` |
+| `hook.started`, `hook.output`, `hook.finished` | Around each hook entry | `hook_point`, `entry`, `status`, `exit_code`, `duration_ms`, `line`. `status` is set in `hook.finished` and is the status of the entry in the words of [13-hooks.md](13-hooks.md) (HKS-016): `succeeded`, `failed`, `timed_out`, `cancelled` or `not_run` |
 | `container.output` | Output captured from a failed container | `container`, `stream`, `line` |
 | `confirmation` | A confirmation was needed | `question`, `answer` (`yes`, `no`, `preset`, `absent`) |
 | `signal` | A signal was received | `signal`, `count` |
+| `notice` | A notice was shown, such as the targets of the command or its plan; the text is the `message` | None |
 | `warning` | A warning was raised | `code` |
 | `error` | An error was raised | The structured error (CLI-030) |
-| `debug` | Detail for diagnosis | Not specified |
-| `operation.finished` | Last line | `outcome`, `exit_class`, `state_after`, `duration_ms`, `omitted_events` (CLI-035) |
+| `debug` | Detail for diagnosis: a request to the Docker Engine, a command that was run, a diagnostic of a connection | Not specified |
+| `operation.finished` | Last line. Its `message` holds the final summary (CLI-020) | `outcome`, `exit_class`, `state_after`, `duration_ms`, `omitted_events` (CLI-035) |
 
 ### CLI-026 Redaction in all output
 **Tier:** Core
@@ -385,7 +405,7 @@ For a command that changes servers, `starshift` shall determine the exit class f
 
 ### CLI-030 Structured error
 **Tier:** Core
-Every error shall be one structured error with the fields of the table: in text output on standard error in the layout of the example, and in a JSON document as an element of `errors`, with the same content in both. When several errors occur, each is reported. [14-operations.md](14-operations.md) (OPR-027) defines what each error must say.
+Every error shall be one structured error with the fields of the table: in text output on standard error in the layout of the example, and in a JSON document as an element of `errors`, with the same content in both. With JSON output an error is written in both places, so that a person who watches standard error and a program that reads standard output both receive it. When several errors occur, each is reported; the end of the work by a signal or by the limit of `--timeout` is one error of the command and is not repeated for each server (CLI-032). [14-operations.md](14-operations.md) (OPR-027) defines what each error must say.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -408,30 +428,36 @@ Error: the new container of web did not become ready (rollout.not_ready)
 
 ### CLI-031 Error codes
 **Tier:** Core
-An error code shall identify one condition and have the form `<area>.<condition>`, in lower case with underscores, for example `lock.held`; warning codes have the same form. A code never changes its meaning and never moves to another exit class, and new codes can be added in any release. This document defines the codes of the table and other documents those of their conditions; the complete list, each code with class, meaning and typical next action, shall be published with every release. A program shall decide by the exit class and may use the code for finer distinctions.
+An error code shall identify one condition and have the form `<area>.<condition>`, in lower case with underscores, for example `lock.held`; warning codes have the same form. A code never changes its meaning and never moves to another exit class, and new codes can be added in any release. This document defines the codes of the table and other documents those of their conditions; the complete list of error codes, each code with class, meaning and typical next action, shall be published with every release. The published list is the register of error codes: it holds every code that the release can report and no other, so a code that this specification names appears in it from the release that can report it, and a code that no document names is defined by its entry in the list. Where a requirement states an exit class and no code for a rare condition, the error has the code of the wider condition that the list names for it, such as `config.invalid` for an identity file that does not exist ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-020). The codes of the diagnostics of a configuration ([01-configuration.md](01-configuration.md), CFG-034) have the same form and the same stability. A program shall decide by the exit class and may use the code for finer distinctions.
 
 | Code | Class | Condition |
 |---|---|---|
 | `usage.unknown_command`, `usage.unknown_option`, `usage.invalid_value` | 2 | The command line is not valid |
+| `usage.missing_command`, `usage.unexpected_argument` | 2 | The command line names no command or no subcommand, or holds an argument that the command does not take (CLI-003) |
 | `usage.option_not_applicable`, `usage.conflicting_options` | 2 | An option does not apply or contradicts another |
 | `usage.unknown_target`, `usage.empty_selection` | 2 | A selection of servers or services names nothing valid |
 | `usage.invalid_environment_variable` | 2 | A variable of CLI-010 has an invalid value |
+| `usage.environment_required`, `usage.unknown_environment` | 2 | No environment is selected where one is required, or the selected environment is not declared ([01-configuration.md](01-configuration.md), CFG-024) |
+| `config.not_found`, `config.ambiguous`, `config.unreadable` | 3 | No configuration file is found, more than one candidate exists, or the file exists and cannot be read ([01-configuration.md](01-configuration.md), CFG-001 to CFG-003) |
 | `config.invalid` | 3 | The configuration is not valid |
 | `config.unsupported_version` | 3 | The format version of the configuration is not supported ([01-configuration.md](01-configuration.md), CFG-011) |
 | `confirmation.required` | 4 | A confirmation was needed and could not be asked for |
 | `confirmation.declined` | 4 | A confirmation was declined |
+| `service.disabled` | 4 | A command names as its target a service that is disabled in the selected environment ([01-configuration.md](01-configuration.md), CFG-028) |
+| `log.directory_not_private` | 4 | A folder of the local log files grants access to the group or to others (CLI-034) |
 | `state.unsupported_format` | 4 | The state directory of a server has a format that this version does not support ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-027) |
 | `timeout.invocation` | 1, 5 or 6 | The limit of `--timeout` was reached; the class follows CLI-029 |
 | `interrupted.signal` | 130 or 143 | A signal ended the command |
 | `internal.unexpected` | 1 or 5 | An internal error |
 | `log.truncated`, `log.output_cut` | Warning | A local log file reached its limit (CLI-035) |
+| `log.not_written`, `log.not_deleted` | Warning | A local log file could not be written, or an old one could not be deleted (CLI-034, CLI-037) |
 | `deprecated.<element>` | Warning | A deprecated command, option, variable or key was used ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-025) |
 
 ## 7. Signals
 
 ### CLI-032 First signal
 **Tier:** Core
-On the first SIGINT or SIGTERM, with SIGHUP treated as SIGTERM, `starshift` shall state on standard error that it is stopping and that a second signal ends it at once, and shall stop in an orderly way as the table states. The orderly stop is limited to `60s`, not counting a service that is being completed, with its readiness, drain and stop timeouts, and not counting the hook entries that run after the operation, within their limits ([13-hooks.md](13-hooks.md), HKS-013, HKS-014); at the limit `starshift` ends as after a second signal (CLI-033). The exit class is 130 for SIGINT and 143 for SIGTERM, and in a JSON document the outcome is `interrupted` and `state_after` states what is being served. A signal that arrives after the work of the command has finished does not change the exit class.
+On the first SIGINT or SIGTERM, with SIGHUP treated as SIGTERM, `starshift` shall state on standard error that it is stopping and that a second signal ends it at once, and shall stop in an orderly way as the table states. A command that has nothing to stop, which is every static command and every command before it contacts a server or starts a build, ends at once on the first signal, with the exit class of the signal and without that line. The orderly stop is limited to `60s`, not counting a service that is being completed, with its readiness, drain and stop timeouts, and not counting the hook entries that run after the operation, within their limits ([13-hooks.md](13-hooks.md), HKS-013, HKS-014); at the limit `starshift` ends as after a second signal (CLI-033). The exit class is 130 for SIGINT and 143 for SIGTERM, and in a JSON document the outcome is `interrupted` and `state_after` states what is being served. The end of the work is reported as one error of the command with the code `interrupted.signal`, which names the servers whose work was ended and the servers on which none was started; the result of every server is reported as without a signal. A signal that arrives after the work of the command has finished does not change the exit class. A signal that arrives during the orderly stop that the limit of `--timeout` began (CLI-009) does not change the reason either: the command still reports `timeout.invocation`, and a further signal ends it at once (CLI-033).
 
 | Subject | Behaviour |
 |---|---|
@@ -441,6 +467,7 @@ On the first SIGINT or SIGTERM, with SIGHUP treated as SIGTERM, `starshift` shal
 | A new container that is not yet current | Removed, and its log tail is kept; the current container keeps serving. This does not apply to a service that is past its point of no return |
 | A service whose new container is current, or that is past its point of no return | Completed, with its drain and the retirement of the former container. This row takes precedence over the two rows above: past the point of no return, the new container is created where it does not yet exist, awaited within what remains of its readiness timeout and made current. If it does not become ready, the service fails as without a signal ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-016; [09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-017) |
 | A write to the state directory that is in progress | Finished |
+| A change of a file of the project on the operator machine, such as the record of a host key ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-023) | Not begun once the stop has begun; a change that holds the lock of the file is finished |
 | A confirmation that waits for its answer (CLI-014) | Ended: nothing was confirmed, and nothing is changed |
 | Hook entries that run after the operation | `on-failure` and `finally` run, as [13-hooks.md](13-hooks.md) (HKS-013, HKS-014) defines |
 | End | The final summary with the outcome of every targeted server (CLI-020), the last events of the operation log, the release of the locks and the closing of the connections |
@@ -448,13 +475,13 @@ On the first SIGINT or SIGTERM, with SIGHUP treated as SIGTERM, `starshift` shal
 
 ### CLI-033 Second signal
 **Tier:** Core
-On a second SIGINT or SIGTERM during the orderly stop, `starshift` shall end at once: it waits for no step, no hook and no orderly closing of connections, and it ends its child processes with SIGKILL. Before it ends, it shall write one line to standard error that states that the state on servers can be incomplete, names the operation identifier, and names `status`, `recover` and running the command again as next actions ([00-overview.md](00-overview.md), section 6.4). The exit class is 130 or 143, according to the first signal received.
+On a second SIGINT, SIGTERM or SIGHUP during the orderly stop, `starshift` shall end at once: it waits for no step, no hook and no orderly closing of connections, it ends its child processes with SIGKILL, and it removes its runtime directory ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-011) without waiting. Before it ends, it shall write one line to standard error. For a command that changes servers the line states that the state on servers can be incomplete, names the operation identifier, and names `status`, `recover` and running the command again as next actions ([00-overview.md](00-overview.md), section 6.4); for a command that changes no server it says so and names running the command again. The exit class is 130 or 143, according to the first signal received, whichever signal the second is.
 
 ## 8. Local log files
 
 ### CLI-034 Location of local log files
 **Tier:** Core
-For every invocation that changes servers or runs a build, `starshift` shall write the operation log (CLI-025) to one new file on the operator machine, as the table states. Commands that only read from servers write no file unless `--log-file` is given, and commands that neither contact a server nor build never write one. When the directory cannot be created or a file cannot be written, `starshift` writes one warning to standard error and continues: this never fails a command and never changes its exit class. An existing folder of `starshift` that grants access to the group or to others is not such a failure: the command is refused with exit class 4 before it does anything else ([16-security.md](16-security.md), SEC-026).
+For every invocation that changes servers or runs a build, `starshift` shall write the operation log (CLI-025) to one new file on the operator machine, as the table states. Commands that only read from servers write no file unless `--log-file` is given, and commands that neither contact a server nor build never write one. When the directory cannot be created or a file cannot be written, `starshift` writes one warning to standard error and continues: this never fails a command and never changes its exit class. The warning has the code `log.not_written`. An existing folder of `starshift` that grants access to the group or to others, the directory that `STARSHIFT_LOG_DIR` names included, is not such a failure: the command is refused with exit class 4 and the code `log.directory_not_private` before it does anything else ([16-security.md](16-security.md), SEC-026).
 
 | Aspect | Rule |
 |---|---|
@@ -472,17 +499,17 @@ A local log file shall record the events of CLI-025 at the debug level, whatever
 | Part of the file | Rule |
 |---|---|
 | The first `41 MiB` | Every event is written as it occurs |
-| At `41 MiB` | One event of the type `warning` with the code `log.truncated` is written. From then on, `debug` events and the output of builds, hooks and containers are not written |
-| From `41 MiB` to `49 MiB` | Events of the other levels are written. For each hook entry and each build whose output was cut, when it ends: one event of the type `warning` with the code `log.output_cut`, which states the number of bytes left out, followed by the last `64 KiB` of that output. All of these are written in order of occurrence while they fit. Where a kept end does not fit, only its `log.output_cut` event is written; an event that does not fit is left out |
+| At `41 MiB` | One event of the type `warning` with the code `log.truncated` is written, and the warning is shown to the operator once. From then on, `debug` events and the output of builds, hooks and containers are not written; the output of a container has no kept end |
+| From `41 MiB` to `49 MiB` | Events of the other levels are written. For each hook entry and each build whose output was cut, when it ends: one event of the type `warning` with the code `log.output_cut`, which states the number of bytes left out in `omitted_bytes` and is not shown to the operator, followed by the last `64 KiB` of that output. All of these are written in order of occurrence while they fit. Where a kept end does not fit, only its `log.output_cut` event is written; an event that does not fit is left out |
 | The last `1 MiB` | Reserved for the final status: the errors, the final summary and the `operation.finished` event. Errors that do not fit are left out. `operation.finished` is always written, as the last line, and states in `omitted_events` the number of events, other than `debug` events and output, that were left out |
 
 ### CLI-036 Events are written as they occur
 **Tier:** Core
-Every event of the operation log shall be written to the local log file when it occurs and not collected until the end: after a signal, a kill of the process or a crash, the file holds every event up to the last completed step, within the limit of CLI-035. A step whose result was not received shall be recorded as started and not as finished.
+Every event of the operation log shall be written to the local log file when it occurs and not collected until the end: after a signal, a kill of the process or a crash, the file holds every event up to the last completed step, within the limit of CLI-035. A step whose result was not received shall be recorded as started and not as finished: where the process lives on, the step ends with one `step.progress` event with the outcome `unknown`, and no `step.finished` event follows.
 
 ### CLI-037 Retention of local log files
 **Tier:** Core
-At the start of every invocation that writes a local log file, `starshift` shall delete from its log directory the files that match its file name pattern and are older than `STARSHIFT_LOG_MAX_AGE_DAYS` days (default 30) or are not among the newest `STARSHIFT_LOG_MAX_FILES` files (default 100). The file of an invocation that still runs, which that invocation shows by a lock it holds on the file until its process ends, is never deleted and not counted, so the directory can hold more files than the limit meanwhile. Files that do not match the pattern are not touched, and a failure to delete a file is reported once as a warning and does not fail the command.
+At the start of every invocation that writes a local log file, `starshift` shall delete from its log directory the files that match its file name pattern and are older than `STARSHIFT_LOG_MAX_AGE_DAYS` days (default 30) or are not among the newest `STARSHIFT_LOG_MAX_FILES` files (default 100). The file of the invocation itself counts among the newest files, so with the default the directory holds at most 100 files when the invocation starts to write. The file of another invocation that still runs, which that invocation shows by a lock it holds on the file until its process ends, is never deleted and not counted, so the directory can hold more files than the limit meanwhile. The age of a file is the start time in its name, not a time of the file system. Files that do not match the pattern are not touched, and a failure to delete a file is reported once as a warning with the code `log.not_deleted` and does not fail the command.
 
 ### CLI-038 Log files stay local
 **Tier:** Core
@@ -508,19 +535,19 @@ Producing a completion script or completion candidates shall contact no server, 
 
 ### CLI-041 The `version` command
 **Tier:** Core
-`starshift version [--short] [--output text|json]` shall print the information of the table about the program itself and end with exit class 0; it reads no configuration, writes no file and does not look for newer versions. `--short` prints only the version number and a line feed. `--output json` writes a document with the schema identifier `version/v1` and the members of the table. `version` should end within `50ms`.
+`starshift version [--short] [--output text|json]` shall print the information of the table about the program itself and end with exit class 0; it reads no configuration, writes no file and does not look for newer versions. `--short` prints only the version number and a line feed; it takes precedence over `STARSHIFT_OUTPUT`, and together with `--output json` on the command line it is a usage error (CLI-008). `--output json` writes a document with the schema identifier `version/v1` and the members of the table. `version` should end within `50ms`.
 
 | Line of the text form | Member | Content |
 |---|---|---|
 | Version | `version` | The version number of `starshift` |
-| Revision | `revision` | The source revision the program was built from |
-| Built | `built_at` | The build time in UTC |
+| Revision | `revision` | The source revision the program was built from; `null`, and `not recorded` in the text form, for a build that recorded none |
+| Built | `built_at` | The time of the commit that the program was built from, in UTC. No time of the build itself is embedded ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-007). `null`, and `not recorded` in the text form, for a build that recorded none |
 | Platform | `platform` | Operating system and processor architecture of the program |
 | Configuration format | `configuration_formats` | The configuration format versions that this version reads |
 | State format | `state_formats` | The state format versions that this version reads and writes |
 | Schemas | `schemas` | The schema identifiers of the JSON documents that this version writes |
 | Docker Engine | `minimum_engine_version` | The minimum Docker Engine version supported on servers: 29.8.2 |
-| Ingress | `ingress` | The Caddy version and the image digest of the default ingress image |
+| Ingress | `ingress` | The repository of the ingress image, the lines that this version supports, and the minimum supported version of Caddy, as an object in the JSON document; `null`, and `not set` in the text form, in a version that names none |
 
 ## 10. Index of commands
 

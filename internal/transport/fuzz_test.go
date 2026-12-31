@@ -52,7 +52,7 @@ func FuzzConfiguration(f *testing.F) {
 			return
 		}
 
-		directives, err := parseConfiguration(configuration.Content())
+		directives, err := parseConfiguration(configuration.Content(server.Name))
 		if err != nil {
 			t.Fatalf("generated file for %+v: got the error %v, want a file that OpenSSH reads as written", server, err)
 		}
@@ -100,7 +100,7 @@ func FuzzConfiguration(f *testing.F) {
 		if err != nil {
 			t.Fatalf("ResolveArguments: got the error %v, want none", err)
 		}
-		fixed := append([]string{"-G", "-F", exampleFile}, wantCommandLine(false)...)
+		fixed := append([]string{"-G", "-F", FileOf(exampleFile, name)}, wantCommandLine(false)...)
 		if want := append(fixed, "--", host); !slices.Equal(arguments, want) {
 			t.Fatalf("arguments for %+v: got %q, want %q", server, arguments, want)
 		}
@@ -119,7 +119,7 @@ func FuzzConnectTimeout(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, nanoseconds int64) {
 		timeout := time.Duration(nanoseconds)
-		configuration, err := NewConfiguration(Settings{Profile: ProfileIsolated, ConnectTimeout: timeout}, nil)
+		configuration, err := NewConfiguration(Settings{Profile: ProfileIsolated, ConnectTimeout: timeout}, []Server{{Name: "web1", Host: "203.0.113.10", User: "deploy"}})
 		if err != nil {
 			var e *exit.StructuredError
 			if !errors.As(err, &e) || e.Class != exit.Usage {
@@ -130,7 +130,7 @@ func FuzzConnectTimeout(f *testing.F) {
 			}
 			return
 		}
-		directives, err := parseConfiguration(configuration.Content())
+		directives, err := parseConfiguration(configuration.Content("web1"))
 		if err != nil {
 			t.Fatalf("generated file: got the error %v", err)
 		}
@@ -165,7 +165,7 @@ func FuzzArgumentsFile(f *testing.F) {
 		if !strings.HasPrefix(file, "/") || strings.ContainsRune(file, 0) {
 			t.Fatalf("accepted file %q: want only an absolute path without a NUL character", file)
 		}
-		if i := slices.Index(arguments, "-F"); i != 1 || arguments[2] != file {
+		if i := slices.Index(arguments, "-F"); i != 1 || arguments[2] != FileOf(file, "web1") {
 			t.Fatalf("arguments for the file %q: got %q, want -F and the file after -G", file, arguments)
 		}
 		if n := len(arguments); arguments[n-2] != "--" || arguments[n-1] != "203.0.113.10" {

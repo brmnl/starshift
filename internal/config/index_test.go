@@ -72,6 +72,33 @@ func ownersOf(cell string) string {
 	return strings.Join(regexp.MustCompile(`[A-Z]{3}-[0-9]{3}`).FindAllString(owners, -1), ", ")
 }
 
+// laterOf returns the requirement by whose rule the index marks a key as
+// one of the Release 1 tier, or the empty string for a cell without the
+// mark.
+func laterOf(cell string) string {
+	m := regexp.MustCompile(`; Release 1, by its rule ([A-Z]{3}-[0-9]{3})$`).FindStringSubmatch(cell)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// specLater reads the marks of the index of the specification: for every
+// key path that it marks as one of the Release 1 tier, the requirement
+// that states the rule of the key.
+func specLater(t *testing.T) map[string]string {
+	t.Helper()
+	marks := map[string]string{}
+	for _, row := range tableOf(t, readSpec(t, "01-configuration.md"), "### CFG-047 ") {
+		if later := laterOf(row[len(row)-1]); later != "" {
+			for _, path := range leadingKeys(row[0]) {
+				marks[path] = later
+			}
+		}
+	}
+	return marks
+}
+
 // specIndex reads the index of configuration keys of the specification:
 // the owner of every key path.
 func specIndex(t *testing.T) map[string]string {
@@ -153,9 +180,17 @@ func TestIndex_HasTheKeysAndOwnersOfTheSpecification(t *testing.T) {
 	}
 }
 
+// The tier of a key is that of its first owner. Where the index of the
+// specification marks a key as one of the Release 1 tier, the key has that
+// tier, and the requirement that the mark names has it too.
+//
 // Spec: CFG-047
 func TestIndex_TierOfAKeyIsThatOfItsFirstOwner(t *testing.T) {
 	tiers := specTiers(t)
+	marks := specLater(t)
+	if len(marks) == 0 {
+		t.Fatalf("marks of the Release 1 tier in the index of the specification: got none, want them")
+	}
 	counts := map[tier]int{}
 	for _, k := range index() {
 		if k.implied {
@@ -168,8 +203,17 @@ func TestIndex_TierOfAKeyIsThatOfItsFirstOwner(t *testing.T) {
 			if !found {
 				t.Fatalf("owner of %s: got %s, want a requirement of the specification", k.path, first)
 			}
+			if k.later != marks[k.path] {
+				t.Errorf("requirement of the rule of %s: got %q, want %q as the index of the specification marks the key", k.path, k.later, marks[k.path])
+			}
+			if k.later != "" {
+				if want != core.String() || tiers[k.later] != release1.String() {
+					t.Errorf("mark of %s: got the first owner %s of the tier %s and the rule %s of the tier %s, want a Core owner and a Release 1 rule", k.path, first, want, k.later, tiers[k.later])
+				}
+				want = release1.String()
+			}
 			if got := k.tier.String(); got != want {
-				t.Errorf("tier of %s: got %s, want %s, the tier of %s", k.path, got, want, first)
+				t.Errorf("tier of %s: got %s, want %s", k.path, got, want)
 			}
 		})
 	}

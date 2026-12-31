@@ -339,7 +339,7 @@ For a request, the ingress shall apply the settings in the order below and stop 
 | 6 | A route whose service is in maintenance mode, stopped on purpose or being replaced ([06-ingress.md](06-ingress.md), ING-024) | 503 |
 | 7 | `allow_ips` | 403 |
 | 8 | `basic_auth` | 401 |
-| 9 | `max_body_size`, the snippets of the route ([06-ingress.md](06-ingress.md), ING-013), then forwarding to the service | 413, or the answer of the service |
+| 9 | `max_body_size`, the snippets of the route ([06-ingress.md](06-ingress.md), ING-013), then the admission of the request to the current container of the service (ING-049) and the forwarding to it | 413, or the answer of the service |
 
 ## 4. Timeouts, limits and buffering
 

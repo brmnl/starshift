@@ -269,6 +269,7 @@ func FuzzScan(f *testing.F) {
 	}
 	codes := []exit.Code{
 		"usage.unknown_command", "usage.unknown_option", "usage.invalid_value",
+		"usage.missing_command", "usage.unexpected_argument",
 		"usage.option_not_applicable", "usage.conflicting_options",
 	}
 	f.Fuzz(func(t *testing.T, commandLine string) {

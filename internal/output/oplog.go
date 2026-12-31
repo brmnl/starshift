@@ -38,8 +38,11 @@ const (
 	logPhaseFinished     = "phase.finished"
 	logServerStarted     = "server.started"
 	logServerFinished    = "server.finished"
+	logServiceStarted    = "service.started"
+	logServiceFinished   = "service.finished"
 	logStepStarted       = "step.started"
 	logStepProgress      = "step.progress"
+	logStepOutput        = "step.output"
 	logStepFinished      = "step.finished"
 	logHookStarted       = "hook.started"
 	logHookOutput        = "hook.output"
@@ -47,6 +50,7 @@ const (
 	logContainerOutput   = "container.output"
 	logConfirmation      = "confirmation"
 	logSignal            = "signal"
+	logNotice            = "notice"
 	logWarning           = "warning"
 	logError             = "error"
 	logDebug             = "debug"
@@ -111,9 +115,15 @@ type (
 		DurationMS *int64  `json:"duration_ms"`
 		Detail     *string `json:"detail"`
 	}
+	logLineData struct {
+		Line string `json:"line"`
+	}
 	logHookData struct {
-		HookPoint  string  `json:"hook_point"`
-		Entry      string  `json:"entry"`
+		HookPoint string `json:"hook_point"`
+		Entry     string `json:"entry"`
+		// Status is the status of an entry that has ended, in the words
+		// of HKS-016, and null in the other events of an entry.
+		Status     *string `json:"status"`
 		ExitCode   *int    `json:"exit_code"`
 		DurationMS *int64  `json:"duration_ms"`
 		Line       *string `json:"line"`

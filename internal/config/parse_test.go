@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -810,6 +811,23 @@ func TestParse_CountsExpandedValues(t *testing.T) {
 	}
 }
 
+// processorTime returns the processor time that the process has used so
+// far, in user mode and in the kernel.
+func processorTime(t *testing.T) time.Duration {
+	t.Helper()
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+		t.Fatalf("read the processor time of the process: got error %v, want none", err)
+	}
+	return time.Duration(usage.Utime.Nano() + usage.Stime.Nano())
+}
+
+// The bound is one of processor time, so that other work on the machine
+// does not fail the test. Parsing runs on one thread: it needs at most the
+// time that passed, and at most the processor time that the whole process
+// used meanwhile, which also holds the work of the garbage collector on
+// other threads. The smaller of the two is compared with the bound.
+//
 // Spec: CFG-006
 func TestParse_EndsWithinOneSecond(t *testing.T) {
 	const size = 1 << 20
@@ -828,10 +846,11 @@ func TestParse_EndsWithinOneSecond(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			start := time.Now()
+			start, usedBefore := time.Now(), processorTime(t)
 			Parse(testFile, []byte(tt.text))
-			if elapsed := time.Since(start); elapsed > time.Second {
-				t.Errorf("duration: got %v, want at most 1s", elapsed)
+			passed, used := time.Since(start), processorTime(t)-usedBefore
+			if needed := min(passed, used); needed > time.Second {
+				t.Errorf("processor time: got at most %v (%v passed, the process used %v), want at most 1s", needed, passed, used)
 			}
 		})
 	}

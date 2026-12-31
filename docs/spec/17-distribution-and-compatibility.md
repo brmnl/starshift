@@ -1,6 +1,6 @@
 # 17. Distribution and compatibility
 
-This document defines the release artefacts of `starshift` and their verification, installation and upgrades, what an operation needs on the operator machine, the supported platforms and versions, the versioned interfaces and their compatibility promises, the licence, and the documentation that ships. Server checks are in [02-servers-and-ssh.md](02-servers-and-ssh.md), image publishing in [03-build-and-images.md](03-build-and-images.md), exit classes and output in [15-cli-and-output.md](15-cli-and-output.md), the pinning of managed components in [16-security.md](16-security.md).
+This document defines the release artefacts of `starshift` and their verification, the image of the ingress that the project publishes, installation and upgrades, what an operation needs on the operator machine, the supported platforms and versions, the versioned interfaces and their compatibility promises, the licence, and the documentation that ships. Server checks are in [02-servers-and-ssh.md](02-servers-and-ssh.md), image publishing in [03-build-and-images.md](03-build-and-images.md), exit classes and output in [15-cli-and-output.md](15-cli-and-output.md), the pinning of managed components in [16-security.md](16-security.md).
 
 ## 1. Release artefacts
 
@@ -8,7 +8,7 @@ The public source repository is `github.com/brmnl/starshift`. `<version>` stands
 
 ### DST-001 Self-contained binaries
 **Tier:** Core
-`starshift` shall be released as one executable file per platform of the table. A binary needs no language runtime and no further file of its own at run time: the configuration schema and the fixed scripts for servers are contained in it. The Linux binaries shall be statically linked; the macOS binary, which cannot be, shall be built without cgo and linked only against the system libraries that the Go toolchain links into such a build. The release pipeline shall fail when an uncompressed binary exceeds 32 MiB, when `starshift version` takes longer than 50 ms, or when a binary is linked against a library that this requirement does not allow.
+`starshift` shall be released as one executable file per platform of the table. A binary needs no language runtime and no further file of its own at run time: the configuration schema and the fixed scripts for servers are contained in it. The Linux binaries shall be statically linked; the macOS binary, which cannot be, shall be built without cgo and linked only against the system libraries that the Go toolchain links into such a build. The release pipeline shall fail when an uncompressed binary exceeds 32 MiB, when the median of 20 consecutive starts of `starshift version` on the hosted runner of the platform, after one start that is not counted, exceeds 50 ms, or when a binary is linked against a library that this requirement does not allow.
 
 | Operating system | Architectures | Minimum |
 |---|---|---|
@@ -17,7 +17,7 @@ The public source repository is `github.com/brmnl/starshift`. `<version>` stands
 
 ### DST-002 Artefacts of a release
 **Tier:** Core
-Every release shall consist of the artefacts of the table, published as assets of the release `v<version>` of the repository `brmnl/starshift`.
+Every release shall consist of the artefacts of the table, published as assets of the release `v<version>` of the repository `brmnl/starshift`. The image of the ingress is no artefact of a release: the project publishes it at other times and by another pipeline (DST-043, DST-044), and a release builds no image.
 
 | Artefact | Content |
 |---|---|
@@ -29,6 +29,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 | One `<artefact>.spdx.json` per archive and package | Software bill of materials (DST-005) |
 | Build provenance per archive and package | Attestation (DST-006) |
 | The schema of each supported configuration format version | JSON Schema (DST-036) |
+| `<kind>-v<major>.schema.json` for each kind and major version of the JSON documents that the release writes | JSON Schema ([15-cli-and-output.md](15-cli-and-output.md), CLI-024) |
 
 ### DST-003 Checksums
 **Tier:** Core
@@ -70,7 +71,32 @@ Why: a check against the repository alone accepts an archive of any other releas
 
 ### DST-009 Integrity of releases
 **Tier:** Core
-Artefacts shall be produced only by the release pipeline, from a tag of the repository `brmnl/starshift`; none is built or uploaded by hand. A published artefact shall never be replaced: a faulty release is marked as withdrawn in its release notes and followed by a new version. Every released version shall stay available for download, so that a version can be pinned. A version that is not meant for production use carries a pre-release identifier of Semantic Versioning, for example `1.5.0-rc.1`.
+Artefacts shall be produced only by the release pipeline, from a tag of the repository `brmnl/starshift`, and images of the ingress only by the image pipeline, from a commit of its main branch (DST-044); none is built or uploaded by hand. A published artefact shall never be replaced, and a precise tag of the ingress image shall never be moved or deleted: a faulty release is marked as withdrawn in its release notes and followed by a new version, and a faulty image is withdrawn as DST-044 states. Every released version shall stay available for download, so that a version can be pinned. A version that is not meant for production use carries a pre-release identifier of Semantic Versioning, for example `1.5.0-rc.1`.
+
+### DST-043 The ingress image
+**Tier:** Core
+The project shall publish the image of the ingress as `ghcr.io/brmnl/starshift-ingress`, readable without an account. An image shall hold the program of Caddy at one exact version, built from the source of that version with the switch module of the project ([06-ingress.md](06-ingress.md), ING-049) at one exact version and with no other module beyond those of the Caddy distribution; in Release 1 it holds nothing else. Every image shall be one index for `linux/amd64` and `linux/arm64` and shall have the properties of the table. The documentation shall give the commands that verify the signature and the provenance of an image by its digest; when `starshift` itself verifies the signature is stated in [06-ingress.md](06-ingress.md) (ING-002).
+
+| Property | Value |
+|---|---|
+| Line tag | `line-<n>`: names the newest published image of line `<n>` that is not withdrawn. Only the image pipeline moves it (DST-044) |
+| Precise tag | `<Caddy version>-<module version>-<time>`, such as `2.11.9-1.0.0-20270104T0915Z`: the time is that of the commit that last changed what the image is built from, in UTC. The first number of the module version is the line. A precise tag is never moved and never deleted. No tag `latest` exists |
+| Labels | The precise tag as the version, the commit as the revision, the source repository, the time and the licences, as OCI labels |
+| Base and program | Every base image is pinned by digest. The program is built with a pinned toolchain, with every dependency checked against its recorded checksum, and carries no file capability. The image holds the programs that ING-003 names |
+| Size | The build fails when the compressed image is more than 10 % larger than the official image of the same Caddy version |
+| Signature | A Sigstore keyless signature of the digest, with the identity `https://github.com/brmnl/starshift/.github/workflows/ingress-image.yml@refs/heads/main` and the issuer `https://token.actions.githubusercontent.com` (DST-004) |
+| Bill of materials and provenance | For the digest, stored with the image in the registry, as DST-005 and DST-006 state them for the artefacts of a release |
+
+### DST-044 The image pipeline
+**Tier:** Core
+A workflow of the repository, the image pipeline, shall build and publish an image of the ingress (DST-043) without a manual step whenever the content from which the image is built has changed on the main branch and no image of that content is published, and shall move the tag of the line to it; no image is published by any other path, and no release of `starshift` is needed for one. Updates of the Caddy version, of the base images and of the toolchain shall be proposed automatically, at least daily and without a waiting period, and shall be merged without a manual step when the checks of the repository have passed on them: a new release of Caddy is built, tested and published at once, and the tests of the table are the gate. Before an image is published, the tests of the table shall pass on the image that is then published, compared by digest. When the build or a test fails, nothing is published, no tag is created or moved, and the pipeline records the failure as an issue of the repository that names the change, the failed step and the run. An image shall be withdrawn by a change of the repository that lists its precise tag: the pipeline then moves the tag of the line to the newest image that is not listed and never moves it to a listed image; the precise tag of a withdrawn image stays. A published image changes no server ([16-security.md](16-security.md), SEC-009).
+
+| Test before an image is published | On |
+|---|---|
+| The tests of the switch module, with the race detector | amd64 and arm64 |
+| The properties of DST-043 that can be tested before publishing: the modules of the program, the size, the start under the safety settings of ING-008 | Each architecture of the image |
+| The acceptance test of the traffic switch ([06-ingress.md](06-ingress.md), ING-036) | amd64 and arm64, over IPv4 and over IPv6 |
+| The tests of the ingress of `starshift`, at its newest release and at the main branch | amd64 |
 
 ## 2. Installation and upgrades
 
@@ -176,7 +202,7 @@ Servers shall be supported in the two tiers of the first table. A server belongs
 
 | Suite | What it verifies | Against | Runs for | State it establishes |
 |---|---|---|---|---|
-| Container suite | Deployments, rollback, the traffic switch under load with counted failures, recovery after an interruption, locks, secrets, hooks, and several projects on one server | Several independent servers, each a container with the packages, the shell and the utilities of the distribution, an SSH server and a Docker Engine of its own; dual-stack servers and servers reachable over IPv6 only; a registry and a certificate authority inside the test environment | Every Tier 1 distribution on amd64 and on arm64, with Docker Engine and the ingress image at the minimum and at the newest supported version (DST-021) | Verified in a container userspace |
+| Container suite | Deployments, rollback, the traffic switch under load with counted failures, recovery after an interruption, locks, secrets, hooks, and several projects on one server | Several independent servers, each a container with the packages, the shell and the utilities of the distribution, an SSH server and a Docker Engine of its own; dual-stack servers and servers reachable over IPv6 only; a registry and a certificate authority inside the test environment | Every Tier 1 distribution on amd64 and on arm64, with Docker Engine at the minimum and at the newest supported version and with the image that the tag of each supported line of the ingress names (DST-021) | Verified in a container userspace |
 | Host suite | `server setup` installing Docker Engine, the Docker service under the init system, the restart of the daemon and what survives it, AppArmor where it is active, a firewall on the host, the modes and owners of the state directory, `server check`, and a deployment | An installation of the distribution with its own init system and kernel, reached over SSH | Ubuntu 24.04 LTS and Ubuntu 26.04 LTS on amd64 and on arm64 | Verified on a host |
 | Neither | | | Whatever neither suite ran for | Not verified |
 
@@ -193,12 +219,12 @@ The operator machine shall be supported on Linux and on macOS at the levels of t
 
 ### DST-021 Supported versions of components
 **Tier:** Core
-The components of the table shall be supported from the stated version on; a version below a minimum is refused as the document in the last column states. The statements of this specification about these components were verified for the versions named in [assumptions.md](../design/assumptions.md). The container suite of every release (DST-019) shall run against the minimum and against the newest supported version of each component of a server, and the test suite for the operator machine against the minimum version of the OpenSSH client and of Buildx in a container and against the versions that the platforms of DST-020 ship.
+The components of the table shall be supported from the stated version on; a version below a minimum is refused as the document in the last column states. The statements of this specification about these components were verified for the versions named in [assumptions.md](../design/assumptions.md). The container suite of every release (DST-019) shall run against the minimum and against the newest supported version of Docker Engine and of the other components of a server that have a version, and against the newest image of each supported line of the ingress, and the test suite for the operator machine against the minimum version of the OpenSSH client and of Buildx in a container and against the versions that the platforms of DST-020 ship.
 
 | Component | Where | Supported | Stated in |
 |---|---|---|---|
 | Docker Engine | Server | 29.8.2 or later; an older engine is refused, and no version below it is accepted with a warning | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-033) |
-| Ingress image (Caddy) | Server | The minimum and the tested version of the release | [06-ingress.md](06-ingress.md) (ING-002) |
+| Ingress image (Caddy with the switch module) | Server | The supported lines of the release, and Caddy at the minimum supported version or later | [06-ingress.md](06-ingress.md) (ING-002) |
 | Bash; `sync` of the core utilities; `flock` of util-linux | Server | Bash 4.0 or later; GNU coreutils 8.24 or later, or the implementation of the core utilities that a Tier 1 distribution ships in its place; `flock` present | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-037) |
 | OpenSSH client | Operator machine | 8.9 or later | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-009) |
 | Docker command line and Buildx | Operator machine | The minimum version of Buildx | [03-build-and-images.md](03-build-and-images.md) (IMG-046) |
@@ -210,7 +236,7 @@ The documentation of every release shall contain a compatibility matrix with at 
 | Row | Content |
 |---|---|
 | Docker Engine on servers | Minimum version, versions tested |
-| Caddy | Supported version, pinned version and digest |
+| Ingress image | The repository, the supported lines, the minimum supported version of Caddy, and, for information, the precise tag and the digest of the image that the tag of each line named when the release was tested |
 | OpenSSH client | Minimum version, versions tested |
 | Docker and Buildx on the operator machine | Minimum versions, versions tested |
 | Bash and core utilities on servers | Minimum versions of Bash and of GNU coreutils, and the implementations of the core utilities that were tested |
@@ -411,7 +437,7 @@ Every release shall have release notes that state the items of the table. The do
 |---|
 | New capabilities, fixes and security fixes, the latter with a reference to their advisories |
 | Breaking changes and deprecations, each with the replacement |
-| The pinned version and digest of each managed component ([16-security.md](16-security.md), SEC-019), and whether it changed |
+| The pinned version and digest of the image of the local registry, and the supported lines of the ingress image ([16-security.md](16-security.md), SEC-019), and whether either changed |
 | The path of the release workflow and the tag reference of the release, which the verification commands of DST-008 need |
 | The configuration format versions, state format versions and JSON schema versions that the release supports, and whether the release changes the state format |
 | The steps to upgrade from the previous minor version, including any explicit state upgrade |

@@ -6,7 +6,7 @@ import "time"
 type tier int
 
 // The tiers. A key of the Release 1 tier is part of the closed set of keys,
-// and its structure is validated; its behaviour follows the Core tier.
+// and its structure is validated in every version.
 const (
 	core tier = iota + 1
 	release1
@@ -33,8 +33,12 @@ type key struct {
 	// names them, such as "SVC-016, SVC-017". They state type, default,
 	// allowed values, short forms and effect of the key.
 	owner string
-	// tier is the tier of the requirement that the index names first.
-	tier tier
+	// tier is the tier of the requirement that the index names first,
+	// or the Release 1 tier where the index marks the key with it: the
+	// requirement that states the rule of the key, which later then names,
+	// has that tier, while the table of the first owner lists the key.
+	tier  tier
+	later string
 	// is states what the key takes.
 	is form
 	// like is the path of the key whose form this key has, where the index
@@ -144,11 +148,11 @@ func index() []key {
 		// The inventory: 02-servers-and-ssh.md. An entry is a map, or a
 		// string that holds the host only (HST-001).
 		{path: "servers", implied: true, is: namedMap(serverNames())},
-		{path: "servers.<name>", implied: true, is: either(str(hosts()), mapping())},
+		{path: "servers.<name>", owner: "HST-001", tier: core, is: either(str(hosts()), mapping())},
 		{path: "servers.<name>.host", owner: "HST-002", tier: core, is: str(hosts())},
 		{path: "servers.<name>.user", owner: "HST-002", tier: core, is: str(users())},
 		{path: "servers.<name>.port", owner: "HST-002", tier: core, is: port},
-		{path: "servers.<name>.jump", owner: "HST-002", tier: core, is: either(str(jumps()), listOf(str(jumps())).count(1, 4))},
+		{path: "servers.<name>.jump", owner: "HST-002", tier: release1, later: "HST-015", is: either(str(jumps()), listOf(str(jumps())).count(1, 4))},
 		{path: "servers.<name>.groups", owner: "HST-002", tier: core, is: listOf(str(serverNames()))},
 		{path: "servers.<name>.platform", owner: "HST-002", tier: core, is: platform},
 		{path: "servers.<name>.allow_unmanaged_firewall", owner: "HST-002", tier: core, is: boolean()},
@@ -163,7 +167,7 @@ func index() []key {
 		{path: "secrets.<name>.environment", owner: "SCT-001", tier: core, is: str(variableNames())},
 		{path: "secrets.<name>.file", owner: "SCT-001", tier: core, is: str(localPaths())},
 		{path: "secrets.<name>.format", owner: "SCT-001", tier: core, is: word("text", "binary", "json")},
-		{path: "secrets.<name>.field", owner: "SCT-001", tier: core, is: str(jsonPointers())},
+		{path: "secrets.<name>.field", owner: "SCT-001", tier: release1, later: "SCT-007", is: str(jsonPointers())},
 		{path: "secrets.<name>.decode", owner: "SCT-001", tier: core, is: word("base64")},
 		{path: "secrets.<name>.timeout", owner: "SCT-001", tier: core, is: period(second, 10*minute)},
 		{path: "secrets.<name>.pass_environment", owner: "SCT-001", tier: core, is: listOf(str(passedVariables()))},
@@ -204,7 +208,7 @@ func index() []key {
 		{path: "services.<name>.environment", owner: "SVC-005", tier: core, is: variables},
 		{path: "services.<name>.server_environment", owner: "SVC-006", tier: release1, is: mapOf(serverNames(), variables)},
 		{path: "services.<name>.secrets", owner: "SCT-017", tier: core, is: listed()},
-		{path: "services.<name>.secrets[]", implied: true, is: either(secretName, mapping())},
+		{path: "services.<name>.secrets[]", owner: "SCT-017", tier: core, is: either(secretName, mapping())},
 		{path: "services.<name>.secrets[].source", owner: "SCT-017", tier: core, is: secretName},
 		{path: "services.<name>.secrets[].target", owner: "SCT-017", tier: core, is: str(secretTargets())},
 		{path: "services.<name>.secrets[].mode", owner: "SCT-017", tier: core, is: inQuotes(word("0400", "0440", "0444", "0404"))},
@@ -219,7 +223,7 @@ func index() []key {
 		{path: "services.<name>.routes[].paths", owner: "ING-020", tier: core, is: listOf(str(pathPrefixes())).count(1, 32)},
 		{path: "services.<name>.routes[].strip_prefix", owner: "ING-020", tier: core, is: boolean()},
 		{path: "services.<name>.routes[].port", owner: "ING-020", tier: core, is: port},
-		{path: "services.<name>.routes[].snippets", owner: "ING-020", tier: core, is: listOf(str(snippetNames()))},
+		{path: "services.<name>.routes[].snippets", owner: "ING-020", tier: release1, later: "ING-013", is: listOf(str(snippetNames()))},
 		{
 			path: "services.<name>.routes[].tls", owner: "TLS-001", tier: core,
 			is: either(onlyFalse(), word("auto", "internal", "off"), mapping()),
@@ -301,7 +305,7 @@ func index() []key {
 		{path: "services.<name>.cap_add", owner: "SVC-039", tier: core, is: listOf(word(append(defaultCapabilities(), "SYS_NICE", "IPC_LOCK")...))},
 		{path: "services.<name>.read_only", owner: "SVC-040", tier: release1, is: boolean()},
 		{path: "services.<name>.tmpfs", owner: "SVC-040", tier: release1, is: listed()},
-		{path: "services.<name>.tmpfs[]", implied: true, is: either(str(tmpfsPaths()), mapping())},
+		{path: "services.<name>.tmpfs[]", owner: "SVC-040", tier: release1, is: either(str(tmpfsPaths()), mapping())},
 		{path: "services.<name>.tmpfs[].path", owner: "SVC-040", tier: release1, is: str(tmpfsPaths())},
 		{path: "services.<name>.tmpfs[].size", owner: "SVC-040", tier: release1, is: sized(0, 0)},
 		{path: "services.<name>.user", owner: "SVC-041", tier: core, is: str(userSpecs())},
@@ -316,7 +320,7 @@ func index() []key {
 		{path: "services.<name>.stateful", owner: "DAT-001", tier: core, is: boolean()},
 		{path: "services.<name>.pre_update", owner: "DAT-015", tier: release1, like: "hooks.<hook point>"},
 		{path: "services.<name>.volumes", owner: "DAT-021", tier: core, is: listed()},
-		{path: "services.<name>.volumes[]", implied: true, is: either(str(volumeEntries()), mapping())},
+		{path: "services.<name>.volumes[]", owner: "DAT-021", tier: core, is: either(str(volumeEntries()), mapping())},
 		{path: "services.<name>.volumes[].type", owner: "DAT-021", tier: core, is: word("volume", "bind")},
 		{path: "services.<name>.volumes[].source", owner: "DAT-021", tier: core, is: str(volumeSources())},
 		{path: "services.<name>.volumes[].target", owner: "DAT-021", tier: core, is: str(mountTargets())},
@@ -351,7 +355,7 @@ func index() []key {
 		{path: "tasks.<name>.environment", owner: "TSK-001", tier: core, like: "services.<name>.environment"},
 		{path: "tasks.<name>.secrets", owner: "TSK-001", tier: core, like: "services.<name>.secrets"},
 		{path: "tasks.<name>.volumes", owner: "TSK-001", tier: core, like: "services.<name>.volumes"},
-		{path: "tasks.<name>.files", owner: "TSK-001", tier: core, like: "services.<name>.files"},
+		{path: "tasks.<name>.files", owner: "TSK-001", tier: release1, later: "DAT-031", like: "services.<name>.files"},
 		{path: "tasks.<name>.server", owner: "TSK-001", tier: core, is: str(serverNames())},
 		{path: "tasks.<name>.timeout", owner: "TSK-001", tier: core, is: periodOrZero(second, 24*hour)},
 
@@ -359,7 +363,7 @@ func index() []key {
 		// that holds the command only (HKS-002).
 		{path: "hooks", implied: true, is: namedMap(among("a hook point", hookPoints()...))},
 		{path: "hooks.<hook point>", owner: "HKS-001", tier: core, is: listed()},
-		{path: "hooks.<hook point>[]", implied: true, is: either(str(nonEmpty()), mapping())},
+		{path: "hooks.<hook point>[]", owner: "HKS-002", tier: core, is: either(str(nonEmpty()), mapping())},
 		{path: "hooks.<hook point>[].run", owner: "HKS-002", tier: core, is: str(nonEmpty())},
 		{path: "hooks.<hook point>[].name", owner: "HKS-002", tier: core, is: str(hookNames())},
 		{path: "hooks.<hook point>[].in", owner: "HKS-002", tier: core, is: word("local", "release").narrowed(placeOfEntry)},
@@ -381,7 +385,7 @@ func index() []key {
 		{path: "ingress.stop_timeout", owner: "ING-010", tier: core, is: period(second, 10*minute)},
 		{path: "ingress.mem_limit", owner: "ING-010", tier: core, is: sized(64*mib, 0)},
 		{path: "ingress.stream_close_delay", owner: "ING-010", tier: core, is: period(0, hour)},
-		{path: "ingress.health_host", owner: "ING-010", tier: core, is: str(routeHosts())},
+		{path: "ingress.health_host", owner: "ING-010", tier: release1, later: "ING-028", is: str(routeHosts())},
 		{path: "ingress.log_level", owner: "ING-010", tier: core, is: word("debug", "info", "warn", "error")},
 		{path: "ingress.global_options", owner: "ING-013", tier: release1, is: str(globalOptions())},
 		{path: "ingress.snippets", owner: "ING-013", tier: release1, is: mapOf(snippetNames(), str(caddyTexts())).count(0, 32)},

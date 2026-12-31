@@ -357,8 +357,8 @@ func TestGrammar(t *testing.T) {
 		{name: "unknown_short_form", args: []string{"version", "-s"}, wantClass: exit.Usage, wantCode: "usage.unknown_option"},
 		{name: "option_of_a_command_before_the_command", args: []string{"--short", "version"}, wantClass: exit.Usage, wantCode: "usage.unknown_option"},
 		{name: "value_for_a_switch", args: []string{"version", "--short=true"}, wantClass: exit.Usage, wantCode: "usage.invalid_value"},
-		{name: "argument_for_a_command_without_arguments", args: []string{"version", "extra"}, wantClass: exit.Usage, wantCode: "usage.invalid_value"},
-		{name: "argument_after_the_end_of_options", args: []string{"version", "--", "--short"}, wantClass: exit.Usage, wantCode: "usage.invalid_value"},
+		{name: "argument_for_a_command_without_arguments", args: []string{"version", "extra"}, wantClass: exit.Usage, wantCode: "usage.unexpected_argument"},
+		{name: "argument_after_the_end_of_options", args: []string{"version", "--", "--short"}, wantClass: exit.Usage, wantCode: "usage.unexpected_argument"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -436,10 +436,11 @@ func TestHelp(t *testing.T) {
 			args: []string{"config", "show", "--help"},
 			want: []string{
 				"Print the effective configuration\n",
-				"Usage:\n  starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]\n",
+				"Usage:\n  starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]\n",
 				"changes no server and asks for no\nconfirmation",
 				"printed as [redacted]; no option\nturns this off",
-				"--environment <name>  Select the environment. Default: the only environment of the configuration, unless it is named production.\n",
+				"--environment <name>   Select the environment. Default: the only environment of the configuration, unless it is named production.\n",
+				"--servers <selection>  Limit the command to the selected servers. Default: the configuration as it applies to every server.\n",
 				"Examples:\n  starshift config show\n  starshift config show services.web --environment staging\n",
 				"Exit classes:\n  0    The configuration was printed\n",
 			},
@@ -780,7 +781,9 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.word, func(t *testing.T) {
 			listed := strings.Contains(overview, "\n  "+tt.word+"  ")
-			accepted := codeOf(run(t, nil, strings.Fields(tt.word)...).err) != "usage.unknown_command"
+			// A command that has subcommands is no command on its own.
+			code := codeOf(run(t, nil, strings.Fields(tt.word)...).err)
+			accepted := code != "usage.unknown_command" && code != "usage.missing_command"
 			if listed != tt.wantListed || accepted != tt.wantListed {
 				t.Errorf("command %q: got listed %t and accepted %t, want both %t", tt.word, listed, accepted, tt.wantListed)
 			}
@@ -932,16 +935,13 @@ func TestOptionsThatDoNotApply(t *testing.T) {
 		{name: "log_file", args: []string{"version", "--log-file", "run.jsonl"}, wantCode: "usage.option_not_applicable", want: "--log-file does not apply to version"},
 		{name: "connect_timeout", args: []string{"--connect-timeout", "5s", "version"}, wantCode: "usage.option_not_applicable", want: "--connect-timeout does not apply to version"},
 		{name: "quiet_with_verbose", args: []string{"version", "--quiet", "--verbose"}, wantCode: "usage.conflicting_options", want: "--quiet and --verbose contradict each other"},
-		{name: "short_with_json", args: []string{"version", "--short", "--output", "json"}, wantCode: "usage.conflicting_options", want: "--short and JSON output contradict each other"},
+		{name: "short_with_json", args: []string{"version", "--short", "--output", "json"}, wantCode: "usage.conflicting_options", want: "--short and --output json contradict each other"},
 		{name: "servers_for_config_validate", args: []string{"config", "validate", "--servers", "web-1"}, wantCode: "usage.option_not_applicable", want: "--servers does not apply to config validate"},
 		{name: "services_for_config_validate", args: []string{"config", "--services", "web", "validate"}, wantCode: "usage.option_not_applicable", want: "--services does not apply to config validate"},
 		{name: "yes_for_config_validate", args: []string{"-y", "config", "validate"}, wantCode: "usage.option_not_applicable", want: "--yes does not apply to config validate"},
 		{name: "timeout_for_config_validate", args: []string{"config", "validate", "--timeout", "30s"}, wantCode: "usage.option_not_applicable", want: "--timeout does not apply to config validate"},
 		{name: "trust_for_config_validate", args: []string{"config", "validate", "--trust"}, wantCode: "usage.unknown_option", want: "--trust is not an option of config validate"},
 		{name: "environment_for_version", args: []string{"version", "--environment", "staging"}, wantCode: "usage.option_not_applicable", want: "--environment does not apply to version"},
-		// The selection of one server for config show waits for the
-		// inventory and for the server_environment entries.
-		{name: "servers_for_config_show", args: []string{"config", "show", "--servers", "web-1"}, wantCode: "usage.option_not_applicable", want: "--servers does not apply to config show"},
 		{name: "services_for_config_show", args: []string{"config", "show", "--services", "web"}, wantCode: "usage.option_not_applicable", want: "--services does not apply to config show"},
 		{name: "yes_for_config_show", args: []string{"config", "show", "--yes"}, wantCode: "usage.option_not_applicable", want: "--yes does not apply to config show"},
 		{name: "strict_for_config_show", args: []string{"config", "show", "--strict"}, wantCode: "usage.unknown_option", want: "--strict is not an option of config show"},
@@ -993,10 +993,12 @@ func TestEnvironmentOutput(t *testing.T) {
 		{name: "verbose_with_the_option_names_no_variable", value: "json", args: []string{"version", "--verbose", "--output", "json"}, wantClass: exit.Success, wantJSON: true},
 		{
 			name: "invalid_value", value: "xml", args: []string{"version"}, wantClass: exit.Usage, wantCode: "usage.invalid_environment_variable",
-			wantStderr: `Error: the environment variable STARSHIFT_OUTPUT has the invalid value "xml" (usage.invalid_environment_variable)`,
+			wantStderr: `Error: the environment variable STARSHIFT_OUTPUT has an invalid value (usage.invalid_environment_variable)`,
 		},
 		{name: "invalid_value_with_the_option", value: "JSON", args: []string{"version", "--output", "text"}, wantClass: exit.Usage, wantCode: "usage.invalid_environment_variable"},
-		{name: "json_with_short", value: "json", args: []string{"version", "--short"}, wantClass: exit.Usage, wantCode: "usage.conflicting_options", wantJSON: true, wantStderr: "STARSHIFT_OUTPUT"},
+		// Case CLI-008-5: the typed --short takes precedence over JSON
+		// output that only the variable selects.
+		{name: "json_with_short", value: "json", args: []string{"version", "--short"}, wantClass: exit.Success},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1052,7 +1054,7 @@ func TestErrorDocument(t *testing.T) {
 	}{
 		{name: "option_that_does_not_apply", args: []string{"version", "--output", "json", "--servers", "web-9"}, wantCommand: "version", wantCode: "usage.option_not_applicable"},
 		{name: "unknown_command", args: []string{"--output", "json", "plan"}, wantCommand: nil, wantCode: "usage.unknown_command"},
-		{name: "no_command", args: []string{"--output=json"}, wantCommand: nil, wantCode: "usage.unknown_command"},
+		{name: "no_command", args: []string{"--output=json"}, wantCommand: nil, wantCode: "usage.missing_command"},
 		{name: "unknown_option", args: []string{"version", "--output", "json", "--all"}, wantCommand: "version", wantCode: "usage.unknown_option"},
 		{name: "conflict_with_short", args: []string{"version", "--output", "json", "--short"}, wantCommand: "version", wantCode: "usage.conflicting_options"},
 	}

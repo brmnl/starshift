@@ -51,12 +51,12 @@ func runVersion(a *app, cmd *cobra.Command) error {
 	if err != nil {
 		return fmt.Errorf("read the option --%s: %w", optionShort, err)
 	}
-	if short && a.form == outputJSON {
-		cause := "--short prints the version number alone, and --output json prints one JSON document"
-		if a.formFromEnvironment {
-			cause += "; JSON output is selected by the environment variable " + environmentOutput
-		}
-		return conflictingOptions(a.line.command, "--short and JSON output contradict each other", cause)
+	// The typed --short takes precedence over JSON output that only the
+	// environment variable selects. With a typed --output json the two
+	// contradict each other.
+	if _, typed := a.typedOutput(); short && typed && a.form == outputJSON {
+		return conflictingOptions(a.line.command, "--short and --output json contradict each other",
+			"--short prints the version number alone, and --output json prints one JSON document")
 	}
 	return static.Version(a.call(), short, schemas())
 }

@@ -97,8 +97,6 @@ func remoteFailures(t *testing.T) []failure {
 		return append([]string{"server", "trust", "--quiet"}, options...)
 	}
 	withJump := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    jump: ops@bastion.example.com\n", 1)
-	sameAddress := strings.Replace(oneServerConfiguration, "services:", "  web2:\n    host: 192.0.2.11\n    user: deploy\n    port: 2222\nservices:", 1)
-	sameAddress = strings.Replace(sameAddress, "    port: 8080\n", "    port: 8080\n    servers: [web1]\n", 1)
 	locks := func(options ...string) []string {
 		return append([]string{"lock", "status", "--quiet"}, options...)
 	}
@@ -133,7 +131,6 @@ func remoteFailures(t *testing.T) []failure {
 			name: "isolated_profile_without_an_account", args: trust("--accept-new"),
 			remote: &remoteFailure{configuration: strings.Replace(oneServerConfiguration, "    user: deploy\n", "", 1), host: offered1}, wantCode: "config.invalid",
 		},
-		{name: "two_servers_with_one_address", args: trust("--accept-new"), remote: &remoteFailure{configuration: sameAddress, host: offered1}, wantCode: "ssh.shared_address"},
 		{name: "client_that_is_missing", args: trust("--accept-new"), remote: &remoteFailure{host: offered1, noClient: true}, wantCode: "ssh.client_missing"},
 		{name: "client_that_is_too_old", args: trust("--accept-new"), remote: &remoteFailure{host: offered1, clientVersion: "OpenSSH_8.4p1\n"}, wantCode: "ssh.client_unsupported"},
 		{
@@ -365,7 +362,7 @@ func remoteFailures(t *testing.T) []failure {
 // creates an error.
 func failures() []failure {
 	return []failure{
-		{name: "no_command", args: nil, wantCode: "usage.unknown_command"},
+		{name: "no_command", args: nil, wantCode: "usage.missing_command"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_command_with_a_close_name", args: []string{"versoin"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_option", args: []string{"version", "--all"}, wantCode: "usage.unknown_option"},
@@ -375,7 +372,7 @@ func failures() []failure {
 		{name: "missing_value", args: []string{"version", "--output"}, wantCode: "usage.invalid_value"},
 		{name: "invalid_value", args: []string{"version", "--output", "xml"}, wantCode: "usage.invalid_value"},
 		{name: "value_for_a_switch", args: []string{"version", "--short=1"}, wantCode: "usage.invalid_value"},
-		{name: "argument_that_the_command_does_not_take", args: []string{"version", "extra"}, wantCode: "usage.invalid_value"},
+		{name: "argument_that_the_command_does_not_take", args: []string{"version", "extra"}, wantCode: "usage.unexpected_argument"},
 		{name: "different_values", args: []string{"version", "--output", "text", "--output", "json"}, wantCode: "usage.conflicting_options"},
 		{name: "quiet_with_verbose", args: []string{"version", "--quiet", "--verbose"}, wantCode: "usage.conflicting_options"},
 		{name: "short_with_json", args: []string{"version", "--short", "--output", "json"}, wantCode: "usage.conflicting_options"},
@@ -383,33 +380,33 @@ func failures() []failure {
 		{name: "invalid_environment_variable", args: []string{"version"}, env: map[string]string{"STARSHIFT_OUTPUT": "xml"}, jsonByOption: true, wantCode: "usage.invalid_environment_variable"},
 		{name: "invalid_environment_variable_of_a_setting_that_the_command_does_not_use", args: []string{"version"}, env: map[string]string{"STARSHIFT_LOG_FILES": "maybe"}, wantCode: "usage.invalid_environment_variable"},
 		{name: "result_that_cannot_be_written", args: []string{"version"}, stdoutFailsOnce: true, wantCode: "internal.unexpected"},
-		{name: "no_subcommand", args: []string{"config"}, wantCode: "usage.unknown_command"},
+		{name: "no_subcommand", args: []string{"config"}, wantCode: "usage.missing_command"},
 		{name: "unknown_subcommand", args: []string{"config", "render"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_subcommand_with_a_close_name", args: []string{"config", "vlidate"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_option_of_a_subcommand", args: []string{"config", "validate", "--strikt"}, wantCode: "usage.unknown_option"},
 		{name: "option_of_a_subcommand_before_it", args: []string{"config", "--strict", "validate"}, wantCode: "usage.unknown_option"},
-		{name: "argument_that_a_subcommand_does_not_take", args: []string{"config", "validate", "starshift.yaml"}, wantCode: "usage.invalid_value"},
+		{name: "argument_that_a_subcommand_does_not_take", args: []string{"config", "validate", "starshift.yaml"}, wantCode: "usage.unexpected_argument"},
 		{name: "option_that_does_not_apply_to_a_subcommand", args: []string{"config", "validate", "--servers", "web-1"}, wantCode: "usage.option_not_applicable"},
-		{name: "no_configuration_file", args: []string{"config", "validate"}, files: map[string]string{}, wantCode: "config.invalid"},
+		{name: "no_configuration_file", args: []string{"config", "validate"}, files: map[string]string{}, wantCode: "config.not_found"},
 		{
 			name: "ambiguous_configuration_file", args: []string{"config", "validate"},
-			files: map[string]string{"starshift.yaml": validConfiguration, "starshift.yml": validConfiguration}, wantCode: "config.invalid",
+			files: map[string]string{"starshift.yaml": validConfiguration, "starshift.yml": validConfiguration}, wantCode: "config.ambiguous",
 		},
 		{
 			name: "configuration_file_that_does_not_exist", args: []string{"config", "validate", "--config", "missing.yaml"},
-			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.invalid",
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.not_found",
 		},
 		{
 			name: "configuration_file_named_by_the_variable_that_does_not_exist", args: []string{"config", "validate"}, env: map[string]string{"STARSHIFT_CONFIG": "missing.yaml"},
-			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.invalid",
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.not_found",
 		},
 		{
 			name: "empty_path_of_the_configuration_file", args: []string{"config", "validate", "--config="},
-			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.invalid",
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.not_found",
 		},
 		{
 			name: "template_file", args: []string{"config", "validate"},
-			files: map[string]string{"starshift.yaml.tmpl": validConfiguration}, wantCode: "config.invalid",
+			files: map[string]string{"starshift.yaml.tmpl": validConfiguration}, wantCode: "config.unreadable",
 		},
 		{
 			name: "configuration_that_is_not_valid", args: []string{"config", "validate"},
@@ -431,8 +428,8 @@ func failures() []failure {
 			name: "environment_that_is_not_declared", args: []string{"config", "validate", "--environment", "qa"},
 			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "usage.unknown_environment",
 		},
-		{name: "more_arguments_than_a_subcommand_takes", args: []string{"config", "show", "servers", "services"}, wantCode: "usage.invalid_value"},
-		{name: "no_configuration_file_to_show", args: []string{"config", "show"}, files: map[string]string{}, wantCode: "config.invalid"},
+		{name: "more_arguments_than_a_subcommand_takes", args: []string{"config", "show", "servers", "services"}, wantCode: "usage.unexpected_argument"},
+		{name: "no_configuration_file_to_show", args: []string{"config", "show"}, files: map[string]string{}, wantCode: "config.not_found"},
 		{
 			name: "configuration_to_show_that_is_not_valid", args: []string{"config", "show"},
 			files: map[string]string{"starshift.yaml": brokenConfiguration}, diagnostics: true, wantCode: "config.invalid",

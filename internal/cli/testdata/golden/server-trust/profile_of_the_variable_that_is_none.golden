@@ -2,7 +2,7 @@ $ starshift server trust --accept-new
 exit class: 2
 --- standard output ---
 --- standard error ---
-Error: the environment variable STARSHIFT_SSH_PROFILE has the invalid value "private" (usage.invalid_environment_variable)
+Error: the environment variable STARSHIFT_SSH_PROFILE has an invalid value (usage.invalid_environment_variable)
   Cause:     the value is neither operator nor isolated
   Observed:  the invocation was rejected before a configuration was loaded or a server was contacted; nothing was changed
   Next:      set STARSHIFT_SSH_PROFILE to operator or isolated, or unset it
