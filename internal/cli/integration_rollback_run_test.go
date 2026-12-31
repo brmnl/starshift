@@ -376,6 +376,18 @@ func TestIntegrationRollbackAndRun(t *testing.T) {
 			}
 		})
 
+		t.Run("command_that_the_image_does_not_hold", func(t *testing.T) {
+			// The services of the project run under an init process, which
+			// the Engine starts in the place of the command: the container
+			// starts, and the init process ends with the status 127 when
+			// it finds no such program (F-987). The run reports what it
+			// observed: a command that exited.
+			got := invoke(t, main, 127, "", invocation{args: []string{"run", "web", "--", "/no/such/program"}})
+			if !strings.Contains(got.stderr, "exited with status 127") {
+				t.Errorf("standard error: got %q, want the final line with the exit status 127", got.stderr)
+			}
+		})
+
 		t.Run("binary_as_a_process", func(t *testing.T) {
 			stdout, _, status, folders := process(t, project.configuration(shape), deployToken,
 				"run", "web", "--ssh-profile", "isolated", "--", "/usr/bin/sh", "-c", "echo hello from $STARSHIFT_SERVICE on $STARSHIFT_SERVER; echo token=$TOKEN; exit 4")
