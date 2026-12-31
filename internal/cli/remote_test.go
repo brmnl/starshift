@@ -665,6 +665,9 @@ type invocation struct {
 	// limitReached makes the limit of the orderly stop pass at the moment
 	// at which the first write to standard output stays.
 	limitReached bool
+	// queryLimit is the time that a query of the docker program has for
+	// its answer. Without it a query has the default.
+	queryLimit time.Duration
 }
 
 // run runs one invocation on the site, with a fixed clock and build. The
@@ -759,6 +762,7 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			noted: func() { noted <- struct{}{} },
 			ended: func() { close(ended) },
 		},
+		queryLimit: in.queryLimit,
 	}
 	if in.limitReached {
 		inv.hooks.after = func(time.Duration) <-chan time.Time { return limit }

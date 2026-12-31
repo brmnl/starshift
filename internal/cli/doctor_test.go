@@ -13,19 +13,21 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
 )
 
 // What the tests of doctor share. Every program that a check looks for
 // is a stand-in in a folder of the test, and every folder that a check
-// looks at lies below the temporary directory of the test. The stand-ins
-// for the programs of Docker and Git only record that they were started,
-// which no test expects.
+// looks at lies below the temporary directory of the test. The stand-in
+// for the docker program answers the queries of the checks from a file of
+// the test and records every start. The stand-in for Git only records
+// that it was started, which no test expects.
 
 const (
-	// standInStartedSuffix ends the name of the file in which a stand-in
-	// for another program than the client records its starts.
+	// standInStartedSuffix ends the name of the file in which the stand-in
+	// for Git records its starts.
 	standInStartedSuffix = ".started"
 	// toolsFolder is the folder of the stand-ins for the programs of
 	// Docker and Git, below the folder of the stand-in for the client.
@@ -106,7 +108,8 @@ func inOrder(t *testing.T, configuration string) map[string]string {
 // newDoctorSite creates a site for doctor: the stand-in for the client,
 // the stand-ins for the programs of Docker and Git in a folder of their
 // own, and the state directory of the user below the home directory of
-// the test.
+// the test. The stand-in for the docker program answers as on a machine
+// on which a build has what it needs.
 func newDoctorSite(t *testing.T, files map[string]string) *site {
 	t.Helper()
 	s := newSite(t, files, nil)
@@ -117,6 +120,7 @@ func newDoctorSite(t *testing.T, files map[string]string) *site {
 	for _, program := range []string{programDocker, programGit} {
 		s.install(tools, program)
 	}
+	s.answer(dockerInOrder())
 	s.env["PATH"] = s.client + string(os.PathListSeparator) + tools
 	s.env["XDG_STATE_HOME"] = filepath.Join(s.home, "state")
 	return s
@@ -172,18 +176,20 @@ func (s *site) tree() string {
 }
 
 // contactedNothing fails the test when an invocation started the client
-// for anything but its version, or started a program of Docker or Git.
+// for anything but its version, started the docker program for anything
+// but a query that only reads, or started Git.
 func (s *site) contactedNothing() {
 	s.t.Helper()
 	if starts := s.allStarts(); len(starts) > 0 {
 		s.t.Errorf("starts of the client besides -V: got %+v, want none: doctor contacts no server", starts)
 	}
+	s.onlyQueries()
 	started, err := filepath.Glob(filepath.Join(s.client, toolsFolder, "*"+standInStartedSuffix))
 	if err != nil {
 		s.t.Fatalf("list the records of the stand-ins: got error %v, want none", err)
 	}
 	if len(started) > 0 {
-		s.t.Errorf("programs started: got %q, want none: doctor starts the OpenSSH client only", started)
+		s.t.Errorf("programs started: got %q, want none: doctor starts the OpenSSH client and the docker program only", started)
 	}
 }
 
@@ -237,13 +243,24 @@ type doctorCase struct {
 	notStdout  []string
 	// jsonGolden compares the JSON form with a golden file as well.
 	jsonGolden bool
+	// docker holds what the stand-in for the docker program answers.
+	// Without it the stand-in answers as dockerInOrder states.
+	docker *dockerAnswers
+	// queryLimit is the time that a query of the docker program has for
+	// its answer, the default when it is zero.
+	queryLimit time.Duration
+	// wantQueries holds the argument lists of the starts of the docker
+	// program in one run, in their order. Without it the starts are only
+	// checked for being queries that only read.
+	wantQueries [][]string
 }
 
 // run runs the case with text output and with JSON output. It compares
 // the text form with its golden file, and checks the results of the
 // checks, the exit class, the error of a run with a blocking finding,
-// the document, and that the run contacted no server, started no other
-// program and changed no file.
+// the document, and that the run contacted no server, started the docker
+// program for nothing but its queries, started no other program and
+// changed no file.
 func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 	t.Helper()
 	files := c.files
@@ -251,6 +268,9 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 		files = inOrder(t, oneServerConfiguration)
 	}
 	s := newDoctorSite(t, files)
+	if c.docker != nil {
+		s.answer(*c.docker)
+	}
 	if c.prepare != nil {
 		c.prepare(t, s)
 	}
@@ -259,7 +279,7 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 		args = []string{commandDoctor}
 	}
 	before := s.tree()
-	in := invocation{args: args, env: c.env}
+	in := invocation{args: args, env: c.env, queryLimit: c.queryLimit}
 	got := s.run(in)
 	golden.check(t, c.name+".golden", s.transcript(in, got))
 
@@ -298,6 +318,8 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 		t.Errorf("standard output: got %q, want it to end with the count per result, %q", got.stdout, summary)
 	}
 	for _, text := range c.wantStdout {
+		// A text names the folder of the stand-ins as a golden file does.
+		text = strings.ReplaceAll(text, "<client>", s.client)
 		if !strings.Contains(got.stdout, text) {
 			t.Errorf("standard output: got %q, want it to hold %q", got.stdout, text)
 		}
@@ -316,8 +338,14 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 		t.Errorf("standard error: got %q, want the error that counts %d blocking findings", got.stderr, blocking)
 	}
 
+	if c.wantQueries != nil {
+		if queries := queriesOf(s.dockerStarts()); !sameQueries(queries, c.wantQueries) {
+			t.Errorf("starts of the docker program:\n got %q\nwant %q", queries, c.wantQueries)
+		}
+	}
+
 	// The JSON form holds the same findings.
-	asJSON := invocation{args: slices.Concat(args, []string{"--output", "json"}), env: c.env}
+	asJSON := invocation{args: slices.Concat(args, []string{"--output", "json"}), env: c.env, queryLimit: c.queryLimit}
 	document := s.run(asJSON)
 	if c.jsonGolden {
 		golden.check(t, c.name+".json.golden", s.transcript(asJSON, document))
@@ -358,6 +386,12 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 		}
 	}
 
+	// The second run started the docker program as the first did.
+	if c.wantQueries != nil {
+		if queries, want := queriesOf(s.dockerStarts()), slices.Concat(c.wantQueries, c.wantQueries); !sameQueries(queries, want) {
+			t.Errorf("starts of the docker program in both runs:\n got %q\nwant %q", queries, want)
+		}
+	}
 	s.contactedNothing()
 	if after := s.tree(); after != before {
 		t.Errorf("files after the runs:\n got %s\nwant them unchanged, %s", after, before)
@@ -366,7 +400,8 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 
 // Case OPR-023-1: with a valid configuration and every prerequisite,
 // every local check passes and the exit class is 0. The run needs no
-// network: it starts the client for its version only, and nothing else.
+// network: it starts the client for its version and the docker program
+// for its two queries, and nothing else.
 //
 // Spec: OPR-023
 // Spec: OPR-024
@@ -615,10 +650,11 @@ func TestDoctor_Findings(t *testing.T) {
 		},
 		{
 			// Case OPR-024-2.
-			name:      "docker_that_is_missing_for_a_build",
-			prepare:   func(_ *testing.T, s *site) { s.withoutProgram(programDocker) },
-			want:      map[findingID]findingResult{findingDockerClient: findingFail},
-			wantClass: exit.ProblemsFound,
+			name:        "docker_that_is_missing_for_a_build",
+			prepare:     func(_ *testing.T, s *site) { s.withoutProgram(programDocker) },
+			want:        map[findingID]findingResult{findingDockerClient: findingFail, findingBuilder: findingSkipped},
+			wantClass:   exit.ProblemsFound,
+			wantQueries: noQuery(),
 			wantStdout: []string{
 				"  fail     local.docker_client\n      observed:     the program docker was not found in an absolute entry of PATH; the configuration builds the image of the service web\n",
 				"      remediation:  install Docker with Buildx, or add its folder to PATH\n",
@@ -626,13 +662,16 @@ func TestDoctor_Findings(t *testing.T) {
 		},
 		{
 			// Case OPR-024-1: the severity is info, and the exit class 0.
-			// Without a build, Git is not needed either.
+			// Without a build, Git is not needed either, and the check of
+			// the builder is not made.
 			name:  "docker_and_git_that_are_missing_for_an_image_built_elsewhere",
 			files: map[string]string{"starshift.yaml": buildsElsewhere, ".starshift/known_hosts": knownHostsLine(addressWeb1, hostKey(t, 1), "web1")},
 			prepare: func(_ *testing.T, s *site) {
 				s.withoutProgram(programDocker)
 				s.withoutProgram(programGit)
 			},
+			want:        map[findingID]findingResult{findingBuilder: findingSkipped},
+			wantQueries: noQuery(),
 			wantStdout: []string{
 				"  pass     local.docker_client\n      observed:     the program docker was not found in an absolute entry of PATH; " +
 					"the configuration builds no image and delivers none through the local registry, so it is not needed\n",
@@ -640,11 +679,12 @@ func TestDoctor_Findings(t *testing.T) {
 			},
 		},
 		{
-			name:      "docker_that_is_missing_for_the_local_registry",
-			files:     withConfiguration(strings.Replace(oneServerConfiguration, "image: registry.example.com/myapp/web\n", "image: myapp/web\n", 1)),
-			prepare:   func(_ *testing.T, s *site) { s.withoutProgram(programDocker) },
-			want:      map[findingID]findingResult{findingDockerClient: findingFail},
-			wantClass: exit.ProblemsFound,
+			name:        "docker_that_is_missing_for_the_local_registry",
+			files:       withConfiguration(strings.Replace(oneServerConfiguration, "image: registry.example.com/myapp/web\n", "image: myapp/web\n", 1)),
+			prepare:     func(_ *testing.T, s *site) { s.withoutProgram(programDocker) },
+			want:        map[findingID]findingResult{findingDockerClient: findingFail, findingBuilder: findingSkipped},
+			wantClass:   exit.ProblemsFound,
+			wantQueries: noQuery(),
 		},
 		{
 			// Case OPR-024-5: Git is needed for a build from the commit,
@@ -661,32 +701,12 @@ func TestDoctor_Findings(t *testing.T) {
 			},
 		},
 		{
-			// The result cannot be established without the programs of
-			// Docker, which are not started: the finding counts as a
-			// blocking one.
-			name:      "builder_that_the_configuration_names",
-			files:     replaced("servers:\n", "build:\n  builder: remote-amd64\nservers:\n"),
-			want:      map[findingID]findingResult{findingBuilder: findingUnknown},
-			wantClass: exit.ProblemsFound,
-			wantStdout: []string{
-				"  unknown  local.builder\n      observed:     build.builder names the builder remote-amd64; this version of starshift does not inspect builders and the image store\n",
-			},
-		},
-		{
-			// A server names its platform where the build is for several.
-			name: "build_for_several_platforms",
-			files: withConfiguration(strings.Replace(strings.Replace(oneServerConfiguration, "servers:\n", "build:\n  platforms: [linux/amd64, linux/arm64]\nservers:\n", 1),
-				"    user: deploy\n", "    user: deploy\n    platform: linux/arm64\n", 1)),
-			want:       map[findingID]findingResult{findingBuilder: findingUnknown},
-			wantClass:  exit.ProblemsFound,
-			wantStdout: []string{"the build is for the platforms linux/amd64 and linux/arm64, which needs the containerd image store; "},
-		},
-		{
-			name:      "builder_without_docker",
-			files:     replaced("servers:\n", "build:\n  builder: remote-amd64\nservers:\n"),
-			prepare:   func(_ *testing.T, s *site) { s.withoutProgram(programDocker) },
-			want:      map[findingID]findingResult{findingDockerClient: findingFail, findingBuilder: findingSkipped},
-			wantClass: exit.ProblemsFound,
+			name:        "builder_without_docker",
+			files:       replaced("servers:\n", "build:\n  builder: remote-amd64\nservers:\n"),
+			prepare:     func(_ *testing.T, s *site) { s.withoutProgram(programDocker) },
+			want:        map[findingID]findingResult{findingDockerClient: findingFail, findingBuilder: findingSkipped},
+			wantClass:   exit.ProblemsFound,
+			wantQueries: noQuery(),
 		},
 		{
 			name:  "project_outside_a_git_working_tree",

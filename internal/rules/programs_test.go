@@ -55,6 +55,17 @@ func startSites() []startSite {
 				"internal/subprocess starts the command, in a session of its own and as a child process of the invocation (internal/stop)",
 		},
 		{
+			pkg:      "internal/localdocker",
+			function: "Client.command",
+			program:  fromLookup,
+			lookup:   "lookPath",
+			reason: "the docker program on the operator machine, for the queries of doctor (OPR-024): the one function of the package that creates a command, " +
+				"with the program that the lookup finds in the absolute entries of PATH (SEC-014) and an argument list that is a constant of the package, " +
+				"so that no value becomes part of an argument; the environment holds the search path, the home directory and the variables that select " +
+				"the configuration of Docker, the engine and the builder, and nothing else of the environment of starshift; " +
+				"every start has a deadline and is a child process of the invocation (internal/stop)",
+		},
+		{
 			pkg:      "internal/script",
 			function: "LocalRunner.command",
 			program:  fromLookup,

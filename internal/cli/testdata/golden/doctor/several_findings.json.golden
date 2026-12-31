@@ -168,8 +168,8 @@ exit class: 7
         "server": null,
         "service": null
       },
-      "observed": "the program <client>/tools/docker; it was not started, so its version, Buildx and the Docker Engine are not checked here: the operation that builds checks them",
-      "expected": "Docker with Buildx, where the configuration builds an image or delivers through the local registry",
+      "observed": "the program <client>/tools/docker, version 29.10.2; Buildx 0.39.1; Docker Engine 29.10.2; the configuration builds the image of the service web",
+      "expected": "Docker with Buildx 0.31.0 or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry",
       "remediation": null
     },
     {
@@ -180,8 +180,8 @@ exit class: 7
         "server": null,
         "service": null
       },
-      "observed": "the configuration names no builder and builds for one platform, linux/amd64",
-      "expected": "the builder that build.builder names exists, and a build for several platforms has the containerd image store",
+      "observed": "the builder default of the driver docker, which Buildx selects by default; it builds for linux/amd64, linux/amd64/v2, linux/arm64, linux/386; the build is for the platform linux/amd64, and the Docker Engine uses the containerd image store, with the storage driver overlayfs",
+      "expected": "the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store",
       "remediation": null
     },
     {

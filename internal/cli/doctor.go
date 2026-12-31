@@ -10,6 +10,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/cli/static"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/localdocker"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/transport"
 )
@@ -38,17 +39,25 @@ func doctorCommand() command {
 			"at minimum_tool_version and at its routes; at the files that hook\n" +
 			"entries name and at the sources of the secrets; at the OpenSSH client\n" +
 			"and its version; at the host keys that the project records for the\n" +
-			"servers; at Docker and Git, which are needed only where the\n" +
-			"configuration builds an image; at the directory of the local log files;\n" +
-			"and at the environment variables with the prefix STARSHIFT_. A check\n" +
-			"that depends on one that did not pass is skipped and names it. The\n" +
-			"results are pass, warn, fail, skipped and unknown; a failed check and a\n" +
-			"check without a result are blocking findings. The output ends with a\n" +
-			"count per result. The command changes no server and asks for no\n" +
-			"confirmation. It contacts no server and no other network service,\n" +
+			"servers; at Docker with Buildx, at the builder and at Git, which are\n" +
+			"needed only where the configuration builds an image; at the directory\n" +
+			"of the local log files; and at the environment variables with the\n" +
+			"prefix STARSHIFT_. A check that depends on one that did not pass is\n" +
+			"skipped and names it, and the check of the builder is skipped for a\n" +
+			"configuration that builds no image. The results are pass, warn, fail,\n" +
+			"skipped and unknown; a failed check and a check without a result are\n" +
+			"blocking findings. The output ends with a count per result. The command\n" +
+			"changes no server and asks for no confirmation. It contacts no server,\n" +
 			"resolves no secret, reads no value of a secret source, runs no hook and\n" +
-			"no command of the configuration, and writes no file. The one program\n" +
-			"that it starts is the OpenSSH client, to read its version.",
+			"no command of the configuration, and writes no file. It starts two\n" +
+			"programs. The OpenSSH client prints its version. The docker program is\n" +
+			"started only where the configuration builds an image or delivers one\n" +
+			"through the local registry, with queries that only read: it states its\n" +
+			"version and that of Buildx, the Docker Engine with its image store, and\n" +
+			"the builders of Buildx. It asks the Docker Engine and the builders that\n" +
+			"the Docker configuration of the account names, also where one of them\n" +
+			"runs on another machine. Nothing is pulled, built, created or removed;\n" +
+			"Buildx notes the builder in use in its own folder, as on every use.",
 		examples: []string{
 			"starshift doctor",
 			"starshift doctor --environment production",
@@ -199,6 +208,9 @@ type diagnosis struct {
 	a *app
 	// environment holds the variables that the lookup of programs reads.
 	environment transport.Environment
+	// docker starts the docker program of the operator machine, for the
+	// queries of the checks of Docker and of the builder.
+	docker *localdocker.Client
 	// inspection is what the static validation found about the
 	// configuration.
 	inspection *static.Inspection
@@ -216,7 +228,12 @@ func runDoctor(a *app, cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	d := &diagnosis{a: a, environment: transport.NewEnvironment(a.inv.Getenv), inspection: inspection}
+	d := &diagnosis{
+		a:           a,
+		environment: transport.NewEnvironment(a.inv.Getenv),
+		docker:      localdocker.New(localdocker.NewEnvironment(a.inv.Getenv), a.inv.queryLimit),
+		inspection:  inspection,
+	}
 	if inspection.Loaded != nil {
 		if d.project, err = diagnose(inspection.Loaded); err != nil {
 			return err

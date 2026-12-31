@@ -1,0 +1,1 @@
+{"Current":true,"Driver":"","Dynamic":false,"Err":"Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?","LastActivity":"0001-01-01T00:00:00Z","Name":"default","Nodes":[{"Endpoint":"","Name":""}]}

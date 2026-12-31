@@ -1,5 +1,5 @@
 $ starshift doctor
-exit class: 7
+exit class: 0
 --- standard output ---
 Local checks:
   pass     local.config_found
@@ -23,23 +23,16 @@ Local checks:
   pass     local.known_servers
       observed:     a host key is recorded for every server that was checked: 1 server
   pass     local.docker_client
-      observed:     the program <client>/tools/docker; it was not started, so its version, Buildx and the Docker Engine are not checked here: the operation that builds checks them
-  unknown  local.builder
-      observed:     the build is for the platforms linux/amd64 and linux/arm64, which needs the containerd image store; this version of starshift does not inspect builders and the image store
-      expected:     the builder that build.builder names exists, and a build for several platforms has the containerd image store
-      remediation:  inspect the builder and the image store with the command line of Docker before an image is built
+      observed:     the program <client>/tools/docker, version 29.10.2; Buildx 0.39.1; Docker Engine 29.10.2; the configuration builds the image of the service web
+  pass     local.builder
+      observed:     the builder default of the driver docker, which Buildx selects by default; it builds for linux/amd64, linux/amd64/v2, linux/arm64, linux/386; the build is for the platforms linux/amd64 and linux/arm64, and the Docker Engine uses the containerd image store, with the storage driver overlayfs
   pass     local.git
       observed:     the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)
   pass     local.log_directory
       observed:     the directory <home>/state/starshift/logs does not exist and can be created
   pass     local.environment_variables
       observed:     no such variable is set
-Results: 14 pass, 0 warn, 0 fail, 0 skipped, 1 unknown.
+Results: 15 pass, 0 warn, 0 fail, 0 skipped, 0 unknown.
 --- standard error ---
-Error: the checks found 1 blocking finding (findings.blocking)
-  Cause:     these checks failed, or their result could not be established: local.builder
-  Observed:  the operator machine and the configuration were checked; no server was contacted, and nothing was changed
-  Next:      follow the remediation of each blocking finding, then run the checks again
-               starshift doctor
 --- .starshift/known_hosts ---
 192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

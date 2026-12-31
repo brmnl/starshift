@@ -16,13 +16,12 @@ import (
 // The keys of the configuration that state what a project builds, and
 // the name of the entry that marks a Git working tree.
 const (
-	keyBuild      = "build"
-	keyImage      = "image"
-	keyServices   = "services"
-	sourceCommit  = "commit"
-	gitFolder     = ".git"
-	programDocker = "docker"
-	programGit    = "git"
+	keyBuild     = "build"
+	keyImage     = "image"
+	keyServices  = "services"
+	sourceCommit = "commit"
+	gitFolder    = ".git"
+	programGit   = "git"
 )
 
 // diagnosedProject is what the checks of doctor read of a configuration

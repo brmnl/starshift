@@ -1,0 +1,41 @@
+$ starshift doctor
+exit class: 0
+--- standard output ---
+Local checks:
+  pass     local.config_found
+      observed:     the configuration file starshift.yaml
+  pass     local.config_valid
+      observed:     starshift.yaml is valid for the environment default of the project myapp
+  pass     local.config_references
+      observed:     the static validation found no such error
+  pass     local.tool_version
+      observed:     version 1.4.2 of starshift; the configuration states no minimum_tool_version
+  pass     local.route_conflicts
+      observed:     the static validation found no such error
+  pass     local.hook_files
+      observed:     no hook entry is declared
+  pass     local.secret_sources
+      observed:     no secret is declared
+  pass     ssh.client_missing
+      observed:     the program <client>/ssh
+  pass     ssh.client_unsupported
+      observed:     OpenSSH 9.9
+  pass     local.known_servers
+      observed:     a host key is recorded for every server that was checked: 1 server
+  pass     local.docker_client
+      observed:     the program <client>/tools/docker, version 29.10.2; Buildx 0.39.1; Docker Engine 29.10.2; the configuration builds the image of the service web
+  warn     local.builder
+      observed:     the builder default of the driver docker, which Buildx selects by default; it builds for linux/amd64, linux/amd64/v2, linux/386; the build is for the platform linux/arm64, and the Docker Engine uses the containerd image store, with the storage driver overlayfs
+                    the builder does not state linux/arm64, for which the configuration builds: a build step that runs a program of such a platform fails
+      expected:     the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store
+      remediation:  use a builder that builds for linux/arm64, or install an emulator for such a platform on the machine of the builder
+  pass     local.git
+      observed:     the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)
+  pass     local.log_directory
+      observed:     the directory <home>/state/starshift/logs does not exist and can be created
+  pass     local.environment_variables
+      observed:     no such variable is set
+Results: 14 pass, 1 warn, 0 fail, 0 skipped, 0 unknown.
+--- standard error ---
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

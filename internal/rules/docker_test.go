@@ -1,7 +1,9 @@
 package rules
 
 import (
+	"fmt"
 	"go/ast"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,20 +19,43 @@ func dockerModules() []string {
 }
 
 // dockerPlaces returns the packages of the product that may talk to
-// Docker Engine: the one interface of rule 3. The package does not exist
-// when this is written; it is named so that the rule holds from its first
-// file on.
+// Docker Engine on a server: the one interface of rule 3. A package of
+// this table may import a client of Docker Engine, and it names the
+// docker program of a server, which relays the requests of that
+// interface (HST-032).
 func dockerPlaces() []place {
 	return []place{
-		{pkg: "internal/engine", reason: "the one interface to Docker Engine and its implementation over the engine stream (HST-032)"},
+		{pkg: "internal/engine", reason: "the one interface to Docker Engine on a server and its implementation over the engine stream (HST-032)"},
+	}
+}
+
+// operatorPlace is the one package of the product that starts the docker
+// program on the operator machine, with the functions of it that start a
+// program. The entry covers the package alone and no package below it.
+type operatorPlace struct {
+	pkg string
+	// functions holds the names of the functions that start the program,
+	// as startSites() writes them.
+	functions []string
+	reason    string
+}
+
+// dockerOperator returns the one package that starts the docker program
+// on the operator machine, the machine on which starshift runs. The
+// package imports no client of Docker Engine: it starts the program,
+// which it finds through the absolute entries of the search path
+// (SEC-014), in the functions that the entry lists and nowhere else.
+func dockerOperator() operatorPlace {
+	return operatorPlace{
+		pkg:       "internal/localdocker",
+		functions: []string{"Client.command"},
+		reason: "the docker program on the operator machine: the queries of doctor (OPR-024), and later the build and the local registry (IMG-016, IMG-033); " +
+			"Client.command is the one function that creates a command, with the program that the lookup of the package found and an argument list",
 	}
 }
 
 // dockerFixtures returns the test support packages that start the docker
-// program as a fixture of tests. The rule has no exception in its text;
-// docs/open-decisions.md, D-042, holds the question, and this table holds
-// its reading: the rule concerns Docker Engine on servers, and a fixture
-// of tests is another place.
+// program as a fixture of tests: the third place of rule 3.
 func dockerFixtures() []place {
 	return []place{
 		{pkg: "internal/testserver", reason: "builds, starts and removes the container of the test server on the Docker Engine of the machine that runs the integration tests"},
@@ -38,33 +63,34 @@ func dockerFixtures() []place {
 }
 
 // dockerPhrases returns the texts outside these places that begin with
-// the name of the docker program and start nothing.
+// the name of the docker program and start nothing, each with its
+// reason. There is none: the command doctor takes the name of the program
+// from the package of the operator machine.
 func dockerPhrases() []phrase {
-	return []phrase{
-		{
-			pkg: "internal/cli", start: dockerProgram,
-			reason: "the check local.docker_client of doctor (OPR-024): the name under which the program is looked for in the absolute entries of PATH. " +
-				"The package starts no program: the table of startSites() holds no function of it, so the program is found and never started. " +
-				"Its version, Buildx and the engine are left to the operation that builds",
-		},
-	}
+	return nil
 }
 
 func dockerRule() rule {
 	return rule{
-		text:    "all Docker access goes through one interface: no package other than internal/engine imports a client of Docker Engine or names the docker program to start it",
-		written: "CONTRIBUTING.md, \"Rules specific to this project\", rule 3; AGENTS.md, \"Rules that tools do not enforce\"; docs/open-decisions.md, D-042",
+		text: "Docker is reached in three named places: Docker Engine on a server through the interface of internal/engine alone, " +
+			"the docker program on the operator machine through the listed functions of internal/localdocker alone, and test fixtures in the listed test support packages; " +
+			"no other package imports a client of Docker Engine or names the docker program to start it",
+		written: "CONTRIBUTING.md, \"Rules specific to this project\", rule 3; AGENTS.md, \"Rules that tools do not enforce\"",
 		exception: "a test support package that starts docker as a fixture goes into dockerFixtures() in internal/rules/docker_test.go with the reason; " +
-			"a text that names the program and starts nothing goes into dockerPhrases(); another package of the product needs an answer to D-042 first",
+			"a function of internal/localdocker that starts the program goes into dockerOperator() and into startSites() in internal/rules/programs_test.go; " +
+			"a text that names the program and starts nothing goes into dockerPhrases(); a second package of the product that starts docker needs a change of the rule first",
 	}
 }
 
 // The check reads the imports and the texts of product code and of the
-// test support packages. It cannot see a program whose name is put
-// together from parts or arrives as a value, or a request that reaches
-// the socket of an engine by another way, such as a connection that a
-// package opens itself; TestProductCode_OpensNoConnection covers that
-// way.
+// test support packages, and the table of the functions that start a
+// program. It cannot see a program whose name is put together from parts
+// or arrives as a value, or a request that reaches the socket of an
+// engine by another way, such as a connection that a package opens
+// itself; TestProductCode_OpensNoConnection covers that way. Which
+// functions start a program is the subject of
+// TestProductCode_StartsPrograms: this check holds the table of that
+// test against the functions that the rule lists.
 func TestProductCode_ReachesDockerThroughOneInterface(t *testing.T) {
 	t.Parallel()
 	files := loadModule(t)
@@ -79,14 +105,20 @@ func TestProductCode_ReachesDockerThroughOneInterface(t *testing.T) {
 			t.Errorf("dockerFixtures(): got %s, which testSupport() does not name, want test support packages only", fixture.pkg)
 		}
 	}
+	if operator := dockerOperator(); within(operator.pkg, testSupport()) || within(operator.pkg, dockerPlaces()) {
+		t.Errorf("dockerOperator(): got %s, which another table of the rule names, want a package of the product that is its own place", operator.pkg)
+	}
 	allowed := append(dockerPlaces(), dockerFixtures()...)
-	report(t, dockerRule(), checkDocker(scope, allowed, dockerModules(), dockerPhrases()))
+	findings := checkDocker(scope, allowed, dockerOperator(), dockerModules(), dockerPhrases())
+	report(t, dockerRule(), append(findings, checkDockerStarts(scope, dockerOperator(), startSites())...))
 }
 
-// checkDocker reports, outside the allowed packages, every import of a
-// module that holds a client of Docker Engine and every text that names
-// the docker program as a program to start.
-func checkDocker(files []*source, allowed []place, modules []string, phrases []phrase) []finding {
+// checkDocker reports every import of a module that holds a client of
+// Docker Engine outside the allowed packages, and every text that names
+// the docker program as a program to start outside the allowed packages
+// and the package of the operator machine. That package may name the
+// program and may import no client: it reaches no Docker Engine itself.
+func checkDocker(files []*source, allowed []place, operator operatorPlace, modules []string, phrases []phrase) []finding {
 	var findings []finding
 	used := map[int]bool{}
 	for _, file := range files {
@@ -104,13 +136,51 @@ func checkDocker(files []*source, allowed []place, modules []string, phrases []p
 				}
 			}
 		}
+		if file.pkg == operator.pkg {
+			continue
+		}
 		file.texts(func(_ *ast.FuncDecl, literal *ast.BasicLit, text string) {
 			if namesProgram(text, []string{dockerProgram}) && !excused(file.pkg, text, phrases, used) {
-				findings = append(findings, file.at(literal, "got the text %s, which names the docker program, want that in the packages of dockerPlaces() only", abbreviate(text)))
+				findings = append(findings, file.at(literal,
+					"got the text %s, which names the docker program, want that in the packages of dockerPlaces() and dockerFixtures() and in the package of dockerOperator() only", abbreviate(text)))
 			}
 		})
 	}
 	return append(findings, unusedPhrases(files, phrases, used, "dockerPhrases()")...)
+}
+
+// checkDockerStarts holds the functions that the rule lists for the
+// package of the operator machine against the table of the functions
+// that start a program: the two name the same functions of the package,
+// and each takes the program from the lookup of the package. It reports
+// nothing for a package that does not exist yet.
+func checkDockerStarts(files []*source, operator operatorPlace, sites []startSite) []finding {
+	if !exists(files, operator.pkg) {
+		return nil
+	}
+	var findings []finding
+	var started []string
+	for _, site := range sites {
+		if site.pkg != operator.pkg {
+			continue
+		}
+		started = append(started, site.function)
+		if !slices.Contains(operator.functions, site.function) {
+			findings = append(findings, finding{file: operator.pkg, text: fmt.Sprintf(
+				"got the function %s in startSites(), which dockerOperator() does not list: want every function that starts the docker program listed there", site.function)})
+		}
+		if site.program != fromLookup {
+			findings = append(findings, finding{file: operator.pkg, text: fmt.Sprintf(
+				"got the function %s with the program named by %q in startSites(), want %q: the docker program is found through the absolute entries of the search path", site.function, site.program, fromLookup)})
+		}
+	}
+	for _, function := range operator.functions {
+		if !slices.Contains(started, function) {
+			findings = append(findings, finding{file: operator.pkg, text: fmt.Sprintf(
+				"got the function %s in dockerOperator(), which startSites() does not list: want the entry removed, or the function entered there", function)})
+		}
+	}
+	return findings
 }
 
 func TestCheckDocker(t *testing.T) {
@@ -118,6 +188,7 @@ func TestCheckDocker(t *testing.T) {
 		{pkg: "internal/engine", reason: "the sample"},
 		{pkg: "internal/fixture", reason: "the sample"},
 	}
+	operator := operatorPlace{pkg: "internal/local", functions: []string{"Client.command"}, reason: "the sample"}
 	tests := []struct {
 		name    string
 		texts   map[string]string
@@ -138,6 +209,61 @@ func version() string { return client.MaxAPIVersion }
 				"internal/fixture/fixture.go": `package fixture
 
 func program() string { return "docker" }
+`,
+			},
+		},
+		{
+			name: "program_named_in_the_package_of_the_operator_machine",
+			texts: map[string]string{"internal/local/query.go": `package local
+
+const program = "docker"
+
+func queries() [][]string {
+	return [][]string{{"docker", "info", "--format", "{{json .}}"}, {"/usr/bin/docker", "buildx", "ls"}}
+}
+`},
+		},
+		{
+			name: "client_imported_in_the_package_of_the_operator_machine",
+			texts: map[string]string{"internal/local/query.go": `package local
+
+import "github.com/moby/moby/client" // finding
+
+const program = "docker"
+
+func version() string { return client.MaxAPIVersion }
+`},
+		},
+		{
+			name: "program_named_below_the_package_of_the_operator_machine",
+			texts: map[string]string{"internal/local/build/build.go": `package build
+
+const program = "docker" // finding
+`},
+		},
+		{
+			name: "program_started_in_another_package",
+			texts: map[string]string{
+				"internal/cli/doctor.go": `package cli
+
+import (
+	"context"
+	"os/exec"
+)
+
+func version(ctx context.Context) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "docker", "version") // finding
+	cmd.Env = []string{}
+	return cmd.Output()
+}
+`,
+				"internal/build/build.go": `package build
+
+func arguments(builder string) []string {
+	return []string{"/usr/local/bin/docker", "buildx", "build", "--builder", builder} // finding
+}
+
+const inspect = "docker buildx inspect" // finding
 `,
 			},
 		},
@@ -196,7 +322,56 @@ const other = "docker run --rm" // finding
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			expect(t, checkDocker(sample(t, tt.texts), allowed, dockerModules(), tt.phrases), tt.texts, tt.also...)
+			expect(t, checkDocker(sample(t, tt.texts), allowed, operator, dockerModules(), tt.phrases), tt.texts, tt.also...)
+		})
+	}
+}
+
+func TestCheckDockerStarts(t *testing.T) {
+	operator := operatorPlace{pkg: "internal/local", functions: []string{"Client.command"}, reason: "the sample"}
+	const pkg = "internal/local:0"
+	tests := []struct {
+		name  string
+		texts map[string]string
+		sites []startSite
+		also  []string
+	}{
+		{
+			name:  "listed_function",
+			texts: map[string]string{"internal/local/query.go": "package local\n"},
+			sites: []startSite{
+				{pkg: "internal/local", function: "Client.command", program: fromLookup, lookup: "lookPath", reason: "the sample"},
+				{pkg: "internal/other", function: "command", program: fromParameter, reason: "the sample"},
+			},
+		},
+		{
+			name:  "function_that_the_rule_does_not_list",
+			texts: map[string]string{"internal/local/query.go": "package local\n"},
+			sites: []startSite{
+				{pkg: "internal/local", function: "Client.command", program: fromLookup, lookup: "lookPath", reason: "the sample"},
+				{pkg: "internal/local", function: "build", program: fromLookup, lookup: "lookPath", reason: "the sample"},
+			},
+			also: []string{pkg},
+		},
+		{
+			name:  "listed_function_that_starts_nothing",
+			texts: map[string]string{"internal/local/query.go": "package local\n"},
+			also:  []string{pkg},
+		},
+		{
+			name:  "program_that_is_not_looked_up",
+			texts: map[string]string{"internal/local/query.go": "package local\n"},
+			sites: []startSite{{pkg: "internal/local", function: "Client.command", program: fromParameter, reason: "the sample"}},
+			also:  []string{pkg},
+		},
+		{
+			name:  "package_that_does_not_exist",
+			texts: map[string]string{"internal/other/other.go": "package other\n"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, checkDockerStarts(sample(t, tt.texts), operator, tt.sites), tt.texts, tt.also...)
 		})
 	}
 }

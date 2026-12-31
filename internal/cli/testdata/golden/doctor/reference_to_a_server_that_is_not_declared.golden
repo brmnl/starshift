@@ -36,10 +36,10 @@ Local checks:
       expected:     a host key in .starshift/known_hosts for every server of the inventory
   skipped  local.docker_client
       observed:     the check was not made: it depends on local.config_valid, which did not pass
-      expected:     Docker with Buildx, where the configuration builds an image or delivers through the local registry
+      expected:     Docker with Buildx 0.31.0 or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry
   skipped  local.builder
       observed:     the check was not made: it depends on local.config_valid, which did not pass
-      expected:     the builder that build.builder names exists, and a build for several platforms has the containerd image store
+      expected:     the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store
   skipped  local.git
       observed:     the check was not made: it depends on local.config_valid, which did not pass
       expected:     Git and a Git working tree, where the source of a build or the version is taken from Git

@@ -37,14 +37,18 @@ const (
 // TestMain adds the flag -update to the tests of this package. When the
 // test binary was started under the name of the OpenSSH client, it acts
 // as a stand-in for the client instead: no test starts the client of the
-// machine. Under the name of another program that a check looks for, it
-// only records that it was started.
+// machine. Under the name of the docker program it acts as a stand-in
+// for that program, which answers queries from a file of the test. Under
+// the name of Git it only records that it was started.
 func TestMain(m *testing.M) {
 	switch name := filepath.Base(os.Args[0]); name {
 	case clientProgram:
 		standIn()
 		return
-	case programDocker, programGit:
+	case programDocker:
+		standInDocker()
+		return
+	case programGit:
 		standInStarted(name)
 		return
 	}
