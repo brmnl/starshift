@@ -110,14 +110,15 @@ The locks shall bind invocations of `starshift` only, and the documentation shal
 
 ### STA-016 `lock status`
 **Tier:** Core
-`starshift lock status` shall show the locks of every targeted server without taking a lock and without changing anything; it accepts `--servers`. Whether a lock is held is determined from the lock itself, never from the record of its holder or from a time.
+`starshift lock status` shall show the locks of every targeted server without taking a lock and without changing anything; it accepts `--servers`, and, because it asks no question and takes no lock, neither `--yes` nor `--lock-wait`. Whether a lock is held is determined from the lock itself, never from the record of its holder or from a time.
 
 | Shown per server | Content |
 |---|---|
 | Lock of the project and environment | `free` or `held`; if held, the holder: operation identifier, command, release, operator, account and start time |
 | Server-wide lock | The same |
 | Stale holder | The record of a holder whose lock is free, after a killed process or a restart of the server, marked as stale |
-| Requested eviction | For either lock, while `lock evict` waits for the holder |
+| Unreadable record | A record of a holder that cannot be read or that names no operation is shown as unreadable; whether the lock is held still follows from the lock itself |
+| Requested eviction | For either lock, while `lock evict` waits for the holder: a request is shown only while the lock is held and the request names the operation that holds it |
 | Freeze | Of the project and environment and of the whole server: operator, time and reason |
 
 | Outcome | Exit class |
@@ -234,7 +235,7 @@ A `pre-switch` or `pre_update` entry that was started and whose outcome cannot b
 
 ### STA-025 Audit entries
 **Tier:** Core
-Every operation shall append two entries to the audit log of each server it targets: `start` when it has taken the lock and before its first change, and `end` when it ends on that server. `exec`, `run`, `server exec` and `server shell` append the same two entries whether or not they take a lock ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-030; [02-servers-and-ssh.md](02-servers-and-ssh.md), HST-050); commands that only read append none, and an operation that is killed leaves a `start` entry without an `end` entry. An entry is one line with one JSON object and shall hold no secret value, no command text, no argument of a command, no environment value and no output; an entry longer than 4 KiB is shortened by truncating its lists. If the `start` entry cannot be appended, the operation ends with exit class 1 before it changes anything, except `server exec` and `server shell`, which run with a warning (HST-050); if the `end` entry cannot be appended, a warning is reported, and a deployment or rollback that had succeeded ends with exit class 6.
+Every operation shall append two entries to the audit log of each server it targets: `start` when it has taken the lock and before its first change, and `end` when it ends on that server. `exec`, `run`, `server exec` and `server shell` append the same two entries whether or not they take a lock ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-030; [02-servers-and-ssh.md](02-servers-and-ssh.md), HST-050), and so do the two other commands that change a server without a lock of their own: `lock evict` (STA-019), with the kind `lock evict`, and `server setup --apply` (HST-048), with the kind `server setup`, which appends each entry on a server whose state directory exists at that moment, so that a first setup leaves an `end` entry without a `start` entry; commands that only read append none, and an operation that is killed leaves a `start` entry without an `end` entry. An entry is one line with one JSON object and shall hold no secret value, no command text, no argument of a command, no environment value and no output; an entry longer than 4 KiB is shortened by truncating its lists. If the `start` entry cannot be appended, the operation ends with exit class 1 before it changes anything, except `server exec` and `server shell`, which run with a warning (HST-050); if the `end` entry cannot be appended, a warning is reported, and a deployment or rollback that had succeeded ends with exit class 6.
 
 | Field | Content |
 |---|---|

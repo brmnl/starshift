@@ -936,3 +936,46 @@ func TestOver_NoConnection(t *testing.T) {
 		t.Errorf("New(nil): got an engine, want an error")
 	}
 }
+
+// An inspection states when a container was started and when its process
+// last ended. A container that was never started, or whose process never
+// ended, has the zero time of the engine, which is the zero time here
+// (F-121).
+//
+// Spec: TSK-017
+func TestContainerInspect_Times(t *testing.T) {
+	ctx := context.Background()
+	const inspect = "GET /containers/" + containerID + "/json"
+	const never = "0001-01-01T00:00:00Z"
+	started := time.Date(2026, 12, 29, 10, 15, 2, 123456789, time.UTC)
+	finished := started.Add(90 * time.Minute)
+	tests := []struct {
+		name         string
+		state        string
+		wantStarted  time.Time
+		wantFinished time.Time
+	}{
+		{name: "created", state: `{"Status":"created","StartedAt":"` + never + `","FinishedAt":"` + never + `"}`},
+		{name: "running", state: `{"Status":"running","StartedAt":"` + started.Format(time.RFC3339Nano) + `","FinishedAt":"` + never + `"}`, wantStarted: started},
+		{
+			name:        "exited",
+			state:       `{"Status":"exited","ExitCode":0,"StartedAt":"` + started.Format(time.RFC3339Nano) + `","FinishedAt":"` + finished.Format(time.RFC3339Nano) + `"}`,
+			wantStarted: started, wantFinished: finished,
+		},
+		{name: "no_times", state: `{"Status":"created"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStandin(t, map[string]reply{
+				inspect: {status: 200, body: `{"Id":"` + containerID + `","State":` + tt.state + `,"Config":{},"HostConfig":{}}`},
+			})
+			got, err := s.engine().ContainerInspect(ctx, containerID)
+			if err != nil {
+				t.Fatalf("ContainerInspect: got error %v, want none", err)
+			}
+			if !got.StartedAt.Equal(tt.wantStarted) || !got.FinishedAt.Equal(tt.wantFinished) {
+				t.Errorf("start time and finish time: got %v and %v, want %v and %v", got.StartedAt, got.FinishedAt, tt.wantStarted, tt.wantFinished)
+			}
+		})
+	}
+}

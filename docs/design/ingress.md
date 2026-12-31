@@ -255,7 +255,7 @@ Removal, in step A10, by a helper container, so that the deletion is fenced like
 
 ### 7.1 Definition
 
-Derived from `settings.json` of the live generation and, for the ingress networks, from what exists on the server; from nothing else.
+Derived from `settings.json` of the live generation, from the constants of the release and, for the ingress networks, from what exists on the server; from nothing else.
 
 | Property | Value |
 |---|---|
@@ -264,6 +264,8 @@ Derived from `settings.json` of the live generation and, for the ingress network
 | Command | `caddy run --config /etc/caddy/live.caddy --adapter caddyfile`, in place of the command of the image (F-689) |
 | Mounts | The directory `ingress/`, read-only, at `/etc/caddy`; the volumes `starshift-ingress-data` at `/data` and `starshift-ingress-config` at `/config` (F-296). The directory is mounted, not the file, so that a restarted container reads the `live.caddy` that was renamed into place (F-703). The pointer files lie below the same directory, so the module reads them at `/etc/caddy/upstreams/` and cannot write them. |
 | Networks | `starshift-edge` with the highest gateway priority, and the ingress network of every project and environment that `starshift` manages on the server, whether a site record of the live generation names it or not. They are found by label: a network that carries the labels of a project and environment, which are fixed for its life (F-113), has the name of the ingress network formed from the label values, and is internal. A network without the labels, or one that is not internal, is never attached. These networks are internal (F-183), so the default route and the port bindings stay on the edge network (F-681). |
+| Temporary file system | One at `/tmp`, read and write, because the root file system is read-only (ING-006) |
+| Safety settings | Those of ING-008, which are constants of the release and not configurable: the user and group, no capability, no new privileges, the read-only root file system, the process limit and the kernel settings of the network namespace; the memory limit is the one setting among them that `settings.json` holds |
 | Restart policy | `unless-stopped` |
 
 `starshift` starts an ingress container once. One that stopped is replaced.

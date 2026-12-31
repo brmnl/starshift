@@ -121,7 +121,7 @@ func TestConnect_Arguments(t *testing.T) {
 
 			// The generated file, the enforced options and the destination.
 			interactive := test.settings.Interactive
-			want := append([]string{"-F", filepath.Join(f.runtime.Path(), "ssh_config")}, wantCommandLine(interactive)...)
+			want := append([]string{"-F", generatedFile(t, f, got.Args)}, wantCommandLine(interactive)...)
 			if !slices.Equal(got.Args[:len(want)], want) {
 				t.Errorf("start of the arguments: got %q, want the generated file and the enforced options, %q", got.Args[:len(want)], want)
 			}

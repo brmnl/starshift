@@ -5,6 +5,7 @@ package script
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -311,8 +312,9 @@ func TestSetupIntegration_PackageRules(t *testing.T) {
 			})
 
 			// The lock of the package lists is another lock than the one that
-			// an installation takes. The test logs how long the refresh of
-			// step 1 waits for it.
+			// an installation takes, and the package manager does not wait
+			// for it (F-751): the script tries the refresh again for 60
+			// seconds. HST-047, case 24, first half.
 			t.Run("lock_of_the_package_lists", func(t *testing.T) {
 				t.Parallel()
 				ctx := setupWithin(t, 10*time.Minute)
@@ -325,14 +327,33 @@ func TestSetupIntegration_PackageRules(t *testing.T) {
 				out := c.setup(ctx, SetupScript(NewSetupSteps(SetupTools, SetupDirectory)), asSavedFile, nil)
 				waited := time.Since(start)
 				t.Logf("%s, %s: waited %s: %s", image.name, c.aptVersion(ctx), waited.Round(time.Second), lineWith(out.stderr, "E: "))
-				if want := "failed: step 1: the package lists could not be refreshed"; out.status != SetupStatusFailed || lineWith(out.stderr, "failed:") != want {
+				if want := "failed: step 1: the package lists could not be refreshed: another process held their lock for 60 seconds"; out.status != SetupStatusFailed || lineWith(out.stderr, "failed:") != want {
 					t.Errorf("script: got %s, want status %d and the line %q", out, SetupStatusFailed, want)
 				}
-				if waited > 90*time.Second {
-					t.Errorf("wait for the lock: got %s, want at most 60 seconds", waited.Round(time.Second))
+				if waited < 60*time.Second || waited > 150*time.Second {
+					t.Errorf("wait for the lock: got %s, want 60 seconds and the time of the attempts", waited.Round(time.Second))
 				}
 				if added, changed := packageChanges(before, c.packages(ctx)); len(added)+len(changed) != 0 || c.exists(ctx, "/var/lib/starshift") {
 					t.Errorf("after the failure: got %v added, %v changed or the state directory, want nothing changed and no later step", added, changed)
+				}
+			})
+
+			// HST-047, case 24, second half: a refresh by another process
+			// that ends within the wait does not fail the script, as on a
+			// new server that refreshes its lists right after its start.
+			t.Run("lock_of_the_package_lists_that_is_given_up", func(t *testing.T) {
+				t.Parallel()
+				ctx := setupWithin(t, 10*time.Minute)
+				c := startSetupContainer(ctx, t, image)
+				c.localPackages(ctx, certificates, curl("", "", ""))
+				c.holdLockFor(ctx, "/var/lib/apt/lists/lock", 10*time.Second)
+
+				out := c.setup(ctx, stepOne(), asSavedFile, nil)
+				if out.status != 0 || !strings.Contains(out.stdout, "step 1: another process holds the lock of the package lists; trying again\n") {
+					t.Errorf("script: got %s, want status 0 after one or more further attempts of the refresh", out)
+				}
+				if !strings.Contains(out.stdout, "step 1: ca-certificates and curl are installed\n") {
+					t.Errorf("script: got %s, want step 1 complete", out)
 				}
 			})
 
@@ -375,7 +396,15 @@ func TestSetupIntegration_PackageRules(t *testing.T) {
 // longer than any wait of the script, and returns when the lock is held.
 func (c *setupContainer) holdLock(ctx context.Context, file string) {
 	c.t.Helper()
-	c.exec(ctx, execOptions{detach: true}, "perl", "-e", lockText, file, setupTestDir+"/locked", "300")
+	c.holdLockFor(ctx, file, 5*time.Minute)
+}
+
+// holdLockFor starts a process that holds a lock of the package manager
+// for the given time and then gives it up, and returns when the lock is
+// held.
+func (c *setupContainer) holdLockFor(ctx context.Context, file string, held time.Duration) {
+	c.t.Helper()
+	c.exec(ctx, execOptions{detach: true}, "perl", "-e", lockText, file, setupTestDir+"/locked", strconv.Itoa(int(held/time.Second)))
 	deadline := time.Now().Add(20 * time.Second)
 	for !c.exists(ctx, setupTestDir+"/locked") {
 		if time.Now().After(deadline) {

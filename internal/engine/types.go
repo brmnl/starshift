@@ -338,6 +338,11 @@ type Container struct {
 	// StartedAt is the time of the last start, or the zero time for a
 	// container that was never started.
 	StartedAt time.Time
+	// FinishedAt is the time at which the process of the container last
+	// ended, or the zero time for a container whose process never ended.
+	// An exited container states it until it is removed (F-121). The
+	// retention of task containers goes by it (TSK-017).
+	FinishedAt time.Time
 	// Entrypoint, Command, WorkingDir, Environment and User state what
 	// the container runs, as it was created.
 	Entrypoint  []string

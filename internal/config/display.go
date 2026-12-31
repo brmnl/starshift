@@ -236,8 +236,24 @@ func scalarForm(v value, f *form) *form {
 // a user information part is replaced by Redacted. A URL is a scheme,
 // "://" and an authority; the user information part ends at the last "@"
 // of the authority, and the password follows its first ":".
+//
+// A password that holds "/", "?" or "#" as it stands ends the authority
+// early, so that the authority holds no "@". Such a text is no valid URL,
+// and programs accept it all the same. Where the authority holds a ":"
+// and an "@" follows later in the same word, everything from that ":" to
+// the last "@" of the word is taken for the password. This also hides a
+// harmless part of a URL with a port and an "@" in its path or query: a
+// password that is shown is worse than a part of an address that is not.
+// An authority that begins with "[" is an address in brackets and holds
+// no user information.
 func withoutPasswords(text string) string {
-	const separator = "://"
+	const (
+		separator = "://"
+		// endOfWord holds the characters that end a URL in a text, and
+		// endOfAuthority those that end its authority as well.
+		endOfWord      = " \t\r\n\"'<>"
+		endOfAuthority = "/?#" + endOfWord
+	)
 	var out strings.Builder
 	rest := text
 	for {
@@ -252,14 +268,21 @@ func withoutPasswords(text string) string {
 			continue
 		}
 		authority := rest
-		if end := strings.IndexAny(rest, "/?# \t\r\n\"'<>"); end >= 0 {
+		if end := strings.IndexAny(rest, endOfAuthority); end >= 0 {
 			authority = rest[:end]
 		}
 		user := strings.LastIndexByte(authority, '@')
+		if user < 0 && !strings.HasPrefix(authority, "[") && strings.Contains(authority, ":") {
+			word := rest
+			if end := strings.IndexAny(rest, endOfWord); end >= 0 {
+				word = rest[:end]
+			}
+			user = strings.LastIndexByte(word, '@')
+		}
 		if user < 0 {
 			continue
 		}
-		colon := strings.IndexByte(authority[:user], ':')
+		colon := strings.IndexByte(rest[:user], ':')
 		if colon < 0 || colon+1 == user {
 			continue
 		}

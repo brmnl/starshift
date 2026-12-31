@@ -452,7 +452,7 @@ func TestSetupScript_Rules(t *testing.T) {
 		uses = append(uses, strings.TrimSuffix(strings.TrimSuffix(match[1], " ||"), ")"))
 	}
 	if want := []string{
-		"--error-on=any update",
+		"--error-on=any update 2>&1 >&3",
 		`--simulate --no-install-recommends install -- "$@"`,
 		`--no-install-recommends --no-remove --trivial-only install -- "$@"`,
 	}; !slices.Equal(uses, want) {

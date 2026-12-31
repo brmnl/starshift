@@ -172,11 +172,22 @@ func TestRecordedKeys_FilesOfTheEffectiveConfiguration(t *testing.T) {
 		},
 		{
 			// "none" names no file. The files that the account has by
-			// default are then no trust source, and the system-wide files
-			// that every connection is given still are.
+			// default are then no trust source, and neither are the
+			// system-wide files, which the setting of the operator
+			// replaces for the client as well.
 			name:     "none_in_both_settings",
 			settings: func(string) string { return knownHostsSettings("NONE", noKnownHosts) },
 			files:    map[string][]string{"system_known_hosts2": {recordLine(lookupWeb1, second, "")}},
+		},
+		{
+			// Without a setting of the operator the client states its
+			// default for the global files, and the system-wide files of
+			// the trust sources stand for it.
+			name: "default_of_the_global_files",
+			settings: func(string) string {
+				return knownHostsSettings(noKnownHosts, strings.Join(defaultGlobalKnownHosts(), " "))
+			},
+			files: map[string][]string{"system_known_hosts2": {recordLine(lookupWeb1, second, "")}},
 			want: []struct {
 				key  HostKey
 				file string
@@ -314,8 +325,10 @@ func TestRecordedKeys_SourcesThatCannotBeRead(t *testing.T) {
 			want: []string{`the known hosts file "<files>/large" is larger than the 8MiB that are read of a known hosts file`},
 		},
 		{
-			name:     "system_wide_file_that_is_a_folder",
-			settings: func(string) string { return knownHostsSettings(noKnownHosts, noKnownHosts) },
+			name: "system_wide_file_that_is_a_folder",
+			settings: func(string) string {
+				return knownHostsSettings(noKnownHosts, strings.Join(defaultGlobalKnownHosts(), " "))
+			},
 			prepare: func(_ *testing.T, f *sourcesFake) {
 				f.write("system_known_hosts/keep", "")
 			},
@@ -920,5 +933,88 @@ func TestKnownHostsEntries(t *testing.T) {
 		if ok != test.ok || !slices.Equal(got, test.want) || (reason == "") != ok {
 			t.Errorf("knownHostsEntries(%q): got %q, the reason %q and %t, want %q and %t, with a reason exactly for a list that cannot be told", test.value, got, reason, ok, test.want, test.ok)
 		}
+	}
+}
+
+// Case HST-023-8: a connection with the operator profile is given the
+// global known hosts files that the configuration of the operator names
+// for the server, after the files of starshift, so that it accepts the
+// servers that the client of the operator accepts. Without such a
+// setting they are the system-wide files. A list that cannot be told
+// gives no file, and the isolated profile reads no configuration at all.
+//
+// Spec: HST-023, HST-010
+func TestConnect_GlobalKnownHostsOfTheOperator(t *testing.T) {
+	const company = "/etc/company/known_hosts"
+	tests := []struct {
+		name    string
+		profile Profile
+		global  func(folder string) string
+		// want holds the files after those of starshift; "<system>"
+		// stands for the two system-wide files of the test.
+		want     []string
+		resolved bool
+	}{
+		{name: "default_of_the_client", profile: ProfileOperator, global: func(string) string { return strings.Join(defaultGlobalKnownHosts(), " ") }, want: []string{"<system>"}, resolved: true},
+		{name: "files_of_the_operator", profile: ProfileOperator, global: func(string) string { return company + " /etc/company/known_hosts2" }, want: []string{company, "/etc/company/known_hosts2"}, resolved: true},
+		{name: "one_file_and_a_system_wide_file", profile: ProfileOperator, global: func(string) string { return company + " /etc/ssh/ssh_known_hosts" }, want: []string{company, "/etc/ssh/ssh_known_hosts"}, resolved: true},
+		{name: "no_file", profile: ProfileOperator, global: func(string) string { return noKnownHosts }, resolved: true},
+		{name: "relative_entry_that_cannot_be_told", profile: ProfileOperator, global: func(string) string { return "known_hosts " + company }, resolved: true},
+		{
+			name: "path_with_a_space_that_cannot_be_told", profile: ProfileOperator, resolved: true,
+			global: func(folder string) string { return filepath.Join(folder, "my keys", "known_hosts") },
+		},
+		{name: "isolated", profile: ProfileIsolated, global: func(string) string { return company }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newSourcesFake(t, tt.profile, sources{}, func(folder string) string {
+				return knownHostsSettings(noKnownHosts, tt.global(folder))
+			})
+			f.write("my keys/known_hosts")
+			connection, err := f.dialer.Connect(context.Background(), Target{Server: "web1"})
+			if err != nil {
+				t.Fatalf("Connect: got the error %v, want none", err)
+			}
+			f.note(connection)
+
+			var master []string
+			resolved := false
+			for _, start := range f.withGenerated() {
+				switch {
+				case slices.Contains(start.Args, "-G"):
+					resolved = true
+				case slices.Contains(start.Args, "ControlMaster=yes"):
+					master = start.Args
+				}
+			}
+			if resolved != tt.resolved {
+				t.Errorf("effective configuration read: got %t, want %t", resolved, tt.resolved)
+			}
+			var value string
+			for _, argument := range master {
+				if rest, found := strings.CutPrefix(argument, "GlobalKnownHostsFile="); found {
+					value = rest
+				}
+			}
+			files, err := splitArguments(value)
+			if err != nil {
+				t.Fatalf("value of GlobalKnownHostsFile %q: %v", value, err)
+			}
+			want := f.dialer.trust.files()
+			for _, file := range tt.want {
+				if file == "<system>" {
+					want = append(want, f.dialer.trust.system...)
+					continue
+				}
+				want = append(want, file)
+			}
+			if !slices.Equal(files, want) {
+				t.Errorf("global known hosts files of the connection: got %q, want %q", files, want)
+			}
+			if user := slices.Contains(master, "UserKnownHostsFile=none"); user != (tt.profile == ProfileIsolated) {
+				t.Errorf("UserKnownHostsFile=none on the command line: got %t, want it with the isolated profile only", user)
+			}
+		})
 	}
 }

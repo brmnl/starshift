@@ -312,7 +312,7 @@ func (w *world) testEffectiveConfiguration(t *testing.T) {
 	// The same file, followed by a section that adds entries as another
 	// configuration file would. The file lies in a folder of the test, and
 	// the client reads no other file.
-	further := string(s.dialer.configuration.Content()) +
+	further := string(s.dialer.configuration.Content(server.Name)) +
 		"\nMatch all\n" +
 		"    IdentityFile ~/.ssh/other\n" +
 		"    IdentityFile \"/keys/with a space/second 100%%\"\n" +
@@ -320,7 +320,7 @@ func (w *world) testEffectiveConfiguration(t *testing.T) {
 		"    IdentityFile " + quoteArgument(literalPath(identity)) + "\n" +
 		"    CertificateFile ~/.ssh/other-cert.pub\n"
 	file := filepath.Join(t.TempDir(), "ssh_config")
-	if err := os.WriteFile(file, []byte(further), 0o600); err != nil {
+	if err := os.WriteFile(FileOf(file, server.Name), []byte(further), 0o600); err != nil {
 		t.Fatalf("writing the configuration file: %v", err)
 	}
 	generated := s.dialer.file

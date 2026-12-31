@@ -623,9 +623,45 @@ func FuzzEnvironment(f *testing.F) {
 			t.Errorf("errors on standard error with %q: got %d, want one for each of %v", env, count, invalid)
 		}
 		for _, variable := range invalid {
-			if !strings.Contains(got.stderr, "the environment variable "+variable+" has the invalid value") {
+			if !strings.Contains(got.stderr, "the environment variable "+variable+" has an invalid value") {
 				t.Errorf("standard error with %q: got %q, want it to name %s", env, got.stderr, variable)
 			}
 		}
 	})
+}
+
+// Case CLI-010-9: the error for an invalid value names the variable and
+// the values that it takes, and never the value itself. A value that was
+// put into the wrong variable, such as a credential, then reaches neither
+// the terminal nor the JSON document, and so no log of a CI system.
+//
+// Spec: CLI-010
+func TestEnvironment_InvalidValueIsNotRepeated(t *testing.T) {
+	const marker = "made-up-credential-7Qx2"
+	variables := []string{
+		"STARSHIFT_OUTPUT", "STARSHIFT_LOG_FILES", "STARSHIFT_LOG_DIR", "STARSHIFT_LOG_MAX_FILES",
+		"STARSHIFT_LOG_MAX_AGE_DAYS", "STARSHIFT_SSH_PROFILE", "STARSHIFT_SSH_LOG_LEVEL", "STARSHIFT_VERSION",
+	}
+	for _, variable := range variables {
+		for _, args := range [][]string{{"version"}, {"version", "--output", "json"}} {
+			t.Run(variable+"_"+args[len(args)-1], func(t *testing.T) {
+				// The value is invalid for every variable: it holds a space.
+				got := run(t, map[string]string{variable: marker + " x"}, args...)
+				if got.class != exit.Usage || codeOf(got.err) != "usage.invalid_environment_variable" {
+					t.Fatalf("result: got the exit class %d and the code %q, want 2 and usage.invalid_environment_variable", got.class, codeOf(got.err))
+				}
+				if !strings.Contains(got.stderr, "the environment variable "+variable+" has an invalid value") {
+					t.Errorf("standard error: got %q, want it to name %s", got.stderr, variable)
+				}
+				if !strings.Contains(got.stderr, "set "+variable+" to ") {
+					t.Errorf("standard error: got %q, want the values that %s takes as the next action", got.stderr, variable)
+				}
+				for stream, text := range map[string]string{"standard error": got.stderr, "standard output": got.stdout} {
+					if strings.Contains(text, marker) {
+						t.Errorf("%s: got %q, want no part of the value of %s", stream, text, variable)
+					}
+				}
+			})
+		}
+	}
 }

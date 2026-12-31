@@ -360,7 +360,7 @@ func entryPath(entry, home string) (string, bool) {
 // effectiveArguments returns the argument list of a client that prints
 // its effective configuration for a server and opens no connection.
 func (d *Dialer) effectiveArguments(server Server) []string {
-	arguments := append([]string{"-G"}, d.configuration.enforced(d.file)...)
+	arguments := append([]string{"-G"}, d.configuration.enforced(d.file, server.Name)...)
 	return append(arguments, "--", server.destination())
 }
 

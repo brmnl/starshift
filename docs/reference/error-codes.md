@@ -83,7 +83,6 @@ This list holds every code that this version of `starshift` can report, each wit
 | `ssh.name_unresolved` | 4 | The name of a server does not exist | Correct `host` of the server in the configuration |
 | `ssh.refused` | 4 | A server refused the connection on every attempt | Check that the SSH service of the server runs and that `port` names its port |
 | `ssh.session_limit` | 4 | A server refused a session of the shared connection, although `starshift` opens at most 8 at the same time | Set `MaxSessions` of the SSH service of the server to 8 or more |
-| `ssh.shared_address` | 4 | Two servers that the command contacts have the same address, so their connection settings cannot be kept apart | Limit the command with `--servers` to one of the two servers |
 | `ssh.timeout` | 4 | The connection to a server timed out on every attempt, or the authentication did not complete within its time limit | Check that the server can be reached, or give `--connect-timeout` a longer duration |
 | `ssh.unclassified` | 4 | The OpenSSH client failed for a reason that `starshift` does not recognise | Read the text of the client in the error, and check the server with `starshift server check` |
 | `ssh.unreachable` | 4 | No route leads to a server, or its address family is not available on the operator machine | Check the network of the operator machine and the address of the server |

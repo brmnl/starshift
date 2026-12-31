@@ -111,7 +111,7 @@ func TestStart_Arguments(t *testing.T) {
 			all := starts(t, f.directory)
 			got := all[len(all)-1]
 			goldenArguments(t, test.name, f, got.Args)
-			want := append([]string{"-F", f.dialer.file}, wantCommandLine(test.settings.Interactive)...)
+			want := append([]string{"-F", generatedFile(t, f, got.Args)}, wantCommandLine(test.settings.Interactive)...)
 			if !slices.Equal(got.Args[:len(want)], want) {
 				t.Errorf("start of the arguments: got %q, want the generated file and the enforced options, %q", got.Args[:len(want)], want)
 			}

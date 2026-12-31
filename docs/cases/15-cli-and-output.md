@@ -58,6 +58,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-010-6 | CLI-010 | `STARSHIFT_OUTPUT=xml`: `starshift version --output text` and `starshift config validate` both end with exit class 2 and name the variable, although neither uses its value. |
 | CLI-010-7 | CLI-010 | `STARSHIFT_LOG_DIR=logs`, a relative path: every command ends with exit class 2 and names the variable. `STARSHIFT_LOG_DIR=/nonexistent/logs`: `starshift version` ends with exit class 0. |
 | CLI-010-8 | CLI-010 | `CI=FALSE` on a terminal selects plain line output, and `TERM=DUMB` selects nothing. With `TERM` not set, a terminal shows live progress and colour. |
+| CLI-010-9 | CLI-010 | `STARSHIFT_OUTPUT=made-up-credential-7Qx2`: `starshift version` ends with exit class 2, names `STARSHIFT_OUTPUT` and the values `text` and `json`, and neither standard error nor the JSON document of `--output json` holds any part of the value. |
 | CLI-011-1 | CLI-011 | `STARSHIFT_OUTPUT=json`: `starshift status --output text` prints text. |
 | CLI-011-2 | CLI-011 | `STARSHIFT_OUTPUT=json`: `starshift status --verbose` states on standard error that the output form was taken from `STARSHIFT_OUTPUT`. |
 | CLI-011-3 | CLI-011 | `STARSHIFT_CONFIG=missing.yaml`: `starshift config validate --verbose` states that the configuration file was taken from `STARSHIFT_CONFIG` before it reports that the file does not exist. |

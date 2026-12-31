@@ -215,6 +215,10 @@ func containerOf(inspected container.InspectResponse) (engine.Container, error) 
 	if started, err := time.Parse(time.RFC3339Nano, inspected.State.StartedAt); err == nil {
 		result.StartedAt = started
 	}
+	// The same holds for a container whose process never ended.
+	if finished, err := time.Parse(time.RFC3339Nano, inspected.State.FinishedAt); err == nil {
+		result.FinishedAt = finished
+	}
 	for _, entry := range config.Env {
 		name, value, _ := strings.Cut(entry, variableSeparator)
 		result.Environment = append(result.Environment, engine.Variable{Name: name, Value: value})

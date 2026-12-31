@@ -56,6 +56,11 @@ func TestTrust_Arguments(t *testing.T) {
 		profile    Profile
 		project    *ProjectTrust
 		knownHosts string
+		// operator holds the global known hosts files of the operator for
+		// the server, where they are not the system-wide files, and
+		// noOperator states that the operator names none.
+		operator   []string
+		noOperator bool
 		// want holds the files of the option GlobalKnownHostsFile; the
 		// placeholder stands for the runtime directory.
 		want      []string
@@ -102,6 +107,36 @@ func TestTrust_Arguments(t *testing.T) {
 			want:       []string{`"` + quotedRoot + `/.starshift/known_hosts"`, `"` + placeholder + `/known_hosts"`, `"` + systemPlaceholder + `/ssh_known_hosts"`, `"` + systemPlaceholder + `/ssh_known_hosts2"`},
 			consulted:  []string{sourceProject, sourceVariable, sourceOperator},
 		},
+		{
+			// Case HST-023-8: the global files that the configuration of
+			// the operator names follow the files of starshift, and the
+			// system-wide files, which that configuration replaced, are
+			// not read.
+			name:       "operator_with_global_files_of_its_own",
+			profile:    ProfileOperator,
+			project:    project,
+			knownHosts: line,
+			operator:   []string{"/etc/company/known hosts", "/etc/company/known_hosts2"},
+			want:       []string{`"` + quotedRoot + `/.starshift/known_hosts"`, `"` + placeholder + `/known_hosts"`, `"/etc/company/known hosts"`, `"/etc/company/known_hosts2"`},
+			consulted:  []string{sourceProject, sourceVariable, sourceOperator},
+		},
+		{
+			name:       "operator_that_names_no_global_file",
+			profile:    ProfileOperator,
+			project:    project,
+			noOperator: true,
+			want:       []string{`"` + quotedRoot + `/.starshift/known_hosts"`},
+			consulted:  []string{sourceProject, sourceOperator},
+		},
+		{
+			// A file that both lists hold is given once.
+			name:      "operator_that_names_the_project_file",
+			profile:   ProfileOperator,
+			project:   project,
+			operator:  []string{project.File(), "/etc/company/known_hosts"},
+			want:      []string{`"` + quotedRoot + `/.starshift/known_hosts"`, `"/etc/company/known_hosts"`},
+			consulted: []string{sourceProject, sourceOperator},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -115,25 +150,36 @@ func TestTrust_Arguments(t *testing.T) {
 			if len(test.want) > 0 {
 				global = "GlobalKnownHostsFile=" + strings.NewReplacer(placeholder, runtime.Path(), systemPlaceholder, filepath.Dir(system[0])).Replace(strings.Join(test.want, " "))
 			}
-			want := []string{"-o", global, "-o", "NoHostAuthenticationForLocalhost=no"}
-			if test.profile == ProfileIsolated {
+			want := []string{"-o", global}
+			// The global files of the operator for the server are the
+			// system-wide files where the operator names no others.
+			var operator []string
+			switch {
+			case test.profile == ProfileIsolated:
 				// The isolated profile reads no known hosts file of the
 				// operator.
 				want = append([]string{"-o", "UserKnownHostsFile=none"}, want...)
+			case test.noOperator:
+			case test.operator != nil:
+				operator = test.operator
+			default:
+				operator = system
 			}
-			got := trust.arguments(test.profile)
+			got := trust.arguments(test.profile, operator)
 			if !slices.Equal(got, want) {
 				t.Errorf("arguments: got\n%q\nwant\n%q", got, want)
 			}
 			// The value of the option is read by the client as the files
 			// that were meant.
-			files, err := splitArguments(strings.TrimPrefix(got[len(got)-3], "GlobalKnownHostsFile="))
+			files, err := splitArguments(strings.TrimPrefix(got[len(got)-1], "GlobalKnownHostsFile="))
 			if err != nil {
 				t.Fatalf("value of GlobalKnownHostsFile: %v", err)
 			}
 			wantFiles := trust.files()
-			if test.profile == ProfileOperator {
-				wantFiles = append(wantFiles, system...)
+			for _, file := range operator {
+				if !slices.Contains(wantFiles, file) {
+					wantFiles = append(wantFiles, file)
+				}
 			}
 			if len(wantFiles) == 0 {
 				wantFiles = []string{"none"}
@@ -215,8 +261,8 @@ func TestNewTrust_Variable(t *testing.T) {
 		}
 		// Without a system-wide file the client of the operator profile is
 		// given no global known hosts file.
-		want := []string{"-o", "GlobalKnownHostsFile=none", "-o", "NoHostAuthenticationForLocalhost=no"}
-		if got := trust.arguments(ProfileOperator); !slices.Equal(got, want) {
+		want := []string{"-o", "GlobalKnownHostsFile=none"}
+		if got := trust.arguments(ProfileOperator, nil); !slices.Equal(got, want) {
 			t.Errorf("arguments: got %q, want %q", got, want)
 		}
 	})
