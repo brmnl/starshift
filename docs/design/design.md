@@ -176,6 +176,8 @@ A file that cannot be parsed is never repaired silently.
 | Lock files, files below `ingress/` | [locking.md](locking.md), section 9; [ingress.md](ingress.md), section 10 | The same sections |
 | Log tail, audit line | Skipped when shown | None needed |
 
+The state directory itself is no state file. The scripts that read state files and the script that reads the locks tell a state directory that does not exist from one that is a symbolic link or no directory. The first means that the server was not set up (`state.directory_missing`), and `server setup` repairs it. The second is refused (`state.directory_unusable`). A server without a state directory is never read as a server on which nothing is recorded.
+
 ### 3.5 Reading
 
 A file is read by a fixed script that changes nothing and takes no lock. A file is replaced as a whole (3.2), so a reader finds the former content or the new one.

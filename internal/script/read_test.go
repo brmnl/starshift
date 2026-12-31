@@ -24,10 +24,12 @@ func (f *fixture) reader() Reader {
 }
 
 // describe names the error of a read by its type and its distinguishing
-// fields: "" for none, "missing PATH", "large PATH LIMIT", "changed PATH
-// ATTEMPTS", "digest PATH", "refused PATH REASON" or "failed STAGE".
+// fields: "" for none, "missing PATH", "no state directory ROOT", "large
+// PATH LIMIT", "changed PATH ATTEMPTS", "digest PATH", "refused PATH
+// REASON" or "failed STAGE".
 func describe(err error) string {
 	var missing *MissingError
+	var noRoot *NoStateDirError
 	var large *TooLargeError
 	var changed *ChangedError
 	var digest *DigestError
@@ -41,6 +43,13 @@ func describe(err error) string {
 			return "missing, which does not wrap fs.ErrNotExist"
 		}
 		return "missing " + missing.Path
+	case errors.As(err, &noRoot):
+		// A server without a state directory is never taken for a file
+		// that is missing in one.
+		if errors.Is(err, fs.ErrNotExist) {
+			return "no state directory, which wraps fs.ErrNotExist"
+		}
+		return "no state directory " + noRoot.Root
 	case errors.As(err, &large):
 		return "large " + large.Path + " " + strconv.Itoa(large.Limit)
 	case errors.As(err, &changed):
@@ -385,19 +394,35 @@ func TestReader_Refuses(t *testing.T) {
 	roots := []struct {
 		name string
 		root string
+		// want is the error; empty for the refusal of the root.
+		want string
 	}{
 		{name: "relative", root: "var/lib/starshift"},
+		{name: "relative_and_missing", root: "missing/starshift"},
 		{name: "empty", root: ""},
 		{name: "the_root_directory", root: "/"},
 		{name: "slash_at_the_end", root: f.root + "/"},
+		{name: "missing_with_a_slash_at_the_end", root: f.root + "/missing/"},
 		{name: "symbolic_link", root: f.root + "-link"},
-		{name: "missing", root: f.root + "/missing"},
+		{name: "symbolic_link_to_nothing", root: f.root + "-dangling"},
+		// A state directory that does not exist is told apart from one
+		// that is not what it must be: the server was not set up.
+		{name: "missing", root: f.root + "/missing", want: "no state directory " + f.root + "/missing"},
+		{name: "missing_below_a_missing_directory", root: f.root + "/missing/starshift", want: "no state directory " + f.root + "/missing/starshift"},
 		{name: "file", root: f.root + "/VERSION"},
+		{name: "below_a_file", root: f.root + "/VERSION/starshift", want: "no state directory " + f.root + "/VERSION/starshift"},
 	}
+	if err := os.Symlink(f.root+"/nothing", f.root+"-dangling"); err != nil {
+		t.Fatalf("create the symbolic link: got %v, want no error", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(f.root + "-dangling") })
 	for _, tt := range roots {
 		t.Run("root_"+tt.name, func(t *testing.T) {
 			r := Reader{Runner: f.reader().Runner, Root: tt.root}
 			want := "refused " + tt.root + " root"
+			if tt.want != "" {
+				want = tt.want
+			}
 			_, err := r.ReadFile(t.Context(), state.VersionFile)
 			if got := describe(err); got != want {
 				t.Errorf("ReadFile: got %q (%v), want %q", got, err, want)
@@ -464,6 +489,7 @@ func TestReader_Interpret(t *testing.T) {
 		{name: "names", status: 0, stdout: "starshift names 2 4\na\x00b\x00", file: "failed shell", directory: "names a,b"},
 		{name: "no_names", status: 0, stdout: "starshift names 0 0\n", file: "failed shell", directory: "names "},
 		{name: "missing", status: 91, stdout: "starshift missing\n", file: "missing " + path, directory: "missing " + path},
+		{name: "no_root", status: 93, stdout: "starshift no-root\n", file: "no state directory /var/lib/starshift", directory: "no state directory /var/lib/starshift"},
 		{name: "too_large", status: 92, stdout: "starshift too-large\n", file: "large " + path + " 16777216", directory: "large " + path + " 61440"},
 		{name: "refused_root", status: 82, stdout: "starshift refused root\n", file: "refused /var/lib/starshift root", directory: "refused /var/lib/starshift root"},
 		{name: "refused_path", status: 82, stdout: "starshift refused path\n", file: "refused " + path + " path", directory: "refused " + path + " path"},
@@ -510,6 +536,10 @@ func TestReader_Interpret(t *testing.T) {
 		{name: "missing_without_its_line", status: 91, stdout: "", file: "failed shell", directory: "failed shell"},
 		{name: "missing_with_content", status: 91, stdout: "starshift missing\nabc", file: "failed shell", directory: "failed shell"},
 		{name: "missing_with_more_words", status: 91, stdout: "starshift missing 1\n", file: "failed shell", directory: "failed shell"},
+		{name: "no_root_with_the_status_of_missing", status: 91, stdout: "starshift no-root\n", file: "failed shell", directory: "failed shell"},
+		{name: "no_root_with_status_zero", status: 0, stdout: "starshift no-root\n", file: "failed shell", directory: "failed shell"},
+		{name: "no_root_with_content", status: 93, stdout: "starshift no-root\nabc", file: "failed shell", directory: "failed shell"},
+		{name: "missing_with_the_status_of_no_root", status: 93, stdout: "starshift missing\n", file: "failed shell", directory: "failed shell"},
 		{name: "too_large_with_the_status_of_missing", status: 91, stdout: "starshift too-large\n", file: "failed shell", directory: "failed shell"},
 		{name: "refused_unknown_reason", status: 82, stdout: "starshift refused everything\n", file: "failed shell", directory: "failed shell"},
 		{name: "refused_directory_too_deep", status: 82, stdout: "starshift refused directory 5\n", file: "failed shell", directory: "failed shell"},

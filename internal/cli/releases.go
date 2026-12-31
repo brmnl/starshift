@@ -295,18 +295,10 @@ func (l *releasesReading) readServer(ctx context.Context, server *serverRecords)
 	}
 	reader := script.Reader{Runner: scripts, Root: state.Dir}
 	name := server.server.Name
+	// The scripts that read tell a state directory that does not exist
+	// from one that is not what it must be, so the error of the first
+	// read states which of the two the server has.
 	history, err := (&deploy.Server{Name: name, Reader: reader}).History(ctx, l.namespace)
-	var refused *script.RefusedError
-	if errors.As(err, &refused) && refused.Reason == script.RefusedRoot {
-		// The scripts that read a file refuse a state directory that does
-		// not exist as they refuse one that is a symbolic link. The script
-		// that reads the status of locks tells the two apart.
-		_, _, statusErr := lock.ReadStatus(ctx, lock.Server{Name: name, Runner: scripts}, l.namespace)
-		var missing *script.NoStateDirError
-		if errors.As(statusErr, &missing) {
-			return statusErr
-		}
-	}
 	if err != nil {
 		return err
 	}

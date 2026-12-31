@@ -37,8 +37,10 @@ func describeStatus(err error) string {
 	case err == nil:
 		return ""
 	case errors.As(err, &missing):
-		if !errors.Is(err, fs.ErrNotExist) {
-			return "no state directory, which does not wrap fs.ErrNotExist"
+		// A server without a state directory is never taken for a file
+		// that is missing in one.
+		if errors.Is(err, fs.ErrNotExist) {
+			return "no state directory, which wraps fs.ErrNotExist"
 		}
 		return "no state directory " + missing.Root
 	case errors.As(err, &refused):

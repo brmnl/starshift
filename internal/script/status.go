@@ -3,7 +3,6 @@ package script
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"strconv"
 	"strings"
 )
@@ -59,7 +58,10 @@ type LockState struct {
 }
 
 // NoStateDirError reports that the state directory of a server does not
-// exist. It wraps fs.ErrNotExist.
+// exist: the server was not set up. It does not wrap fs.ErrNotExist,
+// which stands for a file or a directory that is missing in a state
+// directory: a caller that reads a missing file as "nothing recorded"
+// must not read a server without a state directory the same way.
 type NoStateDirError struct {
 	// Root is the absolute path of the state directory.
 	Root string
@@ -70,22 +72,19 @@ func (e *NoStateDirError) Error() string {
 	return fmt.Sprintf("the state directory %q does not exist", e.Root)
 }
 
-// Unwrap returns fs.ErrNotExist.
-func (e *NoStateDirError) Unwrap() error { return fs.ErrNotExist }
-
 // ReadLocks returns the status of one lock or of two, in the order given.
 // It changes nothing and creates nothing, and it takes no lock for longer
 // than the test of one: under the shared step lock of each lock it tries
 // a shared lock on the lock file without waiting, which a holder refuses,
 // and gives it up at once. A holder keeps its lock whatever the outcome.
 //
-// A *NoStateDirError, which wraps fs.ErrNotExist, means that the state
-// directory does not exist, a *RefusedError that the state directory or a
-// lock file is not what it must be, a *StepLockBusyError that the step
-// lock of a lock was not obtained within 5 seconds, in which case no lock
-// was tried, and a *FailedError that the script failed or that its answer
-// was not understood. Every other error means that the script did not run
-// to its end.
+// A *NoStateDirError means that the state directory does not exist, a
+// *RefusedError that the state directory or a lock file is not what it
+// must be, a *StepLockBusyError that the step lock of a lock was not
+// obtained within 5 seconds, in which case no lock was tried, and a
+// *FailedError that the script failed or that its answer was not
+// understood. Every other error means that the script did not run to its
+// end.
 func (r Reader) ReadLocks(ctx context.Context, locks []StatusLock) ([]LockState, error) {
 	if len(locks) < 1 || len(locks) > 2 {
 		return nil, &ValueError{Name: "locks"}

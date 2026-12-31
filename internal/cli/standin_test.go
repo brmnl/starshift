@@ -317,7 +317,12 @@ func standInState(host standInHost, input string) (standInScript, bool) {
 		return standInScript{}, false
 	}
 	path := fields[1]
-	if host.NoStateDirectory || host.StateLink {
+	if host.NoStateDirectory {
+		// The scripts that read tell a state directory that does not
+		// exist from one that is refused, as the script of the locks does.
+		return standInScript{Stdout: "starshift no-root\n", Status: 93}, true
+	}
+	if host.StateLink {
 		return standInScript{Stdout: "starshift refused root\n", Status: 82}, true
 	}
 	if reading {
