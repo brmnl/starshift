@@ -37,8 +37,10 @@ type Member struct {
 	// Former is the definition that the records of the server hold for
 	// the container that a stop-first replacement retires, or nil. Its
 	// field Release is the release of the record that holds it. A run
-	// uses it only when that is the release that created the retired
-	// container (REL-016).
+	// uses it when that is the release that created the retired
+	// container, or when that container has the definition hash and the
+	// image of the definition: an earlier release created it then, and
+	// the release of the record left it unchanged (REL-016).
 	Former *definition.Container
 	// Platform is the platform of the image on the server.
 	Platform string

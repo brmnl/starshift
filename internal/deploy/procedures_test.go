@@ -536,6 +536,12 @@ func TestDeploy_StopFirst(t *testing.T) {
 		newFails, formerFails bool
 		// noFormer gives the procedure no definition of the old release.
 		noFormer bool
+		// createdBy is the release that created the old container, where
+		// it is not the release of the record that describes it, and
+		// otherHash gives that container another definition hash than the
+		// record holds.
+		createdBy string
+		otherHash bool
 		// class is the exit class of the error, or 0 for success.
 		class exit.Class
 		code  exit.Code
@@ -564,6 +570,19 @@ func TestDeploy_StopFirst(t *testing.T) {
 			class: exit.Partial, code: exit.RolloutNotReady,
 		},
 		{
+			// REL-016-6: an earlier release created the old container, and
+			// the release of the newest record left it unchanged. The
+			// record holds its definition, so the service is brought back.
+			name: "new_container_fails_and_an_earlier_release_created_the_old_container", newFails: true, createdBy: earlierRelease,
+			class: exit.Failed, code: exit.RolloutNotReady, serves: oldRelease,
+		},
+		{
+			// The record describes another container than the one that
+			// ran: nothing is created from it.
+			name: "new_container_fails_and_the_record_holds_another_definition", newFails: true, createdBy: earlierRelease, otherHash: true,
+			class: exit.Partial, code: exit.RolloutNotReady,
+		},
+		{
 			name:       "removal_of_the_old_container_is_not_confirmed",
 			oldProcess: &model.Process{Unkillable: true, Signals: map[string]model.Reaction{engine.SignalTerminate: {Ignore: true}}},
 			class:      exit.Partial, code: exit.ContainerNotRemoved,
@@ -576,6 +595,12 @@ func TestDeploy_StopFirst(t *testing.T) {
 			old := oldDefinition()
 			if tt.oldProcess != nil {
 				old.Image = w.image(*tt.oldProcess)
+			}
+			if tt.createdBy != "" {
+				old.Release = tt.createdBy
+			}
+			if tt.otherHash {
+				old.Hash = earlierHash
 			}
 			former := w.container(old, true)
 			if tt.oldExited {

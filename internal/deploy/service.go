@@ -234,8 +234,9 @@ type Service struct {
 	// Former is the definition of the release of the container that a
 	// stop-first replacement retires, or nil. When the new container
 	// fails, a container of this definition is created in its place
-	// (design, section 5.3, step 5). It is used only when its release is
-	// the release of the retired container.
+	// (design, section 5.3, step 5). It is used when its release is the
+	// release of the retired container, or when that container carries
+	// its definition hash and its image.
 	Former *Definition
 }
 

@@ -39,21 +39,25 @@ func full() bool {
 // The server, the project and environment, the releases, the images and
 // the definition hashes of the tests.
 const (
-	serverName   = "jobs1"
-	project      = "shop"
-	environment  = "production"
-	serviceName  = "worker"
-	oldRelease   = "20261220-101500-9b8c7d6e"
-	newRelease   = "20261229-143015-3f9a1c2b"
-	oldImage     = "registry.example.com/shop/worker@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	newImage     = "registry.example.com/shop/worker@sha256:2222222222222222222222222222222222222222222222222222222222222222"
-	plainImage   = "registry.example.com/shop/plain@sha256:3333333333333333333333333333333333333333333333333333333333333333"
-	oldHash      = "1:1111111111111111111111111111111111111111111111111111111111111111"
-	newHash      = "1:2222222222222222222222222222222222222222222222222222222222222222"
-	stopTimeout  = 30 * time.Second
-	readyTimeout = 30 * time.Second
-	healthyAfter = 2 * time.Second
-	stopsAfter   = time.Second
+	serverName  = "jobs1"
+	project     = "shop"
+	environment = "production"
+	serviceName = "worker"
+	oldRelease  = "20261220-101500-9b8c7d6e"
+	// earlierRelease is a release before oldRelease, and earlierHash a
+	// definition hash that no other definition of the tests has.
+	earlierRelease = "20261210-090000-5a6b7c8d"
+	earlierHash    = "1:0000000000000000000000000000000000000000000000000000000000000000"
+	newRelease     = "20261229-143015-3f9a1c2b"
+	oldImage       = "registry.example.com/shop/worker@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	newImage       = "registry.example.com/shop/worker@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	plainImage     = "registry.example.com/shop/plain@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	oldHash        = "1:1111111111111111111111111111111111111111111111111111111111111111"
+	newHash        = "1:2222222222222222222222222222222222222222222222222222222222222222"
+	stopTimeout    = 30 * time.Second
+	readyTimeout   = 30 * time.Second
+	healthyAfter   = 2 * time.Second
+	stopsAfter     = time.Second
 )
 
 // operationOf returns the operation identifier of a run: the operation
