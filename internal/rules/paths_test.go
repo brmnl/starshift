@@ -110,6 +110,13 @@ func pathSites() []pathSite {
 			reason: "the runtime directory that XDG_RUNTIME_DIR names, an absolute path of the environment of the operator; only kind, owner and mode are read, " +
 				"and everything below it is reached through an os.Root",
 		},
+		{
+			pkg: "internal/hook", function: "fileProblem", call: "os.Stat",
+			reason: "the check local.hook_files of doctor (OPR-024): the run of a local hook entry that is one word with a slash, the path of a program or script; " +
+				"the shell starts the file by this path, resolved against the folder of the configuration file, and follows a link in it, " +
+				"which an os.Root would refuse, so the check looks at the same path; the path comes from the configuration of the operator machine and never from a server; " +
+				"only existence, kind and mode are read, and the file is neither opened nor started",
+		},
 	}
 }
 
