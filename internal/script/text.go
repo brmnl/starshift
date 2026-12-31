@@ -6,7 +6,8 @@ package script
 // nothing newer. Besides the shell it starts flock, head, wc, chmod, sync,
 // mv, rm and mkdir, and no other program. The scripts of the audit log
 // also start tail and date. The script that writes a kept log tail
-// starts head, wc, chmod, sync, mv and rm.
+// starts head, wc, chmod, sync, mv and rm, and the script that prints the
+// time of the server starts date.
 //
 // A script ends with exactly one result line on standard output, which
 // starts with the word "starshift", and with the exit status that belongs

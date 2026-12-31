@@ -77,6 +77,11 @@
 // and Tails drives it. A run of a task holds no lock when it stops its
 // container, so the script writes nothing but a file with the ending
 // ".log" in the directory logs of a project and environment.
+//
+// # The clock of the server
+//
+// One further script prints the time on the clock of the server, and
+// ServerTime drives it. It takes no value and reads no file.
 package script
 
 import (
@@ -138,7 +143,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock())
 }
 
 // changeScripts returns the scripts that change a file of the state

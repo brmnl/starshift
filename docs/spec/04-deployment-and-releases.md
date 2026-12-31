@@ -59,7 +59,7 @@ Why: a closed record never changes, so a release that succeeded on a server is n
 
 ### REL-004 Content of a release record
 **Tier:** Core
-Every deployment and rollback shall leave on each server that it changes one release record, which describes that operation for one release on that server and holds the content of the table. A record shall suffice to create every container of the release again without the configuration file, apart from secret values. For a service outside the scope of the operation it shall describe the container that keeps running. A record shall never contain a secret value or a digest of one, a registry credential, output of a container or of a hook, or a container identifier. File layout and format: [design.md](../design/design.md), sections 3.1 and 3.3.
+Every deployment and rollback shall leave on each server that it changes one release record, which describes that operation for one release on that server and holds the content of the table. A record shall suffice to create every container of the release again without the configuration file, apart from secret values. For a service outside the scope of the operation it shall describe the container that keeps running. A record shall never contain a secret value or a digest of one, a registry credential, output of a container or of a hook, or a container identifier. The times of a record shall be times of the clock of its server, whatever the clock of the operator machine shows: `starshift` reads the clock of each targeted server before its first change there, and an operation that cannot read it ends with exit class 4 and the code `server.clock_unreadable`, having changed nothing. File layout and format: [design.md](../design/design.md), sections 3.1 and 3.3.
 
 | Content | Values |
 |---|---|
@@ -72,7 +72,7 @@ Every deployment and rollback shall leave on each server that it changes one rel
 | For each application service placed on the server | Image by digest and platform; definition hash; rendered definition, which names each secret and how it is delivered; provisioned files; asset file list ([08-services.md](08-services.md), SVC-047); routes; replacement mode; result: `done`, `failed`, `not_started` or `stopped` |
 | For each stateful service placed on the server | What the operation did with it, and the result. For information only: the authorised definition is the record of the stateful service ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-004) |
 | Operation identifier, operator, version of `starshift` | As declared by the operator machine |
-| Times of creation and of closing | Clock of the server, UTC, RFC 3339 |
+| Times of creation and of closing | Clock of the server, UTC, RFC 3339, in whole seconds |
 | Error, in a `failed` record | Phase, service where applicable, exit class and error code of the failure ([15-cli-and-output.md](15-cli-and-output.md), CLI-031), and its message: one redacted sentence of at most 512 bytes |
 
 ### REL-005 Life of a release record

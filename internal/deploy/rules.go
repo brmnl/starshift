@@ -121,7 +121,7 @@ func (r *run) keepLog(ctx context.Context, c subject) string {
 	if err != nil || len(tail) == 0 {
 		return ""
 	}
-	file, err := r.target.Namespace.LogFile(r.server.Clock.Now(), r.target.Name, c.id)
+	file, err := r.target.Namespace.LogFile(r.server.now(), r.target.Name, c.id)
 	if err != nil {
 		return ""
 	}

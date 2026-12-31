@@ -359,7 +359,7 @@ func (r *run) keepTail(ctx context.Context, store TailStore, id string, tail []b
 	if store == nil || len(tail) == 0 {
 		return ""
 	}
-	file, err := r.target.Namespace.LogFile(r.server.Clock.Now(), r.target.Name, id)
+	file, err := r.target.Namespace.LogFile(r.server.now(), r.target.Name, id)
 	if err != nil {
 		return ""
 	}

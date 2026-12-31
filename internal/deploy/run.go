@@ -280,7 +280,7 @@ func (r *run) write(ctx context.Context, obs *observation, change func(*state.Se
 	}
 	change(&record)
 	record.Operation = r.server.Operation
-	record.Time = r.server.Clock.Now().UTC().Truncate(time.Second)
+	record.Time = r.server.now()
 	content, err := record.Encode()
 	if err != nil {
 		return &InputError{Field: "record", Problem: err.Error()}

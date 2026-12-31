@@ -398,10 +398,17 @@ func kept(records Records, release string) map[string]bool {
 	return recreate
 }
 
-// now returns the time of a record: the time of the clock in whole
-// seconds.
+// now returns the time of a record and of every other file of the state
+// directory: the time on the clock of the server, in UTC and in whole
+// seconds (REL-004). With an Epoch it is the time of the server at that
+// moment and what has passed on the clock of the procedures since, so a
+// record never carries the time of the operator machine.
 func (s *Server) now() time.Time {
-	return s.Clock.Now().UTC().Truncate(time.Second)
+	at := s.Clock.Now()
+	if !s.Epoch.Local.IsZero() {
+		at = s.Epoch.Server.Add(at.Sub(s.Epoch.Local))
+	}
+	return at.UTC().Truncate(time.Second)
 }
 
 // Open begins the run of a release on the server, in the prepare phase:

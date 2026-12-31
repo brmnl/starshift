@@ -62,6 +62,7 @@ const (
 	SecretSourceMissing             Code = "secret.source_missing"
 	SecretTooLarge                  Code = "secret.too_large"
 	SecretValueInvalid              Code = "secret.value_invalid"
+	ServerClockUnreadable           Code = "server.clock_unreadable"
 	ServerLost                      Code = "server.lost"
 	ServerUnreachable               Code = "server.unreachable"
 	ServiceDisabled                 Code = "service.disabled"
@@ -452,6 +453,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The content that the source of a secret supplies does not satisfy the `format` or the `decode` setting of the secret",
 			Next:    "Correct the content of the source, or set `format: binary` for a value that is not text",
+		},
+		{
+			Code:    ServerClockUnreadable,
+			Classes: []Class{Refused},
+			Meaning: "The clock of a server could not be read. The times of a release record come from the clock of its server, so the operation ended before it changed anything",
+			Next:    "Check the server with `starshift server check`, then run the command again",
 		},
 		{
 			Code:    ServerLost,

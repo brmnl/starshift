@@ -1017,6 +1017,20 @@ func (d *deployment) lock(ctx context.Context) bool {
 		return d.ends(false)
 	}
 
+	// The times of the records of a server come from the clock of that
+	// server (REL-004). It is read once, under the lock and before the
+	// first change.
+	read := true
+	for index, err := range each(d.sites, func(s *site) error { return d.readClock(ctx, s) }) {
+		if err != nil {
+			read = false
+			d.fail(d.clockNotRead(d.sites[index].server.Name, err))
+		}
+	}
+	if !read {
+		return d.ends(false)
+	}
+
 	// The start entry is appended before the first change (STA-025). An
 	// append that has begun is finished whatever becomes of ctx.
 	work := context.WithoutCancel(ctx)
@@ -1033,6 +1047,38 @@ func (d *deployment) lock(ctx context.Context) bool {
 		s.audited = true
 	}
 	return d.ends(appended)
+}
+
+// readClock ties the clock of the procedures of a server to the clock of
+// that server, so that every time which the run writes into the state
+// directory is a time of the server. A link with a clock of its own is a
+// model server of the tests of this package: that clock is the clock of
+// the server, and nothing is read.
+func (d *deployment) readClock(ctx context.Context, s *site) error {
+	if s.link.clock != nil {
+		return nil
+	}
+	epoch, err := serverEpoch(ctx, s.link.Runner, s.reached.Clock)
+	if err != nil {
+		return err
+	}
+	s.reached.Epoch = epoch
+	return nil
+}
+
+// serverEpoch reads the clock of a server through its fixed script and
+// returns that moment on both clocks. The script states whole seconds and
+// ran between the two readings of the clock of the procedures, so the
+// middle is taken on each side: the times that follow are those of the
+// server to within a second and the time that the script took.
+func serverEpoch(ctx context.Context, runner script.Runner, clock deploy.Clock) (deploy.Epoch, error) {
+	sent := clock.Now()
+	at, err := script.ServerTime(ctx, runner)
+	if err != nil {
+		return deploy.Epoch{}, err
+	}
+	answered := clock.Now()
+	return deploy.Epoch{Server: at.Add(500 * time.Millisecond), Local: sent.Add(answered.Sub(sent) / 2)}, nil
 }
 
 // take takes the lock of the project and environment on every targeted

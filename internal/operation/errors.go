@@ -292,6 +292,24 @@ func (d *deployment) startNotAppended(server string, err error) *exit.Structured
 	}
 }
 
+// clockNotRead returns the error of a server whose clock could not be
+// read in the lock phase. The times of its release record come from that
+// clock (REL-004), so the operation ends before its first change.
+func (d *deployment) clockNotRead(server string, err error) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.ServerClockUnreadable,
+		Message:  "the clock of " + server + " could not be read",
+		Scope:    exit.Scope{Server: server, Operation: d.request.Operation, Phase: string(output.PhaseLock)},
+		Cause:    err.Error(),
+		Observed: nothingChanged + "; the locks of the operation are released",
+		Next: []exit.Action{
+			{Action: "check the server", Command: "starshift server check --servers " + server},
+			{Action: "then run the command again", Command: d.command()},
+		},
+	}
+}
+
 // notOpened returns the error of a server whose pending release record
 // could not be written, and whether the server may have been changed.
 func (d *deployment) notOpened(server string, err error) (failure *exit.StructuredError, changed bool) {

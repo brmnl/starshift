@@ -31,6 +31,8 @@ Test cases for the requirements of [04-deployment-and-releases.md](../spec/04-de
 | REL-004-1 | REL-004 | A succeeded deployment of a service that takes a database password from a secret: the record names the secret and how it is delivered, and the password value appears nowhere in it. |
 | REL-004-2 | REL-004 | A release record, without the configuration file and the source repository: the definition and the image of a service state every setting needed to create an equivalent container by hand, apart from secret values. |
 | REL-004-3 | REL-004 | `deploy --services web` on a server that also runs `worker`: the record has the scope `web`, and its entry for `worker` holds the image and the definition of the container that keeps running. |
+| REL-004-4 | REL-004 | A deployment from an operator machine whose clock is 90 minutes behind the clock of the server: the creation time and the closing time of the release record are times of the clock of the server. |
+| REL-004-5 | REL-004 | A deployment to three servers of which one does not state its time: the command ends with exit class 4 and the code `server.clock_unreadable`, no server holds a release record or an entry of the audit log of the operation, and no container was created. |
 | REL-005-1 | REL-005 | A server with records up to sequence number 41 and a deployment that reaches the prepare phase: a record of the release with the sequence number 42 and the status `pending` exists. |
 | REL-005-2 | REL-005 | A succeeded deployment followed by 3 later deployments: the content of its record is unchanged. |
 | REL-005-3 | REL-005 | A `succeeded` record whose containers were all removed: `releases` lists the release. |

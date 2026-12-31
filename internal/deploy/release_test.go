@@ -1015,3 +1015,45 @@ func TestUnknownError_OfARun(t *testing.T) {
 		t.Errorf("message:\n got %q\nwant %q", got, want)
 	}
 }
+
+// The times of a release record come from the clock of the server, not
+// from the clock of the operator machine. The operation reads the clock
+// of the server once, and the times follow it by what has passed since
+// (case REL-004-4).
+//
+// Spec: REL-004
+func TestRollout_TimesOfTheClockOfTheServer(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	w := newBareWorld(t)
+	plan := w.plan()
+
+	// The clock of the server is 90 minutes ahead of the clock of the
+	// procedures, as for an operator machine whose clock is wrong.
+	read := w.clock.Now()
+	ahead := 90 * time.Minute
+	w.clock.Advance(7 * time.Second)
+	server := w.direct(1)
+	server.Epoch = Epoch{Server: read.Add(ahead), Local: read}
+	opened := w.clock.Now().Add(ahead).UTC().Truncate(time.Second)
+
+	records, err := server.Records(t.Context(), plan.Namespace)
+	if err != nil {
+		t.Fatalf("Records: got %v, want no error", err)
+	}
+	rollout, err := server.Open(t.Context(), plan, records)
+	if err != nil {
+		t.Fatalf("Open: got %v, want no error", err)
+	}
+	if got := w.release(1); !got.Created.Equal(opened) || got.Finished != nil {
+		t.Errorf("pending record: got the creation time %s, want %s on the clock of the server", got.Created, opened)
+	}
+	if _, err := rollout.Run(t.Context()); err != nil {
+		t.Fatalf("Run: got %v, want no error", err)
+	}
+	closed := w.clock.Now().Add(ahead).UTC().Truncate(time.Second)
+	record := w.release(1)
+	if !record.Created.Equal(opened) || record.Finished == nil || record.Finished.Before(opened) || record.Finished.After(closed) {
+		t.Errorf("closed record: got the times %s and %v, want %s and a closing time up to %s, both on the clock of the server", record.Created, record.Finished, opened, closed)
+	}
+}

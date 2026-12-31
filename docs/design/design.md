@@ -75,7 +75,7 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
 
 A server stores nothing else outside Docker. There is no record of steps.
 
-`server setup` creates the state directory, `locks/` and `VERSION`, and nothing below `projects/`: it prepares a server and does not know which projects will come. The directories of a project and environment are created by the first operation that needs them, each under the lock of that operation. The lock session creates `locks/<project>/<environment>/` and the directory of its holder file ([locking.md](locking.md), section 3). The first run of a release on the server creates `logs/`, `services/` and `releases/`, in this order, before it writes its release record, so that a run that finds `releases/` finds the other two. Every other directory is created before the first file in it is written. A directory that exists is left as it is.
+`server setup` creates the state directory, `locks/` and `VERSION`, and nothing below `projects/`: it prepares a server and does not know which projects will come. The directories of a project and environment are created by the first operation that needs them. The lock session creates `locks/<project>/<environment>/` and the directory of its holder file ([locking.md](locking.md), section 3). The first run of a release on the server creates `logs/`, `services/` and `releases/` under its lock, in this order, before it writes its release record, so that a run that finds `releases/` finds the other two. Every other directory is created before the first file in it is written. A directory that exists is left as it is.
 
 ### 3.2 Durable change
 
@@ -124,6 +124,7 @@ Every JSON file carries `format`; unknown fields are ignored; a higher `format` 
 5. A record is a complete snapshot of the server whatever its `scope`: for a service outside a limited scope it holds the definition of the container that keeps running. `scope` is the text `all` or the list of the names of the selected services.
 6. The file of a record is `<seq>-<release>.json`, with `<seq>` in decimal digits without a leading zero. The order of the records is that of the numbers, never that of the names.
 7. `error` is `null` or, in a `failed` record, one object. It is stored and kept as it was written: a reader shows the members that it knows and changes nothing of it.
+8. `created` and `finished` are times of the clock of the server, in UTC and in whole seconds, so that the records of a server, its audit log and the times that the Docker Engine reports share one clock, whoever deployed. The operation reads that clock once on each server, with a fixed script, under the lock and before the start entry of the audit log, and adds the time that has passed on its own clock since. The times are therefore those of the server to within a second and the time that the script took. An operation that cannot read the clock of a server ends before its first change (`server.clock_unreadable`). The `time` of a service record and of a definition in the record of a stateful service, and the time in the name of a log tail that a deployment or rollback keeps, are stamped the same way.
 
 **Service record**, one per application service, written before its first container is created:
 
