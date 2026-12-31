@@ -213,8 +213,10 @@ func (s *semantics) imageOf(svc *serviceView) {
 	}
 }
 
-// shellSyntax warns about a command that is written as a string and holds
-// an operator of a shell outside quotes (SVC-004): no shell interprets it.
+// shellSyntax checks a command that is written as a string (SVC-004). One
+// that cannot be split into arguments is an error: it holds no argument,
+// or a quote in it is never closed. One that holds an operator of a shell
+// outside quotes is a warning: no shell interprets it.
 func (s *semantics) shellSyntax(holder value, keys ...string) {
 	for _, key := range keys {
 		command, found := holder.child(key)
@@ -222,11 +224,55 @@ func (s *semantics) shellSyntax(holder value, keys ...string) {
 		if !found || !isString {
 			continue
 		}
+		if problem := unsplittable(text); problem != "" {
+			hint := "write the command as a list, one argument per element"
+			if key == "entrypoint" {
+				hint += "; the empty list [] removes the entry point of the image"
+			}
+			s.report.fault(codeValueInvalid, command, "the value "+problem+": a command that is written as a string is split into arguments at white space, and quotes keep white space inside one argument", hint)
+			continue
+		}
 		if operator := shellOperator(text); operator != "" {
 			s.warn(codeShellSyntax, command, "the value holds "+operator+" outside quotes, and no shell interprets it: the value is split into arguments at white space",
 				"write the command as a list, or start a shell in it")
 		}
 	}
+}
+
+// unsplittable returns why a command that is written as a string cannot be
+// split into arguments, or an empty string. The rules are those by which
+// the definition of a container splits the string: white space separates
+// arguments, between single quotes every character stands for itself, and
+// a backslash outside single quotes makes the character after it stand
+// for itself.
+func unsplittable(text string) string {
+	var quote byte
+	arguments := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			} else if c == '\\' && quote == '"' {
+				i++
+			}
+		case c == '\'' || c == '"':
+			quote, arguments = c, true
+		case c == '\\':
+			arguments = true
+			i++
+		case c != ' ' && c != '\t' && c != '\n' && c != '\r':
+			arguments = true
+		}
+	}
+	switch {
+	case quote != 0:
+		return "holds the quote " + string(quote) + ", which is never closed"
+	case !arguments:
+		return "holds no argument"
+	}
+	return ""
 }
 
 // shellOperator returns the first operator of a shell that a command

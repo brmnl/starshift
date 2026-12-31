@@ -191,6 +191,31 @@ func TestSemantic_Services(t *testing.T) {
 			want: []expected{warning(codeShellSyntax, "services.web.command", 7, "no shell interprets")},
 		},
 		{
+			// Case SVC-004-5: a string that holds no argument cannot be
+			// the command of a container.
+			name: "command_string_of_white_space_only",
+			text: services("web: {servers: [app1], command: \"   \"}", "api: {servers: [app1], entrypoint: \" \"}"),
+			want: []expected{
+				fault(codeValueInvalid, "services.web.command", 7, "holds no argument"),
+				fault(codeValueInvalid, "services.api.entrypoint", 8, "holds no argument"),
+			},
+		},
+		{
+			// Case SVC-004-6.
+			name: "command_string_with_a_quote_that_is_never_closed",
+			text: services("web: {servers: [app1], command: \"sh -c 'echo hello\"}", "api: {servers: [app1], command: 'say \"hello'}"),
+			want: []expected{
+				fault(codeValueInvalid, "services.web.command", 7, "the quote '", "never closed"),
+				fault(codeValueInvalid, "services.api.command", 8, "the quote \"", "never closed"),
+			},
+		},
+		{
+			// Quotes that are closed and an empty argument in quotes are
+			// accepted, and so is a list.
+			name: "command_strings_that_split_into_arguments",
+			text: services("web: {servers: [app1], command: \"sh -c 'echo hello'\", entrypoint: []}", "api: {servers: [app1], command: 'run \"\" it'}"),
+		},
+		{
 			name: "variable_with_the_reserved_prefix",
 			text: services("web: {servers: [app1], environment: {STARSHIFT_RELEASE: custom}}"),
 			want: []expected{fault(codeNameReserved, "services.web.environment.STARSHIFT_RELEASE", 7, "the prefix STARSHIFT_ is reserved")},

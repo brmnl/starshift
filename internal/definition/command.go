@@ -16,9 +16,12 @@ import "strings"
 //   - The quotes and such a backslash are no part of an argument. A pair
 //     of quotes with nothing between them is an empty argument.
 //
-// A quote that is never closed ends with the text, and a backslash at the
-// end of the text stands for itself: the validation of the configuration
-// accepts both.
+// The validation of the configuration refuses a string with a quote that
+// is never closed and a string that holds no argument, so a validated
+// configuration holds neither. The function is defined for every text all
+// the same: a quote that is never closed ends with the text, and a
+// backslash at the end of the text stands for itself, which the
+// validation accepts.
 func splitCommand(text string) []string {
 	var (
 		arguments []string
