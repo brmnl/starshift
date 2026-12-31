@@ -75,6 +75,19 @@ integration-essential:
 	echo "go test -race -tags integration -count=1" $$packages; \
 	go test -race -tags integration -count=1 $$packages
 
+# The integration tests of the packages of INTEGRATION_LONG. The nightly
+# workflow runs this target. Needs Docker.
+.PHONY: integration-long
+integration-long:
+	go test -race -tags integration -count=1 -timeout 40m $(INTEGRATION_LONG)
+
+# The complete matrix of interruptions: every kind of interruption at every
+# step boundary, for the procedures of a server and for the operations across
+# servers. The nightly workflow runs this target; "make check" runs a sample.
+.PHONY: interruptions-full
+interruptions-full:
+	go test -race -count=1 -timeout 170m ./internal/deploy ./internal/operation -full
+
 # Runs every fuzz test for FUZZTIME.
 .PHONY: fuzz
 fuzz:
