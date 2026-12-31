@@ -37,8 +37,8 @@ func unbuilt() []Unbuilt {
 			Detail: "no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes",
 		},
 		{
-			Feature: "secrets delivered to servers", Milestone: "M7",
-			Detail: "no secret is resolved or delivered; a service that refers to a secret is not planned",
+			Feature: "secrets delivered as files, and the secrets of a stateful service", Milestone: "M7",
+			Detail: "a secret in the environment of an application service is named in its definition, and the command resolves and delivers it; a service with the key secrets, and a stateful service that refers to a secret, are not planned",
 		},
 		{
 			Feature: "stateful services", Milestone: "Release 1",

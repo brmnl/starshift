@@ -262,7 +262,7 @@
       "detail": "no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked"
     },
     {
-      "feature": "secrets delivered to servers",
+      "feature": "secrets of a restored release",
       "milestone": "M7",
       "detail": "a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned"
     },

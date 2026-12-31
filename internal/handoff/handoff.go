@@ -26,6 +26,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
@@ -58,12 +59,12 @@ func (e *NotBuiltError) Error() string {
 	return "handoff: the run of " + e.Server + " cannot be carried out yet: " + strings.Join(e.Parts, "; ")
 }
 
-// service returns the wanted state of a member on its server.
-func service(namespace state.Namespace, member planner.Member) (deploy.Service, error) {
-	definition, err := deploy.DefinitionOf(member.Container)
-	if err != nil {
-		return deploy.Service{}, err
-	}
+// service returns the wanted state of a member on its server. secrets
+// returns the values of the secrets that the definitions of the member
+// name. Without it the definitions name their secrets as unresolved,
+// which serves a comparison and creates no container.
+func service(namespace state.Namespace, member planner.Member, secrets definition.Secrets) deploy.Service {
+	definition := deploy.DefinitionWith(member.Container, secrets)
 	wanted := deploy.Service{
 		Target:     deploy.Target{Namespace: namespace, Name: member.Name},
 		Mode:       deploy.Mode(member.Container.Mode),
@@ -71,20 +72,18 @@ func service(namespace state.Namespace, member planner.Member) (deploy.Service, 
 		Recreate:   member.Recreate,
 	}
 	if member.Former != nil {
-		former, err := deploy.DefinitionOf(*member.Former)
-		if err != nil {
-			return deploy.Service{}, err
-		}
+		former := deploy.DefinitionWith(*member.Former, secrets)
 		wanted.Former = &former
 	}
-	return wanted, nil
+	return wanted
 }
 
 // Services returns the wanted state of each selected member of a run, in
 // the order in which the run handles them: what the comparison of a
-// service takes.
+// service takes. A definition whose environment refers to a secret names
+// the secret as unresolved: a comparison needs no value.
 func Services(run planner.Run) ([]deploy.Service, error) {
-	plan, err := convert(run)
+	plan, err := convert(run, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +101,13 @@ func Services(run planner.Run) ([]deploy.Service, error) {
 // Plan returns the plan of the run of a release on one server. It
 // returns a *NotBuiltError for a run that holds a service which is not
 // planned yet or a removal: the run of a server has no place for either.
-func Plan(run planner.Run) (deploy.Plan, error) {
+//
+// secrets returns the values of the secrets that the definitions of the
+// run name, as the command resolved them for this server
+// (docs/spec/12-secrets.md, SCT-013): those of the services for which the
+// run creates a container. A definition that names a secret without a
+// value names it as unresolved, and no container is created from it.
+func Plan(run planner.Run, secrets definition.Secrets) (deploy.Plan, error) {
 	var parts []string
 	for _, skipped := range run.Unplanned {
 		parts = append(parts, "the service "+skipped.Service+" uses the key "+skipped.Key+" ("+skipped.Feature+")")
@@ -113,12 +118,12 @@ func Plan(run planner.Run) (deploy.Plan, error) {
 	if len(parts) > 0 {
 		return deploy.Plan{}, &NotBuiltError{Server: run.Server, Parts: parts}
 	}
-	return convert(run)
+	return convert(run, secrets)
 }
 
 // convert returns the plan of a run without the check of what is not
 // built.
-func convert(run planner.Run) (deploy.Plan, error) {
+func convert(run planner.Run, secrets definition.Secrets) (deploy.Plan, error) {
 	namespace, err := state.NewNamespace(run.Project, run.Environment)
 	if err != nil {
 		return deploy.Plan{}, err
@@ -139,12 +144,8 @@ func convert(run planner.Run) (deploy.Plan, error) {
 		Limited: run.Limited,
 	}
 	for _, member := range run.Members {
-		wanted, err := service(namespace, member)
-		if err != nil {
-			return deploy.Plan{}, err
-		}
 		plan.Members = append(plan.Members, deploy.Member{
-			Service:     wanted,
+			Service:     service(namespace, member, secrets),
 			Needs:       member.Needs,
 			NotSelected: member.NotSelected,
 			Platform:    member.Platform,
@@ -175,7 +176,7 @@ func convert(run planner.Run) (deploy.Plan, error) {
 // service takes. A stateful service whose definition the run does not
 // hold is left out: the run lists it and leaves it as it is.
 func Stateful(run planner.Run) ([]deploy.StatefulService, error) {
-	plan, err := convert(run)
+	plan, err := convert(run, nil)
 	if err != nil {
 		return nil, err
 	}

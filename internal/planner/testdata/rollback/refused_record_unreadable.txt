@@ -75,7 +75,7 @@ Safety exceptions:
 
 Not planned yet:
   - routes and the ingress (M6): no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked
-  - secrets delivered to servers (M7): a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned
+  - secrets of a restored release (M7): a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned
   - stateful services (Release 1): the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet
   - hooks (M9): the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for
   - images and server checks before the rollout (M5): the servers are not checked and their images are not looked for in the preflight phase; an image that a server does not hold is pulled by its digest when its container is created

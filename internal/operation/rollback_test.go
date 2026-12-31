@@ -46,13 +46,13 @@ services:
 
 // The boundaries of one server in a rollback from the second release to
 // the first one, by their number on that server: the run of
-// TestScenario_RollbackInterrupted has 47 on each server. A rollback
+// TestScenario_RollbackInterrupted has 52 on each server. A rollback
 // reads every release record, so it reads one record more than the
 // deployment over a previous release.
 const (
-	atRollbackWebCurrent = 17 // the write that makes the restored container of web current
-	atRollbackWorkerMark = 25 // the point of no return of worker
-	atRollbackEndEntry   = 47 // the end entry of the audit log
+	atRollbackWebCurrent = 22 // the write that makes the restored container of web current
+	atRollbackWorkerMark = 30 // the point of no return of worker
+	atRollbackEndEntry   = 52 // the end entry of the audit log
 )
 
 // The steps of a rollback from the second release to the first one on a
@@ -61,7 +61,7 @@ const (
 const (
 	rollbackRead      = "state-list state-read state-read " + compareSteps + " " + compareSteps
 	rollbackRetention = "state-list state-read state-read state-read ContainerList state-list state-read state-read state-list"
-	rollbackSteps     = startSteps + " " + rollbackRead + " state-write " + overlapSteps + " " + stopFirstSteps + " state-write " + rollbackRetention + " " + endSteps
+	rollbackSteps     = startSteps + " " + rollbackRead + " " + imageSteps + " state-write " + overlapSteps + " " + stopFirstSteps + " state-write " + rollbackRetention + " " + endSteps
 )
 
 // The records of the servers after a rollback from the second release to
@@ -365,9 +365,9 @@ func TestRollback_ToThePreviousRelease(t *testing.T) {
 		t.Errorf("result: got the release %q and the version %q with the plan %+v, want the previous release %q with its version", result.Release, result.Version, result.Rollback, releaseOne)
 	}
 	for index, name := range w.names {
-		// The servers are read before the lock is taken, and again under
-		// it.
-		if got, want := run.boundaries(name), rollbackRead+" "+rollbackSteps; got != want {
+		// The engine of a server is asked first. The servers are read
+		// before the lock is taken, and again under it.
+		if got, want := run.boundaries(name), identifySteps+" "+rollbackRead+" "+strings.TrimPrefix(rollbackSteps, identifySteps+" "); got != want {
 			t.Errorf("boundaries of %s:\n got %q\nwant %q", name, got, want)
 		}
 		if server := result.Servers[index]; server.Outcome != output.ServerSucceeded || server.Before != releaseTwo || server.Current != releaseOne {

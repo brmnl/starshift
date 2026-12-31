@@ -296,7 +296,9 @@ func featureOf(key string) (feature, milestone string) {
 	case "routes":
 		return "routes and the ingress", "M6"
 	case "secrets":
-		return "secrets delivered to servers", "M7"
+		return "secrets delivered as files", "M7"
+	case "environment":
+		return "secrets in the environment of a stateful service and of a restored release", "M7"
 	case "files":
 		return "provisioned files", ""
 	case "assets":
@@ -403,12 +405,10 @@ func wanted(r Request, s *site, service string) (Member, *Unplanned, error) {
 		container.Image, container.Hash = unresolved, ""
 		container.Definition.ImageDigest = unresolved
 	}
-	if secrets := container.Definition.Secrets(); len(secrets) > 0 {
-		// A definition that refers to a secret cannot become a container
-		// until secrets are resolved.
-		feature, milestone := featureOf("secrets")
-		return Member{}, &Unplanned{Service: service, Key: "environment", Feature: feature, Milestone: milestone}, nil
-	}
+	// A definition names the secrets that its environment refers to and
+	// holds no value: the command resolves them in its preflight phase and
+	// gives each to the containers of its service on that server alone
+	// (docs/spec/12-secrets.md, SCT-010, SCT-013).
 	rendered, err := container.Definition.Encode()
 	if err != nil {
 		return Member{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
@@ -462,7 +462,7 @@ func stateful(r Request, s *site, service string, selected bool) (Stateful, *Unp
 		return Stateful{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
 	}
 	if secrets := container.Definition.Secrets(); len(secrets) > 0 {
-		feature, milestone := featureOf("secrets")
+		feature, milestone := featureOf("environment")
 		return entry, &Unplanned{Service: service, Key: "environment", Feature: feature, Milestone: milestone}, nil
 	}
 	rendered, err := container.Definition.Encode()

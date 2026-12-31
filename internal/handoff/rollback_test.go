@@ -62,7 +62,7 @@ func TestPlan_OfARollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare: got error %v, want a draft", err)
 	}
-	stored, err := Plan(first.Runs[0])
+	stored, err := Plan(first.Runs[0], nil)
 	if err != nil {
 		t.Fatalf("Plan: got error %v, want the plan of the run", err)
 	}
@@ -80,7 +80,7 @@ func TestPlan_OfARollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare: got error %v, want a draft", err)
 	}
-	replaced, err := Plan(second.Runs[0])
+	replaced, err := Plan(second.Runs[0], nil)
 	if err != nil || replaced.Release.ID != laterRelease {
 		t.Fatalf("Plan: got the release %q and error %v, want the plan of the run of %s", replaced.Release.ID, err, laterRelease)
 	}
@@ -108,7 +108,7 @@ func TestPlan_OfARollback(t *testing.T) {
 	if draft.Target.Release != release || len(draft.Runs) != 1 {
 		t.Fatalf("draft: got the target %q and %d runs, want the previous release %q and the run of web1", draft.Target.Release, len(draft.Runs), release)
 	}
-	plan, err := Plan(draft.Runs[0])
+	plan, err := Plan(draft.Runs[0], nil)
 	if err != nil {
 		t.Fatalf("Plan: got error %v, want the plan of the run of the rollback", err)
 	}
