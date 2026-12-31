@@ -56,12 +56,14 @@ const (
 )
 
 // The steps of a rollback from the second release to the first one on a
-// server: the reading of every release record with the comparison of the
-// two services, and the retention after the record was closed.
+// server: the reading of every release record, the lookup of the one
+// image of both services, which the plan states and which is not looked
+// up a second time before the rollout, the comparison of the two
+// services, and the retention after the record was closed.
 const (
-	rollbackRead      = "state-list state-read state-read " + compareSteps + " " + compareSteps
+	rollbackRead      = "state-list state-read state-read " + imageSteps + " " + compareSteps + " " + compareSteps
 	rollbackRetention = "state-list state-read state-read state-read ContainerList state-list state-read state-read state-list"
-	rollbackSteps     = startSteps + " " + rollbackRead + " " + imageSteps + " state-write " + overlapSteps + " " + stopFirstSteps + " state-write " + rollbackRetention + " " + endSteps
+	rollbackSteps     = startSteps + " " + rollbackRead + " state-write " + overlapSteps + " " + stopFirstSteps + " state-write " + rollbackRetention + " " + endSteps
 )
 
 // The records of the servers after a rollback from the second release to

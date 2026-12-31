@@ -45,6 +45,23 @@ type RollbackRequest struct {
 	// Clock is the time of the operation. Nil means the clock of the
 	// system.
 	Clock deploy.Clock
+	// Credentials returns the credentials of a registry that a server is
+	// asked to contact, for the pull of an image that a record names and
+	// that the server does not hold. Nil means that no request carries
+	// credentials.
+	Credentials Credentials
+	// Secrets resolves the secrets that the recorded definitions name, with
+	// the values that the sources of the local configuration return at the
+	// time of the rollback (docs/spec/12-secrets.md, SCT-026). Nil is the
+	// value of a command whose records name none.
+	Secrets Secrets
+	// Engines is the record of the engine identities of the project. Nil
+	// means that no identity is compared or recorded.
+	Engines Engines
+	// Redact returns a text that came from a container with every known
+	// form of a resolved secret replaced (SCT-028). Nil leaves the text as
+	// it is.
+	Redact func(text string) string
 
 	// take takes the locks. Nil means lock.Take. Only the tests of this
 	// package set it, to reach the locks of a run.
@@ -65,9 +82,13 @@ type RollbackRequest struct {
 //     resolved once; Result.Release and every proposal to run the
 //     rollback again name its identifier.
 //   - Before anything changes, with the lock held on every targeted
-//     server, the checks of REL-039 are made as far as they are built. If
-//     one fails on any server, the rollback ends with exit class 4 with
-//     every failed check reported.
+//     server, the checks of REL-039 are made: the source record, the
+//     images, which are looked up and pulled where a server does not hold
+//     them, the secrets that the recorded definitions name, which the
+//     configuration must declare and give to the same service on the same
+//     server and which are resolved, and the checks of the server. If one
+//     fails on any server, the rollback ends with exit class 4 before any
+//     service is touched, with every failed check reported.
 //   - On each server it restores what the record of the release holds
 //     for the selected services (REL-040), by the procedures of a
 //     deployment, and writes a record of the kind rollback with the
@@ -91,13 +112,17 @@ func Rollback(ctx context.Context, request RollbackRequest) Result {
 		},
 		LockWait: request.LockWait,
 		// A rollback always needs its confirmation.
-		Confirm: true,
-		Yes:     request.Yes,
-		Answers: request.Answers,
-		Servers: request.Servers,
-		Events:  request.Events,
-		Clock:   request.Clock,
-		take:    request.take,
+		Confirm:     true,
+		Yes:         request.Yes,
+		Answers:     request.Answers,
+		Servers:     request.Servers,
+		Events:      request.Events,
+		Clock:       request.Clock,
+		Credentials: request.Credentials,
+		Secrets:     request.Secrets,
+		Engines:     request.Engines,
+		Redact:      request.Redact,
+		take:        request.take,
 	})
 	d.rollback, d.services = &plan, slices.Clone(plan.Services)
 	if err == nil && plan.DryRun {

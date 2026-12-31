@@ -572,9 +572,16 @@ func (d *deployment) images(ctx context.Context) bool {
 
 // hold makes sure that one server holds one image.
 func (d *deployment) hold(ctx context.Context, s *site, reference string) error {
-	image, held, err := s.reached.ImageHeld(ctx, reference)
-	if err != nil {
-		return err
+	// A rollback looked the image up when it computed its plan, under the
+	// lock: an image that the server held then is not looked up again.
+	d.mu.Lock()
+	image, held := s.images[reference]
+	d.mu.Unlock()
+	if !held {
+		var err error
+		if image, held, err = s.reached.ImageHeld(ctx, reference); err != nil {
+			return err
+		}
 	}
 	if !held {
 		// The credentials of the registry are resolved when the first
@@ -669,8 +676,9 @@ func deliverable(value engine.Secret) bool {
 // renders for the server. A definition that a release record holds, such
 // as the one that a failed stop-first replacement returns to, may name
 // only secrets that the configuration gives to the same service on the
-// same server (SCT-026); any other name refuses the operation before a
-// secret is resolved.
+// same server (SCT-026), and so may every definition that a rollback
+// restores; any other name refuses the operation before a secret is
+// resolved.
 func (d *deployment) secrets(ctx context.Context) bool {
 	if d.stopped(ctx) {
 		return false
@@ -679,20 +687,28 @@ func (d *deployment) secrets(ctx context.Context) bool {
 	granted := true
 	for _, s := range d.sites {
 		for _, member := range d.created(s) {
-			given := member.Container.Definition.Secrets()
-			for _, name := range given {
-				s.secrets[name] = true
-				if !slices.Contains(names, name) {
-					names = append(names, name)
-				}
+			named := member.Container.Definition.Secrets()
+			// The definitions of a deployment are rendered from the
+			// configuration, so what they name is what the configuration
+			// gives. Those of a rollback come from a record, which is data
+			// of a server: the configuration is asked what it gives to the
+			// service on that server.
+			given := named
+			if d.rollback != nil {
+				given = definition.Given(d.request.Plan.Effective, d.request.Plan.Inventory, member.Name, s.server.Name)
 			}
-			if member.Former == nil {
-				continue
+			if member.Former != nil {
+				named = append(slices.Clone(named), member.Former.Definition.Secrets()...)
 			}
-			for _, name := range member.Former.Definition.Secrets() {
+			for _, name := range named {
 				if !slices.Contains(given, name) {
 					granted = false
 					d.fail(d.notGiven(s.server.Name, member.Name, name))
+					continue
+				}
+				s.secrets[name] = true
+				if !slices.Contains(names, name) {
+					names = append(names, name)
 				}
 			}
 		}

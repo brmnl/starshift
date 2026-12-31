@@ -104,9 +104,9 @@
       "detail": "no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked"
     },
     {
-      "feature": "secrets of a restored release",
+      "feature": "secrets delivered as files",
       "milestone": "M7",
-      "detail": "a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned"
+      "detail": "a secret that a recorded definition names in its environment is delivered with the value that its source returns at the time of the rollback; no definition holds a secret that is delivered as a file yet"
     },
     {
       "feature": "stateful services",
@@ -117,11 +117,6 @@
       "feature": "hooks",
       "milestone": "M9",
       "detail": "the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for"
-    },
-    {
-      "feature": "images and server checks before the rollout",
-      "milestone": "M5",
-      "detail": "the servers are not checked and their images are not looked for in the preflight phase; an image that a server does not hold is pulled by its digest when its container is created"
     },
     {
       "feature": "removal of services that the record does not hold",
@@ -222,17 +217,17 @@
           {
             "server": "web1",
             "result": "not_made",
-            "detail": "the server checks are not part of an operation yet"
+            "detail": "the command did not make the server checks"
           },
           {
             "server": "web2",
             "result": "not_made",
-            "detail": "the server checks are not part of an operation yet"
+            "detail": "the command did not make the server checks"
           },
           {
             "server": "web3",
             "result": "not_made",
-            "detail": "the server checks are not part of an operation yet"
+            "detail": "the command did not make the server checks"
           }
         ]
       },
