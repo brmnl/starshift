@@ -41,19 +41,34 @@ func (i *Injector) Runner(server string, inner script.Runner) *Runner {
 
 // pathValue is the position of the path among the values of a script
 // that changes a file: the state directory and the operation come before
-// it (package script, Directory).
-const pathValue = 2
+// it (package script, Directory). readPathValue is its position among the
+// values of a script that reads: only the state directory comes before it
+// (package script, Reader).
+const (
+	pathValue     = 2
+	readPathValue = 1
+)
 
-// changePrefix is the first part of the name of every script that
-// changes a file of the state directory.
-const changePrefix = "state-"
+// statePrefix is the first part of the name of every script that changes
+// or reads a file of the state directory.
+const statePrefix = "state-"
+
+// readsOnly reports whether a script reads the state directory and
+// changes nothing.
+func readsOnly(s script.Script) bool {
+	return s.Name() == script.StateRead().Name() || s.Name() == script.StateList().Name()
+}
 
 // Run passes a script through the injector.
 func (r *Runner) Run(ctx context.Context, s script.Script, values []byte) (script.Output, error) {
-	call := Call{Server: r.server, Interface: FixedScript, Op: s.Name(), Changes: true}
-	if strings.HasPrefix(s.Name(), changePrefix) {
-		if fields := bytes.SplitN(values, []byte{0}, pathValue+2); len(fields) == pathValue+2 {
-			call.Path = string(fields[pathValue])
+	call := Call{Server: r.server, Interface: FixedScript, Op: s.Name(), Changes: !readsOnly(s)}
+	if strings.HasPrefix(s.Name(), statePrefix) {
+		position := pathValue
+		if readsOnly(s) {
+			position = readPathValue
+		}
+		if fields := bytes.SplitN(values, []byte{0}, position+2); len(fields) == position+2 {
+			call.Path = string(fields[position])
 		}
 	}
 	var out script.Output

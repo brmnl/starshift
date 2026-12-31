@@ -12,6 +12,7 @@
 // Everything that a run changes or reads on a server passes the engine
 // interface or a fixed script. An Injector wraps both for every server of
 // a run and numbers their calls in order: each call is one step boundary.
+// A fixed script that reads the state directory is a boundary as well.
 // A lock session is started through the same wrapper and is no boundary:
 // it is the lock of the run, whose loss is an interruption of its own.
 //
@@ -46,7 +47,9 @@
 // # Invariants
 //
 // A Monitor checks the invariants of docs/design/design.md, section 10,
-// while a run makes its requests and when it has ended.
+// while a run makes its requests and when it has ended. It also checks
+// the rules of the release records, which that section does not list
+// (design, section 3.3 and section 7.2, rule 2).
 //
 // # Scenarios
 //
@@ -175,11 +178,16 @@ var (
 	ErrLockLost = errors.New("fault: a changing request was sent after the lock was lost")
 )
 
-// Violation is one breach of an invariant of the design.
+// Violation is one breach of an invariant of the design, or of a rule of
+// the release records.
 type Violation struct {
 	// Invariant is the number of the invariant in docs/design/design.md,
-	// section 10.
+	// section 10. It is 0 for a breach of a rule of the release records,
+	// which that section does not list.
 	Invariant int
+	// Rule names the rule of the release records that was broken, with
+	// the place that states it. It is empty for a breach of an invariant.
+	Rule string
 	// Server is the server on which it was found.
 	Server string
 	// Boundary is the number of the boundary at which it was found, or 0
@@ -194,6 +202,9 @@ func (v Violation) String() string {
 	place := "after the run"
 	if v.Boundary != 0 {
 		place = fmt.Sprintf("at boundary %d", v.Boundary)
+	}
+	if v.Invariant == 0 {
+		return fmt.Sprintf("rule of the release records (%s) on %s %s: %s", v.Rule, v.Server, place, v.Message)
 	}
 	return fmt.Sprintf("invariant %d on %s %s: %s", v.Invariant, v.Server, place, v.Message)
 }

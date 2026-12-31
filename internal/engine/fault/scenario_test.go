@@ -466,6 +466,50 @@ func TestScenario_LateEverywhere(t *testing.T) {
 		result.Boundaries, result.Cases, result.Runs, result.ThirdRuns)
 }
 
+// A scenario applies its interruptions to the boundaries that it accepts
+// and to no other, and to every boundary when it sets no limit.
+func TestScenario_Cases(t *testing.T) {
+	calls := []Call{
+		{Number: 1, Op: "ContainerList", Interface: EngineRequest},
+		{Number: 2, Op: "ContainerCreate", Interface: EngineRequest, Changes: true, Late: true},
+		{Number: 3, Op: "state-write", Interface: FixedScript, Changes: true},
+		{Number: 4, Op: "ContainerRemove", Interface: EngineRequest, Changes: true, Late: true},
+	}
+	scripts := func(call Call) bool { return call.Interface == FixedScript }
+	tests := []struct {
+		name     string
+		scenario Scenario
+		want     string
+	}{
+		{
+			name: "every_kind_at_every_boundary",
+			want: "death_before/1 death_after/1 lost_before/1 lost_after/1 lock_lost/1 " +
+				"death_before/2 death_after/2 lost_before/2 lost_after/2 late/2 lock_lost/2 " +
+				"death_before/3 death_after/3 lost_before/3 lost_after/3 lock_lost/3 " +
+				"death_before/4 death_after/4 lost_before/4 lost_after/4 late/4",
+		},
+		{name: "one_kind", scenario: Scenario{Kinds: []Kind{DeathAfter}}, want: "death_after/1 death_after/2 death_after/3 death_after/4"},
+		{name: "no_kind", scenario: Scenario{Kinds: []Kind{}}, want: ""},
+		{name: "one_kind_at_the_accepted_boundaries", scenario: Scenario{Kinds: []Kind{DeathAfter}, Only: scripts}, want: "death_after/3"},
+		{
+			name: "every_kind_at_the_accepted_boundaries", scenario: Scenario{Only: scripts},
+			want: "death_before/3 death_after/3 lost_before/3 lost_after/3 lock_lost/3",
+		},
+		{name: "no_boundary_accepted", scenario: Scenario{Only: func(Call) bool { return false }}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, interruption := range tt.scenario.cases(calls) {
+				got = append(got, interruption.String())
+			}
+			if joined := strings.Join(got, " "); joined != tt.want {
+				t.Errorf("interruptions:\n got %q\nwant %q", joined, tt.want)
+			}
+		})
+	}
+}
+
 // The kept log tails are compared in one direction only: a state with
 // fewer tails than the run without an interruption left is a finding, and
 // one with more is none.

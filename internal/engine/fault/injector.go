@@ -38,8 +38,8 @@ type Call struct {
 	Exec      string
 	// Labels are the labels of the container that the request creates.
 	Labels map[string]string
-	// Path is the path of the file that a fixed script changes, relative
-	// to the state directory.
+	// Path is the path of the file or directory that a fixed script
+	// changes or reads, relative to the state directory.
 	Path string
 	// Changes states that the call changes the server.
 	Changes bool
@@ -188,6 +188,30 @@ func (i *Injector) DeliverLate() []Call {
 		i.mu.Unlock()
 	}
 	return delivered
+}
+
+// LateObserver is an Observer that also learns of the requests of an
+// earlier run that the daemon carried out while its own run was under
+// way. A Monitor is one.
+type LateObserver interface {
+	// CarriedOut is called when a request of an earlier run was carried
+	// out, with its answer, which no client received.
+	CarriedOut(ctx context.Context, call Call)
+}
+
+// carriedOut tells the observers of the run of the requests of an earlier
+// run that were carried out late. It is called from a function of
+// AfterBoundary, which runs while the injector carries out a call.
+func (i *Injector) carriedOut(ctx context.Context, calls []Call) {
+	for _, o := range i.observers {
+		late, ok := o.(LateObserver)
+		if !ok {
+			continue
+		}
+		for _, call := range calls {
+			late.CarriedOut(ctx, call)
+		}
+	}
 }
 
 // step is one boundary: it numbers the call, applies the interruption

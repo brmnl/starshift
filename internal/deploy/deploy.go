@@ -2,7 +2,9 @@
 // on one server, as docs/design/design.md, section 5, states them: the
 // replacement of the container of a service without a route, start-first
 // (section 5.2) and stop-first (section 5.3), and the stop and the removal
-// of a service (section 5.6).
+// of a service (section 5.6). On top of them it holds the run of a release
+// on one server with its release record (section 7), and the retention of
+// a server.
 //
 // # What a procedure does
 //
@@ -35,11 +37,39 @@
 // change of the state directory was lost. A missing or unreadable record
 // and a wrong input have error types of their own.
 //
+// # The run of a release on one server
+//
+// A deployment or a rollback makes these steps on each server, under the
+// lock that it holds there:
+//
+//   - Records reads the release records: the newest record, by which a
+//     command decides whether it continues a release, and the current
+//     release.
+//   - Compare observes one service and states what Deploy would do for
+//     it. A server on which the plan holds no change takes no part in the
+//     run and gets no record (Plan.Unchanged).
+//   - Open writes the pending release record before the first change, in
+//     the prepare phase. A pending record of another release is closed
+//     first, and a pending record of the release itself is taken over.
+//   - Rollout.Run handles the selected services one after another in the
+//     order of their dependencies, each by Deploy, and closes the record
+//     as succeeded or failed. Rollout.NotStarted closes the record of a
+//     server that the run does not reach.
+//   - Retain deletes the release records and the kept log tails beyond
+//     the retention limits, in the finalise phase.
+//
+// Nothing records how far a run came. A run after an interruption reads
+// the records and observes the services as a first run does, finds the
+// pending record of the interrupted run, and continues from what is there
+// (design, sections 5.7 and 8).
+//
 // # Not in this package yet
 //
 // The procedures for a service with a route and for a stateful service
 // (design, sections 5.1, 5.4 and 5.5), the files of a container (R3, step
-// 3), the plan and the run of a command (design, section 7), and the
+// 3), the removal of a service that is no longer declared within a run,
+// the phases of a command across servers with their hook entries (design,
+// section 7.1), the retention of images (section 7.2, rule 5), and the
 // orderly stop after a signal.
 package deploy
 
@@ -80,6 +110,9 @@ type Lock interface {
 // relative to the state directory. A *lock.Guard is one, and so is a
 // script.Directory.
 type Directory interface {
+	// MakeDir creates the directory and every missing directory on the
+	// way to it. A directory that exists is left as it is.
+	MakeDir(ctx context.Context, path string) error
 	// WriteFile creates the file or replaces it as a whole.
 	WriteFile(ctx context.Context, path string, content []byte) error
 	// RemoveFile deletes the file. A file that is missing counts as
@@ -87,11 +120,16 @@ type Directory interface {
 	RemoveFile(ctx context.Context, path string) error
 }
 
-// Reader reads the files of the state directory of one server. A path is
-// relative to the state directory. A file that is missing is an error that
-// wraps fs.ErrNotExist.
+// Reader reads the state directory of one server. A path is relative to
+// the state directory. A file or a directory that is missing is an error
+// that wraps fs.ErrNotExist. A script.Reader is one: it reads through the
+// fixed scripts, so that every read of a procedure is a request to the
+// server like every other.
 type Reader interface {
+	// ReadFile returns the content of a file.
 	ReadFile(ctx context.Context, path string) ([]byte, error)
+	// ReadDir returns the names of the entries of a directory.
+	ReadDir(ctx context.Context, path string) ([]string, error)
 }
 
 // Server is one server as a procedure reaches it, for one operation.

@@ -20,8 +20,9 @@ package script
 //	incomplete               85   the content ended early; nothing was changed
 //
 // Any other status, and a status without its line, is a failure of the
-// shell itself. The lock session and the scripts of the audit log have
-// lines of their own, which stand at their texts.
+// shell itself. The lock session, the scripts of the audit log and the
+// scripts that read have lines of their own, which stand at their texts:
+// a script that reads writes a line before the content and one after it.
 
 // prelude is the common part of every script. The last line of a script,
 // the epilogue, is one compound command that ends the shell, so that the

@@ -587,6 +587,12 @@ func notYetReachable() map[exit.Code]string {
 		exit.RolloutCreateFailed: "#64",
 		exit.RolloutNotReady:     "#64",
 		exit.ServiceNotDeployed:  "#64",
+		// internal/deploy reports these codes for the run of a release
+		// on one server and for its retention. The first command that
+		// deploys a release reaches them.
+		exit.RetentionFailed:     "#80",
+		exit.RolloutHeldBack:     "#80",
+		exit.StateRecordTooLarge: "#80",
 		// internal/output reports the code for the folder of the local
 		// log files. The first command that writes a local log file
 		// reaches it.

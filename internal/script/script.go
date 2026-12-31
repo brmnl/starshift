@@ -52,6 +52,14 @@
 // file. The script that prints the files writes more than one line and is
 // therefore started through a StreamRunner as well; it reads nothing
 // after its values.
+//
+// # Reading the state directory
+//
+// Two further scripts read the state directory, and Reader drives them.
+// One prints a file and one the names of the entries of a directory. They
+// change nothing and make no check of a lock. What they print follows
+// their result line and is bounded by MaxRead, so that a Runner returns
+// the whole of it.
 package script
 
 import (
@@ -112,7 +120,8 @@ func (s Script) Input(values []byte) io.Reader {
 
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
-	return append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
+	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
+	return append(all, readScripts()...)
 }
 
 // changeScripts returns the scripts that change a file of the state

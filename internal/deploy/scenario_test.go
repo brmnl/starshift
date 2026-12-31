@@ -122,26 +122,26 @@ func TestScenario_StartFirst(t *testing.T) {
 	}{
 		{
 			name: "first_container", setup: func(*world) {}, kinds: reference(),
-			want: "ContainerList state-write ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
+			want: "ContainerList state-read state-write ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
 		},
 		{
 			name: "replacement", setup: serving,
-			want: "ContainerList ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write " +
+			want: "ContainerList state-read ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write " +
 				"ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove",
 		},
 		{
 			name: "died_before_the_current_container_changed", setup: diedBeforeCurrent, kinds: sample(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerLogs ContainerRemove " +
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerLogs ContainerRemove " +
 				"ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write " +
 				"ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove",
 		},
 		{
 			name: "died_after_the_current_container_changed", setup: diedAfterCurrent, kinds: sample(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove",
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove",
 		},
 		{
 			name: "died_after_the_point_of_no_return", setup: diedAfterMark, kinds: reference(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
 				"ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
 				"ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
 		},
@@ -166,28 +166,28 @@ func TestScenario_StopFirst(t *testing.T) {
 	}{
 		{
 			name: "first_container", setup: func(*world) {}, kinds: reference(),
-			want: "ContainerList state-write ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
+			want: "ContainerList state-read state-write ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
 		},
 		{
 			name: "replacement", setup: serving,
-			want: "ContainerList state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove " +
+			want: "ContainerList state-read state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove " +
 				"ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
 		},
 		{
 			name: "died_before_the_point_of_no_return", setup: diedBeforeCurrent, kinds: reference(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerLogs ContainerRemove " +
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerLogs ContainerRemove " +
 				"state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove " +
 				"ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
 		},
 		{
 			name: "died_after_the_point_of_no_return", setup: diedAfterMark, kinds: sample(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
 				"ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
 				"ContainerCreate ContainerStart ContainerInspect ContainerInspect ContainerInspect state-write",
 		},
 		{
 			name: "died_after_the_current_container_changed", setup: diedAfterCurrent, kinds: reference(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove",
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove",
 		},
 	}
 	for _, tt := range tests {
@@ -211,28 +211,28 @@ func TestScenario_Stop(t *testing.T) {
 	}{
 		{
 			name: "running_service", setup: serving, procedure: stop,
-			want: "ContainerList state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait",
+			want: "ContainerList state-read state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait",
 		},
 		{
 			name: "stop_interrupted", setup: stopInterrupted, procedure: stop, kinds: sample(),
-			want: "ContainerList ContainerInspect ContainerUpdate ContainerKill ContainerWait",
+			want: "ContainerList state-read ContainerInspect ContainerUpdate ContainerKill ContainerWait",
 		},
 		{
 			name: "service_with_leftovers", setup: diedBeforeCurrent, procedure: stop, kinds: reference(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerLogs ContainerRemove " +
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerLogs ContainerRemove " +
 				"state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait",
 		},
 		{
 			// A deployment of the release of the kept container completes
 			// the stop and creates nothing.
 			name: "stop_interrupted_then_deployment", setup: stopInterrupted, procedure: deployOld, kinds: reference(),
-			want: "ContainerList ContainerInspect ContainerUpdate ContainerKill ContainerWait",
+			want: "ContainerList state-read ContainerInspect ContainerUpdate ContainerKill ContainerWait",
 		},
 		{
 			// A deployment that changes the definition takes the kept
 			// container out by one write and removes it.
 			name: "stopped_service_with_a_changed_definition", setup: keptStopped, procedure: deploy(StartFirst), kinds: sample(),
-			want: "ContainerList state-write ContainerRemove",
+			want: "ContainerList state-read state-write ContainerRemove",
 		},
 	}
 	for _, tt := range tests {
@@ -255,19 +255,19 @@ func TestScenario_Remove(t *testing.T) {
 	}{
 		{
 			name: "running_service", setup: serving,
-			want: "ContainerList state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove state-remove",
+			want: "ContainerList state-read state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove state-remove",
 		},
 		{
 			name: "removal_interrupted", setup: removalInterrupted, kinds: sample(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove state-remove",
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove state-remove",
 		},
 		{
 			name: "stopped_service", setup: keptStopped, kinds: reference(),
-			want: "ContainerList state-write ContainerInspect ContainerUpdate ContainerRemove state-remove",
+			want: "ContainerList state-read state-write ContainerInspect ContainerUpdate ContainerRemove state-remove",
 		},
 		{
 			name: "service_being_replaced", setup: diedAfterMark, kinds: reference(),
-			want: "ContainerList ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
+			want: "ContainerList state-read ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove " +
 				"ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove state-write state-remove",
 		},
 	}

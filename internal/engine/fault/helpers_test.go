@@ -176,6 +176,50 @@ func dbRecord(image, hash, containerID, containerName string) state.Stateful {
 	return record
 }
 
+// thirdRelease is a release that no container and no record of a service
+// of the tests names.
+const thirdRelease = "20261210-090000-0a1b2c3d"
+
+// releaseRecordOf returns a release record without services.
+func releaseRecordOf(seq uint64, release, status string, run int) state.Release {
+	created := time.Date(2026, time.December, 20, 10, 15, 0, 0, time.UTC)
+	record := state.Release{
+		Format:       state.Format,
+		Release:      release,
+		Seq:          seq,
+		Kind:         state.ReleaseDeploy,
+		Status:       status,
+		ManifestHash: "sha256:" + newHash[2:],
+		Version:      "4f2a91c",
+		Scope:        state.Scope{All: true},
+		Services:     map[string]state.ReleaseService{},
+		Stateful:     map[string]state.ReleaseStateful{},
+		Operation:    operationOf(run),
+		Operator:     "ana@laptop",
+		ToolVersion:  "1.0.0",
+		Created:      created,
+	}
+	if status != state.StatusPending {
+		finished := created.Add(time.Minute)
+		record.Finished = &finished
+	}
+	if status == state.StatusFailed {
+		reason := state.ReasonError
+		record.Reason = &reason
+	}
+	return record
+}
+
+// releaseFile returns the path of a release record.
+func (w *world) releaseFile(seq uint64, release string) string {
+	w.tb.Helper()
+	file, err := w.namespace.ReleaseFile(seq, release)
+	if err != nil {
+		w.tb.Fatalf("ReleaseFile: got %v, want no error", err)
+	}
+	return file
+}
+
 // encoder is a record that encodes itself as the content of its file.
 type encoder interface {
 	Encode() ([]byte, error)
