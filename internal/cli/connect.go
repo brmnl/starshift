@@ -375,6 +375,9 @@ type contact struct {
 	// started. step then states what was in progress.
 	stopped bool
 	step    string
+	// open states that the server was stopped while its connection was
+	// open and nothing was in progress on it: step is then stepOpen.
+	open bool
 	// connection is the shared connection to the server. It is nil when
 	// none was opened.
 	connection *transport.Connection
@@ -387,6 +390,9 @@ type contact struct {
 const (
 	stepIdentity = "the identity of the server %s was being checked"
 	stepConnect  = "the connection to the server %s was being established"
+	// stepOpen is the step of a server whose connection was open when the
+	// work ended, before the command had begun to read the server.
+	stepOpen = "the connection to the server %s was open and the read of the server had not begun"
 )
 
 // connect opens the authenticated shared connection to every selected
@@ -484,10 +490,9 @@ func (r *remote) connect(ctx context.Context) ([]*contact, error) {
 // fail settles a server whose work did not complete. When a signal or the
 // limit of --timeout ended the context of the work, and err is not the
 // structured error of another condition, the server is marked as stopped
-// in the step, a sentence with a place for the server name, or without a
-// step when nothing was in progress on the server: the one error of that
-// end is reported for the command and not for each server. Every other
-// error becomes the structured error of the server.
+// in the step, a sentence with a place for the server name: the one error
+// of that end is reported for the command and not for each server. Every
+// other error becomes the structured error of the server.
 func (c *contact) fail(ctx context.Context, err error, step string) {
 	var known *exit.StructuredError
 	other := errors.As(err, &known) && known.Code != exit.TimeoutInvocation
@@ -509,6 +514,15 @@ func (c *contact) fail(ctx context.Context, err error, step string) {
 	c.err = &e
 }
 
+// stopOpen settles a server whose connection was open when a signal or
+// the limit of --timeout ended the work, before the command had begun to
+// read the server. Its step says so. The error of that end names it only
+// where nothing was in progress on any server.
+func (c *contact) stopOpen(ctx context.Context) {
+	c.fail(ctx, ctx.Err(), stepOpen)
+	c.open = c.stopped
+}
+
 // result returns the result of the work on the server.
 func (c *contact) result() serverResult {
 	switch {
@@ -523,7 +537,8 @@ func (c *contact) result() serverResult {
 
 // stopErrorOf returns the one error of a command whose work a signal or
 // the limit of --timeout ended before every server was settled, or nil
-// when no server was stopped. It names the step in progress, the servers
+// when no server was stopped. It names the step in progress, or the step
+// of a server whose connection was open where none was, the servers
 // whose work was ended and the servers that were not started. one states
 // what holds afterwards where one server was stopped, and several where
 // more were.
@@ -533,18 +548,25 @@ func stopErrorOf(ctx context.Context, contacts []*contact, one, several string) 
 		return nil
 	}
 	var cut, waiting []string
-	step := ""
+	step, open := "", ""
 	for _, c := range contacts {
 		switch {
 		case !c.stopped:
 		case c.started:
 			cut = append(cut, c.server.Name)
-			if step == "" {
+			switch {
+			case c.open && open == "":
+				open = c.step
+			case !c.open && step == "":
 				step = c.step
 			}
 		default:
 			waiting = append(waiting, c.server.Name)
 		}
+	}
+	if step == "" {
+		// Nothing was in progress on a server: the connections were open.
+		step = open
 	}
 	var parts []string
 	if len(cut) > 0 {

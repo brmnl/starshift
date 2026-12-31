@@ -164,6 +164,8 @@ type releasesReading struct {
 	r         *remote
 	namespace state.Namespace
 	options   releasesOptions
+	// parallel is the number of servers that are read at the same time.
+	parallel int
 }
 
 // readReleasesOptions reads the argument and the options of the command.
@@ -212,7 +214,7 @@ func runReleases(a *app, cmd *cobra.Command) error {
 		if err != nil {
 			return fmt.Errorf("name the release records of the project and environment: %w", err)
 		}
-		l := &releasesReading{a: a, r: r, namespace: namespace, options: options}
+		l := &releasesReading{a: a, r: r, namespace: namespace, options: options, parallel: r.dialer.Parallel()}
 		names := make([]string, 0, len(r.servers))
 		for _, server := range r.servers {
 			names = append(names, server.Name)
@@ -244,7 +246,7 @@ func runReleases(a *app, cmd *cobra.Command) error {
 // ended, no further server is read: such a server is marked as stopped.
 func (l *releasesReading) read(ctx context.Context, contacts []*contact) []*serverRecords {
 	servers := make([]*serverRecords, len(contacts))
-	places := make(chan struct{}, l.r.dialer.Parallel())
+	places := make(chan struct{}, l.parallel)
 	var group sync.WaitGroup
 	for i, c := range contacts {
 		server := &serverRecords{contact: c}
@@ -259,9 +261,9 @@ func (l *releasesReading) read(ctx context.Context, contacts []*contact) []*serv
 			case <-ctx.Done():
 			}
 			if ctx.Err() != nil {
-				// The connection is open, and nothing was in progress on
-				// the server when the work ended.
-				c.fail(ctx, ctx.Err(), "")
+				// The connection is open, and the read of the server had
+				// not begun when the work ended.
+				c.stopOpen(ctx)
 				return
 			}
 			err := l.readServer(ctx, server)

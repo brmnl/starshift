@@ -58,6 +58,7 @@ User-visible changes of `starshift`, newest first. The format follows [Keep a Ch
 - A `command` or `entrypoint` that is written as a string and holds no argument, such as a string of white space only, or a quote that is never closed makes the configuration invalid. `config validate` reports it at its place in the file and says to write the command as a list. Before, such a string passed the validation.
 - `lock status` shows the release of a holder only where the record of the holder states one. A deployment, a rollback and `recover` settle their release only after they have taken the lock, so their holders state none; before, the text output showed `release unknown` for them. The JSON document is unchanged: the member `release` is `null`.
 - The help of `releases` states that the releases are listed by the time of their newest record, and that the state `mixed` includes an environment in which only some servers have a current release.
+- When a signal or the limit of `--timeout` ends `releases` or `lock status` after the connections were opened and before a server was read, the cause of the error names that moment: the connection to the server was open and the read of the server had not begun. Before, the sentence ended after "while".
 
 ### Security
 
