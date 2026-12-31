@@ -250,8 +250,12 @@ func (w *world) testConnectionCut(t *testing.T) {
 		t.Errorf("WriteFile after the cut: got the failed script %v, want none: no script ran", err)
 	}
 
-	// The Guard learns of the loss with its next heartbeat, at most 10
-	// seconds later, and refuses every further change from then on.
+	// The Guard knows of the loss at once, from the change that met the
+	// lost connection where no heartbeat had failed before, and refuses
+	// every further change from then on.
+	if got := guard.State(); got != lock.Lost {
+		t.Errorf("state of the server at once after the change that met the lost connection: got %s, want lost", got)
+	}
 	noticed := await(t, "lost server after the connection was cut", time.Minute, func() bool { return guard.State() == lock.Lost })
 	t.Logf("STA-012: the operation knew its lock lost %s after the connection was cut (%s after the test began to wait for it)",
 		time.Since(cut).Round(100*time.Millisecond), noticed.Round(100*time.Millisecond))

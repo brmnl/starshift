@@ -230,8 +230,10 @@ type LostError struct {
 	// Server is the name of the server.
 	Server string
 	// Cause states how the loss was found: a *NoAnswerError, the error of
-	// a lock session that ended, or the *script.LockLostError of a fixed
-	// script.
+	// a lock session that ended, the *script.LockLostError of a fixed
+	// script, or an error that wraps a *transport.ConnectionLostError for
+	// a connection that ended while a fixed script or the start of a lock
+	// session was in progress.
 	Cause error
 }
 

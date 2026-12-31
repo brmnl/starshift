@@ -9,6 +9,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/state"
+	"github.com/brmnl/starshift/internal/transport"
 )
 
 // State is the state of a server as the operation sees it, as the table
@@ -271,6 +272,21 @@ func (g *Guard) lostLocked() *LostError {
 // then on: Check fails, and the sessions of the server are ended.
 func (g *Guard) Lose(cause error) { g.lose(cause) }
 
+// sever makes the server lost when err states that the connection to it
+// has ended, and reports whether err states that. The lock sessions of
+// the server ran over that connection and end with it, so the operation
+// holds no lock there any more. The server is lost at once and not only
+// when the next heartbeat fails: no state is shown that is known to be
+// wrong.
+func (g *Guard) sever(err error) bool {
+	var ended *transport.ConnectionLostError
+	if !errors.As(err, &ended) {
+		return false
+	}
+	g.lose(err)
+	return true
+}
+
 // Check answers the question that an operation asks before every changing
 // request to the server: may the request be sent? It returns nil when the
 // operation holds its locks and a heartbeat of each was answered at most
@@ -321,8 +337,9 @@ func (g *Guard) Check(ctx context.Context) error {
 // of the shared ingress, after the lock of the project and environment
 // and never before it. While the lock is held by another operation, it is
 // tried again for 30 seconds; then the error is a *TakeError that names
-// the holder, and the server stays locked. ctx is the context of the
-// operation, as for Take.
+// the holder, and the server stays locked. When the connection to the
+// server ends in the attempt, the server is lost and the error is a
+// *LostError. ctx is the context of the operation, as for Take.
 func (g *Guard) TakeServerWide(ctx context.Context) error {
 	if err := g.Check(ctx); err != nil {
 		return err
@@ -340,6 +357,9 @@ func (g *Guard) TakeServerWide(ctx context.Context) error {
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
+		}
+		if g.sever(err) {
+			return g.lost()
 		}
 		return &TakeError{Request: g.request, ServerWide: true, Failures: []Failure{failureOf(g.server.Name, true, err)}}
 	}
@@ -416,7 +436,11 @@ func (g *Guard) release(ctx context.Context, h *held, locked bool) error {
 // the server-wide lock together with the lock of the project and
 // environment, where the operation holds it. When the fixed script
 // reports a lock as lost, the server is lost and the error is a
-// *LostError.
+// *LostError: nothing was changed. When the connection to the server
+// ends while the script is in progress, the server is lost as well, at
+// once. The error of that change is then the one of the script, which
+// wraps a *transport.ConnectionLostError, and not a *LostError, because
+// the change may have been made; every later call returns a *LostError.
 func (g *Guard) WriteFile(ctx context.Context, path string, content []byte) error {
 	return g.change(ctx, path, func(d script.Directory) error { return d.WriteFile(ctx, path, content) })
 }
@@ -453,6 +477,9 @@ func (g *Guard) change(ctx context.Context, path string, change func(script.Dire
 		g.lose(err)
 		return g.lost()
 	}
+	// After a lost connection the outcome of this change is not known, so
+	// its own error is returned, whatever sever finds.
+	g.sever(err)
 	return err
 }
 
