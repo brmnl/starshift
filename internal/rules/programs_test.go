@@ -46,6 +46,15 @@ type startSite struct {
 func startSites() []startSite {
 	return []startSite{
 		{
+			pkg:      "internal/hook",
+			function: "command",
+			program:  fromConstant,
+			reason: "the shell of a hook entry: HKS-005 names /bin/sh, and the text of the key run of a declared entry is its one argument after -c, unchanged; " +
+				"the environment is the one of HKS-006 and nothing else of the environment of starshift; " +
+				"it is the one function of the package that creates a command, so nothing but the text of a declared entry runs (HKS-003); " +
+				"internal/subprocess starts the command, in a session of its own and as a child process of the invocation (internal/stop)",
+		},
+		{
 			pkg:      "internal/script",
 			function: "LocalRunner.command",
 			program:  fromLookup,

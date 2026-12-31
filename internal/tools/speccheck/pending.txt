@@ -117,22 +117,22 @@ DST-038
 DST-040
 HKS-001 partial
 HKS-002 partial
-HKS-003
+HKS-003 partial
 HKS-004
 HKS-005 partial
 HKS-006 partial
-HKS-007
+HKS-007 partial
 HKS-008 partial
-HKS-009
+HKS-009 partial
 HKS-010 partial
-HKS-011
-HKS-012
-HKS-013
+HKS-011 partial
+HKS-012 partial
+HKS-013 partial
 HKS-014 partial
 HKS-015
-HKS-016
-HKS-022
-HKS-023
+HKS-016 partial
+HKS-022 partial
+HKS-023 partial
 HST-001 partial
 HST-002 partial
 HST-003 partial
@@ -383,7 +383,7 @@ SEC-006
 SEC-008
 SEC-009
 SEC-010 partial
-SEC-011
+SEC-011 partial
 SEC-013 partial
 SEC-014 partial
 SEC-015 partial

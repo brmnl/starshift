@@ -642,6 +642,13 @@ func notYetReachable() map[exit.Code]string {
 		exit.SecretSourceMissing:   "#84",
 		exit.SecretTooLarge:        "#84",
 		exit.SecretValueInvalid:    "#84",
+		// internal/hook reports these codes for a hook entry that failed
+		// or timed out, and for a secret that cannot be the environment
+		// variable of an entry. The first command that runs a hook point
+		// reaches them.
+		exit.HookFailed:           "#92",
+		exit.HookTimedOut:         "#92",
+		exit.SecretNotDeliverable: "#92",
 	}
 }
 
