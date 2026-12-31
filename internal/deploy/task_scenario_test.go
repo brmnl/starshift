@@ -41,6 +41,11 @@ const (
 	// stopSteps awaits a task until its time limit or a signal, stops it,
 	// keeps its log tail and removes its container.
 	stopSteps = "ContainerInspect ContainerWait ContainerKill ContainerWait ContainerLogs ContainerRemove"
+	// The steps of an invocation that takes the output of its task while
+	// it runs: the log is followed first, and the wait is sent when the
+	// followed log has ended.
+	followedExitSteps = "ContainerInspect ContainerFollow ContainerWait ContainerLogs"
+	followedStopSteps = "ContainerInspect ContainerFollow ContainerWait ContainerKill ContainerWait ContainerLogs ContainerRemove"
 )
 
 // pulledImage is an image that the server does not hold and that the
@@ -70,7 +75,7 @@ func count(steps string) int {
 	return len(strings.Fields(steps))
 }
 
-// Spec: TSK-004, TSK-008, TSK-009, TSK-011, TSK-012, TSK-013, TSK-017, TSK-018, TSK-019, STA-008, STA-012, STA-021, SVC-025, DAT-029
+// Spec: TSK-004, TSK-008, TSK-009, TSK-010, TSK-011, TSK-012, TSK-013, TSK-017, TSK-018, TSK-019, STA-008, STA-012, STA-021, SVC-025, DAT-029
 func TestScenario_Task(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -129,6 +134,29 @@ func TestScenario_Task(t *testing.T) {
 			rest: "ContainerInspect ContainerWait ContainerList ContainerInspect " + exitSteps + " ContainerRemove",
 			from: count(baseSteps+" "+startSteps) + 1,
 		},
+	}
+	// The same ends for an invocation that takes the output of its task
+	// while it runs, as the command does (TSK-010).
+	followed := []struct {
+		name string
+		how  invocation
+		want func(ended) error
+		rest string
+	}{
+		{name: "followed_and_exits_with_0", how: invocation{command: succeeds, limit: taskLimit, follows: true}, want: with("migrating\nmigrated\n", exitedWith(0, true)), rest: followedExitSteps + " ContainerRemove"},
+		{name: "followed_and_exits_with_another_status", how: invocation{command: fails, limit: taskLimit, follows: true}, want: with("migrating\nthe migration failed\n", exitedWith(3, false)), rest: followedExitSteps},
+		{name: "followed_and_ended_by_its_time_limit", how: invocation{command: hangs, limit: taskLimit, follows: true}, want: with("waiting\n", timedOut), rest: followedStopSteps},
+		{name: "followed_and_cancelled_by_a_signal", how: invocation{command: hangs, limit: taskLimit, follows: true, through: signalWhileWaiting}, want: with("waiting\n", cancelled), rest: followedStopSteps},
+	}
+	for _, tt := range followed {
+		tests = append(tests, struct {
+			name               string
+			setup              func(w *world)
+			how                invocation
+			want               func(ended) error
+			base, locked, rest string
+			from               int
+		}{name: tt.name, setup: live, how: tt.how, want: tt.want, base: baseSteps, locked: startSteps, rest: tt.rest, from: count(baseSteps+" "+startSteps) + 1})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

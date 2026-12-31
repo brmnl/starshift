@@ -215,6 +215,74 @@ func TestTask_ExitStatus(t *testing.T) {
 	}
 }
 
+// An invocation that takes the output of its task receives it while the
+// task runs, from the beginning of its log and without the timestamps of
+// the Engine, whatever the end of the task is. A log that cannot be
+// followed shows nothing and changes nothing of the wait, and a lost
+// connection leaves the outcome unknown: nothing reports an end that was
+// not observed.
+//
+// Spec: TSK-010, TSK-011, TSK-012, TSK-013, TSK-018
+func TestTask_FollowedOutput(t *testing.T) {
+	tests := []struct {
+		name string
+		how  invocation
+		want func(ended) error
+		// followed states that the followed log ran to its end.
+		followed bool
+	}{
+		{name: "status_0", how: invocation{command: succeeds, limit: taskLimit}, want: with("migrating\nmigrated\n", exitedWith(0, true)), followed: true},
+		{name: "status_3", how: invocation{command: fails, limit: taskLimit}, want: with("migrating\nthe migration failed\n", exitedWith(3, false)), followed: true},
+		{name: "time_limit", how: invocation{command: hangs, limit: 5 * time.Second}, want: with("waiting\n", timedOut)},
+		{name: "no_limit", how: invocation{command: lasts}, want: with("working\n", exitedWith(0, true)), followed: true},
+		{name: "signal", how: invocation{command: hangs, limit: taskLimit, through: signalWhileWaiting}, want: with("waiting\n", cancelled)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			w := liveWorld(t)
+			test.how.follows = true
+			got := w.run(1, test.how)
+			if err := test.want(got); err != nil {
+				t.Fatalf("invocation: got %v", err)
+			}
+			if got.run.Followed != test.followed {
+				t.Errorf("followed log: got it at its end: %t, want %t", got.run.Followed, test.followed)
+			}
+		})
+	}
+	t.Run("log_that_cannot_be_read", func(t *testing.T) {
+		requireTools(t)
+		w := newTaskWorld(t)
+		w.server = model.New(t, w.clock, model.Options{UnreadableLogs: true})
+		w.server.Files().MakeDirs(t, w.namespace)
+		w.server.AddImage(taskImage(), oldImage)
+		live(w)
+		got := w.run(1, invocation{command: fails, limit: taskLimit, follows: true})
+		if err := with("", exitedWith(3, false))(got); err != nil {
+			t.Fatalf("invocation: got %v", err)
+		}
+		if got.run.Followed || len(got.run.Output) != 0 {
+			t.Errorf("run: got the followed log at its end: %t, and the output %q, want neither", got.run.Followed, got.run.Output)
+		}
+	})
+	t.Run("connection_lost", func(t *testing.T) {
+		w := liveWorld(t)
+		got := w.run(1, invocation{command: succeeds, limit: taskLimit, follows: true, through: func(w *world, eng engine.Engine, _ context.CancelCauseFunc) engine.Engine {
+			return &cut{Engine: eng, clock: w.clock}
+		}})
+		reported := reportedTask(t, got.err, exit.TaskOutcomeUnknown, exit.Partial)
+		if got.run.Outcome != audit.Unknown || got.run.ExitStatus != nil || got.run.Removed || got.run.Followed {
+			t.Errorf("run: got %+v, want the outcome unknown without an exit status and with its container kept", got.run)
+		}
+		if got.output != "migrating\nmigrated\n" || !strings.Contains(commands(reported), "starshift run --status "+got.run.Run) {
+			t.Errorf("invocation: got the output %q and the next actions %q, want what was written before the loss and the command that reads the state of the run", got.output, commands(reported))
+		}
+		if left := w.taskContainers(); len(left) != 1 {
+			t.Errorf("task containers after the loss: got %d, want the one of the run, which keeps running", len(left))
+		}
+	})
+}
+
 // A task is stopped when its time limit expires: its container receives
 // its stop signal, is killed where it has not exited after its stop
 // timeout, and is removed, and the last lines of its log are kept. A task
