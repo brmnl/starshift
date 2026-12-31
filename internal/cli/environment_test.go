@@ -630,7 +630,7 @@ func FuzzEnvironment(f *testing.F) {
 	})
 }
 
-// Case CLI-010-6: the error for an invalid value names the variable and
+// Case CLI-010-9: the error for an invalid value names the variable and
 // the values that it takes, and never the value itself. A value that was
 // put into the wrong variable, such as a credential, then reaches neither
 // the terminal nor the JSON document, and so no log of a CI system.
