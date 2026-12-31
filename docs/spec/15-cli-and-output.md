@@ -42,7 +42,7 @@ Every command, subcommand and option that `starshift` accepts shall appear in th
 
 ### CLI-005 Options that count only when typed
 **Tier:** Release 1
-An option that confirms, grants trust, states an outcome that `starshift` cannot observe, or skips a check shall have an effect only when it is typed on the command line, and the help of its command shall mark it as such an option. These are the options that the value of an alias shall not contain, among them `--yes`, `--trust`, `--fingerprint` and `--hooks`; [13-hooks.md](13-hooks.md) (HKS-025) holds the list and states the refusal of such an alias. No environment variable stands in for one of them (CLI-012).
+An option that confirms, grants trust, states an outcome that `starshift` cannot observe, or skips a check shall have an effect only when it is typed on the command line, and the help of its command shall mark it as such an option. These are the options that the value of an alias shall not contain, among them `--yes`, `--fingerprint` and `--hooks`; [13-hooks.md](13-hooks.md) (HKS-025) holds the list and states the refusal of such an alias. No environment variable stands in for one of them (CLI-012).
 Why: a file of the project cannot give the approval that protects the operator from the content of that file.
 
 ## 2. Global options
@@ -61,7 +61,6 @@ The options of the table shall have one meaning for every command that accepts t
 | `--verbose`, `-v` | None; can be given twice | Off | More detail (CLI-021) | All commands |
 | `--quiet`, `-q` | None | Off | Less output (CLI-021) | All commands |
 | `--yes`, `-y` | None | Off | Answers confirmation questions with yes (CLI-014) | Commands that can ask for confirmation |
-| `--trust` | None | Off | Accepts the declared commands of the configuration for this invocation ([16-security.md](16-security.md), SEC-012) | Commands that run hooks or resolve secrets |
 | `--no-color` | None | Off | Turns colour off (CLI-022) | All commands |
 | `--timeout` | Duration | None | Limit for the work of the invocation (CLI-009) | Commands that contact servers or build |
 | `--connect-timeout` | Duration from `1s` to `5m` | `15s` | Limit for establishing the connection to each hop on the way to a server ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-038) | Commands that contact servers |
@@ -131,7 +130,7 @@ Every wait of `starshift` for a step of its own shall be bounded by a timeout th
 |---|---|---|
 | `CI` | Any value other than empty, `0` or `false` | Selects plain line output (CLI-018). It has no other effect |
 | `TERM` | `dumb` | Selects plain line output and turns colour off |
-| `XDG_STATE_HOME` | Absolute directory path | Base directory of the local log files (CLI-034) and of the acceptances of declared commands ([16-security.md](16-security.md), SEC-012) |
+| `XDG_STATE_HOME` | Absolute directory path | Base directory of the local log files (CLI-034) |
 | `XDG_RUNTIME_DIR` | Absolute directory path | Base directory of the runtime folder ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-011; [16-security.md](16-security.md), SEC-026) |
 | `XDG_CACHE_HOME` | Absolute directory path | Base directory of the cache folder ([16-security.md](16-security.md), SEC-026) |
 | `SSH_AUTH_SOCK` | Socket path | The SSH agent used for connections and for `build.ssh` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-010; [03-build-and-images.md](03-build-and-images.md), IMG-015) |
@@ -165,7 +164,6 @@ Why: a lock is not held while `starshift` waits for a person. A confirmation is 
 
 | `--yes` does not | Given by |
 |---|---|
-| Accept the declared commands of a configuration | `--trust` ([16-security.md](16-security.md), SEC-012) |
 | Accept the host key of a server | `server trust` with its typed answer, `--fingerprint` or `--accept-new` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-029 to HST-031) |
 | Stand for an argument that a command demands, such as the name of each volume to delete | The argument ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-040) |
 | Stand for an option that an action needs, such as the update of a stateful service in a deployment | The option, here `--update-stateful` ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-010) |

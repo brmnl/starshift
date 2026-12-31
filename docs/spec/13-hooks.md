@@ -1,6 +1,6 @@
 # 13. Hooks and aliases
 
-This document defines hook entries, the commands that a project declares under `hooks` and that `starshift` runs at the hook points of [00-overview.md](00-overview.md), section 5: where and with what they run, timeouts, failures, completion, skipping, nested invocations and output. It also defines the command aliases under `aliases`. It leaves confirmation to [15-cli-and-output.md](15-cli-and-output.md) (CLI-014), the confirmation of declared commands to [16-security.md](16-security.md) (SEC-012), secrets to [12-secrets.md](12-secrets.md) and task containers to [10-tasks-and-commands.md](10-tasks-and-commands.md).
+This document defines hook entries, the commands that a project declares under `hooks` and that `starshift` runs at the hook points of [00-overview.md](00-overview.md), section 5: where and with what they run, timeouts, failures, completion, skipping, nested invocations and output. It also defines the command aliases under `aliases`. It leaves confirmation to [15-cli-and-output.md](15-cli-and-output.md) (CLI-014), the rules for all declared commands to [16-security.md](16-security.md) (SEC-011), secrets to [12-secrets.md](12-secrets.md) and task containers to [10-tasks-and-commands.md](10-tasks-and-commands.md).
 
 ## 1. Declaring hooks
 
@@ -70,7 +70,7 @@ Why: a version that exists has passed `post-build` when it was built, and the `p
 
 ### HKS-005 Execution on the operator machine
 **Tier:** Core
-An entry with `in: local` shall run on the operator machine as the table states, in the same way on a workstation and in any CI system, with and without a terminal. It cannot ask a question. It runs with the privileges of the user who runs `starshift`, without confinement, and only after the confirmation of declared commands ([16-security.md](16-security.md), SEC-012). No entry runs on a server, except in a container with `in: release`; a local entry that has to act on a server uses a nested invocation (HKS-021) or its own tools.
+An entry with `in: local` shall run on the operator machine as the table states, in the same way on a workstation and in any CI system, with and without a terminal. It cannot ask a question. It runs with the privileges of the user who runs `starshift`, without confinement and without a question about it ([16-security.md](16-security.md), SEC-011). No entry runs on a server, except in a container with `in: release`; a local entry that has to act on a server uses a nested invocation (HKS-021) or its own tools.
 
 | Aspect | Behaviour |
 |---|---|
@@ -182,7 +182,7 @@ Why: these hook points notify and clean up on the operator machine; no step on w
 | Subject | Rule |
 |---|---|
 | Order | `on-failure` before `finally`. A failing `on-failure` entry does not prevent `finally`; a failure at `finally` does not cause `on-failure` |
-| Neither runs | When the command ends in the validate phase with exit class 2 or 3; when a confirmation (CLI-014), or the confirmation of declared commands (SEC-012), was declined before the command began; when the `starshift` process is killed or the operator machine fails |
+| Neither runs | When the command ends in the validate phase with exit class 2 or 3; when a confirmation (CLI-014) was declined before the command began; when the `starshift` process is killed or the operator machine fails |
 | No later run | Entries that an interruption prevented are not run by a later invocation |
 | Limit of an entry | Its `timeout`: `60s` by default, at most `5m` |
 | Limit of all entries of both hook points in one invocation | `5m`, counted from the moment the first of these hook points is about to run. It covers the resolution of their secrets ([12-secrets.md](12-secrets.md), SCT-013) and the start, the run and the termination of each entry |
@@ -271,7 +271,7 @@ An entry with `required: true` shall not be skipped. When `--skip-hook` selects 
 
 ### HKS-021 `starshift` invoked from a hook
 **Tier:** Release 1
-An invocation of `starshift` that finds `STARSHIFT_HOOK` and `STARSHIFT_OPERATION_ID` in its environment is a nested invocation and shall follow the table. These variables only ever cause a refusal: a nested invocation shares no lock with the outer operation, and no variable, option or file makes `starshift` treat a lock as held by itself or leave out a check, an entry or a `required` entry. A nested invocation loads the configuration and resolves the secrets it needs itself, and the confirmation of declared commands ([16-security.md](16-security.md), SEC-012) applies to it. An invocation that a secret command starts carries the same marks, with `STARSHIFT_HOOK=secret` ([12-secrets.md](12-secrets.md), SCT-005), and follows the same table.
+An invocation of `starshift` that finds `STARSHIFT_HOOK` and `STARSHIFT_OPERATION_ID` in its environment is a nested invocation and shall follow the table. These variables only ever cause a refusal: a nested invocation shares no lock with the outer operation, and no variable, option or file makes `starshift` treat a lock as held by itself or leave out a check, an entry or a `required` entry. A nested invocation loads the configuration and resolves the secrets it needs itself. An invocation that a secret command starts carries the same marks, with `STARSHIFT_HOOK=secret` ([12-secrets.md](12-secrets.md), SCT-005), and follows the same table.
 Why: an `on-failure` or `finally` entry can call `run` or `exec` without being reached again.
 
 | Nested command | Rule |
@@ -327,7 +327,7 @@ Why: the configuration is text of the repository, and the excluded options exist
 |---|---|
 | Alias name | Matches `^[a-z][a-z0-9-]*$`, at most 32 characters; not a command name and not `help` (HKS-027) |
 | Value | A non-empty string whose first word is a command of `starshift`. It may contain sub-commands, arguments and options, the option that selects the environment included, and none of the options of the next row |
-| Options that a value shall not contain | Every option that confirms, grants trust, states an outcome that `starshift` cannot observe, or skips a check: `--yes` and `-y`, `--trust`, `--accept-new`, `--fingerprint`, `--replace`, `--hooks`, and every option whose name begins with `--allow-` or `--skip-`. Such a value makes the configuration invalid (exit class 3); the error names the alias and the option. These options have effect only when typed on the command line ([15-cli-and-output.md](15-cli-and-output.md), CLI-005). Words after a `--` are not options of `starshift` and are not covered |
+| Options that a value shall not contain | Every option that confirms, grants trust, states an outcome that `starshift` cannot observe, or skips a check: `--yes` and `-y`, `--accept-new`, `--fingerprint`, `--replace`, `--hooks`, and every option whose name begins with `--allow-` or `--skip-`. Such a value makes the configuration invalid (exit class 3); the error names the alias and the option. These options have effect only when typed on the command line ([15-cli-and-output.md](15-cli-and-output.md), CLI-005). Words after a `--` are not options of `starshift` and are not covered |
 
 ```yaml
 aliases:

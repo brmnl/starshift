@@ -137,14 +137,13 @@ The key `deploy` shall also accept the keys of the table; invalid values are han
 | `--recreate` | none | off | Create a new release and replace every selected service, also where nothing changed (REL-020) |
 | `--dry-run` | none | off | Print what would change and change nothing (REL-043) |
 | `--offline` | none | off | Only with `--dry-run`: contact no server (REL-042) |
-| `--yes` | none | off | Give the confirmation of the plan (REL-013). It does not answer the question about a stateful service ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-010) and does not accept declared commands ([16-security.md](16-security.md), SEC-012) |
+| `--yes` | none | off | Give the confirmation of the plan (REL-013). It does not answer the question about a stateful service ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-010) |
 | `--lock-wait` | A duration | No waiting | Retry a held lock ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-010) |
 | `--skip-hook` | A hook point or the name of an entry; may be repeated | none | Skip those hook entries ([13-hooks.md](13-hooks.md), HKS-019) |
 | `--skip-capacity-check` | none | off | Turn the refusals of the capacity check into warnings ([08-services.md](08-services.md), SVC-037) |
 | `--update-stateful` | The name of a stateful service; may be repeated | none | Update that stateful service in this deployment ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-010) |
 | `--allow-major-version` | none | off | Permit a detected major-version change of a stateful service ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-020) |
 | `--allow-ipv6-route-hazard` | none | off | Lower the finding about the IPv6 default route from blocking to warning ([11-networking.md](11-networking.md), NET-036) |
-| `--trust` | none | off | Accept the declared commands for this invocation ([16-security.md](16-security.md), SEC-012) |
 | `--working-tree` | none | off | Build from the directory on disk ([03-build-and-images.md](03-build-and-images.md), IMG-012) |
 | `--allow-dirty` | none | off | Allow a working-tree build with uncommitted changes ([03-build-and-images.md](03-build-and-images.md), IMG-012) |
 | `--no-cache` | none | off | Build without cached layers ([03-build-and-images.md](03-build-and-images.md), IMG-020) |
@@ -409,7 +408,7 @@ starshift deploy --version <version> --servers web3,web4
 | `--dry-run` | none | off | Print the checks and the plan, change nothing (REL-043) |
 | `--yes` | none | off | Give the confirmation |
 | `--lock-wait` | A duration | No waiting | As for `deploy` |
-| `--skip-capacity-check`, `--allow-ipv6-route-hazard`, `--skip-hook`, `--trust` | As for `deploy` | As for `deploy` | As for `deploy` (REL-011) |
+| `--skip-capacity-check`, `--allow-ipv6-route-hazard`, `--skip-hook` | As for `deploy` | As for `deploy` | As for `deploy` (REL-011) |
 
 | Subject | Rule |
 |---|---|

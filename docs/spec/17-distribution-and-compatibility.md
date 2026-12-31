@@ -138,7 +138,7 @@ Outside the project, `starshift` shall keep its own files only in the folders of
 
 | Purpose | Folder | Default |
 |---|---|---|
-| State: operation logs, acceptances of declared commands | `$XDG_STATE_HOME/starshift/` | `~/.local/state/starshift/` |
+| State: operation logs | `$XDG_STATE_HOME/starshift/` | `~/.local/state/starshift/` |
 | Cache: data that can be recreated | `$XDG_CACHE_HOME/starshift/` | `~/.cache/starshift/` |
 | Run time: sockets and temporary files of a running command | `$XDG_RUNTIME_DIR/starshift/` | A private folder in the directory that `TMPDIR` names, otherwise in `/tmp`. macOS sets no `XDG_RUNTIME_DIR`, so this default applies there |
 

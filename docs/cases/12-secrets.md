@@ -44,7 +44,7 @@ Test cases for [12-secrets.md](../spec/12-secrets.md); each case names the requi
 | SCT-011-1 | SCT-011 | Secret `a` is needed by `web` and `b` only by the task `report`, each with a command that appends a line to a local file: after `deploy` of `web` to three servers the file of `a` has gained exactly one line and the file of `b` none. |
 | SCT-011-2 | SCT-011 | A secret whose command prints the current time in nanoseconds, delivered to two services on four servers: all eight containers hold the same value. |
 | SCT-011-3 | SCT-011 | Two invocations of `deploy`, one after the other: the second runs the commands of the needed secrets again. |
-| SCT-012-1 | SCT-012 | Every secret has a command that creates a marker file: after `config validate`, `config render` and `config show` no marker file exists, and none of them asked for an acceptance of declared commands. |
+| SCT-012-1 | SCT-012 | Every secret has a command that creates a marker file: after `config validate`, `config render` and `config show` no marker file exists, and none of them asked a question. |
 | SCT-012-2 | SCT-012 | A secret `db_password` whose environment variable is not set: `config validate` ends with exit class 0. |
 | SCT-012-3 | SCT-012 | An SSH identity from the secret `deploy_key` and application secrets `a` and `b`: `status` resolves only `deploy_key`. |
 | SCT-012-4 | SCT-012 | A route with a supplied certificate from `site_cert` and `site_key`, an SSH identity from `deploy_key` and an application secret `a`: `ingress setup --certificates` resolves `deploy_key`, `site_cert` and `site_key` and not `a`. |

@@ -21,7 +21,7 @@ The documentation shall contain a threat model that names at least the assets an
 
 | Boundary | Protection and its limit |
 |---|---|
-| Content of a repository (configuration, template, hook scripts, build files) to `starshift` | SEC-010 to SEC-013; unknown keys are rejected ([01-configuration.md](01-configuration.md), CFG-047) |
+| Content of a repository (configuration, template, hook scripts, build files) to `starshift` | SEC-010, SEC-011 and SEC-013; unknown keys are rejected ([01-configuration.md](01-configuration.md), CFG-047) |
 | Operator machine: the `starshift` process, declared commands, secrets in memory, keys | Trusted completely; no protection against its user or a declared command |
 | CI system: an operator machine with the key and the secrets of a pipeline | The access controls of the CI system; one key per pipeline (SEC-006, SEC-007) |
 | Connection to a server | SSH with verification of the host key at every hop and without agent forwarding ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-012, HST-016, HST-022); a jump server carries encrypted traffic only. Trusted for authenticity and integrity, not for staying up |
@@ -38,7 +38,7 @@ The threat model shall cover at least the actors of the table, and `starshift` s
 
 | Actor | Main attack paths | Mitigations |
 |---|---|---|
-| Contributor to the repository | A configuration that asks for privileged mode, the Docker socket or sensitive paths of the server; a hostile hook, secret command, build file or image; values crafted to inject commands | Unknown keys rejected ([01-configuration.md](01-configuration.md), CFG-047); high-risk settings blocked without a named exception and shown in the plan ([08-services.md](08-services.md), SVC-042, SVC-043); SEC-010, SEC-012, SEC-015, SEC-018 |
+| Contributor to the repository | A configuration that asks for privileged mode, the Docker socket or sensitive paths of the server; a hostile hook, secret command, build file or image; values crafted to inject commands | Unknown keys rejected ([01-configuration.md](01-configuration.md), CFG-047); high-risk settings blocked without a named exception and shown in the plan ([08-services.md](08-services.md), SVC-042, SVC-043); SEC-010, SEC-011, SEC-015, SEC-018 |
 | Compromised CI system | The key and the secrets of the pipeline | SEC-006, SEC-007; secrets resolved only on need ([12-secrets.md](12-secrets.md), SCT-011) |
 | Stolen key of an operator | Use from another machine | Source addresses and expiry (SEC-007); keys in an agent or on a hardware key ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-019); revocation per key |
 | Compromised application container | Escape to the server; movement to other containers; exhaustion of resources; the administration endpoint of the ingress | Safety settings ([08-services.md](08-services.md), SVC-038); one network per project and environment ([11-networking.md](11-networking.md), NET-008); the administration endpoint stays inside the ingress container ([06-ingress.md](06-ingress.md), ING-009) |
@@ -56,7 +56,7 @@ The documentation shall state each limit of the table in plain words, as a limit
 | 1 | No isolation against a hostile co-tenant: every account that can deploy to a server is equivalent to `root` there and can read and change everything of every project, secrets and data included. Separate networks, names and labels prevent accidents only |
 | 2 | A stolen or misused key gives root access to every server that accepts it |
 | 3 | Whoever can change the deployed configuration or the code of an image controls that application and, through an accepted named exception ([08-services.md](08-services.md), SVC-042), the server. Protection of the deployed branch is the control |
-| 4 | Declared commands are not sandboxed (SEC-011); their confirmation does not cover the content of scripts and build files (SEC-012) |
+| 4 | Declared commands are not sandboxed, and no question precedes them: a command that deploys, rolls back or runs a task executes them with all privileges of the user and reads the environment variables and files that the configuration names, the sources of secrets among them. `starshift` examines neither the content of a script that a hook names nor the build file or the build context. The control is that `starshift` is used only in a repository that the user trusts (SEC-011) |
 | 5 | Containers share the kernel of the server. Safety settings reduce the risk of an escape and do not remove it; `root` in a container is `root` on the server after an escape. Memory and CPU are unlimited unless a service sets limits |
 | 6 | Secrets are stored unencrypted on servers, and backups of the data directory of Docker and of the data volume of the ingress contain them ([12-secrets.md](12-secrets.md), SCT-023) |
 | 7 | A pinned digest proves identity, not safety |
@@ -141,7 +141,8 @@ A static command ([00-overview.md](00-overview.md), section 9), the help of ever
 
 ### SEC-011 Commands declared in a repository
 **Tier:** Core
-A declared command is a command that the configuration names and that `starshift` runs: a hook entry, a `pre_update` entry of a stateful service, or the `command` source of a secret. Declared commands and the build shall run only as the table states: never before the configuration has passed validation, never because of the name or location of a file, and never in a shell of a server or as another process of a server outside a container. The only place on a server where a declared command runs is the container of an entry with `in: release` ([13-hooks.md](13-hooks.md), HKS-005, HKS-010). On the operator machine they run with all privileges of the user who runs `starshift` and are not sandboxed, which the documentation shall state; `starshift` shall pass them no handle to its SSH connections, its SSH agent or its lock. Commands that only read from servers, such as `status`, `logs`, `releases`, `audit`, `lock status`, `ingress status` and `server check`, shall run no hook and no build.
+A declared command is a command that the configuration names and that `starshift` runs: a hook entry, a `pre_update` entry of a stateful service, or the `command` source of a secret. Declared commands and the build shall run only as the table states: never before the configuration has passed validation, never because of the name or location of a file, and never in a shell of a server or as another process of a server outside a container. The only place on a server where a declared command runs is the container of an entry with `in: release` ([13-hooks.md](13-hooks.md), HKS-005, HKS-010). On the operator machine they run with all privileges of the user who runs `starshift` and are not sandboxed, which the documentation shall state; `starshift` shall pass them no handle to its SSH connections, its SSH agent or its lock. Commands that only read from servers, such as `status`, `logs`, `releases`, `audit`, `lock status`, `ingress status` and `server check`, shall run no hook and no build. `starshift` shall ask no question about a declared command or about the source of a secret before it runs the command or reads the source. The documentation shall state that the commands which deploy, roll back or run tasks execute the declared commands of the configuration with the rights of the user and read the environment variables and files that it names as sources of secrets, that `starshift` is therefore to be used only in a repository that the user trusts, and that a static command executes nothing of a configuration (SEC-010).
+Why: a user starts such a command on purpose, as with any tool that runs the commands of a repository on request. A question before each run would be unusual, and a burden where no person is present, as in a CI system.
 
 | What runs | Declared in | Where | When |
 |---|---|---|---|
@@ -151,20 +152,6 @@ A declared command is a command that the configuration names and that `starshift
 | Secret command | `secrets`, source `command` | On the operator machine with `sh` | When an action of the command consumes that secret, and in `secrets check` ([12-secrets.md](12-secrets.md), SCT-004, SCT-012) |
 
 What a declared command receives, its timeout and the redaction of its output are stated in [13-hooks.md](13-hooks.md) (HKS-006 to HKS-009, HKS-023) and [12-secrets.md](12-secrets.md) (SCT-005); what an invocation of `starshift` that it starts may do in HKS-021. An alias runs nothing by itself and cannot confirm, grant trust or skip a check (HKS-025).
-
-### SEC-012 Confirmation of declared commands
-**Tier:** Release 1
-Before a command runs a declared command, `starshift` shall make sure that the user has accepted the set of declared commands of that configuration on that operator machine, as the table states. The check is made at the end of the validate phase, before the build and before any secret is resolved. The global option `--trust` counts only when it is typed on the command line: no alias, key or environment variable can supply it ([15-cli-and-output.md](15-cli-and-output.md), CLI-005, CLI-012; [13-hooks.md](13-hooks.md), HKS-025), so the content of a repository can never accept its own declared commands. The documentation shall state the limit: the confirmation covers the declarations, not the content of a script that a hook names, of the build file or of the build context, which the build runs with the declared build secrets ([03-build-and-images.md](03-build-and-images.md), IMG-014).
-
-| Subject | Rule |
-|---|---|
-| What is covered | For every hook entry and `pre_update` entry: the hook point or the service, the position in the list, the command, and its settings. For every secret with a `command` source: its name and its command |
-| Record | A SHA-256 digest over this set in a normalised form, under `$XDG_STATE_HOME/starshift/trust/` (default `~/.local/state/starshift/trust/`), keyed by the absolute path of the configuration file |
-| The stored digest equals the current one | The command proceeds without a question |
-| Another digest or none, with a terminal | The declared commands are listed and a confirmation is asked for. Confirmed: the digest is stored and the command proceeds. Refused: exit class 4, nothing has run |
-| Another digest or none, without a terminal | No question: exit class 4, naming `--trust`. With `--trust` the declared commands are accepted for that invocation and nothing is stored |
-| No declared commands | No confirmation |
-| A static command | Neither asks nor reads or writes the record |
 
 ### SEC-013 Settings that a configuration cannot supply
 **Tier:** Core
@@ -298,7 +285,7 @@ Why: names stay readable, so two valid pairs of project and environment can prod
 
 | Folder ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-016) | Content | Mode |
 |---|---|---|
-| `$XDG_STATE_HOME/starshift/` | Operation logs with secret values redacted ([15-cli-and-output.md](15-cli-and-output.md), CLI-034); acceptances of declared commands (SEC-012) | Folders `0700`, files `0600` |
+| `$XDG_STATE_HOME/starshift/` | Operation logs with secret values redacted ([15-cli-and-output.md](15-cli-and-output.md), CLI-034) | Folders `0700`, files `0600` |
 | A private directory for each invocation, with an unpredictable name, under `$XDG_RUNTIME_DIR/starshift/` or, where that variable names no usable directory, as on macOS by default, under the directory that `TMPDIR` names, otherwise under `/tmp` | Control sockets and the generated configuration of the SSH connections (HST-011); temporary files, each created exclusively | Folder `0700`, files `0600` |
 | `$XDG_CACHE_HOME/starshift/` | Data that can be recreated; no secret value | Folders `0700`, files `0600` |
 
@@ -321,7 +308,7 @@ Each property of the table shall be covered by automated tests that run for ever
 | File modes and absence of secrets in files (SEC-025, SEC-026) | Listing of modes; search for marker secret values and their digests in all files, process arguments, records, logs, diagnostic snapshots and names of delivered files; a secret command that prints a marker value on standard error and fails |
 | Pinned digests (SEC-019) | Inspection of the containers of managed components; a moved tag does not change what runs |
 | Network connections (SEC-020, SEC-021) | Recording of outgoing connections per process; the listeners of the local registry and of its forwarding |
-| Trust cannot come from the repository (SEC-011, SEC-012) | Aliases with a confirming option are refused; a changing command that a hook started is refused |
+| Trust cannot come from the repository (SEC-011) | Aliases with a confirming option are refused; a changing command that a hook started is refused |
 
 ### SEC-028 Security policy and private disclosure
 **Tier:** Core

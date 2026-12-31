@@ -1,6 +1,6 @@
 # 12. Secrets
 
-This document defines how secrets are declared, resolved on the operator machine and delivered to containers and other consumers, what remains on a server, how a changed value is applied, how values are kept out of output, and the command `secrets check`. The keys of registries and builds are in [03-build-and-images.md](03-build-and-images.md), SSH identities in [02-servers-and-ssh.md](02-servers-and-ssh.md), the material of the ingress in [07-tls-and-request-handling.md](07-tls-and-request-handling.md), hook entries in [13-hooks.md](13-hooks.md), and the acceptance of declared commands in [16-security.md](16-security.md).
+This document defines how secrets are declared, resolved on the operator machine and delivered to containers and other consumers, what remains on a server, how a changed value is applied, how values are kept out of output, and the command `secrets check`. The keys of registries and builds are in [03-build-and-images.md](03-build-and-images.md), SSH identities in [02-servers-and-ssh.md](02-servers-and-ssh.md), the material of the ingress in [07-tls-and-request-handling.md](07-tls-and-request-handling.md), hook entries in [13-hooks.md](13-hooks.md), and the rules for all declared commands in [16-security.md](16-security.md).
 
 ## 1. Declaring secrets
 
@@ -54,7 +54,7 @@ A secret with the source `file` shall take its value from the named file on the 
 
 ### SCT-004 Source `command`
 **Tier:** Core
-A secret with the source `command` shall take its value from the standard output of a command that `starshift` runs on the operator machine as the table states. The command has no terminal and no input, so it cannot ask a question and shall be set up for non-interactive use, for example with a token passed through `pass_environment`. A secret command is a declared command: it runs only after the acceptance of [16-security.md](16-security.md) (SEC-012).
+A secret with the source `command` shall take its value from the standard output of a command that `starshift` runs on the operator machine as the table states. The command has no terminal and no input, so it cannot ask a question and shall be set up for non-interactive use, for example with a token passed through `pass_environment`. A secret command is a declared command ([16-security.md](16-security.md), SEC-011): it runs with the privileges of the user who runs `starshift`, without a question about it.
 Why: the standard error of a failing command can hold the value it could not deliver, or the credential it used.
 
 | Aspect | Behaviour |
@@ -337,7 +337,7 @@ Why: `--show-command-output` is refused without a terminal so that the text cann
 | Aspect | Behaviour |
 |---|---|
 | Arguments | Secret names. Without one, every secret defined for the selected environment is checked, also one that nothing refers to |
-| Options | The global options of [15-cli-and-output.md](15-cli-and-output.md) (CLI-006), with the selection of the environment and of the output format and `--trust`; `--show-command-output`, default off |
+| Options | The global options of [15-cli-and-output.md](15-cli-and-output.md) (CLI-006), with the selection of the environment and of the output format; `--show-command-output`, default off |
 | `--show-command-output` | The standard error of every secret command that fails or times out, up to 64 KiB for each, is printed to standard error after the message of that secret, through the filter of SCT-028 and to the terminal only: not to the operation log, the JSON result or a file. The standard output of a secret command is never shown |
 | Output | One row per secret: name, kind of source, status (`ok` or the code of SCT-014), and the consumers that refer to it with their form of delivery, or `(none)`. The message of SCT-014 follows for each failed secret |
 | JSON result | For each secret `name`, `source`, `status`, `error`, `message` and `used_by` |
@@ -356,7 +356,7 @@ api_key: environment variable MYAPP_API_KEY is not set
 | At least one selected secret failed | 7 |
 | A name that is not defined, or another usage error | 2 |
 | Invalid configuration | 3 |
-| The declared commands have not been accepted ([16-security.md](16-security.md), SEC-012); or `--show-command-output` was given and standard error is not a terminal, in which case no source is read | 4 |
+| `--show-command-output` was given and standard error is not a terminal, in which case no source is read | 4 |
 
 ## 8. Boundaries
 
