@@ -21,6 +21,22 @@ The other remaining decisions, R-12, a further question on the facts that are no
 | R-12 | a: a workflow that is started by hand prints the properties of the hosted runners |
 | D-164 | a: HST-037 names both implementations of the core utilities, and every fixed script is tested on Ubuntu 26.04 |
 
+The workflow of R-12 ran once, on 31 December 2026: https://github.com/brmnl/starshift/actions/runs/52971928189. What it printed is in the facts F-480 and F-805 to F-819 of [docs/design/assumptions.md](../design/assumptions.md), and [plan 0002](../plans/0002-implementation-and-tests.md), "What the hosted runners hold", states what follows for the suites. The body of this proposal is unchanged and gives the state before that run. For the list "Facts not established" the run means:
+
+| Point | State after the run |
+|---|---|
+| 1 | Settled: the arm64 runners hold no `/dev/kvm`. The amd64 runners hold it, for root and the group `kvm` (F-808) |
+| 2 | Settled: the four Ubuntu images hold an SSH server that listens on port 22. Its configuration was not read (F-810) |
+| 3 | Settled: AppArmor is active on the four Ubuntu images, and they hold nftables, iptables and ufw. Whether ufw is active was not read (F-807, F-812) |
+| 4 | Settled for `macos-26`, where a server listens on port 22. Not established for `xcode-27`. No login was tried (F-819) |
+| 5 | Settled: OpenSSH 10.5p1 on macOS 26.7.3 and 10.3p1 on macOS 27.0.1 (F-816) |
+| 8 | Settled: `TMPDIR` has 49 bytes on both labels, and `/bin/sh` is a file of its own that reports Bash 3.2.57 (F-816, F-817) |
+| 9 | In part: `sha256sum` exists in `/sbin`, and the `shasum` that a step finds first is that of Homebrew, which knows `--ignore-missing`. The options of `sha256sum` and the `shasum` of macOS itself were not read (F-818) |
+| 10 | Not settled: `go` is not on the `PATH` of a step, and the tool cache holds Go 1.27.5. No Go program was run (F-815) |
+| 11 | Settled: on the Ubuntu 26.04 images `sync` and `date` are the programs of uutils 0.10.0, and `mv` is that of GNU coreutils 9.7 (F-811) |
+| 13 | In part: the kernels hold the modules `sch_netem`, `nfsd` and `nfs`, which were not loaded, and the images hold no programs of a network file system server. Whether the modules load was not tried (F-813) |
+| 6, 7, 12, 14 | Not touched by the run |
+
 ## Summary
 
 `starshift` gains macOS on arm64 as a platform of the operator machine, beside Linux on amd64 and arm64. Native Windows stays deferred, without a date, and users of Windows are pointed to WSL2. Servers stay Linux on amd64 and arm64, and `server setup` keeps installing Docker Engine on Debian stable and Ubuntu LTS only.
