@@ -64,7 +64,7 @@ Dependencies that the facts F-446 to F-456 of the assumptions prepare, each with
 
 **The test server.** The hosted runners of GitHub carry Docker Engine 28.0.4 on Ubuntu 24.04 and 29.4.2 on Ubuntu 26.04 (F-764, F-809), both below the minimum version of HST-033, so the server of level 4 is a container image of the project with an SSH server, Bash, `flock`, GNU coreutils and its own Docker Engine. IPv6 is tested on networks inside that container.
 
-**Security properties and fuzz targets.** The properties of SEC-027 and the fuzz targets of SEC-032 are tests of the milestone that builds the code concerned. M12 checks that each row of the two tables has its test.
+**Security properties and fuzz targets.** The properties of SEC-027 and the fuzz targets of SEC-032 are tests of the milestone that builds the code concerned, at the level that [design/threat-model.md](../design/threat-model.md), section 7, states for each. The fuzz targets belong to these packages: the configuration loader and the normalisation of paths to `internal/config`, the parser of image references to `internal/config`, which validates the references of a configuration, the transfer of values to the fixed scripts to `internal/script`, and the generation of the ingress configuration to `internal/ingress`. M12 checks that each row of the two tables has its test.
 
 ## Fault injection
 
@@ -170,6 +170,8 @@ Secrets are resolved on the operator machine from their sources and delivered as
 
 Requirements: SCT-001 to SCT-006, SCT-009 to SCT-019, SCT-021 to SCT-023, SCT-025 to SCT-030, SCT-032, IMG-030, IMG-031, CLI-026.
 
+Before the first secret is delivered, the check of SCT-026 is built: a secret that a record names is resolved for a server only where the local configuration gives it to the same service on that server. The checks of a rollback hold the first half today, a secret that is not declared (`rollback.secret_not_declared`), and deliver nothing; the comparison with the service and the server is added to them and to `recover`, `service start` and `service restart` in this milestone, with the cases SCT-026-4 to SCT-026-6.
+
 ### M8. Stateful services, volumes and tasks
 
 A deployment creates a missing stateful service and leaves an existing one as it is. Volumes and bind mounts are checked and attached, and no command but `volume remove` deletes one. `run` and `exec` work. The fault-injection scenarios of section 5.4 of the design and of `run` pass.
@@ -187,6 +189,8 @@ Requirements: HKS-001 to HKS-003, HKS-005 to HKS-016, HKS-022, HKS-023, TSK-020,
 `build` and `deploy` build the image from a snapshot of the commit, check it, publish it and never move a version tag. A project without a registry delivers its images through the local registry. Missing prerequisites are reported.
 
 Requirements: IMG-010 to IMG-014, IMG-016 to IMG-019, IMG-022 to IMG-027, IMG-032 to IMG-039, IMG-046, IMG-047, REL-011, REL-012, HKS-004, SEC-021, DST-017, DST-018.
+
+Two points of the local registry are settled first: a test against the pinned image confirms the read-only mode that the configuration file sets (F-607), and the credential of the invocation that [design/threat-model.md](../design/threat-model.md), section 8.1, plans for the registry is built once the open point O-05 is answered, with the fact on the form in which the registry is given it.
 
 ### M11. Operations
 

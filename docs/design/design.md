@@ -32,7 +32,7 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
 | Fixed script | `bash` with a constant text; every value on standard input | Every change of a file in the state directory, and every read of one (section 3.5) |
 
 5. Before the first changing request, `starshift` compares the `ID` of `GET /info` (F-112) with `engine_id` in `VERSION` and requires Docker Engine 29.8.2 or later.
-6. A deployment without a registry uses one reverse forwarding, from the loopback address of the server to the registry on the operator machine. It is the only forwarding `starshift` ever creates. The connection is opened with `ClearAllForwardings=yes`. The forwarding is added by a control command that reads no configuration file (F-007) and so requests this forwarding and no other (F-003), which the master accepts whatever its own options say (F-004): `ssh -F none -S <control path> -O forward -R 127.0.0.1:<port>:127.0.0.1:<port> <host>` (F-507). The explicit address binds the loopback address only, unless the SSH server sets `GatewayPorts yes`, which binds the wildcard address whatever the client asked for (F-503). The local registry therefore serves no image data through a forwarding before the listener address on the server has been verified to be loopback. If the listener has any other address, the forwarding is cancelled at once and the deployment is refused (exit class 4); the sequence is owned by `docs/spec/03-build-and-images.md`. A forwarding is removed with `-O cancel` (F-507).
+6. A deployment without a registry uses one reverse forwarding, from the loopback address of the server to the registry on the operator machine. It is the only forwarding `starshift` ever creates. The connection is opened with `ClearAllForwardings=yes`. The forwarding is added by a control command that reads no configuration file (F-007) and so requests this forwarding and no other (F-003), which the master accepts whatever its own options say (F-004): `ssh -F none -S <control path> -O forward -R 127.0.0.1:<port>:127.0.0.1:<port> -- <host>` (F-507), with `--` before the destination as on every `ssh` command line (HST-011). The explicit address binds the loopback address only, unless the SSH server sets `GatewayPorts yes`, which binds the wildcard address whatever the client asked for (F-503). The local registry therefore serves no image data through a forwarding before the listener address on the server has been verified to be loopback. If the listener has any other address, the forwarding is cancelled at once and the deployment is refused (exit class 4); the sequence is owned by `docs/spec/03-build-and-images.md`. A forwarding is removed with `-O cancel` (F-507).
 7. Every request has a deadline. What the daemon does when the client is gone:
 
 | Request | Daemon | Consequence |
@@ -88,7 +88,7 @@ A new directory is followed by a flush of its parent (F-396) before anything ref
 
 ### 3.3 Formats
 
-Every JSON file carries `format`; unknown fields are ignored; a higher `format` than the binary supports refuses every changing command. No file holds a secret value.
+Every JSON file carries `format`; unknown fields are ignored; a higher `format` than the binary supports refuses every changing command. No file holds a secret value, with one exception that STA-001 and SCT-023 name: a kept log tail is stored as the container wrote it, without the filter for secret values.
 
 **`VERSION`**, written last by `server setup`: `{"format": 1, "min_tool": "1.0", "engine_id": "..."}`
 
@@ -406,7 +406,7 @@ Both options resolve secrets from the current configuration when they create a c
 
 ### 9.1 `run`
 
-1. Under the lock: exited task containers beyond the 20 newest are removed without force, which the daemon refuses for one that runs (F-656). A container named `<project>-<environment>-<service>-task-<run>` is created with the labels `dev.starshift.task` and `dev.starshift.run` and the restart policy `no`, and started once. The lock is released.
+1. Under the lock: exited task containers beyond the 20 most recently finished are removed without force, which the daemon refuses for one that runs (F-656). The order is that of the time at which each container finished, which an inspection states for an exited container (F-121), and not that of its start: a run that took long and has just ended is among the last to be removed (TSK-017). A container named `<project>-<environment>-<service>-task-<run>` is created with the labels `dev.starshift.task` and `dev.starshift.run` and the restart policy `no`, and started once. The lock is released.
 2. `starshift` waits for the exit. At the time limit, on a signal and for `run --cancel`: steps 3 and 4 of R4, then the log tail is stored and the container removed with force, without the lock, after the label `dev.starshift.run` was checked.
 3. After exit status 0 the container is removed; otherwise it is kept.
 
