@@ -1,0 +1,177 @@
+Offline plan of the deployment (nothing is changed): project shop, environment default
+No server was read, so this plan cannot show what will change.
+Version: 4f2a91c
+Release: decided when the servers are read
+Manifest hash: sha256:3f9a1c2b00000000000000000000000000000000000000000000000000000001
+Services: web, worker
+Servers: web1 (deploy@203.0.113.11)
+Not targeted: web2, web3 (limited with --servers; neither contacted nor changed)
+Order of the servers: web1
+Batches: 1 batch of up to 1 server each (deploy.batch_size: 100%), no pause between batches, the services of a server one after another
+  batch 1: web1
+
+web1: batch 1, not read
+  1. web     unknown (overlap): no server was read
+             image registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111
+     definition:
+       {
+         "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+         "entrypoint": null,
+         "command": [
+           "bin/web"
+         ],
+         "working_dir": "",
+         "environment": [],
+         "user": "",
+         "hostname": "web",
+         "labels": {},
+         "init": false,
+         "health": {
+           "command": null,
+           "shell": false,
+           "disable": false,
+           "interval": "0s",
+           "timeout": "0s",
+           "retries": 0,
+           "start_period": "0s",
+           "start_interval": "0s",
+           "stable_period": "10s",
+           "readiness_timeout": "30s"
+         },
+         "restart": {
+           "policy": "unless-stopped",
+           "retries": 0
+         },
+         "stop": {
+           "signal": "",
+           "timeout": "30s"
+         },
+         "resources": {
+           "memory": 0,
+           "nano_cpus": 0,
+           "pids_limit": 4096
+         },
+         "safety": {
+           "no_new_privileges": true,
+           "cap_drop": [
+             "ALL"
+           ],
+           "cap_add": [],
+           "read_only": false,
+           "privileged": false,
+           "pid": "",
+           "exceptions": []
+         },
+         "logging": {
+           "driver": "local",
+           "options": {
+             "compress": "true",
+             "max-file": "5",
+             "max-size": "20m"
+           }
+         },
+         "networks": [
+           {
+             "name": "shop-default-default",
+             "aliases": [
+               "web"
+             ],
+             "gateway_priority": 100
+           }
+         ],
+         "mounts": []
+       }
+  2. worker  unknown (stop-first): no server was read; needs web
+             image unresolved
+     definition:
+       {
+         "image_digest": "unresolved",
+         "entrypoint": null,
+         "command": [
+           "bin/worker"
+         ],
+         "working_dir": "",
+         "environment": [],
+         "user": "",
+         "hostname": "worker",
+         "labels": {},
+         "init": false,
+         "health": {
+           "command": null,
+           "shell": false,
+           "disable": false,
+           "interval": "0s",
+           "timeout": "0s",
+           "retries": 0,
+           "start_period": "0s",
+           "start_interval": "0s",
+           "stable_period": "10s",
+           "readiness_timeout": "30s"
+         },
+         "restart": {
+           "policy": "unless-stopped",
+           "retries": 0
+         },
+         "stop": {
+           "signal": "",
+           "timeout": "30s"
+         },
+         "resources": {
+           "memory": 0,
+           "nano_cpus": 0,
+           "pids_limit": 4096
+         },
+         "safety": {
+           "no_new_privileges": true,
+           "cap_drop": [
+             "ALL"
+           ],
+           "cap_add": [],
+           "read_only": false,
+           "privileged": false,
+           "pid": "",
+           "exceptions": []
+         },
+         "logging": {
+           "driver": "local",
+           "options": {
+             "compress": "true",
+             "max-file": "5",
+             "max-size": "20m"
+           }
+         },
+         "networks": [
+           {
+             "name": "shop-default-default",
+             "aliases": [
+               "worker"
+             ],
+             "gateway_priority": 100
+           }
+         ],
+         "mounts": []
+       }
+
+Impact:
+  Removed: none
+  Interrupted by a stop-first replacement: none
+  Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected
+
+Notices:
+  - web has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice
+  - worker is replaced stop-first (replacement: stop-first): the service is interrupted on a server from the stop of its former container until the new container is ready
+
+Safety exceptions:
+  - web: default safety settings
+  - worker: default safety settings
+
+Not planned yet:
+  - routes and the ingress (M6): no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes
+  - secrets delivered to servers (M7): no secret is resolved or delivered; a service that refers to a secret is not planned
+  - stateful services (M8): the stateful services of a server are listed and left as they are; none is created or updated, and no warning is given for a volume path that an image declares
+  - hooks (M9): the hook points that have entries are listed; no entry runs, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries
+  - builds (M10): the version is an existing one; nothing is built, checked or published
+  - removal of services that are no longer declared (Release 1): the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal
+  - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another
+  - check of needed services that a run does not replace (Release 1): a needed service that is not selected, is stopped on purpose or is stateful is not checked for readiness; only a stateful service that is stated as left holds services back
+  - further content of the observed dry run (Release 1): the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan
