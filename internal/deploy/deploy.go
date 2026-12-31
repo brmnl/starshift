@@ -46,7 +46,9 @@
 //
 //   - Records reads the release records: the newest record, by which a
 //     command decides whether it continues a release, and the current
-//     release.
+//     release. A rollback calls Past in its place, which reads every
+//     record: the record that it restores from can lie below the record
+//     of the current release.
 //   - Compare observes one service and states what Deploy would do for
 //     it. A server on which the plan holds no change takes no part in the
 //     run and gets no record (Plan.Unchanged).
