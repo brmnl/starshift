@@ -581,6 +581,58 @@ func TestTask_SignalAndLostConnection(t *testing.T) {
 	})
 }
 
+// What happens to a run after the start of its container was answered:
+// a lock that is lost before the run released it ends the work of the
+// run on the server, which neither waits for the task nor ends it, and
+// the outcome is unknown with exit class 5; a signal that arrives at that
+// moment cancels the task, whose container is stopped and removed.
+//
+// Case TSK-009-10.
+//
+// Spec: TSK-009, TSK-013, TSK-018, STA-012
+func TestTask_InterruptedAfterTheStart(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		kind      fault.Kind
+		class     exit.Class
+		outcome   audit.Outcome
+		container []string
+		// waited states that the run waited for the task.
+		waited bool
+	}{
+		{name: "lock_lost", kind: fault.LockLost, class: exit.Partial, outcome: audit.Unknown, container: []string{"0000000a0003:-:running"}},
+		{name: "signal", kind: fault.Signal, class: exit.Interrupted, outcome: audit.Cancelled, waited: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := taskWorld(t)
+			plain := w.task(t.Context(), 2, []string{web1}, "bin/succeed", plain(), nil)
+			at := slices.Index(plain.calls[web1], "ContainerStart")
+			if at < 0 {
+				t.Fatalf("boundaries of a run: got %q, want the start of the container among them", plain.boundaries(web1))
+			}
+			got := w.task(t.Context(), 3, []string{web1}, "bin/hang", fault.Interruption{Kind: tt.kind, Server: web1, At: at + 1}, func(r *TaskRequest) { r.Run = "0000000a0003" })
+			run := got.result.Runs[0]
+			if got.result.Class != tt.class || run.Outcome != tt.outcome || run.ExitStatus != nil {
+				t.Fatalf("result: got the class %d and the run %+v with %q, want %d and the outcome %s", got.result.Class, run, taskCodes(got.result), tt.class, tt.outcome)
+			}
+			if found := w.taskContainers(); !slices.Equal(found, tt.container) {
+				t.Errorf("task containers of web1: got %v, want %v", found, tt.container)
+			}
+			if waited := slices.Contains(got.calls[web1], "ContainerWait"); waited != tt.waited {
+				t.Errorf("boundaries after the start: got %q, want a wait for the task: %t", got.boundaries(web1), tt.waited)
+			}
+			if tt.kind == fault.LockLost {
+				if run.Err == nil || run.Err.Code != exit.TaskOutcomeUnknown || !strings.Contains(run.Err.Next[0].Command, "starshift run --status 0000000a0003") || !strings.Contains(run.Err.Observed, "neither waits for it nor ends it") {
+					t.Errorf("error: got %+v, want the outcome unknown with the command that reads the state of the run", run.Err)
+				}
+			}
+		})
+	}
+}
+
 // interrupting is an engine through which a run follows the log of its
 // task when an interrupt signal arrives after some seconds: the context
 // of the invocation ends with the signal as its reason, and the followed
