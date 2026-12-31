@@ -38,7 +38,17 @@ type Document struct {
 	Next  []output.NextAction `json:"next"`
 	// Plan is the plan that the operation computed under its lock, or
 	// null when it ended before.
-	Plan *planner.Document `json:"plan"`
+	Plan *PlanEntry `json:"plan"`
+}
+
+// PlanEntry is the plan of an operation in its document: the members of
+// the plan of a deployment, and for a rollback what only a rollback
+// states.
+type PlanEntry struct {
+	planner.Document
+	// Rollback holds the target, the sources, the checks and what is not
+	// restored. It is null for a deployment.
+	Rollback *planner.RollbackSection `json:"rollback"`
 }
 
 // PhaseEntry is a lifecycle phase in the document of an operation.
@@ -81,7 +91,7 @@ func released(release string, unknown bool) *string {
 	return output.Optional(release)
 }
 
-// NewDocument returns the JSON document of a deployment. summary is what
+// NewDocument returns the JSON document of a deployment or a rollback. summary is what
 // the presentation of the command returned when it ended with the final
 // values of the result, and toolVersion the version of starshift.
 func NewDocument(toolVersion string, summary output.Summary, result Result) Document {
@@ -145,9 +155,12 @@ func NewDocument(toolVersion string, summary output.Summary, result Result) Docu
 	for _, next := range result.Next {
 		doc.Next = append(doc.Next, output.NextAction{Action: next.Action, Command: output.Optional(next.Command)})
 	}
-	if result.Plan != nil {
-		plan := result.Plan.Document()
-		doc.Plan = &plan
+	switch {
+	case result.Rollback != nil:
+		plan := result.Rollback.Document()
+		doc.Plan = &PlanEntry{Document: plan.Document, Rollback: &plan.Rollback}
+	case result.Plan != nil:
+		doc.Plan = &PlanEntry{Document: result.Plan.Document()}
 	}
 	return doc
 }

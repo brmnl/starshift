@@ -77,6 +77,22 @@ func at(kind fault.Kind, server string, boundary int) fault.Interruption {
 // leaves a lock held.
 func (w *world) attempt(ctx context.Context, run int, release planner.Release, interruption fault.Interruption, change func(*Request, fleet)) attempt {
 	w.tb.Helper()
+	return w.watched(ctx, interruption, func(ctx context.Context, reach fleet, events *recorder, held *locks) Result {
+		request := w.request(run, release, reach, events)
+		request.take = held.take
+		if change != nil {
+			change(&request, reach)
+		}
+		return Deploy(ctx, request)
+	})
+}
+
+// watched runs one command of a test with an interruption: through an
+// injector, with the monitor of the invariants on every server, and with
+// the checks that attempt states. command runs the command once, against
+// the servers and with the reporter and the locks that it is given.
+func (w *world) watched(ctx context.Context, interruption fault.Interruption, command func(ctx context.Context, reach fleet, events *recorder, held *locks) Result) attempt {
+	w.tb.Helper()
 	// What the test observes does not end with the work of the run.
 	observing := context.WithoutCancel(ctx)
 	injector := fault.NewInjector(interruption)
@@ -98,14 +114,8 @@ func (w *world) attempt(ctx context.Context, run int, release planner.Release, i
 	held := &locks{}
 	injector.OnLockLost(held.lose)
 	events := &recorder{}
-	reach := w.through(servers)
-	request := w.request(run, release, reach, events)
-	request.take = held.take
-	if change != nil {
-		change(&request, reach)
-	}
 	runCtx, cancel := injector.Context(ctx)
-	result := Deploy(runCtx, request)
+	result := command(runCtx, w.through(servers), events, held)
 	cancel()
 
 	a := attempt{result: result, events: events, calls: map[string][]string{}}

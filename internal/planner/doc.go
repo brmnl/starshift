@@ -48,6 +48,39 @@
 // both plans. Offline returns the plan of deploy --dry-run --offline
 // (REL-042), for which no server is read.
 //
+// # The plan of a rollback
+//
+// A rollback is a deployment whose input is a stored record (REL-038).
+// Its plan takes the same steps with other functions:
+//
+//   - The command reads every release record of every targeted server
+//     and calls PrepareRollback. It resolves the target once: the release
+//     that the command line names, or the previous release of the
+//     targeted servers, which must be one release (REL-006). On each
+//     server it finds the record to restore from, and takes the stored
+//     definition of every service from that record, never from the
+//     configuration (REL-040). The configuration gives the order of the
+//     services, the batches, the hooks and the declared secrets.
+//   - The command compares every selected member of every run, as for a
+//     deployment, and calls RollbackDraft.Plan. The Rollback that it
+//     returns holds a Plan with one action for every service, and beside
+//     it the target, the records that are restored from, the checks of
+//     REL-039 with their results, and what a rollback never restores.
+//   - A check that the records decide and that fails on a server gives
+//     the server the state refused and the plan a refusal, an error of
+//     the class refused that names the server. A command reports every
+//     refusal and changes nothing.
+//   - The command shows Rollback.Text, asks with Rollback.Impact, which
+//     always needs a confirmation, and checks the plan that it computed
+//     under the lock against the one that it showed with
+//     RollbackConfirmed.
+//
+// A check whose subject is not built yet is stated as not made, with the
+// reason: the images before the rollout, the resolution of secrets, the
+// server checks, the hook entries with an unknown outcome and the host
+// names of routes. The return of "recover --abort" to the current
+// release is not planned.
+//
 // # What is not planned yet
 //
 // The planner covers application services without a route, the creation

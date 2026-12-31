@@ -796,6 +796,17 @@ func notYetReachable() map[exit.Code]string {
 		exit.ServerUnreachable:     "#98",
 		exit.StateRecordMissing:    "#98",
 		exit.StateRecordUnreadable: "#98",
+		// internal/planner reports these codes for the plan of a
+		// rollback: the target that cannot be resolved, and the checks
+		// that precede every change. The command rollback reaches them.
+		exit.RollbackCurrentReleaseUnknown:  "#109",
+		exit.RollbackImageUnavailable:       "#109",
+		exit.RollbackLimitedToServices:      "#109",
+		exit.RollbackNoPreviousRelease:      "#109",
+		exit.RollbackPreviousReleasesDiffer: "#109",
+		exit.RollbackRecordMissing:          "#109",
+		exit.RollbackRecordUnreadable:       "#109",
+		exit.RollbackSecretNotDeclared:      "#109",
 		// internal/output reports the code for the folder of the local
 		// log files. The first command that writes a local log file
 		// reaches it.

@@ -1,0 +1,76 @@
+Plan of the rollback: project shop, environment default
+Target: release 20261229-143015-3f9a1c2b (the command line names the release)
+Version: 4f2a91c
+Manifest hash: sha256:3f9a1c2b00000000000000000000000000000000000000000000000000000001
+To run this rollback again: starshift rollback 20261229-143015-3f9a1c2b
+Services: every application service that the record of the release holds on a server
+Servers: web1 (deploy@203.0.113.11), web2 (deploy@203.0.113.12), web3 (deploy@203.0.113.13)
+Order of the servers: web1, web2, web3
+Batches: 1 batch of up to 2 servers each (deploy.batch_size: 100%), no pause between batches, the services of a server one after another
+  batch 1: web1, web2
+
+web1: batch 1, current release 20261230-143015-7c4d2e9a
+     source: web, worker from record 1 (deploy, scope all, created 2026-12-29T14:30:15Z)
+  1. web     replace (overlap): these settings of the record that is restored differ from the definition of the current container: image_digest
+             image registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  2. worker  replace (stop-first): these settings of the record that is restored differ from the definition of the current container: image_digest; needs web
+             image registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111
+
+web2: batch 1, current release 20261229-143015-3f9a1c2b, the release of the run
+     source: web, worker from record 1 (deploy, scope all, created 2026-12-29T14:30:15Z)
+  1. web     replace (overlap): these settings of the record that is restored differ from the definition of the current container: image_digest
+             image registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  2. worker  unchanged: the current container runs and matches the release; needs web
+
+web3: unchanged, current release 20261229-143015-3f9a1c2b, the release of the run; no record is written
+     source: web, worker from record 1 (deploy, scope all, created 2026-12-29T14:30:15Z)
+  1. web     unchanged: the current container runs and matches the release
+  2. worker  unchanged: the current container runs and matches the release; needs web
+
+Checks before anything changes:
+  - the source record of the release exists and has a format that this version of starshift reads
+      web1, web2, web3: passed: record 1
+  - every image of the record is present with the recorded digest and platform, or can be pulled by digest
+      web1, web2, web3: not made: the images are not looked for before the rollout yet: an image that the server does not hold is pulled by its digest when its container is created, and the platform of an image is not compared
+  - every secret that the recorded definitions name is declared in the current configuration and can be resolved
+      web1, web2, web3: passed: the recorded definitions name no secret
+  - the server passes the server checks
+      web1, web2, web3: not made: the server checks are not part of an operation yet
+  - no hook entry has an unknown outcome
+      web1, web2, web3: not made: the recorded state of hook entries is not read yet (milestone M9)
+  - the host names of the recorded routes are not in use by another project or environment on the server
+      web1, web2, web3: passed: the record holds no route
+
+Impact:
+  Created or replaced from the record of release 20261229-143015-3f9a1c2b: web on web1, worker on web1, web on web2
+  Removed: none
+  Interrupted by a stop-first replacement: worker on web1
+  Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected
+  Not rolled back: data in volumes, databases and external systems, database schemas, and stateful services
+
+Never restored or changed by a rollback:
+  - data in volumes, databases and external systems, and database schemas; changes that pre-switch entries of later releases made
+  - stateful services: an existing one is left as it is, and starshift service update <service> --previous returns one to its previous definition
+  - the values of secrets: a container that is created takes the values that the sources of the configuration return at the time of the rollback, and no earlier value is restored
+  - the inventory and the placement of services on other servers
+  - the ingress container, its image and its server-level settings
+  - asset files, other than as a deployment handles them
+  - hooks: they are taken from the current configuration
+
+Notices:
+  - web has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice
+  - worker is replaced stop-first (replacement: stop-first): the service is interrupted on a server from the stop of its former container until the new container is ready
+
+Safety exceptions:
+  - web: default safety settings
+  - worker: default safety settings
+
+Not planned yet:
+  - routes and the ingress (M6): no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked
+  - secrets delivered to servers (M7): a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned
+  - stateful services (Release 1): the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet
+  - hooks (M9): the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for
+  - images and server checks before the rollout (M5): the servers are not checked and their images are not looked for in the preflight phase; an image that a server does not hold is pulled by its digest when its container is created
+  - removal of services that the record does not hold (Release 1): the plan shows the action remove for a service that runs on a server and that the record to be restored does not hold; the run of a server does not carry out a removal
+  - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another
+  - recover --abort (M5): the return to the current release from the complete snapshot of its newest succeeded record, also where that record is limited to services, is not planned

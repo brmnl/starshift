@@ -1,0 +1,156 @@
+package operation
+
+import (
+	"context"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/brmnl/starshift/internal/deploy"
+	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/lock"
+	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/planner"
+)
+
+// RollbackRequest is what a rollback is run from.
+type RollbackRequest struct {
+	// Operation is the operation identifier of the invocation, from
+	// lock.NewOperation (STA-007).
+	Operation string
+	// Plan holds what the plan of the rollback is computed from, apart
+	// from what the operation observes: the effective configuration, the
+	// inventory, the targeted servers, the release that the command line
+	// names, and the selection of services. The operation sets the
+	// accounts that the servers report, the observations and the target
+	// that it resolved. A plan of a dry run is no operation.
+	Plan planner.RollbackRequest
+	// LockWait is the value of --lock-wait: the time for which a held
+	// lock is tried again. Zero means that a held lock refuses at once
+	// (STA-010).
+	LockWait time.Duration
+	// Yes is the option --yes, which gives the confirmation. Without it
+	// a rollback always shows its plan and asks before a lock is taken
+	// (REL-038).
+	Yes bool
+	// Answers is the standard input, from which the answer to the
+	// question is read.
+	Answers io.Reader
+	// Servers reaches the servers.
+	Servers Reach
+	// Events takes the events of the operation and asks its question.
+	Events Reporter
+	// Clock is the time of the operation. Nil means the clock of the
+	// system.
+	Clock deploy.Clock
+
+	// take takes the locks. Nil means lock.Take. Only the tests of this
+	// package set it, to reach the locks of a run.
+	take func(ctx context.Context, request lock.Request, servers []lock.Server) (*lock.Set, error)
+}
+
+// Rollback runs the rollback of the request on its targeted servers and
+// returns its result (docs/spec/04-deployment-and-releases.md, REL-038).
+// It brings the servers back to a release that succeeded on them
+// earlier, from the release records on the servers: it builds nothing
+// and takes no definition of a service from the configuration. It runs
+// the phases of Deploy from lock to finalise, with the same batches,
+// replacements, failure behaviour and exit classes, and reports as
+// Deploy does.
+//
+//   - The target is the release that the request names, or the previous
+//     release of the targeted servers, which must be one release. It is
+//     resolved once; Result.Release and every proposal to run the
+//     rollback again name its identifier.
+//   - Before anything changes, with the lock held on every targeted
+//     server, the checks of REL-039 are made as far as they are built. If
+//     one fails on any server, the rollback ends with exit class 4 with
+//     every failed check reported.
+//   - On each server it restores what the record of the release holds
+//     for the selected services (REL-040), by the procedures of a
+//     deployment, and writes a record of the kind rollback with the
+//     identifier of the restored release. A server on which everything
+//     matches and whose current release is the restored one is unchanged
+//     and gets no record.
+//
+// The caller ends its presentation with Result.Final and exits with
+// Result.Class. ctx is the context of the work of the invocation, as for
+// Deploy.
+func Rollback(ctx context.Context, request RollbackRequest) Result {
+	plan := request.Plan
+	d, err := begin(Request{
+		Operation: request.Operation,
+		Plan: planner.Request{
+			Effective: plan.Effective,
+			Inventory: plan.Inventory,
+			Scope:     inventory.Scope{Servers: plan.Servers},
+			Release:   planner.Release{Operator: plan.Operator, ToolVersion: plan.ToolVersion},
+			Accounts:  plan.Accounts,
+		},
+		LockWait: request.LockWait,
+		// A rollback always needs its confirmation.
+		Confirm: true,
+		Yes:     request.Yes,
+		Answers: request.Answers,
+		Servers: request.Servers,
+		Events:  request.Events,
+		Clock:   request.Clock,
+		take:    request.take,
+	})
+	d.rollback, d.services = &plan, slices.Clone(plan.Services)
+	if err == nil && plan.DryRun {
+		err = &inputError{field: "plan", problem: "the plan of a dry run changes nothing and is no operation"}
+	}
+	if err != nil {
+		return d.invalid(err)
+	}
+	d.emit(output.OperationStarted{Servers: d.names(), Services: d.services, Release: plan.Release})
+	d.run(ctx)
+	return d.end(ctx)
+}
+
+// noun names the operation in a message: deployment or rollback.
+func (d *deployment) noun() string {
+	if d.rollback != nil {
+		return "rollback"
+	}
+	return "deployment"
+}
+
+// command returns the command that runs the operation again. For a
+// rollback whose target is resolved it names the identifier of the
+// target: only this form has the same effect however often it runs
+// (REL-038).
+func (d *deployment) command() string {
+	switch {
+	case d.rollback == nil:
+		return "starshift deploy"
+	case d.reversal != nil:
+		return d.reversal.Again()
+	case d.target != "":
+		return d.rollback.Command(d.target)
+	}
+	return "starshift rollback"
+}
+
+// worded returns an error as a rollback reports it. The errors of the
+// run of a server and of the shared phases propose the next deployment;
+// a rollback proposes itself, with the identifier of its target. The
+// error of a deployment is returned as it is.
+func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
+	if d.rollback == nil {
+		return e
+	}
+	reported := *e
+	reported.Next = slices.Clone(e.Next)
+	words := strings.NewReplacer("deploy again", "run the rollback again", "limit the deployment", "limit the rollback")
+	for i, next := range reported.Next {
+		if next.Command == "starshift deploy" {
+			reported.Next[i].Command = d.command()
+		}
+		reported.Next[i].Action = words.Replace(next.Action)
+	}
+	return &reported
+}

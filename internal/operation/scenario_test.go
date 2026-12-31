@@ -39,12 +39,23 @@ type ended struct {
 }
 
 func (e *ended) Error() string {
-	return fmt.Sprintf("the deployment ended with the exit class %d: %s; %s", e.result.Class, outcomes(e.result), codes(e.result))
+	return fmt.Sprintf("the command ended with the exit class %d: %s; %s", e.result.Class, outcomes(e.result), codes(e.result))
 }
 
 // matrix returns the scenario of a deployment of a release from a
 // starting state. setup builds the state on new servers.
 func matrix(text string, setup func(w *world), release func(w *world) planner.Release) fault.Scenario {
+	return scenarioOf(text, setup, func(ctx context.Context, w *world, attempt int, reach fleet, events *recorder, held *locks) Result {
+		request := w.request(attempt, release(w), reach, events)
+		request.take = held.take
+		return Deploy(ctx, request)
+	})
+}
+
+// scenarioOf returns the scenario of a command from a starting state.
+// setup builds the state on new servers, and command runs the command
+// once, as the attempt with a number.
+func scenarioOf(text string, setup func(w *world), command func(ctx context.Context, w *world, attempt int, reach fleet, events *recorder, held *locks) Result) fault.Scenario {
 	return fault.Scenario{
 		PerServer: true,
 		History:   true,
@@ -57,25 +68,22 @@ func matrix(text string, setup func(w *world), release func(w *world) planner.Re
 			return fault.Stage{
 				Targets: w.targets(),
 				Run: func(ctx context.Context, servers []fault.Server, attempt int) error {
-					events := &recorder{}
-					request := w.request(attempt, release(w), w.through(servers), events)
-					request.take = held.take
-					result := Deploy(ctx, request)
+					result := command(ctx, w, attempt, w.through(servers), &recorder{}, held)
 					// Whatever interrupted the run, no lock stays held.
 					for _, name := range w.names {
 						if !w.free(name) {
-							return fmt.Errorf("the lock of %s is held after the deployment", name)
+							return fmt.Errorf("the lock of %s is held after the command", name)
 						}
 					}
 					if result.Class != exit.Success {
 						return &ended{result: result}
 					}
-					// A deployment that succeeded has its two entries in
-					// the audit log of every server.
+					// A command that succeeded has its two entries in the
+					// audit log of every server.
 					for index, name := range w.names {
 						want := "start end:" + word(result.Release) + ":" + string(result.Servers[index].Outcome) + ":0"
 						if got := w.entriesIn(context.WithoutCancel(ctx), name, attempt); got != want {
-							return fmt.Errorf("the audit log of %s holds %q for the deployment, want %q", name, got, want)
+							return fmt.Errorf("the audit log of %s holds %q for the command, want %q", name, got, want)
 						}
 					}
 					return nil
@@ -87,24 +95,24 @@ func matrix(text string, setup func(w *world), release func(w *world) planner.Re
 	}
 }
 
-// survived checks the result of a deployment whose process survived its
-// interruption, as far as the kind of the interruption decides it
-// (REL-032, REL-033, REL-034, STA-012, CLI-029). The exact result at a
-// boundary is that of the tests of one interruption.
+// survived checks the result of a deployment or a rollback whose process
+// survived its interruption, as far as the kind of the interruption
+// decides it (REL-032, REL-033, REL-034, STA-012, CLI-029). The exact
+// result at a boundary is that of the tests of one interruption.
 func survived(interruption fault.Interruption, err error) error {
 	var end *ended
 	if err != nil && !errors.As(err, &end) {
 		return err
 	}
 	if end == nil {
-		// The deployment completed its work.
+		// The command completed its work.
 		switch interruption.Kind {
 		case fault.LockLost, fault.Signal:
 			// The lock was lost, or the signal arrived, when nothing was
 			// left that needed it.
 			return nil
 		default:
-			return errors.New("the deployment reports success although a request to " + interruption.Server + " was not answered")
+			return errors.New("the command reports success although a request to " + interruption.Server + " was not answered")
 		}
 	}
 	result := end.result

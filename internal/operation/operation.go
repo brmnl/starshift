@@ -1,9 +1,10 @@
-// Package operation runs a deployment across its targeted servers, as
-// docs/design/design.md, section 7, states it: the phases from lock to
-// finalise of the command "deploy" for an existing version
-// (docs/spec/04-deployment-and-releases.md, REL-012). It connects what
-// the other packages hold: the locks, the audit log, the planner, the run
-// of a release on one server, and the output of a command.
+// Package operation runs a deployment and a rollback across their
+// targeted servers, as docs/design/design.md, section 7, states it: the
+// phases from lock to finalise of the command "deploy" for an existing
+// version (docs/spec/04-deployment-and-releases.md, REL-012), and of the
+// command "rollback" (REL-038). It connects what the other packages hold:
+// the locks, the audit log, the planner, the run of a release on one
+// server, and the output of a command.
 //
 // # The phases
 //
@@ -46,6 +47,21 @@
 // releases the locks (REL-033, CLI-032). The locks do not end with that
 // context: they are held until they are released.
 //
+// # A rollback
+//
+// Rollback is a deployment whose input is a stored record (REL-038): it
+// runs the same phases by the same functions, and differs in these
+// places. It reads every release record of a server, because it restores
+// from a record that can lie below the record of the current release.
+// Its plan is that of planner.PrepareRollback: the target, the checks of
+// REL-039 and, per server, the stored definitions of the release. A
+// check that fails on any server refuses the rollback before a record is
+// written. Without the option --yes it always shows its plan and asks
+// before a lock is taken, and the plan that it computes under the lock
+// must hold nothing that was not shown. Its release records have the kind
+// rollback and the identifier of the restored release, and its audit
+// entries the kind rollback.
+//
 // # What is not built yet
 //
 // The operation carries out what the planner plans: application services
@@ -55,7 +71,12 @@
 // not planned. Stateful services are left as they are, as the plan
 // states. The operation creates no network, pulls no image in the
 // preflight phase and makes no server check: these come with their own
-// work.
+// work. For a rollback this means that the checks of REL-039 on the
+// images, the server and the hook entries are not made: its plan states
+// each of them as not made, and an image that a server does not hold is
+// pulled when its container is created. A rollback runs no hook entry,
+// restores no route and leaves every stateful service as it is.
+// "recover --abort" is not built.
 package operation
 
 import (
@@ -177,7 +198,10 @@ type site struct {
 	began   time.Time
 	// records is what the release records of the server state, and
 	// rollout the run of the release on the server, once it is opened.
+	// history holds every release record of the server, which only a
+	// rollback reads.
 	records deploy.Records
+	history deploy.History
 	rollout *deploy.Rollout
 	// told holds the services whose end the run of the server reported
 	// while it worked.
@@ -191,9 +215,16 @@ type site struct {
 	finished bool
 }
 
-// deployment is one run of Deploy.
+// deployment is one run of Deploy or of Rollback.
 type deployment struct {
-	request   Request
+	request Request
+	// rollback is what the plan of a rollback is computed from, or nil
+	// for a deployment. reversal is the plan of the rollback that was
+	// computed under the lock, and target the release that a plan of the
+	// rollback resolved, or empty.
+	rollback  *planner.RollbackRequest
+	reversal  *planner.Rollback
+	target    string
 	clock     deploy.Clock
 	namespace state.Namespace
 	sites     []*site
@@ -270,15 +301,21 @@ func (silent) Confirm(c output.Confirmation, _ io.Reader) (output.Answer, error)
 func Deploy(ctx context.Context, request Request) Result {
 	d, err := begin(request)
 	if err != nil {
-		d.fail(d.internal(err))
-		for _, s := range d.sites {
-			d.finish(s, output.ServerNotStarted, "")
-		}
-		return d.result(exit.Failed)
+		return d.invalid(err)
 	}
 	d.emit(output.OperationStarted{Servers: d.names(), Services: d.services, Version: request.Plan.Release.Version})
 	d.run(ctx)
 	return d.end(ctx)
+}
+
+// invalid returns the result of an operation whose request is not valid:
+// nothing was begun.
+func (d *deployment) invalid(err error) Result {
+	d.fail(d.internal(err))
+	for _, s := range d.sites {
+		d.finish(s, output.ServerNotStarted, "")
+	}
+	return d.result(exit.Failed)
 }
 
 // begin checks a request and returns its run. With an error the run only
@@ -368,6 +405,7 @@ func (d *deployment) emit(e output.Event) {
 // of which the operation ended before its work was complete. The failure
 // of a later step is none: it changes no outcome (REL-031).
 func (d *deployment) fail(e *exit.StructuredError) {
+	e = d.worded(e)
 	if e.Scope.Operation == "" {
 		e.Scope.Operation = d.request.Operation
 	}
@@ -432,7 +470,7 @@ func each(sites []*site, f func(s *site) error) []error {
 // It returns when the operation has done its work or cannot continue;
 // end makes the finalise phase in both cases.
 func (d *deployment) run(ctx context.Context) {
-	var shown *planner.Plan
+	var shown *computed
 	asked := false
 	if !d.request.Yes {
 		// The servers are read without a lock, so that a plan that needs
@@ -444,12 +482,12 @@ func (d *deployment) run(ctx context.Context) {
 		if !observed {
 			return
 		}
-		impact := plan.Impact()
+		impact := plan.impact()
 		needed := impact.Needed || d.request.Confirm
-		if needed || len(unbuilt(plan)) > 0 {
-			d.emit(output.Notice{Text: plan.Text()})
+		if needed || len(unbuilt(plan.plan)) > 0 {
+			d.emit(output.Notice{Text: plan.text()})
 		}
-		if !d.built(plan) {
+		if !d.checked(plan) || !d.built(plan.plan) {
 			return
 		}
 		if needed {
@@ -461,7 +499,7 @@ func (d *deployment) run(ctx context.Context) {
 			}
 			asked = true
 		}
-		shown = plan
+		shown = &plan
 	}
 	if !d.lock(ctx) {
 		return
@@ -574,33 +612,120 @@ func (d *deployment) watch(s *site) func(deploy.Progress) {
 	}
 }
 
-// observe reads the release records of every targeted server, decides
-// the release, compares every selected service with what its server
-// holds, and returns the plan. It changes nothing. It reports one error
-// for each server that could not be observed.
-func (d *deployment) observe(ctx context.Context) (*planner.Plan, bool) {
-	if d.stopped(ctx) {
-		return nil, false
+// computed is a plan as the phases of an operation use it: the plan in
+// the form of the plan of a deployment, and for a rollback what only a
+// rollback states.
+type computed struct {
+	plan     *planner.Plan
+	rollback *planner.Rollback
+}
+
+// text returns the plan as the text that the command shows.
+func (c computed) text() string {
+	if c.rollback != nil {
+		return c.rollback.Text()
 	}
-	request := d.request.Plan
-	request.Mode = planner.ModeDeploy
-	request.Accounts = map[string]string{}
-	request.Observed = map[string]planner.Observation{}
+	return c.plan.Text()
+}
+
+// impact returns the impact of the plan for its confirmation. A rollback
+// always needs one (REL-038).
+func (c computed) impact() planner.Impact {
+	if c.rollback != nil {
+		return c.rollback.Impact()
+	}
+	return c.plan.Impact()
+}
+
+// notice returns the event that shows the plan in the preflight phase.
+func (c computed) notice() output.Notice {
+	if c.rollback != nil {
+		return handoff.RollbackNotice(c.rollback)
+	}
+	return handoff.Notice(c.plan)
+}
+
+// confirmed checks the plan, which was computed under the lock, against
+// the plan that was shown before the confirmation (REL-013, REL-038).
+func (c computed) confirmed(shown *computed) error {
+	if c.rollback != nil {
+		return planner.RollbackConfirmed(shown.rollback, c.rollback)
+	}
+	return planner.Confirmed(shown.plan, c.plan)
+}
+
+// accounts returns the effective account of every server: those that
+// the request states, and those that the servers report.
+func (d *deployment) accounts() map[string]string {
+	accounts := map[string]string{}
 	for name, account := range d.request.Plan.Accounts {
-		request.Accounts[name] = account
+		accounts[name] = account
 	}
 	for _, s := range d.sites {
 		if s.link.Account != "" {
-			request.Accounts[s.server.Name] = s.link.Account
+			accounts[s.server.Name] = s.link.Account
 		}
+	}
+	return accounts
+}
+
+// observe reads the release records of every targeted server, computes
+// the plan of the operation from them and from the comparison of every
+// selected service with what its server holds, and returns the plan. It
+// changes nothing. It reports one error for each server that could not
+// be observed.
+func (d *deployment) observe(ctx context.Context) (computed, bool) {
+	if d.stopped(ctx) {
+		return computed{}, false
+	}
+	var plan computed
+	var planned bool
+	if d.rollback != nil {
+		plan, planned = d.restoring(ctx)
+	} else {
+		plan, planned = d.deploying(ctx)
+	}
+	if !planned {
+		return computed{}, false
+	}
+	// The plan states what each server holds before the run.
+	for _, server := range plan.plan.Servers {
+		result := &d.site(server.Name).result
+		result.Batch = server.Batch
+		result.Before, result.BeforeUnknown = server.Current, server.CurrentUnknown
+		result.Current, result.CurrentUnknown = server.Current, server.CurrentUnknown
+	}
+	return plan, true
+}
+
+// deploying computes the plan of a deployment: it reads the release
+// records of every targeted server down to the record of the current
+// release, decides the release, and compares every selected service.
+func (d *deployment) deploying(ctx context.Context) (computed, bool) {
+	request := d.request.Plan
+	request.Mode = planner.ModeDeploy
+	request.Accounts = d.accounts()
+	request.Observed = map[string]planner.Observation{}
+	// refusal returns the refusal that the planner states for a
+	// deployment of which a server was not observed.
+	refusal := func(causes map[string]string) error {
+		for _, s := range d.sites {
+			request.Observed[s.server.Name] = handoff.Observation(s.records)
+			if cause, missing := causes[s.server.Name]; missing {
+				request.Observed[s.server.Name] = planner.Observation{Unobserved: true, Cause: cause}
+			}
+		}
+		request.Now = d.clock.Now()
+		_, err := planner.Prepare(request)
+		return err
 	}
 	errs := each(d.sites, func(s *site) error {
 		records, err := s.reached.Records(ctx, d.namespace)
 		s.records = records
 		return err
 	})
-	if !d.observed(request, errs) {
-		return nil, false
+	if !d.observed(errs, refusal) {
+		return computed{}, false
 	}
 	for _, s := range d.sites {
 		request.Observed[s.server.Name] = handoff.Observation(s.records)
@@ -611,7 +736,7 @@ func (d *deployment) observe(ctx context.Context) (*planner.Plan, bool) {
 		prepared, err := planner.Prepare(request)
 		if err != nil {
 			d.fail(d.planning(err))
-			return nil, false
+			return computed{}, false
 		}
 		draft = prepared
 		if !draft.Decision.Taken {
@@ -621,21 +746,88 @@ func (d *deployment) observe(ctx context.Context) (*planner.Plan, bool) {
 		// waits one second and decides again (REL-001).
 		if attempt == identifierAttempts {
 			d.fail(d.internal(&inputError{field: "release", problem: "the identifier of the new release is taken in every attempt"}))
-			return nil, false
+			return computed{}, false
 		}
 		if err := d.clock.Sleep(ctx, time.Second); err != nil {
 			d.stopped(ctx)
-			return nil, false
+			return computed{}, false
 		}
 	}
+	compared, errs := d.compare(ctx, draft.Runs)
+	if !d.observed(errs, refusal) {
+		return computed{}, false
+	}
+	plan, err := draft.Plan(compared)
+	if err != nil {
+		d.fail(d.planning(err))
+		return computed{}, false
+	}
+	return computed{plan: plan}, true
+}
 
-	// The services of the servers are compared at the same time, those
-	// of one server one after another.
+// restoring computes the plan of a rollback: it reads every release
+// record of every targeted server, resolves the target once, takes the
+// stored definitions of the release from the records, and compares every
+// service that the rollback restores (REL-038 to REL-040).
+func (d *deployment) restoring(ctx context.Context) (computed, bool) {
+	request := *d.rollback
+	request.Accounts = d.accounts()
+	request.Observed = map[string]planner.Past{}
+	// The target is resolved once: a plan that is computed again names
+	// the release that the first one resolved.
+	request.Resolved = d.target
+	// refusal returns the refusal that the planner states for a rollback
+	// of which a server was not observed.
+	refusal := func(causes map[string]string) error {
+		for _, s := range d.sites {
+			request.Observed[s.server.Name] = handoff.Past(s.history, s.records)
+			if cause, missing := causes[s.server.Name]; missing {
+				request.Observed[s.server.Name] = planner.Past{Unobserved: true, Cause: cause}
+			}
+		}
+		_, err := planner.PrepareRollback(request)
+		return err
+	}
+	errs := each(d.sites, func(s *site) error {
+		history, records, err := s.reached.Past(ctx, d.namespace)
+		s.history, s.records = history, records
+		return err
+	})
+	if !d.observed(errs, refusal) {
+		return computed{}, false
+	}
+	for _, s := range d.sites {
+		request.Observed[s.server.Name] = handoff.Past(s.history, s.records)
+	}
+	draft, err := planner.PrepareRollback(request)
+	if err != nil {
+		d.fail(d.planning(err))
+		return computed{}, false
+	}
+	d.target = draft.Target.Release
+	compared, errs := d.compare(ctx, draft.Runs)
+	if !d.observed(errs, refusal) {
+		return computed{}, false
+	}
+	plan, err := draft.Plan(compared)
+	if err != nil {
+		d.fail(d.planning(err))
+		return computed{}, false
+	}
+	return computed{plan: plan.Plan, rollback: plan}, true
+}
+
+// compare compares every selected service of every run with what its
+// server holds: the services of the servers at the same time, those of
+// one server one after another. It returns the comparisons by the name
+// of the server and of the service, and the error of each server in the
+// order of the sites.
+func (d *deployment) compare(ctx context.Context, runs []planner.Run) (map[string]map[string]planner.Compared, []error) {
 	compared := make([]map[string]planner.Compared, len(d.sites))
-	errs = each(d.sites, func(s *site) error {
+	errs := each(d.sites, func(s *site) error {
 		index := slices.Index(d.sites, s)
 		compared[index] = map[string]planner.Compared{}
-		for _, run := range draft.Runs {
+		for _, run := range runs {
 			if run.Server != s.server.Name {
 				continue
 			}
@@ -653,26 +845,11 @@ func (d *deployment) observe(ctx context.Context) (*planner.Plan, bool) {
 		}
 		return nil
 	})
-	if !d.observed(request, errs) {
-		return nil, false
-	}
 	byServer := map[string]map[string]planner.Compared{}
 	for index, s := range d.sites {
 		byServer[s.server.Name] = compared[index]
 	}
-	plan, err := draft.Plan(byServer)
-	if err != nil {
-		d.fail(d.planning(err))
-		return nil, false
-	}
-	// The plan states what each server holds before the run.
-	for _, server := range plan.Servers {
-		result := &d.site(server.Name).result
-		result.Batch = server.Batch
-		result.Before, result.BeforeUnknown = server.Current, server.CurrentUnknown
-		result.Current, result.CurrentUnknown = server.Current, server.CurrentUnknown
-	}
-	return plan, true
+	return byServer, errs
 }
 
 // identifierAttempts is the number of attempts to decide a release whose
@@ -680,35 +857,33 @@ func (d *deployment) observe(ctx context.Context) (*planner.Plan, bool) {
 const identifierAttempts = 3
 
 // observed returns whether every server was observed, for the errors of
-// the observation of each. A deployment with a server that could not be
+// the observation of each. An operation with a server that could not be
 // observed, because its connection or the reading of its state directory
 // was lost, gets no plan: the planner states the refusal, which names
-// every such server with its cause (REL-029, REL-032). Every other error
-// is reported for its server: a state directory of a later format, and a
-// record that is missing or cannot be read.
-func (d *deployment) observed(request planner.Request, errs []error) bool {
-	all := true
+// every such server with its cause (REL-029, REL-032), and refusal
+// returns it for the causes by the names of the servers. Every other
+// error is reported for its server: a state directory of a later format,
+// and a record that is missing or cannot be read.
+func (d *deployment) observed(errs []error, refusal func(causes map[string]string) error) bool {
+	causes := map[string]string{}
 	unobserved := false
 	for index, s := range d.sites {
 		var lost *deploy.UnknownError
 		switch {
 		case errs[index] == nil:
-			request.Observed[s.server.Name] = handoff.Observation(s.records)
 			continue
 		case errors.As(errs[index], &lost):
 			unobserved = true
-			request.Observed[s.server.Name] = planner.Observation{Unobserved: true, Cause: lost.Error()}
+			causes[s.server.Name] = lost.Error()
 		default:
 			d.fail(d.notObserved(s.server.Name, errs[index]))
-			request.Observed[s.server.Name] = planner.Observation{Unobserved: true, Cause: errs[index].Error()}
+			causes[s.server.Name] = errs[index].Error()
 		}
-		all = false
 	}
 	if !unobserved {
-		return all
+		return len(causes) == 0
 	}
-	request.Now = d.clock.Now()
-	_, err := planner.Prepare(request)
+	err := refusal(causes)
 	if err == nil {
 		err = &inputError{field: "plan", problem: "the planner gave a plan although a server was not observed"}
 	}
@@ -748,6 +923,34 @@ func (d *deployment) built(plan *planner.Plan) bool {
 	}
 	d.fail(d.notBuilt(plan, parts))
 	return false
+}
+
+// checked reports whether the checks of the plan passed. A check of a
+// rollback that failed on a server refuses the rollback before any
+// service on any server is touched, and every failed check is reported
+// with its server (REL-039).
+func (d *deployment) checked(plan computed) bool {
+	if plan.rollback == nil || !plan.rollback.Refused() {
+		return true
+	}
+	for _, refusal := range plan.rollback.Refusals {
+		reported := *refusal
+		reported.Scope.Phase = string(d.phase)
+		if d.phase == "" {
+			reported.Scope.Phase = string(output.PhasePreflight)
+		}
+		d.fail(&reported)
+	}
+	return false
+}
+
+// kind returns the kind of the operation, as the lock and the audit log
+// name it.
+func (d *deployment) kind() audit.Kind {
+	if d.rollback != nil {
+		return audit.KindRollback
+	}
+	return audit.KindDeploy
 }
 
 // lock makes the lock phase: it reaches the servers, takes the lock on
@@ -834,7 +1037,7 @@ func (d *deployment) take(ctx context.Context) (*lock.Set, *lock.TakeError) {
 	request := lock.Request{
 		Operation:   d.request.Operation,
 		Namespace:   d.namespace,
-		Kind:        string(audit.KindDeploy),
+		Kind:        string(d.kind()),
 		Operator:    d.request.Plan.Release.Operator,
 		Started:     d.clock.Now(),
 		ToolVersion: d.request.Plan.Release.ToolVersion,
@@ -897,7 +1100,7 @@ func (d *deployment) auditLog(s *site) audit.Server {
 func (d *deployment) entry(release string) audit.Operation {
 	return audit.Operation{
 		ID:          d.request.Operation,
-		Kind:        audit.KindDeploy,
+		Kind:        d.kind(),
 		Namespace:   d.namespace,
 		Release:     release,
 		Servers:     d.names(),
@@ -911,15 +1114,16 @@ func (d *deployment) entry(release string) audit.Operation {
 // lock, shows it, and checks it. shown is the plan that was computed
 // before the lock, or nil, and asked states that its confirmation was
 // asked for and given.
-func (d *deployment) preflight(ctx context.Context, shown *planner.Plan, asked bool) bool {
+func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool) bool {
 	d.begins(output.PhasePreflight)
-	plan, observed := d.observe(ctx)
+	under, observed := d.observe(ctx)
 	if !observed {
 		return d.ends(false)
 	}
-	d.plan = plan
+	plan := under.plan
+	d.plan, d.reversal = plan, under.rollback
 	d.emit(output.ReleaseDecided{Release: plan.Decision.Release})
-	d.emit(handoff.Notice(plan))
+	d.emit(under.notice())
 	for _, warning := range plan.Warnings {
 		d.emit(output.Warned{
 			Place:   output.Place{Phase: output.PhasePreflight, Server: warning.Server, Service: warning.Service},
@@ -927,10 +1131,10 @@ func (d *deployment) preflight(ctx context.Context, shown *planner.Plan, asked b
 			Message: warning.Message,
 		})
 	}
-	if !d.built(plan) {
+	if !d.checked(under) || !d.built(plan) {
 		return d.ends(false)
 	}
-	impact := plan.Impact()
+	impact := under.impact()
 	switch {
 	case d.request.Yes && (impact.Needed || d.request.Confirm):
 		// The impact is printed and carried out without a question
@@ -941,8 +1145,10 @@ func (d *deployment) preflight(ctx context.Context, shown *planner.Plan, asked b
 		}
 	case !d.request.Yes && (asked || impact.Needed):
 		// What is removed or interrupted beyond the plan that was shown
-		// was not confirmed (REL-013).
-		if err := planner.Confirmed(shown, plan); err != nil {
+		// was not confirmed (REL-013). The plan of a rollback holds no
+		// change, no other target and no other image than the one that
+		// was shown (REL-038).
+		if err := under.confirmed(shown); err != nil {
 			d.fail(d.refusal(err))
 			return d.ends(false)
 		}

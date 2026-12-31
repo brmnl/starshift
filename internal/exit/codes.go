@@ -39,6 +39,14 @@ const (
 	PlanNotObserved                 Code = "plan.not_observed"
 	ReleaseNotRecorded              Code = "release.not_recorded"
 	RetentionFailed                 Code = "retention.failed"
+	RollbackCurrentReleaseUnknown   Code = "rollback.current_release_unknown"
+	RollbackImageUnavailable        Code = "rollback.image_unavailable"
+	RollbackLimitedToServices       Code = "rollback.limited_to_services"
+	RollbackNoPreviousRelease       Code = "rollback.no_previous_release"
+	RollbackPreviousReleasesDiffer  Code = "rollback.previous_releases_differ"
+	RollbackRecordMissing           Code = "rollback.record_missing"
+	RollbackRecordUnreadable        Code = "rollback.record_unreadable"
+	RollbackSecretNotDeclared       Code = "rollback.secret_not_declared"
 	RolloutCreateFailed             Code = "rollout.create_failed"
 	RolloutHeldBack                 Code = "rollout.held_back"
 	RolloutNotReady                 Code = "rollout.not_ready"
@@ -286,13 +294,13 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    PlanNotConfirmed,
 			Classes: []Class{Refused},
-			Meaning: "The plan that was computed under the lock holds a removal or an interruption of a service that the confirmed plan did not show. Nothing was changed",
+			Meaning: "The plan that was computed under the lock holds what the plan that was shown before did not: for a deployment the removal or the interruption of a service, for a rollback any change, another target or another image. Nothing was changed",
 			Next:    "Read the plan that the command printed and run the command again",
 		},
 		{
 			Code:    PlanNotObserved,
 			Classes: []Class{Refused},
-			Meaning: "The plan of a deployment cannot be computed, because a targeted server could not be observed. Nothing was changed",
+			Meaning: "The plan of a deployment or of a rollback cannot be computed, because a targeted server could not be observed. Nothing was changed",
 			Next:    "Make the server reachable, or limit the command to the other servers with `--servers`",
 		},
 		{
@@ -306,6 +314,54 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{LiveWithFailures},
 			Meaning: "Release records or kept log tails beyond the retention limits could not be read or deleted on a server. The release is live there, and its record is `succeeded`",
 			Next:    "Run `starshift prune`, or deploy again: the next deployment that succeeds deletes them",
+		},
+		{
+			Code:    RollbackCurrentReleaseUnknown,
+			Classes: []Class{Refused},
+			Meaning: "A rollback without a release identifier found a targeted server whose current release is not known, because a release record that is newer than its newest `succeeded` record cannot be read. An older release is never taken in its place. Nothing was changed",
+			Next:    "Name the release to return to, as `starshift rollback <release>`, or deploy: a deployment that succeeds makes the current release known again",
+		},
+		{
+			Code:    RollbackImageUnavailable,
+			Classes: []Class{Refused},
+			Meaning: "An image of the release record that a rollback restores is not on a targeted server and cannot be pulled by its digest. No service on any server was touched",
+			Next:    "Make the image available in its registry or on the server, or name a release whose images exist",
+		},
+		{
+			Code:    RollbackLimitedToServices,
+			Classes: []Class{Refused},
+			Meaning: "The release that a rollback returns to only ever ran for selected services on a targeted server, so no record there states every service, or the release never ran for a selected service there. The message names the services that its records cover. Nothing was changed",
+			Next:    "Limit the rollback with `--services` to services that the records cover",
+		},
+		{
+			Code:    RollbackNoPreviousRelease,
+			Classes: []Class{Refused},
+			Meaning: "A rollback without a release identifier found no previous release on any targeted server. Nothing was changed",
+			Next:    "List the recorded releases with `starshift releases` and name one, as `starshift rollback <release>`",
+		},
+		{
+			Code:    RollbackPreviousReleasesDiffer,
+			Classes: []Class{Refused},
+			Meaning: "A rollback without a release identifier found that the previous releases of the targeted servers are not one release. The message lists the previous release of every server. Nothing was changed",
+			Next:    "Name the release to return to, as `starshift rollback <release>`, or limit the rollback with `--servers`",
+		},
+		{
+			Code:    RollbackRecordMissing,
+			Classes: []Class{Refused},
+			Meaning: "A targeted server holds no `succeeded` record of the release that a rollback returns to. No service on any server was touched",
+			Next:    "Limit the rollback with `--servers` to the servers that hold the record, or name a release that every targeted server records",
+		},
+		{
+			Code:    RollbackRecordUnreadable,
+			Classes: []Class{Refused},
+			Meaning: "The record of the release that a rollback returns to cannot be read on a targeted server, has a later format than this version of `starshift` supports, or states a service in a form that this version does not read. No service on any server was touched",
+			Next:    "Use the version of `starshift` that wrote the record, or name another release",
+		},
+		{
+			Code:    RollbackSecretNotDeclared,
+			Classes: []Class{Refused},
+			Meaning: "A definition in the release record that a rollback restores names a secret that the configuration does not declare. The values of secrets are never restored: they come from the sources of the local configuration. No service on any server was touched",
+			Next:    "Declare the secret in the configuration, then run the rollback again",
 		},
 		{
 			Code:    RolloutCreateFailed,

@@ -222,6 +222,12 @@ type site struct {
 	// unresolved holds the services whose image an offline plan does not
 	// know.
 	unresolved []string
+	// fixed is the state of the server in the plan where the comparison of
+	// its services does not decide it, and cause the reason. Only the plan
+	// of a rollback sets it: for a server on which a check failed, and for
+	// one on which the selection restores nothing.
+	fixed Status
+	cause string
 }
 
 // selected returns the names of the members that the operation selects,

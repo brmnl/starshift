@@ -118,7 +118,7 @@ DST-040
 HKS-001 partial
 HKS-002 partial
 HKS-003 partial
-HKS-004
+HKS-004 partial
 HKS-005 partial
 HKS-006 partial
 HKS-007 partial
@@ -342,9 +342,9 @@ REL-034 partial
 REL-035 partial
 REL-036 partial
 REL-037 partial
-REL-038
-REL-039
-REL-040
+REL-038 partial
+REL-039 partial
+REL-040 partial
 REL-042 partial
 SCT-001 partial
 SCT-002 partial
@@ -367,7 +367,7 @@ SCT-021
 SCT-022
 SCT-023
 SCT-025
-SCT-026
+SCT-026 partial
 SCT-027 partial
 SCT-028 partial
 SCT-029 partial

@@ -45,8 +45,8 @@ type Server struct {
 	Detail string
 }
 
-// Result is what a deployment did: the outcome of each targeted server
-// and of the operation.
+// Result is what a deployment or a rollback did: the outcome of each
+// targeted server and of the operation.
 type Result struct {
 	// Operation is the operation identifier.
 	Operation string
@@ -70,8 +70,10 @@ type Result struct {
 	Mixed bool
 	Next  []exit.Action
 	// Plan is the plan that was computed under the lock, or nil when the
-	// operation ended before.
-	Plan *planner.Plan
+	// operation ended before. Rollback is the plan of a rollback, of which
+	// Plan is a part, and nil for a deployment.
+	Plan     *planner.Plan
+	Rollback *planner.Rollback
 	// Errors holds every error that the operation reported, in the order
 	// of their report.
 	Errors []*exit.StructuredError
@@ -233,7 +235,13 @@ func (d *deployment) result(class exit.Class) Result {
 	}
 	if d.plan != nil {
 		r.Release = d.plan.Decision.Release
+		// The version of a rollback is that of the release, which its
+		// records state.
+		if r.Version == "" {
+			r.Version = d.plan.Version
+		}
 	}
+	r.Rollback = d.reversal
 	for _, s := range d.sites {
 		r.Servers = append(r.Servers, s.result)
 	}
@@ -241,7 +249,7 @@ func (d *deployment) result(class exit.Class) Result {
 	if d.request.Plan.Effective != nil {
 		environment = d.request.Plan.Effective.Environment
 	}
-	r.Mixed, r.Next = settle(r.Release, r.Version, environment, r.Servers)
+	r.Mixed, r.Next = settle(r.Release, r.Version, environment, r.Servers, d.rollback != nil)
 	return r
 }
 
@@ -252,8 +260,9 @@ func (d *deployment) result(class exit.Class) Result {
 // reach it (REL-037), and the rollback, with its release identifier,
 // that returns the servers that reached it to the release that they had
 // before (REL-038). Servers that had different releases before get one
-// rollback each.
-func settle(release, version, environment string, servers []Server) (mixed bool, next []exit.Action) {
+// rollback each. After a rollback, the command that brings the other
+// servers to the release is the rollback with its identifier.
+func settle(release, version, environment string, servers []Server, rollback bool) (mixed bool, next []exit.Action) {
 	if release == "" || len(servers) == 0 {
 		return false, nil
 	}
@@ -280,7 +289,13 @@ func settle(release, version, environment string, servers []Server) (mixed bool,
 	if environment != "" && environment != config.DefaultEnvironment {
 		selection = " --environment " + environment
 	}
-	if len(behind) > 0 {
+	switch {
+	case len(behind) > 0 && rollback:
+		next = append(next, exit.Action{
+			Action:  "run the rollback again on the servers that did not reach the release",
+			Command: "starshift rollback " + release + selection + " --servers " + strings.Join(behind, ","),
+		})
+	case len(behind) > 0:
 		next = append(next, exit.Action{
 			Action:  "continue the release on the servers that did not reach it",
 			Command: "starshift deploy" + selection + " --version " + version + " --servers " + strings.Join(behind, ","),
