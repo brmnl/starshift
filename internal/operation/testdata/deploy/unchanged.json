@@ -351,6 +351,7 @@
         "milestone": "Release 1",
         "detail": "the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan"
       }
-    ]
+    ],
+    "rollback": null
   }
 }

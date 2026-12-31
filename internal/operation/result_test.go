@@ -217,8 +217,10 @@ func TestResult_Err(t *testing.T) {
 // afterwards, the report prints the deployment that continues the
 // release on the servers that did not reach it, and the rollback, with
 // its release identifier, that returns the servers that reached it.
+// After a rollback, the command that brings the other servers to the
+// release is the rollback with the identifier of its target.
 //
-// Spec: REL-035, REL-037
+// Spec: REL-035, REL-037, REL-038
 func TestSettle(t *testing.T) {
 	const earlier = "20261201-090000-0a1b2c3d"
 	on := func(name string, outcome output.ServerOutcome, before, current string) Server {
@@ -229,9 +231,21 @@ func TestSettle(t *testing.T) {
 		release     string
 		environment string
 		servers     []Server
+		rollback    bool
 		mixed       bool
 		want        []string
 	}{
+		{
+			// A rollback from the second release to the first one reached
+			// web1 and failed on web2.
+			name: "rollback_that_reached_one_server", release: releaseOne, rollback: true,
+			servers: []Server{on(web1, succeeded, releaseTwo, releaseOne), on(web2, failed, releaseTwo, releaseTwo)},
+			mixed:   true,
+			want: []string{
+				"starshift rollback " + releaseOne + " --servers web2",
+				"starshift rollback " + releaseTwo + " --servers web1",
+			},
+		},
 		{
 			// Case REL-035-1.
 			name: "succeeded_and_failed", release: releaseTwo,
@@ -316,7 +330,7 @@ func TestSettle(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mixed, next := settle(tt.release, versionTwo, tt.environment, tt.servers)
+			mixed, next := settle(tt.release, versionTwo, tt.environment, tt.servers, tt.rollback)
 			var commands []string
 			for _, action := range next {
 				commands = append(commands, action.Command)

@@ -98,8 +98,16 @@ func (d *deployment) unreachable(server string, err error) *exit.StructuredError
 
 // settles are the next actions where the state of a server is not known:
 // the first names starshift status, and no waiting time follows
-// (docs/spec/14-operations.md, OPR-027; REL-032).
-func settles() []exit.Action {
+// (docs/spec/14-operations.md, OPR-027; REL-032). After a rollback the
+// command to run again is the rollback with its identifier.
+func (d *deployment) settles() []exit.Action {
+	if d.rollback != nil {
+		return []exit.Action{
+			{Action: "see what the server holds", Command: "starshift status"},
+			{Action: "run the command again: it observes the server and continues", Command: d.command()},
+			{Action: "or see what an interrupted run left", Command: "starshift recover"},
+		}
+	}
 	return []exit.Action{
 		{Action: "see what the server holds", Command: "starshift status"},
 		{Action: "run the command again: it observes the server and continues", Command: "starshift deploy"},
@@ -127,7 +135,7 @@ func (d *deployment) lost(server string, stopped *deploy.UnknownError, class exi
 			Scope:    scope,
 			Cause:    stopped.Error(),
 			Observed: observed,
-			Next:     settles(),
+			Next:     d.settles(),
 		}
 	}
 	return &exit.StructuredError{
@@ -137,7 +145,7 @@ func (d *deployment) lost(server string, stopped *deploy.UnknownError, class exi
 		Scope:    scope,
 		Cause:    stopped.Error(),
 		Observed: observed,
-		Next:     settles(),
+		Next:     d.settles(),
 	}
 }
 
@@ -214,10 +222,21 @@ func (d *deployment) notBuilt(plan *planner.Plan, parts []string) *exit.Structur
 		Scope:    exit.Scope{Release: plan.Decision.Release, Operation: d.request.Operation, Phase: phase},
 		Cause:    strings.Join(parts, "; "),
 		Observed: nothingChanged,
-		Next: []exit.Action{
-			{Action: "remove what the cause names from the configuration, or use a later version of starshift, then deploy again", Command: "starshift deploy"},
-		},
+		Next:     []exit.Action{d.afterNotBuilt()},
 	}
+}
+
+// afterNotBuilt returns the next action after a plan that holds what is
+// not carried out yet. The plan of a rollback comes from a record, which
+// the configuration does not change.
+func (d *deployment) afterNotBuilt() exit.Action {
+	if d.rollback != nil {
+		return exit.Action{
+			Action:  "limit the rollback with --services to services that this version restores, remove the hook entries from the configuration, or use a later version of starshift, then run the rollback again",
+			Command: d.command(),
+		}
+	}
+	return exit.Action{Action: "remove what the cause names from the configuration, or use a later version of starshift, then deploy again", Command: "starshift deploy"}
 }
 
 // asTakeError reports whether an error of a taking of the locks states
@@ -351,11 +370,14 @@ func (d *deployment) halted() *exit.StructuredError {
 		scope.Release = d.plan.Decision.Release
 	}
 	next := []exit.Action{{Action: "deploy again: the run observes the servers and continues", Command: "starshift deploy"}}
+	if d.rollback != nil {
+		next = []exit.Action{{Action: "run the rollback again: the run observes the servers and continues", Command: d.command()}}
+	}
 	if d.halt.Signal != 0 {
 		return &exit.StructuredError{
 			Class:    d.halt.Signal.Class(),
 			Code:     exit.InterruptedSignal,
-			Message:  "the deployment was stopped in the phase " + string(d.haltPhase) + ", because a signal arrived",
+			Message:  "the " + d.noun() + " was stopped in the phase " + string(d.haltPhase) + ", because a signal arrived",
 			Scope:    scope,
 			Cause:    d.halt.Error(),
 			Observed: observed,
@@ -370,11 +392,11 @@ func (d *deployment) halted() *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    class,
 		Code:     exit.TimeoutInvocation,
-		Message:  "the deployment was stopped in the phase " + string(d.haltPhase) + ", because the limit of --timeout was reached",
+		Message:  "the " + d.noun() + " was stopped in the phase " + string(d.haltPhase) + ", because the limit of --timeout was reached",
 		Scope:    scope,
 		Cause:    d.halt.Error(),
 		Observed: observed,
-		Next:     append([]exit.Action{{Action: "give the deployment more time with --timeout"}}, next...),
+		Next:     append([]exit.Action{{Action: "give the " + d.noun() + " more time with --timeout"}}, next...),
 	}
 }
 
