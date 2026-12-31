@@ -42,6 +42,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-010-3 | CLI-010 | `STARSHIFT_LOG_FILES=off`: `starshift deploy` writes no local log file. |
 | CLI-010-4 | CLI-010 | `STARSHIFT_HOOK` and `STARSHIFT_OPERATION_ID` set by hand in a shell: `starshift prune --yes` is refused with exit class 4 and deletes nothing; `starshift status` works as usual. |
 | CLI-010-5 | CLI-010 | `STARSHIFT_OUTPUT=` set to the empty string: `starshift status` prints text, as without the variable; `STARSHIFT_CONFIG=` set to the empty string: the candidate in the current directory is used. |
+| CLI-010-6 | CLI-010 | `STARSHIFT_OUTPUT=made-up-credential-7Qx2`: `starshift version` ends with exit class 2, names `STARSHIFT_OUTPUT` and the values `text` and `json`, and neither standard error nor the JSON document of `--output json` holds any part of the value. |
 | CLI-011-1 | CLI-011 | `STARSHIFT_OUTPUT=json`: `starshift status --output text` prints text. |
 | CLI-011-2 | CLI-011 | `STARSHIFT_OUTPUT=json`: `starshift status --verbose` states on standard error that the output form was taken from `STARSHIFT_OUTPUT`. |
 | CLI-012-1 | CLI-012 | Environments `staging` and `production`, `STARSHIFT_ENVIRONMENT=production`: `starshift deploy` without `--environment` ignores the variable, and the environment is selected by the rules of the configuration alone. |

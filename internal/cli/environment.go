@@ -92,9 +92,12 @@ func readEnvironment(getenv func(name string) string) (map[string]string, []*exi
 		}
 		if reason := v.check(value); reason != "" {
 			errs = append(errs, &exit.StructuredError{
-				Class:    exit.Usage,
-				Code:     exit.UsageInvalidEnvironmentVariable,
-				Message:  fmt.Sprintf("the environment variable %s has the invalid value %s", v.name, quote(value)),
+				Class: exit.Usage,
+				Code:  exit.UsageInvalidEnvironmentVariable,
+				// The value is not repeated: a value that was put into the
+				// wrong variable can be a credential, and an error reaches
+				// the log of a CI system (CLI-010, CLI-035).
+				Message:  fmt.Sprintf("the environment variable %s has an invalid value", v.name),
 				Cause:    reason,
 				Observed: "the invocation was rejected before a configuration was loaded or a server was contacted; nothing was changed",
 				Next:     []exit.Action{{Action: fmt.Sprintf("set %s to %s, or unset it", v.name, v.value)}},

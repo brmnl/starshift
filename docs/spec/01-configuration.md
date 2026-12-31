@@ -539,7 +539,7 @@ With `--provenance`, `config show` shall state for every scalar and every list o
 | `config show`, diagnostics | A scalar whose key path ends in a name chosen by the user that is sensitive, such as a variable name in an `environment` map | `[redacted]` |
 | `config show`, diagnostics | A scalar that contains a substituted variable with a sensitive name | `[redacted]` |
 | `config show` | A scalar that contains a value of at least 4 characters which a template read through `env` or `envOr` from a variable with a sensitive name | `[redacted]` |
-| `config show`, diagnostics | A URL with a password in its user information part | The password is replaced by `[redacted]` |
+| `config show`, diagnostics | A URL with a password in its user information part | The password is replaced by `[redacted]`. A password that holds `/`, `?` or `#` as it stands is hidden as well: where the text between `://` and the first of these characters holds a `:` and does not begin with `[`, and an `@` follows later in the same word, everything from that `:` to the last `@` of the word is replaced. This can hide a harmless part of a URL that has a port and an `@` in its path or query |
 | Diagnostics, including the message of a template error (CFG-022) | Every value of at least 4 characters that the invocation read from an environment variable, through `env`, `envOr` or a `${VAR}` reference, whatever the name of the variable | Each occurrence is replaced by `[redacted]`. A shorter value is not removed, because replacing it would damage unrelated text |
 
 ### CFG-046 Published schema and `config schema`

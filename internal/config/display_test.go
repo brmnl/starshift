@@ -290,6 +290,19 @@ func TestWithoutPasswords(t *testing.T) {
 		{name: "url_inside_a_text", text: "see https://u:p4ss@example.com for more", want: "see https://u:[redacted]@example.com for more"},
 		{name: "two_urls", text: "a://u:one@x,b://u:two@y", want: "a://u:[redacted]@x,b://u:[redacted]@y"},
 		{name: "url_in_a_query", text: "https://example.com/?next=https://u:p4ss@x/", want: "https://example.com/?next=https://u:[redacted]@x/"},
+		// A password that holds "/", "?" or "#" as it stands is no valid
+		// URL, and programs accept it all the same. It is hidden too, at
+		// the price of the case "port_and_an_at_sign_in_the_path".
+		{name: "password_with_a_slash", text: "postgres://app:pa/ss@db.internal/app", want: "postgres://app:[redacted]@db.internal/app"},
+		{name: "password_that_begins_with_a_slash", text: "postgres://app:/pass@db/app", want: "postgres://app:[redacted]@db/app"},
+		{name: "password_with_a_question_mark_and_a_hash", text: "amqp://u:p?a#b@mq:5672/", want: "amqp://u:[redacted]@mq:5672/"},
+		{name: "password_with_a_slash_and_an_at_sign", text: "https://u:p/a@b@example.com/x", want: "https://u:[redacted]@example.com/x"},
+		{name: "password_with_a_slash_inside_a_text", text: "db postgres://app:pa/ss@db/app, mail a@b", want: "db postgres://app:[redacted]@db/app, mail a@b"},
+		{name: "port_and_an_at_sign_in_the_path", text: "https://example.com:8443/users/@me", want: "https://example.com:[redacted]@me"},
+		{name: "at_sign_in_the_path_without_a_colon", text: "https://example.com/users/@me", want: "https://example.com/users/@me"},
+		{name: "at_sign_in_the_query_without_a_colon", text: "https://example.com/?mail=a@b.example", want: "https://example.com/?mail=a@b.example"},
+		{name: "address_in_brackets_and_an_at_sign_in_the_path", text: "http://[2001:db8::1]:8080/@me", want: "http://[2001:db8::1]:8080/@me"},
+		{name: "port_without_an_at_sign", text: "https://example.com:8443/a/b", want: "https://example.com:8443/a/b"},
 		{name: "no_scheme", text: "://u:p4ss@example.com", want: "://u:p4ss@example.com"},
 		{name: "scheme_of_digits", text: "12://u:p4ss@example.com", want: "12://u:p4ss@example.com"},
 		{name: "separator_at_the_end", text: "https://", want: "https://"},

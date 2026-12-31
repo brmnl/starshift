@@ -993,7 +993,7 @@ func TestEnvironmentOutput(t *testing.T) {
 		{name: "verbose_with_the_option_names_no_variable", value: "json", args: []string{"version", "--verbose", "--output", "json"}, wantClass: exit.Success, wantJSON: true},
 		{
 			name: "invalid_value", value: "xml", args: []string{"version"}, wantClass: exit.Usage, wantCode: "usage.invalid_environment_variable",
-			wantStderr: `Error: the environment variable STARSHIFT_OUTPUT has the invalid value "xml" (usage.invalid_environment_variable)`,
+			wantStderr: `Error: the environment variable STARSHIFT_OUTPUT has an invalid value (usage.invalid_environment_variable)`,
 		},
 		{name: "invalid_value_with_the_option", value: "JSON", args: []string{"version", "--output", "text"}, wantClass: exit.Usage, wantCode: "usage.invalid_environment_variable"},
 		{name: "json_with_short", value: "json", args: []string{"version", "--short"}, wantClass: exit.Usage, wantCode: "usage.conflicting_options", wantJSON: true, wantStderr: "STARSHIFT_OUTPUT"},
