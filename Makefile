@@ -51,10 +51,10 @@ test:
 
 .PHONY: vuln
 vuln:
-	@set -e; for module in $(MODULES); do \
-		echo "govulncheck -C $$module ./..."; \
-		$(TOOL) govulncheck -C $$module ./...; \
-	done
+	@echo "govulncheck ./..."
+	@$(TOOL) govulncheck ./...
+	@echo "vulncheck -module caddy -accepted caddy/vulnerabilities-accepted.txt"
+	@go run ./internal/tools/vulncheck -module caddy -accepted caddy/vulnerabilities-accepted.txt
 
 .PHONY: modules
 modules:

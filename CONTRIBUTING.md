@@ -146,7 +146,7 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 | Format | `bin/golangci-lint fmt --diff` | `(cd caddy && ../bin/golangci-lint fmt --diff)` |
 | Lint and vet | `bin/golangci-lint run` | `(cd caddy && ../bin/golangci-lint run)` |
 | Tests | `go test -race ./...` | `go -C caddy test -race ./...` |
-| Vulnerabilities | `go tool -modfile=tools/go.mod govulncheck ./...` | `go tool -modfile=tools/go.mod govulncheck -C caddy ./...` |
+| Vulnerabilities | `go tool -modfile=tools/go.mod govulncheck ./...` | `go run ./internal/tools/vulncheck -module caddy -accepted caddy/vulnerabilities-accepted.txt`, which runs the same check and compares its findings with the list of accepted findings of that module |
 | Modules | `go mod tidy -diff` and `go mod verify`, for the module and for `tools/` | `go -C caddy mod tidy -diff` and `go -C caddy mod verify` |
 | Requirement coverage | `go run ./internal/tools/speccheck`, which reads the test files of both modules | |
 
