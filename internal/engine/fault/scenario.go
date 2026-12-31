@@ -66,6 +66,22 @@ type Scenario struct {
 	// scenario limits itself to the boundaries that it adds, where the
 	// time of a test asks for it; the complete matrix sets no limit.
 	Only func(call Call) bool
+	// PerServer names every interruption by the boundary of one server:
+	// its number counts the boundaries of that server only. A command
+	// that works on several servers at the same time makes its requests
+	// to one server in a fixed order, while the order between the servers
+	// is free; a number that counts every boundary of the run would name
+	// another request in every run.
+	PerServer bool
+	// History compares the release records of the final states as a
+	// command across several servers leaves them: such a command closes
+	// the record of a run that did not complete as failed, and the run
+	// after it writes a record with the next sequence number (REL-028,
+	// REL-037). The failed records are then history: a final state may
+	// hold more of them than the run without an interruption left, and
+	// never fewer. Every other record is compared without its sequence
+	// number, and so is the release that is current.
+	History bool
 	// LateEverywhere lets a request that is carried out late take effect
 	// after each boundary of the next run in turn, with the starting
 	// state set up again for each. Without it the request takes effect
@@ -208,19 +224,31 @@ func (s Scenario) cases(calls []Call) []Interruption {
 	if kinds == nil {
 		kinds = Kinds()
 	}
+	// The last boundary of the run and of each server.
+	last := map[string]int{}
+	for _, call := range calls {
+		last[call.Server] = call.Number
+	}
 	var cases []Interruption
 	for _, call := range calls {
 		if s.Only != nil && !s.Only(call) {
 			continue
 		}
+		final := call.Number == len(calls)
+		interruption := Interruption{At: call.Number}
+		if s.PerServer {
+			final = call.Number == last[call.Server]
+			interruption = Interruption{At: call.Local, Server: call.Server}
+		}
 		for _, kind := range kinds {
 			switch {
 			case kind == Late && !call.Late:
-			case kind == LockLost && call.Number == len(calls):
+			case kind == LockLost && final:
 				// A lock that is lost after the last boundary changes
 				// nothing.
 			default:
-				cases = append(cases, Interruption{Kind: kind, At: call.Number})
+				interruption.Kind = kind
+				cases = append(cases, interruption)
 			}
 		}
 	}
@@ -309,24 +337,30 @@ func engineAnswer(err error) bool {
 // end is the final state of the servers of a stage: their snapshot, each
 // line with the name of its server, and the number of kept log tails of
 // every project and environment, by the server and the directory of the
-// tails.
+// tails. With the history of the release records, failed holds the
+// number of failed records in the same way.
 type end struct {
 	snapshot []string
 	tails    map[string]int
+	failed   map[string]int
 }
 
 // final returns what is left open on the servers of a stage and their
-// final state.
-func final(ctx context.Context, stage Stage) (open []string, state end, err error) {
-	state.tails = map[string]int{}
+// final state. history states how the release records are described
+// (Scenario.History).
+func final(ctx context.Context, stage Stage, history bool) (open []string, state end, err error) {
+	state.tails, state.failed = map[string]int{}, map[string]int{}
 	for _, target := range stage.Targets {
 		left, err := Settled(ctx, target.Engine, target.Files)
 		if err != nil {
 			return nil, end{}, fmt.Errorf("%s: %w", target.Name, err)
 		}
-		lines, err := Snapshot(ctx, target.Engine, target.Files)
+		lines, failed, err := describe(ctx, target.Engine, target.Files, history)
 		if err != nil {
 			return nil, end{}, fmt.Errorf("%s: %w", target.Name, err)
+		}
+		for directory, count := range failed {
+			state.failed[target.Name+": "+directory] = count
 		}
 		o, err := observe(ctx, target.Engine, target.Files)
 		if err != nil {
@@ -363,7 +397,7 @@ func (s Scenario) reference(ctx context.Context, tb testing.TB) (Result, end, bo
 	if !observed {
 		return result, end{}, false
 	}
-	open, state, err := final(ctx, stage)
+	open, state, err := final(ctx, stage, s.History)
 	if err != nil {
 		result.fail(none, 1, "observe the final state: %v", err)
 		return result, end{}, false
@@ -446,7 +480,7 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 	if !observed {
 		return boundaries
 	}
-	problems, err := converged(ctx, stage, reference)
+	problems, err := converged(ctx, stage, reference, s.History)
 	if err != nil {
 		result.fail(interruption, 2, "observe the final state: %v", err)
 		return boundaries
@@ -471,7 +505,7 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 	if !observed {
 		return boundaries
 	}
-	problems, err = converged(ctx, stage, reference)
+	problems, err = converged(ctx, stage, reference, s.History)
 	if err != nil {
 		result.fail(interruption, 3, "observe the final state: %v", err)
 	}
@@ -483,8 +517,9 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 
 // converged compares the state of a stage with the final state of the run
 // without an interruption. It returns what is left open and what differs.
-func converged(ctx context.Context, stage Stage, reference end) ([]string, error) {
-	open, state, err := final(ctx, stage)
+// history states how the release records are compared (Scenario.History).
+func converged(ctx context.Context, stage Stage, reference end, history bool) ([]string, error) {
+	open, state, err := final(ctx, stage, history)
 	if err != nil {
 		return nil, err
 	}
@@ -492,7 +527,24 @@ func converged(ctx context.Context, stage Stage, reference end) ([]string, error
 	for _, line := range Diff(reference.snapshot, state.snapshot) {
 		problems = append(problems, "the final state differs: "+line)
 	}
-	return append(problems, fewerTails(reference.tails, state.tails)...), nil
+	problems = append(problems, fewerTails(reference.tails, state.tails)...)
+	return append(problems, fewerFailed(reference.failed, state.failed)...), nil
+}
+
+// fewerFailed returns one line for every directory of release records
+// that holds fewer failed records than after the run without an
+// interruption. A run after an interruption closes what the interrupted
+// run left and so may leave more failed records; a failed record that the
+// run without an interruption leaves is left by every other run as well.
+func fewerFailed(reference, got map[string]int) []string {
+	var problems []string
+	for directory, want := range reference {
+		if got[directory] < want {
+			problems = append(problems, fmt.Sprintf("the final state differs: %s holds %d failed release records, want %d or more", directory, got[directory], want))
+		}
+	}
+	slices.Sort(problems)
+	return problems
 }
 
 // fewerTails returns one line for every directory of kept log tails that
