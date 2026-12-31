@@ -103,7 +103,7 @@ DST-015
 DST-016 partial
 DST-017 partial
 DST-018 partial
-DST-019
+DST-019 partial
 DST-020
 DST-021
 DST-023
@@ -170,8 +170,8 @@ HST-039 partial
 HST-040 partial
 HST-041 partial
 HST-042 partial
-HST-043
-HST-044
+HST-043 partial
+HST-044 partial
 HST-045 partial
 HST-046 partial
 HST-047 partial

@@ -1,0 +1,99 @@
+$ starshift server check
+exit class: 7
+--- standard output ---
+web1 (deploy@192.0.2.11, port 22, SSH profile isolated)
+  Connection:
+    pass     ssh.connection
+        observed:     connected without a jump server to the address 192.0.2.11 with the OpenSSH client 9.9, as the account deploy
+    pass     ssh.root_account
+        observed:     the account on the server is deploy, not root
+    pass     ssh.host_key
+        observed:     the client verified the host key and did not report it
+    pass     ssh.authentication
+        observed:     public key authentication succeeded; the identity used is not reported
+    fail     ssh.sessions
+        observed:     the server permitted 0 of 10 sessions on one connection, and 8 are needed
+        expected:     8 sessions open at once on one connection, and 10 so that a command which outlives its session keeps a place
+        remediation:  set MaxSessions of the SSH service of the server to 10 or more
+    fail     ssh.output
+        observed:     a session of web1 without a terminal does not start clean: the session ended with the status 0 and did not print the one line of the probe: standard output began with "Welcome to web1?starshift probe 1000?"
+        expected:     a session without a terminal that prints nothing of its own
+        remediation:  remove what prints from the start-up files of the login shell of the account, or print it only when the shell is interactive
+  Platform:
+    pass     platform.os
+        observed:     Linux, Debian GNU/Linux 13 (trixie) (distribution "debian", version "13"), a distribution of Tier 1
+    pass     platform.architecture
+        observed:     x86_64, by the kernel
+    pass     platform.kernel
+        observed:     kernel 6.12.57-amd64
+    pass     platform.tools
+        observed:     Bash 5.2 and every utility; flock accepts -E, sync takes an operand, and the command line of the fixed scripts runs under the login shell of the account
+    pass     platform.resources
+        observed:     4 CPUs, 7.8 GiB of memory; the free space on the file system of the data directory of Docker is not established
+  Docker:
+    fail     docker.engine
+        observed:     no Docker Engine is installed on web1: the docker program is missing, and /var/run/docker.sock does not exist
+        expected:     an engine that answers on /var/run/docker.sock for the account
+        remediation:  starshift server setup shows the steps that install Docker Engine on a Tier 1 server, and with --apply it runs them
+    skipped  docker.local
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the engine of the server
+    skipped  docker.insecure_registry
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no insecure registry
+    skipped  docker.version
+        observed:     not checked: the check docker.engine did not pass
+        expected:     Docker Engine 29.8.2 or later
+    skipped  docker.mode
+        observed:     not checked: the check docker.engine did not pass
+        expected:     a Docker Engine that does not run in rootless mode
+    skipped  docker.userns
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.cgroup
+        observed:     not checked: the check docker.engine did not pass
+        expected:     control groups version 2
+    skipped  docker.security
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the security option name=seccomp,profile=builtin
+    skipped  docker.swarm
+        observed:     not checked: the check docker.engine did not pass
+        expected:     an engine whose swarm mode is inactive
+    skipped  docker.identity
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the recorded engine identity
+    pass     docker.package
+        observed:     no package of dpkg holds a Docker Engine; no package source names the repository of Docker
+    skipped  docker.storage_driver
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.logging_driver
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.live_restore
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.firewall_backend
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.start_at_boot
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the Docker service enabled to start when the server boots
+    skipped  docker.warnings
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no warning of the engine
+  State:
+    skipped  state.directory
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the state directory as server setup prepares it
+  not ready: 3 blocking findings, 0 warnings
+Ready: 0 of 1 selected server.
+--- standard error ---
+Checking 1 server: web1.
+Error: the checks found 3 blocking findings (findings.blocking)
+  Scope:     server web1
+  Cause:     these checks failed, or their result could not be established: web1: ssh.sessions, ssh.output, docker.engine
+  Observed:  the servers were examined, and no server was changed
+  Next:      follow the remediation of each blocking finding, then check the servers again
+               starshift server check
+--- no .starshift/known_hosts ---

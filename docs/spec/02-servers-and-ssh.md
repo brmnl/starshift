@@ -596,6 +596,8 @@ starshift server setup [--servers <selection>] [--apply] [--yes] [--grant-docker
 
 When servers end with different outcomes, the exit class follows from the second table of [15-cli-and-output.md](15-cli-and-output.md) (CLI-029): 4 where a server could not be reached, otherwise 7 where a step is pending or something is missing on any server.
 
+With several selected servers the scripts follow one another on standard output in inventory order, and a line on standard error names each server with its pending steps; the script of one server is saved by selecting that server. With JSON output, standard output holds the result document alone, which carries the script of each server. Without `--apply`, the options `--yes` and `--skip-hook` have no effect. A server on which a prerequisite of HST-046 is not met has the result `not_started` and, for the exit class, counts as a server that could not be reached.
+
 ### HST-046 Prerequisites of `server setup`
 **Tier:** Core
 `server setup` shall not be subject to HST-033, HST-034 or HST-037 before its steps have run, because it supplies what they ask for. Its own prerequisites are evaluated for each server separately, and one that is not met on a server does not stop the work on the others (HST-042). After the steps have run on a server, the requirements apply there.
@@ -657,6 +659,8 @@ With `--apply`, `server setup` shall run on each selected server the script that
 | The connection was lost while the script ran, so that its outcome is not known | 5 |
 
 Each row gives the exit class of its outcome on its own. When servers end with different outcomes, the exit class of the command follows from [15-cli-and-output.md](15-cli-and-output.md) (CLI-029), which alone states the precedence; class 4 is a refusal before any server was changed and is not the class of a command that ran a step on a server.
+
+With `--apply` and text output, the scripts of step 2 are shown on standard error, as part of the impact that the confirmation prints ([15-cli-and-output.md](15-cli-and-output.md), CLI-014), and standard output holds the result: for each server what ran and its items after the steps. Whether the account may use `sudo -n` is established in step 1 by starting the shell of the fixed scripts under `sudo -n` with a script that changes nothing. The audit entries ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025) are appended on a server whose state directory and directory of lock files exist and can be written by the account at that moment; the `end` entry is appended over the new connection of step 5, after step 7, so that it holds the exit class of the server.
 
 ### HST-049 What `server setup` never changes
 **Tier:** Core

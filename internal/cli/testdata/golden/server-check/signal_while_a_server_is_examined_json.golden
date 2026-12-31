@@ -1,0 +1,66 @@
+$ starshift server check --output json
+exit class: 130
+--- standard output ---
+{
+  "schema": "server-check/v1",
+  "tool_version": "1.4.2",
+  "command": "server check",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "interrupted",
+  "exit_class": 130,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 130,
+      "code": "interrupted.signal",
+      "message": "the command was interrupted by SIGINT",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the signal SIGINT was received while the server web1 was being examined",
+      "observed": {
+        "summary": "the work on the server web1 was ended; the server was not examined to the end, and no server was changed; a fixed script that was reading a server may still run there, where it changes nothing"
+      },
+      "next": [
+        {
+          "action": "run the command again",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "strict": false,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "account": "deploy",
+      "address": "192.0.2.11",
+      "port": null,
+      "ssh_profile": "isolated",
+      "ready": false,
+      "blocking": 0,
+      "warnings": 0,
+      "findings": []
+    }
+  ]
+}
+--- standard error ---
+Checking 1 server: web1.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Scope:     server web1
+  Cause:     the signal SIGINT was received while the server web1 was being examined
+  Observed:  the work on the server web1 was ended; the server was not examined to the end, and no server was changed; a fixed script that was reading a server may still run there, where it changes nothing
+  Next:      run the command again
+--- no .starshift/known_hosts ---

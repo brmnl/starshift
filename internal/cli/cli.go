@@ -79,6 +79,10 @@ type Invocation struct {
 	// operator machine has for its answer. Zero stands for the default of
 	// the package that starts the program; a test sets a shorter time.
 	queryLimit time.Duration
+	// setupLimit is the time that the setup script of server setup --apply
+	// has on one server. Zero stands for the deadline of the requirement;
+	// a test sets a shorter time.
+	setupLimit time.Duration
 	// shell is the path of the program that runs hook entries and secret
 	// commands on the operator machine, which doctor looks at and never
 	// starts. The empty string stands for the path that the requirements

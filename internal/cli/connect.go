@@ -40,8 +40,10 @@ type remote struct {
 	// version cannot contact, with the error that says why. Such a server
 	// has no section in the generated configuration.
 	unsupported map[string]*exit.StructuredError
-	// profile is the SSH profile in use.
+	// profile is the SSH profile in use, and client the version of the
+	// OpenSSH client.
 	profile transport.Profile
+	client  string
 	// root is the absolute path of the project root, the folder of the
 	// configuration file.
 	root string
@@ -56,6 +58,8 @@ type remote struct {
 	// forget ends the note that removes the runtime directory when the
 	// invocation ends at once.
 	forget func()
+	// sleep waits between the attempts to write a file of the project.
+	sleep func(ctx context.Context, wait time.Duration) error
 }
 
 // timeLimit is the value of --timeout: the limit for the work of the
@@ -185,6 +189,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		unsupported: map[string]*exit.StructuredError{},
 		profile:     settings.Profile,
 		forget:      func() {},
+		sleep:       a.inv.Sleep,
 	}
 	var reached []transport.Server
 	for _, server := range servers {
@@ -221,6 +226,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		return nil, missing[0]
 	}
 	client := found.client
+	r.client = client.Version.String()
 	_ = a.messages.Debug(fmt.Sprintf("OpenSSH client: %s, version %s.", client.Path, client.Version))
 
 	if err := transport.RemoveStaleRuntimeDirs(environment); err != nil {

@@ -1,0 +1,12 @@
+$ starshift server setup
+exit class: 4
+--- standard output ---
+--- standard error ---
+Examining 1 server: web1.
+web1 (deploy@192.0.2.11, port 22, SSH profile isolated): not started (setup.platform_unsupported).
+Error: server setup does not prepare the server web1 (setup.platform_unsupported)
+  Scope:     server web1
+  Cause:     the architecture is "riscv64", neither x86_64 nor aarch64
+  Observed:  nothing was changed on the server
+  Next:      use a Linux server on x86_64 or aarch64 with a POSIX shell as sh
+--- no .starshift/known_hosts ---

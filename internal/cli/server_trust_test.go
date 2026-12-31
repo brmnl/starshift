@@ -1321,7 +1321,7 @@ func TestServerTrust_Help(t *testing.T) {
 	if strings.Contains(help, "ssh-keyscan") {
 		t.Errorf("help of server trust: got %q, want no program that reads keys over the network", help)
 	}
-	if overview := run(t, nil, "--help").stdout; !strings.Contains(overview, "Servers and ingress:\n  server trust     Record the host keys of servers\n") {
+	if overview := run(t, nil, "--help").stdout; !strings.Contains(overview, "Servers and ingress:\n  server check     Check whether servers are ready for deployments\n  server setup     Show or run the steps that prepare servers\n  server trust     Record the host keys of servers\n") {
 		t.Errorf("overview:\n got %q\nwant the command server trust in the group of the servers", overview)
 	}
 }
