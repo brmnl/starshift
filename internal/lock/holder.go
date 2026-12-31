@@ -39,7 +39,9 @@ type Holder struct {
 	Operation string
 	// Kind is the command, for example "deploy".
 	Kind string
-	// Release is the release identifier, where the command has one.
+	// Release is the release identifier, where the operation knew it
+	// before it took the lock. A deployment, a rollback and "recover"
+	// decide their release under the lock and state none.
 	Release string
 	// Operator names the person and the operator machine.
 	Operator string
@@ -136,15 +138,22 @@ func ParseHolder(data []byte) (Holder, bool) {
 }
 
 // describe returns the holder in the words of a message: operation
-// identifier, command, release, operator and start time. A value that the
-// file does not state is named as unknown.
+// identifier, command, operator and start time, and the release where
+// the file states one. A deployment, a rollback and "recover" decide
+// their release under the lock, so their holder files state none, and a
+// message does not name a release as unknown for them. Any other value
+// that the file does not state is named as unknown.
 func (h Holder) describe() string {
 	started := "unknown"
 	if !h.Started.IsZero() {
 		started = h.Started.UTC().Format(time.RFC3339)
 	}
-	return fmt.Sprintf("operation %s, command %s, release %s, operator %s, since %s",
-		h.Operation, shown(h.Kind), shown(h.Release), shown(h.Operator), started)
+	release := ""
+	if h.Release != "" {
+		release = ", release " + Shown(h.Release)
+	}
+	return fmt.Sprintf("operation %s, command %s%s, operator %s, since %s",
+		h.Operation, shown(h.Kind), release, shown(h.Operator), started)
 }
 
 // Freeze is what a freeze file states. The fields come from a server and

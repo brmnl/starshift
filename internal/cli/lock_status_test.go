@@ -341,7 +341,7 @@ func TestLockStatus_States(t *testing.T) {
 			wantOutcomes:  []string{"succeeded"},
 			wantStdout: []string{
 				"  lock of myapp, environment default: free\n",
-				"  server-wide lock: held\n    holder: operation " + otherOperation + ", command ingress upgrade, release unknown, operator ben@laptop, account ops, since 2026-12-29T16:00:00Z\n",
+				"  server-wide lock: held\n    holder: operation " + otherOperation + ", command ingress upgrade, operator ben@laptop, account ops, since 2026-12-29T16:00:00Z\n",
 			},
 		},
 		{
@@ -387,7 +387,7 @@ func TestLockStatus_States(t *testing.T) {
 			in:            invocation{args: web1},
 			wantContacted: []string{addressWeb1},
 			wantOutcomes:  []string{"succeeded"},
-			wantStdout:    []string{"command dep?[31mloy, release unknown, operator ana?online, account unknown, since unknown\n", ": first?[2Jsecond?third\n"},
+			wantStdout:    []string{"command dep?[31mloy, operator ana?online, account unknown, since unknown\n", ": first?[2Jsecond?third\n"},
 		},
 	}
 	for _, tt := range tests {

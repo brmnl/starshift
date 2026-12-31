@@ -4,7 +4,7 @@ exit class: 0
 web1:
   lock of myapp, environment default: free
   server-wide lock: held
-    holder: operation 9b8c7d6e5d6e7f8091a2b3c4d5e6f708, command ingress upgrade, release unknown, operator ben@laptop, account ops, since 2026-12-29T16:00:00Z
+    holder: operation 9b8c7d6e5d6e7f8091a2b3c4d5e6f708, command ingress upgrade, operator ben@laptop, account ops, since 2026-12-29T16:00:00Z
 Locks read on 1 of 1 selected server.
 --- standard error ---
 Reading the locks of the project myapp, environment default, on 1 server: web1.

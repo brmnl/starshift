@@ -66,7 +66,7 @@ started=2026-12-29T14:30:20Z
 tool_version=1.0.0
 ```
 
-A line `release=` is written only by an operation that knows its release before it takes the lock. `deploy`, `rollback` and `recover` decide theirs under the lock, from the records that they read there, so their holder files have no such line, and the file is not written a second time: the operation is named by its identifier, its command, its operator and its start time, and the `end` entry of the audit log carries the release. A reader accepts the line and passes over a line that it does not know.
+A line `release=` is written only by an operation that knows its release before it takes the lock. `deploy`, `rollback` and `recover` settle theirs only under the lock, from the release records that they read there, so their holder files have no such line, and the file is not written a second time: the operation is named by its identifier, its command, its operator and its start time, and the `end` entry of the audit log carries the release. A reader accepts the line and passes over a line that it does not know.
 
 States of one lock on one server:
 

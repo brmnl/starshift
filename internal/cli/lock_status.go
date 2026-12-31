@@ -51,11 +51,13 @@ func lockStatusCommand() command {
 			"the server is changed. Each lock is free or held. Whether a lock is held\n" +
 			"is read from the lock itself, never from the record of its holder or\n" +
 			"from a time. For a held lock the command shows the holder: operation\n" +
-			"identifier, command, release, operator, account and start time. A record\n" +
-			"of a holder whose lock is free is shown as stale: its operation was\n" +
-			"killed, or the server was restarted. The command also shows an eviction\n" +
-			"that was requested for the holder, and a freeze of the project and\n" +
-			"environment or of the whole server with its operator, time and reason.\n" +
+			"identifier, command, operator, account and start time. A deployment\n" +
+			"settles its release only after it has taken the lock, so a holder names\n" +
+			"a release only where its record states one. A record of a holder whose\n" +
+			"lock is free is shown as stale: its operation was killed, or the server\n" +
+			"was restarted. The command also shows an eviction that was requested\n" +
+			"for the holder, and a freeze of the project and environment or of the\n" +
+			"whole server with its operator, time and reason.\n" +
 			"The command changes no server and asks for no confirmation: it takes no\n" +
 			"lock, changes no file and works while a lock is held, whose holder keeps\n" +
 			"it. A server that cannot be read is reported with its error, and the\n" +
@@ -560,8 +562,15 @@ func writeLock(p *printer, title string, status lock.Status) {
 		if !holder.Started.IsZero() {
 			started = holder.Started.UTC().Format(time.RFC3339)
 		}
-		p.printf("    %s: operation %s, command %s, release %s, operator %s, account %s, since %s\n",
-			label, holder.Operation, stated(holder.Kind), stated(holder.Release), stated(holder.Operator), stated(holder.Account), started)
+		// A deployment, a rollback and "recover" decide their release
+		// under the lock, so the record of such a holder states none: the
+		// release is shown only where the record states one.
+		release := ""
+		if holder.Release != "" {
+			release = ", release " + stated(holder.Release)
+		}
+		p.printf("    %s: operation %s, command %s%s, operator %s, account %s, since %s\n",
+			label, holder.Operation, stated(holder.Kind), release, stated(holder.Operator), stated(holder.Account), started)
 		if status.Stale() {
 			p.printf("      the lock is free: the operation was killed, or the server was restarted\n")
 		}

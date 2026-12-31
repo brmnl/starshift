@@ -163,8 +163,9 @@ func (e *TakeError) Unwrap() []error {
 // Refusal returns the error with which a command ends that could not take
 // its locks: exit class 4, before any change. The code is that of the
 // first server that refused, and the cause names every such server: for a
-// held lock the holder with operation identifier, command, release,
-// operator and start time, for a freeze who set it, when and why. A
+// held lock the holder with operation identifier, command, operator and
+// start time, and the release where the holder stated one, for a freeze
+// who set it, when and why. A
 // structured error of the transport, for a server that cannot be reached,
 // is returned as it is.
 func (e *TakeError) Refusal() *exit.StructuredError {

@@ -167,7 +167,9 @@ type Request struct {
 	// TakeServerWide does not use it.
 	Namespace state.Namespace
 	// Kind is the command, for example "deploy". Release is the release
-	// identifier, where the command has one. Operator names the person and
+	// identifier, where the operation knows it before it takes the lock;
+	// an operation that decides its release under the lock, as a
+	// deployment does, leaves it empty. Operator names the person and
 	// the operator machine, Started is the start of the operation, and
 	// ToolVersion the version of starshift. The holder file states them,
 	// so that everyone who is refused learns who holds the lock.

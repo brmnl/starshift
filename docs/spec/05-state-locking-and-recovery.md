@@ -71,7 +71,7 @@ An operation shall take the lock on all targeted servers, in the order of the in
 
 | Condition | Message names | Exit class |
 |---|---|---|
-| The lock is held on a targeted server | For each such server the holder: operation identifier, command, operator and start time, and the release only where the holder knew it before it took the lock. A deployment, a rollback and `recover` decide their release under the lock ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-003), so their holders name none | 4 |
+| The lock is held on a targeted server | For each such server the holder: operation identifier, command, operator and start time, and the release only where the holder knew it before it took the lock. A deployment, a rollback and `recover` settle their release only under the lock, from the release records of the servers ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-003, REL-038), so their holders name none | 4 |
 | A freeze applies (STA-017) | Who set the freeze, when and why | 4 |
 | A targeted server cannot be reached | The server | 4 |
 | A file change of an earlier operation is still in progress on a server after `60s` | The server and the cause | 4 |
@@ -243,7 +243,7 @@ Every operation shall append two entries to the audit log of each server it targ
 | `operation` | Operation identifier |
 | `kind` | The command, for example `deploy`, `rollback`, `recover`, `lock freeze` |
 | `project`, `environment` | Names; absent for an operation on the server as a whole |
-| `release` | Release identifier, where one applies. A `start` entry holds it only where the operation knew its release before it took the lock: a deployment, a rollback and `recover` decide theirs under the lock ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-003), so only their `end` entries hold it |
+| `release` | Release identifier, where one applies. A `start` entry holds it only where the operation knew its release before it took the lock: a deployment, a rollback and `recover` settle theirs only under the lock (STA-009), so only their `end` entries hold it |
 | `servers`, `services` | Targeted servers and selected services of the operation |
 | `account` | Account on the server, as the server reports it: 1 to 128 bytes of visible characters without white space |
 | `operator` | Identity declared by the operator machine, by default the local user name and the name of the machine: 1 to 128 bytes of visible characters without white space |
