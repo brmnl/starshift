@@ -573,6 +573,18 @@ func notYetReachable() map[exit.Code]string {
 		// log files. The first command that writes a local log file
 		// reaches it.
 		exit.LogDirectoryNotPrivate: "#72",
+		// internal/secret reports these codes for a secret that cannot be
+		// resolved. The first command that resolves a secret reaches them.
+		exit.SecretCommandFailed:   "#84",
+		exit.SecretCommandTimeout:  "#84",
+		exit.SecretEmpty:           "#84",
+		exit.SecretFieldMissing:    "#84",
+		exit.SecretFieldNotString:  "#84",
+		exit.SecretFilePermissions: "#84",
+		exit.SecretSourceInvalid:   "#84",
+		exit.SecretSourceMissing:   "#84",
+		exit.SecretTooLarge:        "#84",
+		exit.SecretValueInvalid:    "#84",
 	}
 }
 

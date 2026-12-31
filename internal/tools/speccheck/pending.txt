@@ -348,18 +348,18 @@ REL-040
 REL-041
 REL-042
 SCT-001 partial
-SCT-002
-SCT-003
-SCT-004
+SCT-002 partial
+SCT-003 partial
+SCT-004 partial
 SCT-005 partial
-SCT-006
+SCT-006 partial
 SCT-009 partial
 SCT-010
-SCT-011
-SCT-012
-SCT-013
-SCT-014
-SCT-015
+SCT-011 partial
+SCT-012 partial
+SCT-013 partial
+SCT-014 partial
+SCT-015 partial
 SCT-016 partial
 SCT-017 partial
 SCT-018
@@ -372,7 +372,7 @@ SCT-026
 SCT-027 partial
 SCT-028 partial
 SCT-029 partial
-SCT-030
+SCT-030 partial
 SCT-032
 SEC-001
 SEC-002

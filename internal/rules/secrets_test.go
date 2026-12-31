@@ -17,28 +17,47 @@ type secretType struct {
 	// reveal is the name of the one method of the type that returns the
 	// bytes of a secret.
 	reveal string
+	// inner is the name of the method of the type that returns the bytes
+	// to the code of its own package, or empty where the type has none.
+	inner string
 }
 
 // secretValue returns the type of rule 4: secret.Value, whose bytes
-// leave through the method Reveal only.
+// leave through the method Reveal only. Inside the package the method
+// bytes returns them without a copy.
 func secretValue() secretType {
-	return secretType{pkg: "internal/secret", name: "Value", reveal: "Reveal"}
+	return secretType{pkg: "internal/secret", name: "Value", reveal: "Reveal", inner: "bytes"}
 }
 
 func secretRule() rule {
 	return rule{
-		text: "a secret is a value of the type secret.Value; outside internal/secret no code formats, logs, serialises or converts such a value, " +
-			"puts it into an error message or passes it to a program as an argument, and none does so with the bytes that Reveal returns",
+		text: "a secret is a value of the type secret.Value; no code formats, logs, serialises or converts such a value, " +
+			"puts it into an error message or passes it to a program as an argument, and none does so with the bytes that Reveal returns; " +
+			"only the methods of the type itself are outside the rule, because they give the fixed text for each of these uses",
 		written:   "CONTRIBUTING.md, \"Rules specific to this project\", rule 4; AGENTS.md, \"Rules that tools do not enforce\"; docs/spec/12-secrets.md, SCT-027 and SCT-030",
 		exception: "none: pass the value on as a secret.Value, and call Reveal only where the secret is handed to its consumer",
 	}
 }
 
-// The check finds nothing while no code outside internal/secret holds a
-// secret value, which is so until a file imports that package. From the
-// first such file on it is a test of SCT-027 and SCT-030 and of the row
-// "File modes and absence of secrets in files (SEC-025, SEC-026)" of
-// SEC-027, and it then carries their comment.
+// The check covers these requirements in part:
+//
+//   - SCT-027: a secret value is a distinct type, and no code renders one
+//     in another way than through the methods of the type, which give the
+//     fixed text: no value is formatted, logged, serialised or converted.
+//   - SCT-030, rows "Command-line arguments" and "Command echoes": no
+//     secret value and none of its bytes is an argument of a program that
+//     is started, or a part of a formatted text.
+//
+// It reads the package of the type as well, which holds the sources and
+// the resolution of secrets: there only the methods of the type are left
+// out, and the method that returns the bytes to the package counts as
+// Reveal does.
+//
+// It is no test of the row "File modes and absence of secrets in files
+// (SEC-025, SEC-026)" of SEC-027: that row asks for a search for marker
+// values in files, arguments, records and logs, and this check looks at
+// no write to a file. The tests that search for marker values carry that
+// row.
 //
 // It knows a secret value by its declaration: a parameter, a result, a
 // receiver or a variable that is declared with the type, and a member
@@ -47,8 +66,11 @@ func secretRule() rule {
 // Reveal, whatever the call is made on, also inside a conversion, a
 // slice or a joined text. It cannot see a variable that ":=" declares, a
 // struct that holds a secret and is formatted as a whole, the bytes of a
-// secret once a variable holds them, or a logger whose methods have other
-// names than the usual ones.
+// secret once a variable holds them, the content of a source before it
+// becomes a value of the type, or a logger whose methods have other names
+// than the usual ones.
+//
+// Spec: SCT-027, SCT-030
 func TestProductCode_KeepsSecretsOutOfTexts(t *testing.T) {
 	t.Parallel()
 	files := product(loadModule(t), testSupport())
@@ -86,12 +108,13 @@ func declaresSecret(files []*source, secret secretType) bool {
 	return hasType && hasMethod
 }
 
-// checkSecrets reports, outside the package of the secret type, every
-// secret value that is an argument of a function that formats, logs or
-// serialises, that makes an error or a command, or that converts the
-// value to a text, and the bytes of a secret that are an argument of such
-// a function. A conversion of the bytes alone is no finding: an
-// environment variable of the consumer needs one.
+// checkSecrets reports every secret value that is an argument of a
+// function that formats, logs or serialises, that makes an error or a
+// command, or that converts the value to a text, and the bytes of a
+// secret that are an argument of such a function. A conversion of the
+// bytes alone is no finding: an environment variable of the consumer
+// needs one. The methods of the secret type are not looked at: they are
+// the type.
 func checkSecrets(files []*source, secret secretType) []finding {
 	fields := map[string]bool{}
 	for _, file := range files {
@@ -112,12 +135,15 @@ func checkSecrets(files []*source, secret secretType) []finding {
 	}
 	var findings []finding
 	for _, file := range files {
-		if below(file.pkg, secret.pkg) {
-			continue
+		// The method that returns the bytes to the package of the type
+		// exists there only.
+		accessors := []string{secret.reveal}
+		if file.pkg == secret.pkg && secret.inner != "" {
+			accessors = append(accessors, secret.inner)
 		}
 		for _, decl := range file.syntax.Decls {
 			function, ok := decl.(*ast.FuncDecl)
-			if !ok {
+			if !ok || methodOfSecret(file, function, secret) {
 				continue
 			}
 			known := secretNames(file, function, secret)
@@ -135,8 +161,8 @@ func checkSecrets(files []*source, secret secretType) []finding {
 					switch {
 					case isSecret(argument):
 						findings = append(findings, file.at(argument, "got a secret value given to %s, want no secret value in a text, a log, a serialised form, an error or an argument list", target))
-					case conversion(call) == "" && revealed(argument, secret):
-						findings = append(findings, file.at(argument, "got the bytes that %s returned given to %s, want the bytes of a secret in no text, log, serialised form, error or argument list", secret.reveal, target))
+					case conversion(call) == "" && revealed(argument, accessors):
+						findings = append(findings, file.at(argument, "got the bytes of a secret, as %s returns them, given to %s, want the bytes of a secret in no text, log, serialised form, error or argument list", secret.reveal, target))
 					}
 				}
 				return true
@@ -144,6 +170,13 @@ func checkSecrets(files []*source, secret secretType) []finding {
 		}
 	}
 	return findings
+}
+
+// methodOfSecret reports whether a function is a method of the secret
+// type, in the package that declares the type.
+func methodOfSecret(file *source, function *ast.FuncDecl, secret secretType) bool {
+	return file.pkg == secret.pkg && function.Recv != nil && len(function.Recv.List) == 1 &&
+		holdsSecret(file, function.Recv.List[0].Type, secret)
 }
 
 // holdsSecret reports whether a type expression is the secret type or is
@@ -241,22 +274,22 @@ func secretExpr(expr ast.Expr, known, fields map[string]bool) bool {
 }
 
 // revealed reports whether an expression is the bytes of a secret: a call
-// of the method that returns them, or a conversion, a slice or a joined
-// text of such bytes.
-func revealed(expr ast.Expr, secret secretType) bool {
+// of one of the methods that return them, or a conversion, a slice or a
+// joined text of such bytes.
+func revealed(expr ast.Expr, accessors []string) bool {
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
-		return revealed(e.X, secret)
+		return revealed(e.X, accessors)
 	case *ast.SliceExpr:
-		return revealed(e.X, secret)
+		return revealed(e.X, accessors)
 	case *ast.BinaryExpr:
-		return e.Op == token.ADD && (revealed(e.X, secret) || revealed(e.Y, secret))
+		return e.Op == token.ADD && (revealed(e.X, accessors) || revealed(e.Y, accessors))
 	case *ast.CallExpr:
 		if conversion(e) != "" {
-			return len(e.Args) == 1 && revealed(e.Args[0], secret)
+			return len(e.Args) == 1 && revealed(e.Args[0], accessors)
 		}
 		method, ok := e.Fun.(*ast.SelectorExpr)
-		return ok && method.Sel.Name == secret.reveal && len(e.Args) == 0
+		return ok && slices.Contains(accessors, method.Sel.Name) && len(e.Args) == 0
 	}
 	return false
 }
@@ -321,16 +354,22 @@ func methodSink(name string) bool {
 }
 
 func TestCheckSecrets(t *testing.T) {
-	secret := secretType{pkg: "internal/secret", name: "Value", reveal: "Reveal"}
+	secret := secretType{pkg: "internal/secret", name: "Value", reveal: "Reveal", inner: "bytes"}
 	const declared = `package secret
+
+import "fmt"
 
 type Value struct{ content func() []byte }
 
 func (v Value) String() string { return "[redacted]" }
 
-func (v Value) Reveal() []byte { return v.content() }
+func (v Value) Format(state fmt.State, _ rune) { fmt.Fprint(state, v.String()) }
 
-func describe(v Value) string { return "secret of " + string(v.Reveal()) }
+func (v Value) Reveal() []byte { return append([]byte(nil), v.bytes()...) }
+
+func (v Value) bytes() []byte { return v.content() }
+
+func (v Value) size() string { return fmt.Sprint(len(v.bytes())) }
 `
 	tests := []struct {
 		name  string
@@ -367,14 +406,63 @@ func login(r registry, send func(string, secret.Value) error) error {
 			},
 		},
 		{
-			name: "package_of_the_type",
+			name: "package_of_the_type_passes_values_on",
 			texts: map[string]string{
 				"internal/secret/secret.go": declared,
 				"internal/secret/source.go": `package secret
 
 import "fmt"
 
-func debug(v Value) string { return fmt.Sprintf("%d bytes: %s", len(v.Reveal()), v.Reveal()) }
+type resolved struct{ sealed Value }
+
+func resolve(name string, content []byte, known func(string, Value)) (resolved, error) {
+	if len(content) == 0 {
+		return resolved{}, fmt.Errorf("the secret %s is empty", name)
+	}
+	value := Value{content: func() []byte { return content }}
+	known(name, value)
+	return resolved{sealed: value}, nil
+}
+
+func same(a, b Value) bool { return string(a.bytes()) == string(b.bytes()) }
+`,
+			},
+		},
+		{
+			name: "package_of_the_type_formats_a_value",
+			texts: map[string]string{
+				"internal/secret/secret.go": declared,
+				"internal/secret/source.go": `package secret
+
+import (
+	"errors"
+	"fmt"
+)
+
+type resolved struct{ sealed Value }
+
+func debug(v Value, r resolved) error {
+	_ = fmt.Sprintf("%d bytes: %s", len(v.Reveal()), v.Reveal()) // finding
+	_ = fmt.Sprintf("the value %s", v.bytes()) // finding
+	_ = fmt.Sprint(r.sealed) // finding
+	return errors.New("refused: " + string(v.bytes())) // finding
+}
+`,
+			},
+		},
+		{
+			name: "inner_method_outside_the_package_of_the_type",
+			texts: map[string]string{
+				"internal/secret/secret.go": declared,
+				"internal/app/app.go": `package app
+
+import "fmt"
+
+type buffer struct{ data []byte }
+
+func (b buffer) bytes() []byte { return b.data }
+
+func show(b buffer) string { return fmt.Sprintf("%s", b.bytes()) }
 `,
 			},
 		},

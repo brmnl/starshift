@@ -28,6 +28,16 @@ const (
 	RolloutCreateFailed             Code = "rollout.create_failed"
 	RolloutNotReady                 Code = "rollout.not_ready"
 	RuntimeDirectory                Code = "runtime.directory"
+	SecretCommandFailed             Code = "secret.command_failed"
+	SecretCommandTimeout            Code = "secret.command_timeout"
+	SecretEmpty                     Code = "secret.empty"
+	SecretFieldMissing              Code = "secret.field_missing"
+	SecretFieldNotString            Code = "secret.field_not_string"
+	SecretFilePermissions           Code = "secret.file_permissions"
+	SecretSourceInvalid             Code = "secret.source_invalid"
+	SecretSourceMissing             Code = "secret.source_missing"
+	SecretTooLarge                  Code = "secret.too_large"
+	SecretValueInvalid              Code = "secret.value_invalid"
 	ServiceDisabled                 Code = "service.disabled"
 	ServiceNotDeployed              Code = "service.not_deployed"
 	SSHAuthentication               Code = "ssh.authentication"
@@ -192,6 +202,66 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The private directory of the invocation on the operator machine could not be created or used, or the folder of `starshift` that holds it grants access to the group or to others",
 			Next:    "Set the mode of the named folder to 0700, or make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to",
+		},
+		{
+			Code:    SecretCommandFailed,
+			Classes: []Class{Refused},
+			Meaning: "The command of a secret ended with a status other than 0, or could not be started. Its output is not shown",
+			Next:    "Run `starshift secrets check --show-command-output` on a terminal to see the error output of the command",
+		},
+		{
+			Code:    SecretCommandTimeout,
+			Classes: []Class{Refused},
+			Meaning: "The command of a secret did not end within its timeout, or within a shorter limit that the message names. The command and the processes it started were ended",
+			Next:    "Make sure that the command needs no input, or give the secret a longer `timeout`",
+		},
+		{
+			Code:    SecretEmpty,
+			Classes: []Class{Refused},
+			Meaning: "The value of a secret has zero bytes after the processing that its `format` and `decode` settings state",
+			Next:    "Give the source of the secret a value",
+		},
+		{
+			Code:    SecretFieldMissing,
+			Classes: []Class{Refused},
+			Meaning: "The JSON Pointer in `field` of a secret selects nothing in the JSON document of its source",
+			Next:    "Correct `field` of the secret, or the content of its source",
+		},
+		{
+			Code:    SecretFieldNotString,
+			Classes: []Class{Refused},
+			Meaning: "The JSON Pointer in `field` of a secret selects a number, a boolean, an object, an array or null, and not a string",
+			Next:    "Let `field` select a JSON string, or adapt the content inside the `command` of the secret",
+		},
+		{
+			Code:    SecretFilePermissions,
+			Classes: []Class{Refused},
+			Meaning: "The permission bits of the file of a secret grant access to the group or to others",
+			Next:    "Limit the access to the owner with the command that the error names",
+		},
+		{
+			Code:    SecretSourceInvalid,
+			Classes: []Class{Refused},
+			Meaning: "The path of the file of a secret does not refer to a regular file, or a relative path leaves the project root",
+			Next:    "Let `file` of the secret name a regular file",
+		},
+		{
+			Code:    SecretSourceMissing,
+			Classes: []Class{Refused},
+			Meaning: "The environment variable of a secret is not set, or the file of a secret does not exist or cannot be read",
+			Next:    "Set the variable, or create the file and make it readable for the user who runs `starshift`",
+		},
+		{
+			Code:    SecretTooLarge,
+			Classes: []Class{Refused},
+			Meaning: "The content that the source of a secret supplies exceeds 1 MiB",
+			Next:    "Let the source supply the value alone",
+		},
+		{
+			Code:    SecretValueInvalid,
+			Classes: []Class{Refused},
+			Meaning: "The content that the source of a secret supplies does not satisfy the `format` or the `decode` setting of the secret",
+			Next:    "Correct the content of the source, or set `format: binary` for a value that is not text",
 		},
 		{
 			Code:    ServiceDisabled,
