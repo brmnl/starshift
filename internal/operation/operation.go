@@ -1,0 +1,1361 @@
+// Package operation runs a deployment across its targeted servers, as
+// docs/design/design.md, section 7, states it: the phases from lock to
+// finalise of the command "deploy" for an existing version
+// (docs/spec/04-deployment-and-releases.md, REL-012). It connects what
+// the other packages hold: the locks, the audit log, the planner, the run
+// of a release on one server, and the output of a command.
+//
+// # The phases
+//
+// Deploy makes these steps, and ends with the finalise phase on every way
+// out once it holds a lock:
+//
+//   - Without the option --yes it reads the targeted servers without a
+//     lock and computes the plan. A plan that needs a confirmation is
+//     shown, and the question is asked, before a lock is taken (REL-013,
+//     docs/spec/15-cli-and-output.md, CLI-014).
+//   - lock: it reaches every targeted server, takes the lock of the
+//     project and environment on all of them or on none
+//     (docs/spec/05-state-locking-and-recovery.md, STA-009), and appends
+//     the start entry to the audit log of each (STA-025).
+//   - preflight: it reads the release records of every server, decides
+//     the release, compares every selected service with what its server
+//     holds, and computes and shows the plan. A plan that was confirmed
+//     before the lock is checked against the plan that is computed under
+//     it. Nothing has changed up to here.
+//   - prepare: it writes the pending release record on every server on
+//     which the plan holds a change (REL-005).
+//   - rollout: it rolls out the servers in the batches of the plan. The
+//     servers of a batch are processed at the same time, each by its own
+//     run. After a server that did not succeed, its batch runs to its end
+//     and no later batch starts: the records of the servers of later
+//     batches are closed as not started (REL-028).
+//   - finalise: it applies the retention on every server whose record is
+//     succeeded, appends the end entry to the audit log of every server,
+//     and releases the locks.
+//
+// A server on which the plan holds no change takes no part in the
+// prepare and rollout phases and gets no record (REL-019).
+//
+// # When the work of the invocation ends
+//
+// A signal and the limit of the option --timeout end the context that
+// Deploy is given (package stop). No further phase, batch or server
+// begins then, a service in hand is brought to the end that package
+// deploy states, and the finalise phase still closes the audit log and
+// releases the locks (REL-033, CLI-032). The locks do not end with that
+// context: they are held until they are released.
+//
+// # What is not built yet
+//
+// The operation carries out what the planner plans: application services
+// without a route, with an existing version. A plan that holds a service
+// of a later milestone, the removal of a service, or hook entries is
+// refused before anything changes: the operation never acts on what is
+// not planned. Stateful services are left as they are, as the plan
+// states. The operation creates no network, pulls no image in the
+// preflight phase and makes no server check: these come with their own
+// work.
+package operation
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/brmnl/starshift/internal/audit"
+	"github.com/brmnl/starshift/internal/config"
+	"github.com/brmnl/starshift/internal/deploy"
+	"github.com/brmnl/starshift/internal/duration"
+	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/handoff"
+	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/lock"
+	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/planner"
+	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/state"
+	"github.com/brmnl/starshift/internal/stop"
+)
+
+// Reach gives an operation its way to the servers of the inventory. A
+// command creates one for its invocation and closes what it opened after
+// the operation has returned.
+type Reach interface {
+	// Server returns the named server of the inventory as the operation
+	// reaches it. An error means that the server cannot be reached; an
+	// *exit.StructuredError is reported as it is.
+	Server(ctx context.Context, server inventory.Server) (Link, error)
+}
+
+// Link is one server as an operation reaches it.
+type Link struct {
+	// Engine is the Docker Engine of the server.
+	Engine engine.Engine
+	// Runner runs the fixed scripts on the server and starts its lock
+	// sessions.
+	Runner lock.Runner
+	// Account is the account under which the operation works on the
+	// server, as the server reports it. The holder of a lock and the
+	// audit log name it.
+	Account string
+	// Root is the absolute path of the state directory. An empty Root
+	// means state.Dir.
+	Root string
+
+	// clock is the time of the procedures on the server. Nil means the
+	// clock of the operation. Only the tests of this package set it: a
+	// model server has a clock of its own.
+	clock deploy.Clock
+}
+
+// Reporter takes the events of an operation and asks its questions. An
+// *output.Run is one. It is used by several goroutines.
+type Reporter interface {
+	// Emit takes an event.
+	Emit(e output.Event)
+	// Confirm prints the impact of a confirmation and obtains the answer.
+	// The operation proceeds exactly when the error is nil.
+	Confirm(c output.Confirmation, stdin io.Reader) (output.Answer, error)
+}
+
+// Request is what a deployment is run from.
+type Request struct {
+	// Operation is the operation identifier of the invocation, from
+	// lock.NewOperation (STA-007).
+	Operation string
+	// Plan holds what the plan is computed from, apart from what the
+	// operation observes: the effective configuration, the inventory, the
+	// scope, the options and the release. The operation sets the mode,
+	// the time, the accounts that the servers report and the
+	// observations.
+	Plan planner.Request
+	// LockWait is the value of --lock-wait: the time for which a held
+	// lock is tried again. Zero means that a held lock refuses at once
+	// (STA-010).
+	LockWait time.Duration
+	// Confirm states that the environment demands a confirmation of
+	// every change (docs/spec/01-configuration.md, CFG-025).
+	Confirm bool
+	// Yes is the option --yes, which gives the confirmation of the plan.
+	Yes bool
+	// Answers is the standard input, from which the answer to a question
+	// is read.
+	Answers io.Reader
+	// Servers reaches the servers.
+	Servers Reach
+	// Events takes the events of the operation and asks its questions.
+	Events Reporter
+	// Clock is the time of the operation: the pause between two batches
+	// and every duration come from it. Nil means the clock of the system.
+	Clock deploy.Clock
+
+	// take takes the locks. Nil means lock.Take. Only the tests of this
+	// package set it, to reach the locks of a run.
+	take func(ctx context.Context, request lock.Request, servers []lock.Server) (*lock.Set, error)
+}
+
+// site is one targeted server during an operation. Its fields are used
+// by the goroutine that works on the server, and by the goroutine of the
+// operation while no other one runs.
+type site struct {
+	server inventory.Server
+	link   Link
+	// reached is the server as the run of a release reaches it. Before
+	// the locks are taken it only reads.
+	reached *deploy.Server
+	guard   *lock.Guard
+	// audited states that the start entry was appended to the audit log
+	// of the server, and began is the time at which the work under the
+	// lock began there.
+	audited bool
+	began   time.Time
+	// records is what the release records of the server state, and
+	// rollout the run of the release on the server, once it is opened.
+	records deploy.Records
+	rollout *deploy.Rollout
+	// told holds the services whose end the run of the server reported
+	// while it worked.
+	told map[string]bool
+	// ended states that the end of the work of the invocation ended the
+	// run of the server before every service was handled.
+	ended bool
+	// result is the result of the server, and finished states that its
+	// outcome is decided and reported.
+	result   Server
+	finished bool
+}
+
+// deployment is one run of Deploy.
+type deployment struct {
+	request   Request
+	clock     deploy.Clock
+	namespace state.Namespace
+	sites     []*site
+	services  []string
+	// connected states that every targeted server was reached.
+	connected bool
+	// set holds the locks, and endHold ends the context under which they
+	// are held.
+	set     *lock.Set
+	endHold context.CancelCauseFunc
+	// phase is the phase in progress, or empty.
+	phase output.Phase
+	plan  *planner.Plan
+	// errors holds every error that the operation reported, in the order
+	// of their report, and first the one because of which it ended before
+	// its work was complete.
+	errors []*exit.StructuredError
+	first  *exit.StructuredError
+	// changed states that a change was made, or may have been made, on a
+	// server. later states that a later step failed (REL-031). declined
+	// states that a confirmation was declined.
+	changed  bool
+	later    bool
+	declined bool
+	// halt is the reason for which the work of the invocation ended
+	// before the operation was complete, or nil, and haltPhase the phase
+	// in which nothing further began.
+	halt      *stop.EndError
+	haltPhase output.Phase
+}
+
+// unlocked is the lock of a server on which the operation holds none: it
+// refuses every change. The server is read through it before the locks
+// are taken.
+type unlocked struct {
+	server string
+}
+
+func (u unlocked) Check(context.Context) error {
+	return &lock.NotLockedError{Server: u.server}
+}
+
+func (u unlocked) MakeDir(context.Context, string) error {
+	return &lock.NotLockedError{Server: u.server}
+}
+
+func (u unlocked) WriteFile(context.Context, string, []byte) error {
+	return &lock.NotLockedError{Server: u.server}
+}
+
+func (u unlocked) RemoveFile(context.Context, string) error {
+	return &lock.NotLockedError{Server: u.server}
+}
+
+// silent is the reporter of a request that names none: it drops every
+// event and can ask no question.
+type silent struct{}
+
+func (silent) Emit(output.Event) {}
+
+func (silent) Confirm(c output.Confirmation, _ io.Reader) (output.Answer, error) {
+	return output.Ask(c, false, nil, io.Discard)
+}
+
+// Deploy runs the deployment of the request on its targeted servers and
+// returns its result. It reports the targets of the operation, then
+// every phase, step, warning and error to the reporter of the request
+// while it works, and the outcome of every targeted server. The caller
+// ends its presentation with Result.Final and exits with Result.Class.
+//
+// ctx is the context of the work of the invocation: a signal and the
+// limit of --timeout end it with the reason of package stop, and the
+// operation then stops in an orderly way.
+func Deploy(ctx context.Context, request Request) Result {
+	d, err := begin(request)
+	if err != nil {
+		d.fail(d.internal(err))
+		for _, s := range d.sites {
+			d.finish(s, output.ServerNotStarted, "")
+		}
+		return d.result(exit.Failed)
+	}
+	d.emit(output.OperationStarted{Servers: d.names(), Services: d.services, Version: request.Plan.Release.Version})
+	d.run(ctx)
+	return d.end(ctx)
+}
+
+// begin checks a request and returns its run. With an error the run only
+// reports.
+func begin(request Request) (*deployment, error) {
+	d := &deployment{request: request, clock: request.Clock}
+	if d.clock == nil {
+		d.clock = deploy.SystemClock{}
+	}
+	if d.request.Events == nil {
+		d.request.Events = silent{}
+	}
+	if d.request.take == nil {
+		d.request.take = lock.Take
+	}
+	for _, server := range request.Plan.Scope.Servers {
+		// The current release of a server is not known before it is read.
+		result := Server{Name: server.Name, BeforeUnknown: true, CurrentUnknown: true}
+		d.sites = append(d.sites, &site{server: server, result: result, told: map[string]bool{}})
+	}
+	for _, service := range request.Plan.Scope.Services {
+		if !service.Stateful {
+			d.services = append(d.services, service.Name)
+		}
+	}
+	switch {
+	case request.Servers == nil:
+		return d, &inputError{field: "servers", problem: "nothing reaches the servers"}
+	case !state.ValidOperation(request.Operation):
+		return d, &inputError{field: "operation", problem: "the operation identifier has not its form"}
+	case request.Plan.Effective == nil || request.Plan.Effective.Document == nil || request.Plan.Inventory == nil:
+		return d, &inputError{field: "plan", problem: "the effective configuration or the inventory is missing"}
+	case len(d.sites) == 0:
+		return d, &inputError{field: "plan", problem: "no server is targeted"}
+	case request.LockWait < 0:
+		return d, &inputError{field: "lock wait", problem: "the duration is negative"}
+	}
+	project := ""
+	if entry, found := request.Plan.Effective.Document.Entry("project"); found && entry.Value != nil {
+		project = entry.Value.Text
+	}
+	namespace, err := state.NewNamespace(project, request.Plan.Effective.Environment)
+	if err != nil {
+		return d, err
+	}
+	d.namespace = namespace
+	return d, nil
+}
+
+// inputError reports a value of a request that is not valid. It is an
+// error of the calling code.
+type inputError struct {
+	field   string
+	problem string
+}
+
+func (e *inputError) Error() string {
+	return "operation: " + e.field + ": " + e.problem
+}
+
+// names returns the names of the targeted servers in the order of the
+// inventory.
+func (d *deployment) names() []string {
+	names := make([]string, 0, len(d.sites))
+	for _, s := range d.sites {
+		names = append(names, s.server.Name)
+	}
+	return names
+}
+
+// site returns the site of a server.
+func (d *deployment) site(name string) *site {
+	for _, s := range d.sites {
+		if s.server.Name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+// emit gives an event to the reporter.
+func (d *deployment) emit(e output.Event) {
+	d.request.Events.Emit(e)
+}
+
+// fail reports an error and keeps it. The first error is the one because
+// of which the operation ended before its work was complete. The failure
+// of a later step is none: it changes no outcome (REL-031).
+func (d *deployment) fail(e *exit.StructuredError) {
+	if e.Scope.Operation == "" {
+		e.Scope.Operation = d.request.Operation
+	}
+	d.errors = append(d.errors, e)
+	if d.first == nil && e.Class != exit.LiveWithFailures {
+		d.first = e
+	}
+	d.emit(output.Errored{Err: e})
+}
+
+// begins reports the start of a phase.
+func (d *deployment) begins(phase output.Phase) {
+	d.phase = phase
+	d.emit(output.PhaseStarted{Phase: phase})
+}
+
+// ends reports the end of the phase in progress. done states that the
+// phase did what it was to do.
+func (d *deployment) ends(done bool) bool {
+	state := output.StateFailed
+	if done {
+		state = output.StateDone
+	}
+	d.emit(output.PhaseFinished{Phase: d.phase, State: state})
+	d.phase = ""
+	return done
+}
+
+// stopped reports whether the work of the invocation has ended, by a
+// signal or by the limit of --timeout. The caller begins nothing further
+// then, and the operation has not completed its work. The first call
+// that finds the end keeps the phase in which nothing further began; the
+// operation reports the end once, when it knows the outcome of every
+// server.
+func (d *deployment) stopped(ctx context.Context) bool {
+	reason, ended := stop.Reason(ctx)
+	if !ended {
+		return false
+	}
+	if d.halt == nil {
+		d.halt, d.haltPhase = reason, d.phase
+		if d.haltPhase == "" {
+			d.haltPhase = output.PhaseLock
+		}
+	}
+	return true
+}
+
+// each runs f for every given site at the same time, waits for all, and
+// returns the error of each in the order of the sites.
+func each(sites []*site, f func(s *site) error) []error {
+	errs := make([]error, len(sites))
+	var work sync.WaitGroup
+	for index, s := range sites {
+		work.Go(func() { errs[index] = f(s) })
+	}
+	work.Wait()
+	return errs
+}
+
+// run makes the phases from the reading of the servers to the rollout.
+// It returns when the operation has done its work or cannot continue;
+// end makes the finalise phase in both cases.
+func (d *deployment) run(ctx context.Context) {
+	var shown *planner.Plan
+	asked := false
+	if !d.request.Yes {
+		// The servers are read without a lock, so that a plan that needs
+		// a confirmation is shown before a lock is taken (REL-013).
+		if !d.connect(ctx) {
+			return
+		}
+		plan, observed := d.observe(ctx)
+		if !observed {
+			return
+		}
+		impact := plan.Impact()
+		needed := impact.Needed || d.request.Confirm
+		if needed || len(unbuilt(plan)) > 0 {
+			d.emit(output.Notice{Text: plan.Text()})
+		}
+		if !d.built(plan) {
+			return
+		}
+		if needed {
+			answer, err := d.request.Events.Confirm(handoff.Confirmation(impact, false), d.request.Answers)
+			if err != nil {
+				d.declined = answer == output.AnswerNo
+				d.fail(d.refusal(err))
+				return
+			}
+			asked = true
+		}
+		shown = plan
+	}
+	if !d.lock(ctx) {
+		return
+	}
+	if !d.preflight(ctx, shown, asked) {
+		return
+	}
+	if d.plan.Unchanged() {
+		// Nothing needed to change (REL-019).
+		for _, phase := range []output.Phase{output.PhasePrepare, output.PhaseRollout} {
+			d.emit(output.PhaseFinished{Phase: phase, State: output.StateSkipped})
+		}
+		return
+	}
+	if !d.prepare(ctx) {
+		return
+	}
+	d.rollout(ctx)
+}
+
+// connect reaches every targeted server, all at the same time. It
+// reports one error for each server that cannot be reached (REL-029).
+func (d *deployment) connect(ctx context.Context) bool {
+	if d.connected {
+		return true
+	}
+	if d.stopped(ctx) {
+		return false
+	}
+	for _, s := range d.sites {
+		d.emit(output.StepStarted{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepConnect})
+	}
+	errs := each(d.sites, func(s *site) error {
+		link, err := d.request.Servers.Server(ctx, s.server)
+		if err == nil && (link.Engine == nil || link.Runner == nil) {
+			err = &inputError{field: "servers", problem: "the engine or the runner of " + s.server.Name + " is missing"}
+		}
+		if err != nil {
+			return err
+		}
+		s.link = link
+		s.reached = d.reach(s, unlocked{server: s.server.Name}, unlocked{server: s.server.Name})
+		return nil
+	})
+	reached := true
+	for index, s := range d.sites {
+		state := output.StateDone
+		if errs[index] != nil {
+			state, reached = output.StateFailed, false
+		}
+		d.emit(output.StepFinished{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepConnect, State: state})
+	}
+	if !reached && d.stopped(ctx) {
+		// The end of the work of the invocation ended the attempts: no
+		// server is reported as one that cannot be reached.
+		return false
+	}
+	for index, s := range d.sites {
+		if errs[index] != nil {
+			d.fail(d.unreachable(s.server.Name, errs[index]))
+		}
+	}
+	d.connected = reached
+	return reached
+}
+
+// reach returns a server as the run of a release reaches it, with the
+// given lock.
+func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory) *deploy.Server {
+	clock := s.link.clock
+	if clock == nil {
+		clock = d.clock
+	}
+	root := s.link.Root
+	if root == "" {
+		root = state.Dir
+	}
+	return &deploy.Server{
+		Name:      s.server.Name,
+		Engine:    s.link.Engine,
+		Lock:      held,
+		Directory: directory,
+		Reader:    script.Reader{Runner: s.link.Runner, Root: root},
+		Clock:     clock,
+		Operation: d.request.Operation,
+		Watch:     d.watch(s),
+	}
+}
+
+// watch returns what the run of a server tells its progress to: the
+// events of the services and of their steps, in the rollout phase.
+func (d *deployment) watch(s *site) func(deploy.Progress) {
+	return func(p deploy.Progress) {
+		place := output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: p.Service}
+		switch {
+		case p.Step == "" && !p.Ended:
+			d.emit(output.ServiceStarted{Place: place})
+		case p.Step == "":
+			s.told[p.Service] = true
+			d.emit(output.ServiceFinished{Place: place, Outcome: serviceOutcome(p.Result)})
+		case !p.Ended:
+			started := output.StepStarted{Place: place, Step: output.Step(p.Step), Limit: p.Limit}
+			if started.Step == output.StepWaitReady {
+				started.Waits = "readiness"
+			}
+			d.emit(started)
+		default:
+			d.emit(output.StepFinished{Place: place, Step: output.Step(p.Step), State: stateOf(p.Err)})
+		}
+	}
+}
+
+// observe reads the release records of every targeted server, decides
+// the release, compares every selected service with what its server
+// holds, and returns the plan. It changes nothing. It reports one error
+// for each server that could not be observed.
+func (d *deployment) observe(ctx context.Context) (*planner.Plan, bool) {
+	if d.stopped(ctx) {
+		return nil, false
+	}
+	request := d.request.Plan
+	request.Mode = planner.ModeDeploy
+	request.Accounts = map[string]string{}
+	request.Observed = map[string]planner.Observation{}
+	for name, account := range d.request.Plan.Accounts {
+		request.Accounts[name] = account
+	}
+	for _, s := range d.sites {
+		if s.link.Account != "" {
+			request.Accounts[s.server.Name] = s.link.Account
+		}
+	}
+	errs := each(d.sites, func(s *site) error {
+		records, err := s.reached.Records(ctx, d.namespace)
+		s.records = records
+		return err
+	})
+	if !d.observed(request, errs) {
+		return nil, false
+	}
+	for _, s := range d.sites {
+		request.Observed[s.server.Name] = handoff.Observation(s.records)
+	}
+	var draft *planner.Draft
+	for attempt := 1; ; attempt++ {
+		request.Now = d.clock.Now()
+		prepared, err := planner.Prepare(request)
+		if err != nil {
+			d.fail(d.planning(err))
+			return nil, false
+		}
+		draft = prepared
+		if !draft.Decision.Taken {
+			break
+		}
+		// The identifier of the new release is taken: the operation
+		// waits one second and decides again (REL-001).
+		if attempt == identifierAttempts {
+			d.fail(d.internal(&inputError{field: "release", problem: "the identifier of the new release is taken in every attempt"}))
+			return nil, false
+		}
+		if err := d.clock.Sleep(ctx, time.Second); err != nil {
+			d.stopped(ctx)
+			return nil, false
+		}
+	}
+
+	// The services of the servers are compared at the same time, those
+	// of one server one after another.
+	compared := make([]map[string]planner.Compared, len(d.sites))
+	errs = each(d.sites, func(s *site) error {
+		index := slices.Index(d.sites, s)
+		compared[index] = map[string]planner.Compared{}
+		for _, run := range draft.Runs {
+			if run.Server != s.server.Name {
+				continue
+			}
+			services, err := handoff.Services(run)
+			if err != nil {
+				return err
+			}
+			for _, service := range services {
+				comparison, err := s.reached.Compare(ctx, service)
+				if err != nil {
+					return err
+				}
+				compared[index][service.Name] = handoff.Compared(comparison)
+			}
+		}
+		return nil
+	})
+	if !d.observed(request, errs) {
+		return nil, false
+	}
+	byServer := map[string]map[string]planner.Compared{}
+	for index, s := range d.sites {
+		byServer[s.server.Name] = compared[index]
+	}
+	plan, err := draft.Plan(byServer)
+	if err != nil {
+		d.fail(d.planning(err))
+		return nil, false
+	}
+	// The plan states what each server holds before the run.
+	for _, server := range plan.Servers {
+		result := &d.site(server.Name).result
+		result.Batch = server.Batch
+		result.Before, result.BeforeUnknown = server.Current, server.CurrentUnknown
+		result.Current, result.CurrentUnknown = server.Current, server.CurrentUnknown
+	}
+	return plan, true
+}
+
+// identifierAttempts is the number of attempts to decide a release whose
+// identifier no targeted server holds.
+const identifierAttempts = 3
+
+// observed returns whether every server was observed, for the errors of
+// the observation of each. A deployment with a server that could not be
+// observed, because its connection or the reading of its state directory
+// was lost, gets no plan: the planner states the refusal, which names
+// every such server with its cause (REL-029, REL-032). Every other error
+// is reported for its server: a state directory of a later format, and a
+// record that is missing or cannot be read.
+func (d *deployment) observed(request planner.Request, errs []error) bool {
+	all := true
+	unobserved := false
+	for index, s := range d.sites {
+		var lost *deploy.UnknownError
+		switch {
+		case errs[index] == nil:
+			request.Observed[s.server.Name] = handoff.Observation(s.records)
+			continue
+		case errors.As(errs[index], &lost):
+			unobserved = true
+			request.Observed[s.server.Name] = planner.Observation{Unobserved: true, Cause: lost.Error()}
+		default:
+			d.fail(d.notObserved(s.server.Name, errs[index]))
+			request.Observed[s.server.Name] = planner.Observation{Unobserved: true, Cause: errs[index].Error()}
+		}
+		all = false
+	}
+	if !unobserved {
+		return all
+	}
+	request.Now = d.clock.Now()
+	_, err := planner.Prepare(request)
+	if err == nil {
+		err = &inputError{field: "plan", problem: "the planner gave a plan although a server was not observed"}
+	}
+	d.fail(d.planning(err))
+	return false
+}
+
+// unbuilt returns what a plan holds that this version does not carry out
+// yet: a service that uses a feature of a later milestone, the removal
+// of a service, and hook entries.
+func unbuilt(plan *planner.Plan) []string {
+	var parts []string
+	for _, server := range plan.Servers {
+		for _, step := range server.Steps {
+			switch step.Action {
+			case planner.ActionNotPlanned:
+				parts = append(parts, step.Service+" on "+server.Name+": "+step.Reason)
+			case planner.ActionRemove:
+				parts = append(parts, "the removal of "+step.Service+" on "+server.Name)
+			default:
+			}
+		}
+	}
+	for _, hook := range plan.Hooks {
+		parts = append(parts, "the hook point "+hook.Point+" has "+strconv.Itoa(hook.Entries)+" entries, and no hook entry runs yet")
+	}
+	return parts
+}
+
+// built reports whether the run of the plan is built. A plan that holds
+// what is not carried out yet is refused with nothing changed: the
+// operation never acts on a service that is not planned.
+func (d *deployment) built(plan *planner.Plan) bool {
+	parts := unbuilt(plan)
+	if len(parts) == 0 {
+		return true
+	}
+	d.fail(d.notBuilt(plan, parts))
+	return false
+}
+
+// lock makes the lock phase: it reaches the servers, takes the lock on
+// all of them, and appends the start entry to the audit log of each.
+func (d *deployment) lock(ctx context.Context) bool {
+	d.begins(output.PhaseLock)
+	if !d.connect(ctx) {
+		return d.ends(false)
+	}
+	if d.stopped(ctx) {
+		return d.ends(false)
+	}
+	for _, s := range d.sites {
+		d.emit(output.StepStarted{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepTakeLock})
+	}
+	set, failed := d.take(ctx)
+	refused := map[string]bool{}
+	if failed != nil {
+		for _, failure := range failed.Failures {
+			refused[failure.Server] = true
+		}
+	}
+	for _, s := range d.sites {
+		finished := output.StepFinished{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepTakeLock, State: output.StateDone}
+		switch {
+		case refused[s.server.Name]:
+			finished.State = output.StateFailed
+		case set == nil:
+			// The lock of this server was taken and released again, or
+			// was not tried any more.
+			finished.State, finished.Detail = output.StateSkipped, "the operation holds no lock"
+		}
+		d.emit(finished)
+	}
+	if failed != nil {
+		for _, refusal := range refusals(failed) {
+			refusal.Scope.Phase = string(output.PhaseLock)
+			d.fail(refusal)
+		}
+	}
+	if set == nil {
+		return d.ends(false)
+	}
+	d.set = set
+	for _, s := range d.sites {
+		guard, held := set.Guard(s.server.Name)
+		if !held {
+			d.fail(d.internal(&inputError{field: "locks", problem: "the lock of " + s.server.Name + " is missing"}))
+			return d.ends(false)
+		}
+		s.guard, s.began = guard, d.clock.Now()
+		s.reached = d.reach(s, guard, guard)
+	}
+	if d.stopped(ctx) {
+		return d.ends(false)
+	}
+
+	// The start entry is appended before the first change (STA-025). An
+	// append that has begun is finished whatever becomes of ctx.
+	work := context.WithoutCancel(ctx)
+	errs := each(d.sites, func(s *site) error {
+		return audit.Start(work, d.auditLog(s), d.entry(""))
+	})
+	appended := true
+	for index, s := range d.sites {
+		if errs[index] != nil {
+			appended = false
+			d.fail(d.startNotAppended(s.server.Name, errs[index]))
+			continue
+		}
+		s.audited = true
+	}
+	return d.ends(appended)
+}
+
+// take takes the lock of the project and environment on every targeted
+// server. The locks do not end with ctx: they are held until the
+// operation releases them. Only the wait for a held lock ends with it.
+func (d *deployment) take(ctx context.Context) (*lock.Set, *lock.TakeError) {
+	servers := make([]lock.Server, 0, len(d.sites))
+	for _, s := range d.sites {
+		servers = append(servers, lock.Server{Name: s.server.Name, Account: s.link.Account, Runner: s.link.Runner, Root: s.link.Root})
+	}
+	request := lock.Request{
+		Operation:   d.request.Operation,
+		Namespace:   d.namespace,
+		Kind:        string(audit.KindDeploy),
+		Operator:    d.request.Plan.Release.Operator,
+		Started:     d.clock.Now(),
+		ToolVersion: d.request.Plan.Release.ToolVersion,
+		Wait:        d.request.LockWait,
+		Waiting: func(waiting lock.Waiting) {
+			d.emit(output.Notice{Place: output.Place{Phase: output.PhaseLock}, Text: waitingText(waiting)})
+		},
+	}
+	hold, end := context.WithCancelCause(context.WithoutCancel(ctx))
+	taken := make(chan struct{})
+	var watch sync.WaitGroup
+	watch.Go(func() {
+		select {
+		case <-ctx.Done():
+			end(context.Cause(ctx))
+		case <-taken:
+		}
+	})
+	set, err := d.request.take(hold, request, servers)
+	close(taken)
+	watch.Wait()
+
+	var failed *lock.TakeError
+	switch {
+	case hold.Err() != nil:
+		// The work of the invocation ended while the locks were taken:
+		// the sessions have ended with it.
+		if set != nil {
+			// The sessions have ended with the context: nothing is left
+			// to release in an orderly way.
+			_ = set.Release(context.WithoutCancel(ctx))
+		}
+		end(nil)
+		if !d.stopped(ctx) {
+			// The context ended for a reason that is no stop of the
+			// invocation.
+			d.fail(d.internal(context.Cause(ctx)))
+		}
+		return nil, nil
+	case err == nil:
+		d.endHold = end
+		return set, nil
+	case asTakeError(err, &failed):
+		end(nil)
+		return nil, failed
+	default:
+		end(nil)
+		d.fail(d.internal(err))
+		return nil, nil
+	}
+}
+
+// auditLog returns a server as the audit log is written on it.
+func (d *deployment) auditLog(s *site) audit.Server {
+	return audit.Server{Name: s.server.Name, Account: s.link.Account, Runner: s.link.Runner, Root: s.link.Root}
+}
+
+// entry returns what the entries of the operation in an audit log state.
+// The release is empty until it is decided, under the lock.
+func (d *deployment) entry(release string) audit.Operation {
+	return audit.Operation{
+		ID:          d.request.Operation,
+		Kind:        audit.KindDeploy,
+		Namespace:   d.namespace,
+		Release:     release,
+		Servers:     d.names(),
+		Services:    d.services,
+		Operator:    d.request.Plan.Release.Operator,
+		ToolVersion: d.request.Plan.Release.ToolVersion,
+	}
+}
+
+// preflight makes the preflight phase: it computes the plan under the
+// lock, shows it, and checks it. shown is the plan that was computed
+// before the lock, or nil, and asked states that its confirmation was
+// asked for and given.
+func (d *deployment) preflight(ctx context.Context, shown *planner.Plan, asked bool) bool {
+	d.begins(output.PhasePreflight)
+	plan, observed := d.observe(ctx)
+	if !observed {
+		return d.ends(false)
+	}
+	d.plan = plan
+	d.emit(output.ReleaseDecided{Release: plan.Decision.Release})
+	d.emit(handoff.Notice(plan))
+	for _, warning := range plan.Warnings {
+		d.emit(output.Warned{
+			Place:   output.Place{Phase: output.PhasePreflight, Server: warning.Server, Service: warning.Service},
+			Code:    output.WarningCode(warning.Condition),
+			Message: warning.Message,
+		})
+	}
+	if !d.built(plan) {
+		return d.ends(false)
+	}
+	impact := plan.Impact()
+	switch {
+	case d.request.Yes && (impact.Needed || d.request.Confirm):
+		// The impact is printed and carried out without a question
+		// (CLI-014).
+		if _, err := d.request.Events.Confirm(handoff.Confirmation(impact, true), d.request.Answers); err != nil {
+			d.fail(d.refusal(err))
+			return d.ends(false)
+		}
+	case !d.request.Yes && (asked || impact.Needed):
+		// What is removed or interrupted beyond the plan that was shown
+		// was not confirmed (REL-013).
+		if err := planner.Confirmed(shown, plan); err != nil {
+			d.fail(d.refusal(err))
+			return d.ends(false)
+		}
+	}
+	if d.stopped(ctx) {
+		return d.ends(false)
+	}
+	// A server on which the plan holds no change takes no part in the
+	// run and gets no record (REL-019).
+	for _, server := range plan.Servers {
+		if server.Status == planner.StatusUnchanged {
+			d.finish(d.site(server.Name), output.ServerUnchanged, "")
+		}
+	}
+	return d.ends(true)
+}
+
+// rolling returns the sites of the servers on which the plan holds a
+// change, in the order of the inventory.
+func (d *deployment) rolling() []*site {
+	var sites []*site
+	for _, s := range d.sites {
+		if _, runs := d.plan.Run(s.server.Name); runs {
+			sites = append(sites, s)
+		}
+	}
+	return sites
+}
+
+// prepare makes the prepare phase: it writes the pending release record
+// on every server on which the plan holds a change, before the first
+// change there. When a record cannot be written, the records that were
+// opened are closed as not started, and the rollout does not begin
+// (REL-029).
+func (d *deployment) prepare(ctx context.Context) bool {
+	d.begins(output.PhasePrepare)
+	sites := d.rolling()
+	if d.stopped(ctx) || !d.held(ctx) {
+		return d.ends(false)
+	}
+	plans := make([]deploy.Plan, len(sites))
+	for index, s := range sites {
+		run, _ := d.plan.Run(s.server.Name)
+		plan, err := handoff.Plan(run)
+		if err != nil {
+			d.fail(d.internal(err))
+			return d.ends(false)
+		}
+		plans[index] = plan
+	}
+	place := func(s *site) output.Place {
+		return output.Place{Phase: output.PhasePrepare, Server: s.server.Name}
+	}
+	for _, s := range sites {
+		d.emit(output.StepStarted{Place: place(s), Step: output.StepWriteRecord})
+	}
+	errs := each(sites, func(s *site) error {
+		rollout, err := s.reached.Open(ctx, plans[slices.Index(sites, s)], s.records)
+		s.rollout = rollout
+		return err
+	})
+	opened := true
+	for index, s := range sites {
+		d.emit(output.StepFinished{Place: place(s), Step: output.StepWriteRecord, State: stateOf(errs[index])})
+		if errs[index] == nil {
+			d.changed = true
+			continue
+		}
+		opened = false
+		failure, changed := d.notOpened(s.server.Name, errs[index])
+		d.changed = d.changed || changed
+		d.fail(failure)
+		if changed {
+			// Whether the record was written is not known.
+			d.finish(s, output.ServerUnknown, failure.Message)
+		}
+	}
+	if !opened {
+		d.notStarted(ctx, sites)
+	}
+	return d.ends(opened)
+}
+
+// held reports whether the operation still holds its lock on every
+// targeted server, before its first change. A lock that was lost before
+// anything changed refuses the operation: no server is changed then
+// (docs/spec/05-state-locking-and-recovery.md, STA-012).
+func (d *deployment) held(ctx context.Context) bool {
+	all := true
+	for _, s := range d.sites {
+		err := s.guard.Check(ctx)
+		if err == nil {
+			continue
+		}
+		if d.stopped(ctx) {
+			return false
+		}
+		all = false
+		stopped := &deploy.UnknownError{Server: s.server.Name, Step: string(output.StepTakeLock), Cause: err}
+		d.fail(d.lost(s.server.Name, stopped, exit.Refused, "nothing was changed on any server"))
+	}
+	return all
+}
+
+// notStarted closes the record of every given server whose run is opened
+// and has not ended, as failed with the reason not_started, and reports
+// the server as not started. The cause that the records name is the
+// first error of the operation.
+func (d *deployment) notStarted(ctx context.Context, sites []*site) {
+	work := context.WithoutCancel(ctx)
+	for _, s := range sites {
+		if s.finished {
+			continue
+		}
+		if s.rollout == nil {
+			d.finish(s, output.ServerNotStarted, "")
+			continue
+		}
+		cause := d.first
+		if cause == nil && d.halt != nil {
+			cause = d.halted()
+		}
+		report, err := s.rollout.NotStarted(work, cause)
+		d.close(s, report, err)
+	}
+}
+
+// rollout makes the rollout phase: it rolls out the servers in the
+// batches of the plan (REL-027). The servers of a batch are processed at
+// the same time, each by its own run. After a server that did not
+// succeed, its batch runs to its end, and no later batch starts
+// (REL-028).
+func (d *deployment) rollout(ctx context.Context) {
+	d.begins(output.PhaseRollout)
+	batches := d.plan.Batches.List
+	stop := false
+	for number, names := range batches {
+		batch := make([]*site, 0, len(names))
+		for _, name := range names {
+			batch = append(batch, d.site(name))
+		}
+		// The pause lies between two batches, and none follows the last
+		// one. It ends with the work of the invocation.
+		if pause := d.plan.Batches.Pause; number > 0 && !stop && pause > 0 && !d.stopped(ctx) {
+			d.emit(output.Notice{
+				Place: output.Place{Phase: output.PhaseRollout},
+				Text:  "pause of " + duration.Format(pause) + " before batch " + strconv.Itoa(number+1) + " of " + strconv.Itoa(len(batches)) + " (deploy.batch_pause)",
+			})
+			// A pause that the end of the work cut short is found by the
+			// check that follows.
+			_ = d.clock.Sleep(ctx, pause)
+		}
+		if stop || d.stopped(ctx) {
+			stop = true
+			d.notStarted(ctx, batch)
+			continue
+		}
+		for _, s := range batch {
+			d.emit(output.ServerStarted{Place: output.Place{Phase: output.PhaseRollout, Server: s.server.Name}, Batch: number + 1, Batches: len(batches)})
+		}
+		reports := make([]deploy.Report, len(batch))
+		errs := each(batch, func(s *site) error {
+			report, err := s.rollout.Run(ctx)
+			reports[slices.Index(batch, s)] = report
+			return err
+		})
+		for index, s := range batch {
+			d.close(s, reports[index], errs[index])
+			if s.result.Outcome != output.ServerSucceeded {
+				stop = true
+			}
+		}
+		if stop {
+			// A server may have stopped because the work of the
+			// invocation ended.
+			d.stopped(ctx)
+		}
+	}
+	d.ends(!stop)
+}
+
+// close takes the report of the run of a server: it reports the error of
+// the server, its later failures, the services that the run did not tell
+// of, and the outcome.
+func (d *deployment) close(s *site, report deploy.Report, err error) {
+	outcome := output.ServerOutcome(report.Outcome)
+	detail := ""
+	switch failure, lost := d.ran(s.server.Name, err); {
+	case err == nil:
+	case lost:
+		outcome = output.ServerUnknown
+		d.fail(failure)
+		detail = failure.Message
+	case failure.Code == exit.InterruptedSignal || failure.Code == exit.TimeoutInvocation:
+		// The end of the work of the invocation ended the run. The
+		// operation reports that once, for all its servers.
+		s.ended = true
+		detail = failure.Message
+	default:
+		d.fail(failure)
+		detail = failure.Message
+		if failure.Scope.Service != "" {
+			detail = failure.Scope.Service + ": " + failure.Message
+		}
+	}
+	for _, later := range report.Later {
+		d.later = true
+		d.fail(later)
+	}
+	for _, service := range report.Services {
+		s.result.Services = append(s.result.Services, Service{Name: service.Name, Outcome: serviceOutcome(service.Result)})
+		if !s.told[service.Name] {
+			d.emit(output.ServiceFinished{
+				Place:   output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: service.Name},
+				Outcome: serviceOutcome(service.Result),
+			})
+		}
+	}
+	if report.Record != "" {
+		s.result.Before, s.result.BeforeUnknown = report.Before, report.BeforeUnknown
+		s.result.Current, s.result.CurrentUnknown = report.Current, report.CurrentUnknown
+	}
+	if outcome == output.ServerPartial {
+		detail += "; " + reached(s.result.Services)
+	}
+	d.finish(s, outcome, detail)
+}
+
+// finish decides and reports the outcome of a server, once.
+func (d *deployment) finish(s *site, outcome output.ServerOutcome, detail string) {
+	if s.finished {
+		return
+	}
+	s.finished = true
+	s.result.Outcome, s.result.Detail = outcome, detail
+	if outcome == output.ServerUnknown {
+		s.result.Current, s.result.CurrentUnknown = "", true
+	}
+	d.emit(output.ServerFinished{
+		Place:   output.Place{Server: s.server.Name},
+		Outcome: outcome,
+		Release: s.result.Current,
+		Before:  s.result.Before,
+		Detail:  detail,
+	})
+}
+
+// end makes the finalise phase and returns the result of the operation.
+// It runs on every way out: the retention where the release is live, the
+// end entry of the audit log on every server whose log has the start
+// entry, and the release of the locks. What it has begun is completed
+// whatever becomes of ctx.
+func (d *deployment) end(ctx context.Context) Result {
+	if d.set == nil {
+		// The operation holds no lock: nothing was changed.
+		for _, s := range d.sites {
+			d.finish(s, output.ServerNotStarted, "")
+		}
+		if d.halt != nil {
+			d.fail(d.halted())
+		}
+		return d.result(d.class())
+	}
+	d.begins(output.PhaseFinalise)
+	work := context.WithoutCancel(ctx)
+	done := true
+
+	// Retention, on the servers whose record is succeeded (REL-008). It
+	// is a later step: its failure changes no outcome (REL-031).
+	var live []*site
+	for _, s := range d.sites {
+		if s.finished && s.result.Outcome == output.ServerSucceeded {
+			live = append(live, s)
+		}
+	}
+	var limits deploy.Retention
+	if len(live) > 0 {
+		kept, err := d.retention()
+		switch {
+		case d.stopped(ctx):
+			// No further step begins once the work of the invocation
+			// ended.
+			d.later, done, live = true, false, nil
+		case err != nil:
+			d.later, done, live = true, false, nil
+			d.fail(d.internal(err))
+		}
+		limits = kept
+	}
+	for index, err := range each(live, func(s *site) error {
+		_, err := s.reached.Retain(work, d.namespace, limits)
+		return err
+	}) {
+		if err != nil {
+			d.later, done = true, false
+			d.fail(d.notRetained(live[index].server.Name, err))
+		}
+	}
+	// A server without an outcome was not started.
+	for _, s := range d.sites {
+		d.finish(s, output.ServerNotStarted, "")
+	}
+	// The end of the work of the invocation is reported once, with the
+	// servers whose work it ended and those that were not started.
+	if d.halt != nil {
+		done = false
+		d.fail(d.halted())
+	}
+
+	// The end entry of the audit log, with the exit class as far as it is
+	// decided here (STA-025).
+	class := d.class()
+	release := ""
+	if d.plan != nil {
+		release = d.plan.Decision.Release
+	}
+	var audited []*site
+	for _, s := range d.sites {
+		if s.audited {
+			audited = append(audited, s)
+		}
+	}
+	now := d.clock.Now()
+	for index, err := range each(audited, func(s *site) error {
+		result := audit.Result{Outcome: audit.Outcome(s.result.Outcome), ExitClass: class, Duration: max(now.Sub(s.began), 0), Error: d.code(s)}
+		return audit.End(work, d.auditLog(s), d.entry(release), result)
+	}) {
+		if err != nil {
+			done = false
+			d.endNotAppended(audited[index].server.Name, err, class)
+		}
+	}
+
+	// The locks are released whatever the outcome is; a failure is
+	// reported and does not replace the outcome (STA-011).
+	for _, s := range d.sites {
+		d.emit(output.StepStarted{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock})
+	}
+	failures := d.release(work)
+	for _, s := range d.sites {
+		state := output.StateDone
+		switch {
+		case failures[s.server.Name] != nil:
+			state = output.StateFailed
+		case s.guard == nil:
+			state = output.StateSkipped
+		}
+		d.emit(output.StepFinished{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock, State: state})
+	}
+	for _, s := range d.sites {
+		if failure := failures[s.server.Name]; failure != nil {
+			done = false
+			d.notReleased(s.server.Name, failure, class)
+		}
+	}
+	d.endHold(nil)
+	d.ends(done)
+	return d.result(d.class())
+}
+
+// release releases the locks on every server, in the reverse order of
+// their taking, and returns the failures by the name of their server.
+func (d *deployment) release(ctx context.Context) map[string]*lock.ReleaseError {
+	failures := map[string]*lock.ReleaseError{}
+	guards := d.set.Guards()
+	for _, guard := range slices.Backward(guards) {
+		err := guard.Release(ctx)
+		var failure *lock.ReleaseError
+		switch {
+		case err == nil:
+		case errors.As(err, &failure):
+			failures[guard.Server()] = failure
+		default:
+			failures[guard.Server()] = &lock.ReleaseError{Server: guard.Server(), Cause: err}
+		}
+	}
+	return failures
+}
+
+// retention returns the limits of the retention: the key
+// deploy.keep_releases of the effective configuration, which holds its
+// default (REL-009).
+func (d *deployment) retention() (deploy.Retention, error) {
+	text := ""
+	if keys, found := d.request.Plan.Effective.Document.Entry("deploy"); found && keys.Value != nil && keys.Value.Kind == config.KindMap {
+		if entry, found := keys.Value.Entry("keep_releases"); found && entry.Value != nil {
+			text = entry.Value.Text
+		}
+	}
+	releases, err := strconv.Atoi(text)
+	if err != nil || releases < 1 {
+		return deploy.Retention{}, &inputError{field: "deploy.keep_releases", problem: "the effective configuration holds no number of 1 or more"}
+	}
+	return deploy.Retention{Releases: releases}, nil
+}
+
+// code returns the error code that the end entry of a server states: the
+// code of the error of the server, or of the error because of which the
+// operation ended, for a server that did not reach the release.
+func (d *deployment) code(s *site) exit.Code {
+	if s.result.Outcome == output.ServerSucceeded || s.result.Outcome == output.ServerUnchanged {
+		return ""
+	}
+	if s.ended {
+		return d.halted().Code
+	}
+	for _, reported := range d.errors {
+		if reported.Scope.Server == s.server.Name && reported.Class != exit.LiveWithFailures {
+			return reported.Code
+		}
+	}
+	if d.first != nil {
+		return d.first.Code
+	}
+	return ""
+}

@@ -10,6 +10,8 @@ type Code string
 // without a description and for an error that is created with another
 // value. A package that reports a new condition adds its code here.
 const (
+	AuditEndFailed                  Code = "audit.end_failed"
+	AuditStartFailed                Code = "audit.start_failed"
 	ConfigInvalid                   Code = "config.invalid"
 	ConfigUnsupportedVersion        Code = "config.unsupported_version"
 	ConfirmationDeclined            Code = "confirmation.declined"
@@ -24,11 +26,14 @@ const (
 	LockChangeInProgress            Code = "lock.change_in_progress"
 	LockFrozen                      Code = "lock.frozen"
 	LockHeld                        Code = "lock.held"
+	LockLost                        Code = "lock.lost"
+	LockReleaseFailed               Code = "lock.release_failed"
 	LockSessionFailed               Code = "lock.session_failed"
 	LockStatusBusy                  Code = "lock.status_busy"
 	LogDirectoryNotPrivate          Code = "log.directory_not_private"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
+	PlanNotBuilt                    Code = "plan.not_built"
 	PlanNotConfirmed                Code = "plan.not_confirmed"
 	PlanNotObserved                 Code = "plan.not_observed"
 	ReleaseNotRecorded              Code = "release.not_recorded"
@@ -48,6 +53,8 @@ const (
 	SecretSourceMissing             Code = "secret.source_missing"
 	SecretTooLarge                  Code = "secret.too_large"
 	SecretValueInvalid              Code = "secret.value_invalid"
+	ServerLost                      Code = "server.lost"
+	ServerUnreachable               Code = "server.unreachable"
 	ServiceDisabled                 Code = "service.disabled"
 	ServiceNotDeployed              Code = "service.not_deployed"
 	SSHAuthentication               Code = "ssh.authentication"
@@ -74,7 +81,9 @@ const (
 	StateDirectoryMissing           Code = "state.directory_missing"
 	StateDirectoryUnusable          Code = "state.directory_unusable"
 	StateReadFailed                 Code = "state.read_failed"
+	StateRecordMissing              Code = "state.record_missing"
 	StateRecordTooLarge             Code = "state.record_too_large"
+	StateRecordUnreadable           Code = "state.record_unreadable"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
 	TimeoutInvocation               Code = "timeout.invocation"
 	TrustCertificateAuthority       Code = "trust.certificate_authority"
@@ -113,6 +122,18 @@ type CodeDeclaration struct {
 // list, docs/reference/error-codes.md, is written from it.
 func Codes() []CodeDeclaration {
 	return []CodeDeclaration{
+		{
+			Code:    AuditEndFailed,
+			Classes: []Class{LiveWithFailures},
+			Meaning: "The end entry of a deployment or rollback that had succeeded could not be appended to the audit log of a server. The release is live, and the audit log of the server holds the start entry of the operation without its end",
+			Next:    "Nothing is to be repeated. Check the state directory of the server with `starshift server check`",
+		},
+		{
+			Code:    AuditStartFailed,
+			Classes: []Class{Failed},
+			Meaning: "The start entry of an operation could not be appended to the audit log of a server. The operation ended before it changed anything",
+			Next:    "Check the server with `starshift server check`, then run the command again",
+		},
 		{
 			Code:    ConfigInvalid,
 			Classes: []Class{InvalidConfiguration},
@@ -198,6 +219,18 @@ func Codes() []CodeDeclaration {
 			Next:    "Run the command again when the operation has ended, or let it wait with `--lock-wait`; `starshift lock status` shows the holder",
 		},
 		{
+			Code:    LockLost,
+			Classes: []Class{Refused, Partial},
+			Meaning: "The operation lost its lock on a server and made no further change there. The class is 4 when the operation had changed nothing before",
+			Next:    "Look at `starshift status`, then run the command again, or use `starshift rollback` or `starshift recover`. No waiting time is needed",
+		},
+		{
+			Code:    LockReleaseFailed,
+			Classes: []Class{LiveWithFailures},
+			Meaning: "A lock of a deployment or rollback that had succeeded was not released in an orderly way. The release is live, and the lock becomes free by itself",
+			Next:    "Nothing is to be repeated. `starshift lock status` shows the lock",
+		},
+		{
 			Code:    LockSessionFailed,
 			Classes: []Class{Refused},
 			Meaning: "The session that takes a lock on a server could not be started or failed before it held the lock",
@@ -226,6 +259,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial},
 			Meaning: "An object without the labels of the project and environment holds a name that `starshift` needs. The class is 5 when a stop-first replacement had retired the container that was serving",
 			Next:    "Remove or rename the named object, then run the command again",
+		},
+		{
+			Code:    PlanNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The plan holds something that this version of `starshift` does not carry out yet: a service that uses a feature of a later milestone, the removal of a service, or hook entries. Nothing was changed",
+			Next:    "Remove what the message names from the configuration, or use a later version of `starshift`",
 		},
 		{
 			Code:    PlanNotConfirmed,
@@ -340,6 +379,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The content that the source of a secret supplies does not satisfy the `format` or the `decode` setting of the secret",
 			Next:    "Correct the content of the source, or set `format: binary` for a value that is not text",
+		},
+		{
+			Code:    ServerLost,
+			Classes: []Class{Refused, Partial},
+			Meaning: "A request to a server stayed unanswered, or a change of its state directory was not confirmed: the connection to the server was lost, and no further change was made there. The class is 4 when the operation had changed nothing before",
+			Next:    "Look at `starshift status`, then run the command again, or use `starshift rollback` or `starshift recover`. No waiting time is needed",
+		},
+		{
+			Code:    ServerUnreachable,
+			Classes: []Class{Refused},
+			Meaning: "A targeted server could not be reached before the operation took its locks. Nothing was changed",
+			Next:    "Make the server reachable, or limit the command to the other servers with `--servers`",
 		},
 		{
 			Code:    ServiceDisabled,
@@ -498,10 +549,22 @@ func Codes() []CodeDeclaration {
 			Next:    "Check the server with `starshift server check`, then run the command again",
 		},
 		{
+			Code:    StateRecordMissing,
+			Classes: []Class{Refused},
+			Meaning: "A service has containers on a server and no record in the state directory. The containers are not cleared, and the run that would handle the service was refused with nothing changed",
+			Next:    "Look at `starshift status`. The record is written new by a deployment that confirms the interruption of the service",
+		},
+		{
 			Code:    StateRecordTooLarge,
 			Classes: []Class{Refused},
 			Meaning: "The release record of a server would be larger than the 61440 bytes that are read of a file of the state directory. Nothing was changed",
 			Next:    "Reduce the definitions of the services that are placed on the server, or place fewer services on it",
+		},
+		{
+			Code:    StateRecordUnreadable,
+			Classes: []Class{Refused},
+			Meaning: "A record of the state directory that the run needs cannot be parsed. It is never repaired silently, and the run was refused with nothing changed",
+			Next:    "Follow the repair that the message names for the file",
 		},
 		{
 			Code:    StateUnsupportedFormat,

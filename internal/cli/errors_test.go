@@ -764,6 +764,17 @@ func notYetReachable() map[exit.Code]string {
 		// them.
 		exit.PlanNotConfirmed: "#95",
 		exit.PlanNotObserved:  "#95",
+		// internal/operation reports these codes for the run of a
+		// deployment across its servers. The command deploy reaches them.
+		exit.AuditEndFailed:        "#98",
+		exit.AuditStartFailed:      "#98",
+		exit.LockLost:              "#98",
+		exit.LockReleaseFailed:     "#98",
+		exit.PlanNotBuilt:          "#98",
+		exit.ServerLost:            "#98",
+		exit.ServerUnreachable:     "#98",
+		exit.StateRecordMissing:    "#98",
+		exit.StateRecordUnreadable: "#98",
 		// internal/output reports the code for the folder of the local
 		// log files. The first command that writes a local log file
 		// reaches it.
