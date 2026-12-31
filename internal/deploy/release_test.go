@@ -652,7 +652,7 @@ func TestOpen_Refuses(t *testing.T) {
 	// A record that would exceed what is read of a state file is refused
 	// before anything changes.
 	large := w.plan()
-	large.Members[0].Rendered = json.RawMessage(`{"environment": "` + strings.Repeat("x", script.MaxRead) + `"}`)
+	large.Members[0].Rendered = json.RawMessage(`{"environment": "` + strings.Repeat("x", script.MaxFile) + `"}`)
 	_, err := server.Open(t.Context(), large, Records{Missing: true})
 	refusal := structured(t, err)
 	if refusal.Code != exit.StateRecordTooLarge || refusal.Class != exit.Refused {

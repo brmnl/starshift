@@ -636,7 +636,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    StateRecordTooLarge,
 			Classes: []Class{Failed, Refused},
-			Meaning: "The release record of a server, or the record of a stateful service, would be larger than the 61440 bytes that are read of a file of the state directory. The record was not written. The class is 4 when nothing was changed on the server before",
+			Meaning: "The release record of a server, or the record of a stateful service, would be larger than the 16777216 bytes (16 MiB) that are read of a file of the state directory. The record was not written. The class is 4 when nothing was changed on the server before",
 			Next:    "Reduce the definitions of the services that are placed on the server, or place fewer services on it",
 		},
 		{
