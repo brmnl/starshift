@@ -88,6 +88,18 @@ func (e Environment) Client(agent, terminal bool) []string {
 	return variables
 }
 
+// FindProgram looks a program up by its name in the absolute entries of
+// PATH, in their order, as the client is looked up, and returns the
+// absolute path of the first executable regular file with that name. It
+// starts nothing. It reports false for a program that no absolute entry
+// holds, and for a name that is no plain file name.
+func (e Environment) FindProgram(name string) (string, bool) {
+	if name == "" || name == "." || name == ".." || strings.ContainsRune(name, filepath.Separator) {
+		return "", false
+	}
+	return lookPath(e.searchPath(), name)
+}
+
 // searchPath returns the entries of PATH in which programs are looked up:
 // the absolute ones, in their order. Relative and empty entries name the
 // current directory or a folder below it and are left out.

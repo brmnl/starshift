@@ -136,6 +136,29 @@ func (p *ProjectTrust) Records() ([]TrustRecord, error) {
 	return records(parseKnownHosts(content)), nil
 }
 
+// Holds reports, for each lookup name, whether the project file holds a
+// key for it: a line with a host key, or with the key of a certificate
+// authority, whose names hold the lookup name as the OpenSSH client
+// decides it. A line that revokes a key holds none. A file that does not
+// exist holds no key. The file is read once, and nothing is written.
+func (p *ProjectTrust) Holds(names []string) ([]bool, error) {
+	content, err := p.read()
+	if err != nil {
+		return nil, err
+	}
+	lines := parseKnownHosts(content)
+	held := make([]bool, len(names))
+	for i, name := range names {
+		for _, line := range lines {
+			if line.marker != markerRevoked && line.names(name) {
+				held[i] = true
+				break
+			}
+		}
+	}
+	return held, nil
+}
+
 // records returns the records among the lines of a known hosts file.
 func records(lines []knownHostsLine) []TrustRecord {
 	var found []TrustRecord
