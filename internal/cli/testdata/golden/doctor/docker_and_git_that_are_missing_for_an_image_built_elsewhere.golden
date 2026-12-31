@@ -24,15 +24,16 @@ Local checks:
       observed:     a host key is recorded for every server that was checked: 1 server
   pass     local.docker_client
       observed:     the program docker was not found in an absolute entry of PATH; the configuration builds no image and delivers none through the local registry, so it is not needed
-  pass     local.builder
-      observed:     the configuration builds no image
+  skipped  local.builder
+      observed:     the check was not made: the configuration builds no image
+      expected:     the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store
   pass     local.git
       observed:     the program git was not found in an absolute entry of PATH; the project lies in no Git working tree: no directory from <dir> upwards holds .git; the configuration builds no image, so Git is not needed
   pass     local.log_directory
       observed:     the directory <home>/state/starshift/logs does not exist and can be created
   pass     local.environment_variables
       observed:     no such variable is set
-Results: 15 pass, 0 warn, 0 fail, 0 skipped, 0 unknown.
+Results: 14 pass, 0 warn, 0 fail, 1 skipped, 0 unknown.
 --- standard error ---
 --- .starshift/known_hosts ---
 192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

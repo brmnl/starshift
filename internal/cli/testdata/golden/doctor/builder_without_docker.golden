@@ -24,11 +24,11 @@ Local checks:
       observed:     a host key is recorded for every server that was checked: 1 server
   fail     local.docker_client
       observed:     the program docker was not found in an absolute entry of PATH; the configuration builds the image of the service web
-      expected:     Docker with Buildx, where the configuration builds an image or delivers through the local registry
+      expected:     Docker with Buildx 0.31.0 or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry
       remediation:  install Docker with Buildx, or add its folder to PATH
   skipped  local.builder
       observed:     the check was not made: it depends on local.docker_client, which did not pass
-      expected:     the builder that build.builder names exists, and a build for several platforms has the containerd image store
+      expected:     the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store
   pass     local.git
       observed:     the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)
   pass     local.log_directory

@@ -1,0 +1,232 @@
+$ starshift doctor --output json
+exit class: 7
+--- standard output ---
+{
+  "schema": "doctor/v1",
+  "tool_version": "1.4.2",
+  "command": "doctor",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "problems_found",
+  "exit_class": 7,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 7,
+      "code": "findings.blocking",
+      "message": "the checks found 1 blocking finding",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "these checks failed, or their result could not be established: local.docker_client",
+      "observed": {
+        "summary": "the operator machine and the configuration were checked; no server was contacted, and nothing was changed"
+      },
+      "next": [
+        {
+          "action": "follow the remediation of each blocking finding, then run the checks again",
+          "command": "starshift doctor"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "findings": [
+    {
+      "id": "local.config_found",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the configuration file starshift.yaml",
+      "expected": "exactly one configuration file at the expected or given path",
+      "remediation": null
+    },
+    {
+      "id": "local.config_valid",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "starshift.yaml is valid for the environment default of the project myapp",
+      "expected": "a configuration that parses, renders and validates by the rules of starshift config validate",
+      "remediation": null
+    },
+    {
+      "id": "local.config_references",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the static validation found no such error",
+      "expected": "every reference to a server, service, task, secret or volume names something declared",
+      "remediation": null
+    },
+    {
+      "id": "local.tool_version",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "version 1.4.2 of starshift; the configuration states no minimum_tool_version",
+      "expected": "a version of starshift that satisfies minimum_tool_version",
+      "remediation": null
+    },
+    {
+      "id": "local.route_conflicts",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the static validation found no such error",
+      "expected": "no two routes with the same host name and path prefix",
+      "remediation": null
+    },
+    {
+      "id": "local.hook_files",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "no hook entry is declared",
+      "expected": "every hook entry whose run is one word with a slash names an existing, executable file",
+      "remediation": null
+    },
+    {
+      "id": "local.secret_sources",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "no secret is declared",
+      "expected": "every file source exists and is readable, and every environment source names a variable that is set",
+      "remediation": null
+    },
+    {
+      "id": "ssh.client_missing",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the program <client>/ssh",
+      "expected": "the program ssh in an absolute entry of PATH",
+      "remediation": null
+    },
+    {
+      "id": "ssh.client_unsupported",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "OpenSSH 9.9",
+      "expected": "the OpenSSH client, version 8.9 or later",
+      "remediation": null
+    },
+    {
+      "id": "local.known_servers",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "a host key is recorded for every server that was checked: 1 server",
+      "expected": "a host key in .starshift/known_hosts for every server of the inventory",
+      "remediation": null
+    },
+    {
+      "id": "local.docker_client",
+      "result": "fail",
+      "severity": "blocking",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the program <client>/tools/docker, version 29.1.3; Docker Engine 29.1.3; the configuration builds the image of the service web\nBuildx 0.30.1 is older than the minimum version 0.31.0",
+      "expected": "Docker with Buildx 0.31.0 or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry",
+      "remediation": "install Buildx 0.31.0 or later"
+    },
+    {
+      "id": "local.builder",
+      "result": "skipped",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the check was not made: it depends on local.docker_client, which did not pass",
+      "expected": "the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store",
+      "remediation": null
+    },
+    {
+      "id": "local.git",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)",
+      "expected": "Git and a Git working tree, where the source of a build or the version is taken from Git",
+      "remediation": null
+    },
+    {
+      "id": "local.log_directory",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the directory <home>/state/starshift/logs does not exist and can be created",
+      "expected": "a directory for the local log files that can be written to",
+      "remediation": null
+    },
+    {
+      "id": "local.environment_variables",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "no such variable is set",
+      "expected": "no variable with the prefix STARSHIFT_ that starshift does not recognise",
+      "remediation": null
+    }
+  ]
+}
+--- standard error ---
+Error: the checks found 1 blocking finding (findings.blocking)
+  Cause:     these checks failed, or their result could not be established: local.docker_client
+  Observed:  the operator machine and the configuration were checked; no server was contacted, and nothing was changed
+  Next:      follow the remediation of each blocking finding, then run the checks again
+               starshift doctor
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

@@ -450,8 +450,9 @@ func staticCommandFiles() map[string]string {
 // of the connections.
 func localCommands() map[string]string {
 	return map[string]string{
-		commandDoctor: "it reads the version of the OpenSSH client, which starts the client, and contacts no server without --remote (OPR-023); " +
-			"its own tests show that it starts nothing else and contacts nothing",
+		commandDoctor: "it reads the version of the OpenSSH client and asks the docker program of the operator machine with queries that only read, " +
+			"which starts the two programs, and contacts no server without --remote (OPR-023); " +
+			"its own tests show every start of the two programs and that it starts nothing else",
 	}
 }
 

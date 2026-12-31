@@ -75,6 +75,10 @@ type Invocation struct {
 
 	// hooks lets a test follow the frame of the invocation.
 	hooks frameHooks
+	// queryLimit is the time that a query of the docker program of the
+	// operator machine has for its answer. Zero stands for the default of
+	// the package that starts the program; a test sets a shorter time.
+	queryLimit time.Duration
 }
 
 // app holds the state of one run.

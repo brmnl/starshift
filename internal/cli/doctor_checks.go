@@ -12,8 +12,10 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/localdocker"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/secret"
+	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -41,8 +43,7 @@ const (
 	expectedSources      = "every file source exists and is readable, and every environment source names a variable that is set"
 	expectedClient       = "the program ssh in an absolute entry of PATH"
 	expectedKnownServers = "a host key in .starshift/known_hosts for every server of the inventory"
-	expectedDocker       = "Docker with Buildx, where the configuration builds an image or delivers through the local registry"
-	expectedBuilder      = "the builder that build.builder names exists, and a build for several platforms has the containerd image store"
+	expectedBuilder      = "the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store"
 	expectedGit          = "Git and a Git working tree, where the source of a build or the version is taken from Git"
 	expectedLogDirectory = "a directory for the local log files that can be written to"
 	expectedVariables    = "no variable with the prefix STARSHIFT_ that starshift does not recognise"
@@ -57,7 +58,9 @@ func expectedClientVersion() string {
 // local runs the checks that need no server, in the order of the
 // requirement, and returns one finding for each identifier. It contacts
 // no server, resolves no secret and runs no command of the
-// configuration. An error means that the checks were ended.
+// configuration. The programs that it starts are the OpenSSH client, for
+// its version, and the docker program, for queries that only read. An
+// error means that the checks were ended.
 func (d *diagnosis) local(ctx context.Context) ([]finding, error) {
 	findings := []finding{d.configFound(), d.configValid()}
 	findings = append(findings,
@@ -74,8 +77,15 @@ func (d *diagnosis) local(ctx context.Context) ([]finding, error) {
 		return nil, err
 	}
 	findings = append(findings, client...)
-	docker := d.dockerClient()
-	findings = append(findings, d.knownServers(), docker, d.builder(docker), d.git(), d.logDirectory(), d.variables())
+	docker, info, err := d.dockerClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	builder, err := d.builder(ctx, docker, info)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, d.knownServers(), docker, builder, d.git(), d.logDirectory(), d.variables())
 	return findings, nil
 }
 
@@ -425,16 +435,43 @@ func causeOf(err error) string {
 	return err.Error()
 }
 
-// dockerClient reports whether the program of Docker is installed, which
-// is a blocking finding only where the configuration builds an image or
-// delivers one through the local registry. The program is looked for
-// and not started: its version, Buildx and the Docker Engine are checked
-// by the operation that builds.
-func (d *diagnosis) dockerClient() finding {
-	if skip, without := d.withoutConfiguration(findingDockerClient, expectedDocker); without {
-		return skip
+// expectedDocker states what the check of Docker needs.
+func expectedDocker() string {
+	return fmt.Sprintf("Docker with Buildx %s or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry",
+		localdocker.MinimumBuildx())
+}
+
+// queryEnded reports whether a query of the docker program has no answer
+// because the checks were ended: by the caller, or because the invocation
+// ended at once.
+func queryEnded(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, stop.ErrEnded)
+}
+
+// unanswered returns what a finding states for a query of the docker
+// program whose answer could not be obtained, and what to do.
+func unanswered(err error) (observed, remediation string) {
+	var failure *localdocker.QueryError
+	if errors.As(err, &failure) {
+		return "the query " + failure.Query + " gave no result: " + failure.Reason,
+			"run " + failure.Query + " and correct what it reports, then run the checks again"
 	}
-	f := finding{id: findingDockerClient, result: findingPass, expected: expectedDocker}
+	return "the program could not be asked: " + err.Error(), "make the program available in an absolute entry of PATH, then run the checks again"
+}
+
+// dockerClient reports whether Docker with Buildx is installed at a
+// supported version and whether the Docker Engine answers, which is a
+// blocking finding only where the configuration builds an image or
+// delivers one through the local registry. For such a configuration the
+// docker program is started with a query that only reads; for every
+// other configuration it is looked for and not started. The check
+// returns what the program stated, for the check of the builder, or nil
+// where it stated nothing. An error means that the check was ended.
+func (d *diagnosis) dockerClient(ctx context.Context) (finding, *localdocker.Info, error) {
+	if skip, without := d.withoutConfiguration(findingDockerClient, expectedDocker()); without {
+		return skip, nil, nil
+	}
+	f := finding{id: findingDockerClient, result: findingPass, expected: expectedDocker()}
 	needs := d.project.needs
 	reason := ""
 	switch {
@@ -443,54 +480,199 @@ func (d *diagnosis) dockerClient() finding {
 	case needs.transfer:
 		reason = fmt.Sprintf("the image %s has no registry address and is delivered through the local registry", needs.transferred)
 	}
-	path, found := d.environment.FindProgram(programDocker)
+	path, found := d.docker.Path()
+	missing := "the program " + localdocker.Program + " was not found in an absolute entry of PATH"
 	switch {
-	case found:
-		f.observed = "the program " + path + "; it was not started, so its version, Buildx and the Docker Engine are not checked here: the operation that builds checks them"
+	case reason == "" && found:
+		f.observed = "the program " + path + "; the configuration builds no image and delivers none through the local registry, so Docker is not needed and the program was not started"
+		return f, nil, nil
 	case reason == "":
-		f.observed = "the program " + programDocker + " was not found in an absolute entry of PATH; the configuration builds no image and delivers none through the local registry, so it is not needed"
-	default:
+		f.observed = missing + "; the configuration builds no image and delivers none through the local registry, so it is not needed"
+		return f, nil, nil
+	case !found:
 		f.result = findingFail
-		f.observed = d.quoted("the program " + programDocker + " was not found in an absolute entry of PATH; " + reason)
+		f.observed = d.quoted(missing + "; " + reason)
 		f.remediation = "install Docker with Buildx, or add its folder to PATH"
+		return f, nil, nil
 	}
-	return f
+	info, err := d.docker.Info(ctx)
+	switch {
+	case err != nil && queryEnded(ctx, err):
+		return finding{}, nil, fmt.Errorf("ask the docker program for its version: %w", err)
+	case err != nil:
+		f.result = findingUnknown
+		observed, remediation := unanswered(err)
+		f.observed = d.quoted("the program " + path + "; " + reason + "\n" + observed)
+		f.remediation = remediation
+		return f, nil, nil
+	}
+
+	minimum := localdocker.MinimumBuildx().String()
+	facts := []string{"the program " + path + ", version " + info.ClientVersion}
+	var problems, next []string
+	buildx := info.Buildx
+	switch {
+	case !buildx.Installed:
+		f.result = findingFail
+		problems = append(problems, "Buildx is not installed: the program lists no plugin with the name buildx")
+		next = append(next, "install the Buildx plugin of Docker, version "+minimum+" or later")
+	case buildx.Problem != "":
+		f.result = findingFail
+		problems = append(problems, "the Buildx plugin "+buildx.Path+" cannot be used: "+buildx.Problem)
+		next = append(next, "install the Buildx plugin of Docker again, version "+minimum+" or later")
+	case !buildx.Known:
+		f.result = findingWarn
+		problems = append(problems, fmt.Sprintf("Buildx states the version %q, which cannot be compared with the minimum version %s", buildx.Stated, minimum))
+		next = append(next, "install a release of Buildx, version "+minimum+" or later")
+	case !buildx.Version.AtLeast(localdocker.MinimumBuildx()):
+		f.result = findingFail
+		problems = append(problems, fmt.Sprintf("Buildx %s is older than the minimum version %s", buildx.Version, minimum))
+		next = append(next, "install Buildx "+minimum+" or later")
+	default:
+		facts = append(facts, "Buildx "+buildx.Version.String())
+	}
+	if engine := info.Engine; engine.Answers {
+		facts = append(facts, "Docker Engine "+engine.Version)
+	} else {
+		f.result = findingFail
+		problem := "the Docker Engine does not answer"
+		if engine.Problem != "" {
+			problem += ": " + engine.Problem
+		}
+		problems = append(problems, problem)
+		next = append(next, "start the Docker Engine of the operator machine, or give the account access to it")
+	}
+	lines := append([]string{strings.Join(append(facts, reason), "; ")}, problems...)
+	f.observed = d.quoted(strings.Join(lines, "\n"))
+	f.remediation = strings.Join(next, "; ")
+	return f, &info, nil
 }
 
-// builder reports on the builder and on the image store of a build. A
-// configuration that names no builder and builds for one platform needs
-// neither. For every other build the result cannot be established
-// without the programs of Docker, which the command does not start: the
-// finding states what is to be inspected.
-func (d *diagnosis) builder(docker finding) finding {
+// builder reports on the builder and on the image store of a build: the
+// builder that the configuration names, or the one that Buildx selects
+// by default, exists and can be used, it states the platforms of the
+// configuration, and a build for several platforms has the containerd
+// image store. The builders are read with a query of the docker program
+// that only reads; no builder is created, started or changed.
+//
+// A builder that does not state a platform of the configuration is a
+// warning: whether a build for that platform fails depends on the steps
+// of the build file. The check is not made for a configuration that
+// builds no image, and it is skipped where the check of Docker did not
+// pass. An error means that the check was ended.
+func (d *diagnosis) builder(ctx context.Context, docker finding, info *localdocker.Info) (finding, error) {
 	if skip, without := d.withoutConfiguration(findingBuilder, expectedBuilder); without {
-		return skip
+		return skip, nil
 	}
 	f := finding{id: findingBuilder, result: findingPass, expected: expectedBuilder}
 	needs := d.project.needs
-	var open []string
-	if needs.builder != "" {
-		open = append(open, "build.builder names the builder "+needs.builder)
-	}
-	if len(needs.platforms) > 1 {
-		open = append(open, "the build is for the platforms "+strings.Join(needs.platforms, " and ")+", which needs the containerd image store")
-	}
 	switch {
 	case !needs.builds:
-		f.observed = "the configuration builds no image"
-	case len(open) == 0:
-		f.observed = "the configuration names no builder and builds for one platform"
-		if len(needs.platforms) == 1 {
-			f.observed += ", " + needs.platforms[0]
-		}
-	case docker.result != findingPass:
-		return skipped(findingBuilder, expectedBuilder, findingDockerClient)
-	default:
-		f.result = findingUnknown
-		f.observed = d.quoted(strings.Join(open, "; ") + "; this version of starshift does not inspect builders and the image store")
-		f.remediation = "inspect the builder and the image store with the command line of Docker before an image is built"
+		f.result = findingSkipped
+		f.observed = "the check was not made: the configuration builds no image"
+		return f, nil
+	case info == nil || docker.blocking():
+		return skipped(findingBuilder, expectedBuilder, findingDockerClient), nil
 	}
-	return f
+	builders, err := d.docker.Builders(ctx)
+	switch {
+	case err != nil && queryEnded(ctx, err):
+		return finding{}, fmt.Errorf("ask the docker program for the builders: %w", err)
+	case err != nil:
+		f.result = findingUnknown
+		f.observed, f.remediation = unanswered(err)
+		return f, nil
+	}
+	var names []string
+	for _, builder := range builders {
+		names = append(names, builder.Name)
+	}
+	listed := "Buildx lists: " + strings.Join(names, ", ")
+
+	// The builder of the build: the named one, or the one that Buildx
+	// selects by default.
+	named := needs.builder != ""
+	index := slices.IndexFunc(builders, func(builder localdocker.Builder) bool {
+		if named {
+			return builder.Name == needs.builder
+		}
+		return builder.Current
+	})
+	switch {
+	case index < 0 && named:
+		f.result = findingFail
+		f.observed = d.quoted("build.builder names the builder " + needs.builder + ", which does not exist; " + listed)
+		f.remediation = "create the builder, or set build.builder to a builder that exists, or remove the key so that the builder that Buildx selects by default is used"
+		return f, nil
+	case index < 0:
+		f.result = findingUnknown
+		f.observed = "the configuration names no builder, and Buildx marks none as the one that it selects by default; " + listed
+		f.remediation = "select a builder for Buildx, or name one with build.builder, then run the checks again"
+		return f, nil
+	}
+	builder := builders[index]
+	line := "the builder " + builder.Name
+	if builder.Driver != "" {
+		line += " of the driver " + builder.Driver
+	}
+	if named {
+		line += ", which build.builder names"
+	} else {
+		line += ", which Buildx selects by default"
+	}
+	if fault := builder.Fault(); fault != "" {
+		f.result = findingFail
+		f.observed = d.quoted(line + "\nthe builder cannot be used: " + fault)
+		f.remediation = "correct what Buildx reports for the builder, or name another builder with build.builder, then run the checks again"
+		return f, nil
+	}
+
+	var problems, next []string
+	platforms := builder.Platforms()
+	var absent []string
+	for _, platform := range needs.platforms {
+		if !slices.Contains(platforms, platform) {
+			absent = append(absent, platform)
+		}
+	}
+	switch {
+	case len(platforms) == 0:
+		f.result = findingWarn
+		problems = append(problems, "the builder states no platform, because no node of it runs, so it is not known whether it builds for "+strings.Join(needs.platforms, " and "))
+		next = append(next, "start the builder, then run the checks again")
+	case len(absent) > 0:
+		line += "; it builds for " + strings.Join(platforms, ", ")
+		f.result = findingWarn
+		problems = append(problems, "the builder does not state "+strings.Join(absent, " and ")+", for which the configuration builds: a build step that runs a program of such a platform fails")
+		next = append(next, "use a builder that builds for "+strings.Join(absent, " and ")+", or install an emulator for such a platform on the machine of the builder")
+	default:
+		line += "; it builds for " + strings.Join(platforms, ", ")
+	}
+
+	// The image store of the engine, which a named builder does not
+	// replace (docs/spec/03-build-and-images.md, IMG-019). The store is the
+	// containerd image store exactly when the engine states it
+	// (docs/design/assumptions.md, F-580).
+	store := "the classic image store"
+	if info.Engine.Store == localdocker.StoreContainerd {
+		store = "the containerd image store"
+	}
+	if info.Engine.StorageDriver != "" {
+		store += ", with the storage driver " + info.Engine.StorageDriver
+	}
+	switch {
+	case len(needs.platforms) > 1 && info.Engine.Store != localdocker.StoreContainerd:
+		f.result = findingFail
+		problems = append(problems, "the build is for the platforms "+strings.Join(needs.platforms, " and ")+", which needs the containerd image store; the Docker Engine uses "+store)
+		next = append(next, "switch the containerd image store of the Docker Engine on, or build for one platform")
+	case len(needs.platforms) > 1:
+		line += "; the build is for the platforms " + strings.Join(needs.platforms, " and ") + ", and the Docker Engine uses " + store
+	case len(needs.platforms) == 1:
+		line += "; the build is for the platform " + needs.platforms[0] + ", and the Docker Engine uses " + store
+	}
+	f.observed = d.quoted(strings.Join(append([]string{line}, problems...), "\n"))
+	f.remediation = strings.Join(next, "; ")
+	return f, nil
 }
 
 // git reports whether Git is installed and whether the project lies in

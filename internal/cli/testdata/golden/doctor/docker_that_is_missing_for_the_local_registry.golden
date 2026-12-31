@@ -24,17 +24,18 @@ Local checks:
       observed:     a host key is recorded for every server that was checked: 1 server
   fail     local.docker_client
       observed:     the program docker was not found in an absolute entry of PATH; the configuration builds the image of the service web
-      expected:     Docker with Buildx, where the configuration builds an image or delivers through the local registry
+      expected:     Docker with Buildx 0.31.0 or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry
       remediation:  install Docker with Buildx, or add its folder to PATH
-  pass     local.builder
-      observed:     the configuration names no builder and builds for one platform, linux/amd64
+  skipped  local.builder
+      observed:     the check was not made: it depends on local.docker_client, which did not pass
+      expected:     the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store
   pass     local.git
       observed:     the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)
   pass     local.log_directory
       observed:     the directory <home>/state/starshift/logs does not exist and can be created
   pass     local.environment_variables
       observed:     no such variable is set
-Results: 14 pass, 0 warn, 1 fail, 0 skipped, 0 unknown.
+Results: 13 pass, 0 warn, 1 fail, 1 skipped, 0 unknown.
 --- standard error ---
 Error: the checks found 1 blocking finding (findings.blocking)
   Cause:     these checks failed, or their result could not be established: local.docker_client

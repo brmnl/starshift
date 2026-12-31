@@ -23,9 +23,9 @@ Local checks:
   pass     local.known_servers
       observed:     a host key is recorded for every server that was checked: 1 server
   pass     local.docker_client
-      observed:     the program <client>/tools/docker; it was not started, so its version, Buildx and the Docker Engine are not checked here: the operation that builds checks them
+      observed:     the program <client>/tools/docker, version 29.10.2; Buildx 0.39.1; Docker Engine 29.10.2; the configuration builds the image of the service web
   pass     local.builder
-      observed:     the configuration names no builder and builds for one platform, linux/amd64
+      observed:     the builder default of the driver docker, which Buildx selects by default; it builds for linux/amd64, linux/amd64/v2, linux/arm64, linux/386; the build is for the platform linux/amd64, and the Docker Engine uses the containerd image store, with the storage driver overlayfs
   pass     local.git
       observed:     the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)
   pass     local.log_directory
