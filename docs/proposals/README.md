@@ -54,4 +54,4 @@ The status is `proposed`, then `accepted` or `rejected`. A rejected proposal is 
 | Proposal | Subject | Status |
 |---|---|---|
 | [0001](0001-traffic-switch-by-upstream-file.md) | The traffic switch replaces an upstream file and reloads nothing | proposed |
-| [0002](0002-platforms-distribution-and-testing.md) | macOS on arm64 as a platform of the operator machine, the distribution of a release, and the tests on hosted runners with three states of verification | accepted on 31 December 2026; R-1 to R-12 are open decisions D-281 to D-292 |
+| [0002](0002-platforms-distribution-and-testing.md) | macOS on arm64 as a platform of the operator machine, the distribution of a release, and the tests on hosted runners with three states of verification | accepted on 31 December 2026; R-1, R-2, R-4 to R-6, R-8 to R-10 and R-12 are answered and carried out; R-3, R-7 and R-11 are open decisions D-283, D-287 and D-291 |

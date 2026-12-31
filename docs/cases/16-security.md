@@ -86,7 +86,7 @@ Test cases for the requirements of [../spec/16-security.md](../spec/16-security.
 | SEC-026-2 | SEC-026 | A deployment that is interrupted with SIGINT during the rollout phase: after the command has ended, its private directory on the operator machine no longer exists. |
 | SEC-026-3 | SEC-026 | An invocation that was killed with SIGKILL, on Linux and on macOS: `version`, run by the same user afterwards, leaves the directory in place, and `status` removes it. |
 | SEC-026-4 | SEC-026 | A first run of `deploy` on an operator machine, on Linux and on macOS: each folder that `starshift` created has mode `0700`, and each file in them has mode `0600`. |
-| SEC-026-5 | SEC-026 | A folder `$XDG_STATE_HOME/starshift` with mode `0755`: `deploy` ends with exit class 4 and names the folder and the expected mode. |
+| SEC-026-5 | SEC-026 | A folder `$XDG_STATE_HOME/starshift` with mode `0755`, on Linux and on macOS: `deploy` ends with exit class 4 and names the folder and the expected mode. |
 | SEC-026-6 | SEC-026 | A `build` that pushes with registry credentials declared in the configuration, whose password is a marker value: every file on the operator machine that contains the marker lies in the temporary Docker configuration directory, the Docker configuration of the user is unchanged, and after the command no file contains the marker. |
 | SEC-027-1 | SEC-027 | A change to `starshift` that makes `config validate` start a program: the structural check and the trace test fail. |
 | SEC-027-2 | SEC-027 | A release candidate: the release pipeline publishes nothing unless every test of SEC-027 has passed. |
