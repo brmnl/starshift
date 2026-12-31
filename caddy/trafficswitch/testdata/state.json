@@ -1,0 +1,39 @@
+{
+  "module": {
+    "line": 1,
+    "version": "1.0.0"
+  },
+  "instance": "0123456789abcdef",
+  "directory": "/etc/caddy/upstreams",
+  "services": [
+    {
+      "app": "blog-production",
+      "service": "web",
+      "file": "blog-production/web",
+      "current": null,
+      "draining": [],
+      "fault": {
+        "code": "pointer_missing",
+        "message": "pointer file blog-production/web: the directory of the application does not exist"
+      }
+    },
+    {
+      "app": "shop-production",
+      "service": "web",
+      "file": "shop-production/web",
+      "current": {
+        "id": "0123456789abcdef-2",
+        "upstream": "127.0.0.2",
+        "leases": 0
+      },
+      "draining": [
+        {
+          "id": "0123456789abcdef-1",
+          "upstream": "127.0.0.1",
+          "leases": 1
+        }
+      ],
+      "fault": null
+    }
+  ]
+}

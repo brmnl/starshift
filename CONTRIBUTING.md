@@ -58,14 +58,15 @@ A maintainer reviews and merges. Nothing is pushed directly to the main branch.
 
 - The Go version is the one stated in `go.mod`. CI reads it from there.
 - The style reference is the [Google Go Style Guide](https://google.github.io/styleguide/go/). [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments) is the review checklist. Formatter output is not debated.
-- One module. `cmd/starshift/main.go` is thin; everything else lives under `internal/`. There is no `pkg/` directory and no public Go API. The public interface is the command line, its output, the configuration format and the state format.
+- One module for the command-line tool. `cmd/starshift/main.go` is thin; everything else lives under `internal/`. There is no `pkg/` directory and no public Go API. The public interface is the command line, its output, the configuration format and the state format.
+- A second module in the folder `caddy/` holds the switch module for Caddy (`caddy/trafficswitch`), its helpers (`caddy/internal`) and the program of the ingress image (`caddy/cmd/caddy`). The two modules share no code and are checked one by one; no workspace file joins them. The module at the root never imports Caddy or the second module. The rules of this document hold in both, with two differences that Caddy requires: the switch module registers itself in an `init` function, and it keeps its table in one usage pool of the process, which outlasts a reload of the configuration.
 - Package names are short, lower case, single words. No `util` or `common` packages.
 - Errors are never discarded. Wrap with `%w` only where callers may inspect the cause. Compare with `errors.Is` and `errors.As`, never by text. Sentinel errors are named `ErrX`; error types are named `XError`. An error is returned or logged, not both.
 - No `panic` for ordinary errors.
 - `context.Context` is the first parameter, is never stored in a struct, and every cancel function is called.
 - Interfaces are small and defined where they are used. Functions return concrete types.
 - Every goroutine has an obvious exit condition, and the code that starts it waits for it.
-- No mutable package-level state and no `init` functions.
+- No mutable package-level state and no `init` functions, apart from the two places of the switch module named above.
 
 ### Naming
 
@@ -109,6 +110,7 @@ The tests of the package `internal/rules` check these rules, and the rules of "G
 - The standard library comes first.
 - At most eight direct runtime dependencies. An allow-list in the linter configuration enforces the set.
 - Adding or replacing a dependency needs a decision record.
+- The switch module in `caddy/` imports the standard library, Caddy and the logging package of Caddy, and nothing else ([decision 0024](docs/decisions/0024-caddy-as-the-dependency-of-the-switch-module.md)). The program of the ingress image holds the Go modules of the official program of the same Caddy version and the switch module; a test compares them with the list in `caddy/cmd/caddy/testdata/official-modules.txt`, which is written new from `caddy build-info` of the official image when the Caddy version changes.
 
 ### Testing
 
@@ -137,24 +139,28 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 
 ## Checks
 
-`make check` runs what the job `check` of CI runs:
+`make check` runs what the job `check` of CI runs. It runs each check for both Go modules: the module at the root and the module in `caddy/`. The second column gives the command for the root; for the second module the same command runs in the folder `caddy/`, with the linter configuration `caddy/.golangci.yml`.
 
-| Check | Command |
-|---|---|
-| Format | `bin/golangci-lint fmt --diff` |
-| Lint and vet | `bin/golangci-lint run` |
-| Tests | `go test -race ./...` |
-| Vulnerabilities | `go tool -modfile=tools/go.mod govulncheck ./...` |
-| Modules | `go mod tidy -diff` and `go mod verify`, for the module and for `tools/` |
-| Requirement coverage | `go run ./internal/tools/speccheck` |
+| Check | Command | In `caddy/` |
+|---|---|---|
+| Format | `bin/golangci-lint fmt --diff` | `(cd caddy && ../bin/golangci-lint fmt --diff)` |
+| Lint and vet | `bin/golangci-lint run` | `(cd caddy && ../bin/golangci-lint run)` |
+| Tests | `go test -race ./...` | `go -C caddy test -race ./...` |
+| Vulnerabilities | `go tool -modfile=tools/go.mod govulncheck ./...` | `go run ./internal/tools/vulncheck -module caddy -accepted caddy/vulnerabilities-accepted.txt`, which runs the same check and compares its findings with the list of accepted findings of that module |
+| Modules | `go mod tidy -diff` and `go mod verify`, for the module and for `tools/` | `go -C caddy mod tidy -diff` and `go -C caddy mod verify` |
+| Requirement coverage | `go run ./internal/tools/speccheck`, which reads the test files of both modules | |
 
-CI runs three further jobs. The job `workflows` checks the workflow files with `make workflows` and with a security check of the workflows. The job `dependency review` examines the dependencies that a pull request adds or changes. The job `integration` runs `make integration-essential`.
+One test or one package of the second module: `go -C caddy test -race -run TestName ./trafficswitch`. Its tests run Caddy in the test process and need no Docker. `go -C caddy test -run '^$' -bench . ./...` runs its benchmarks, and `go -C caddy test ./trafficswitch -update` writes the golden files of the answers of the module again.
+
+CI runs four further jobs. The job `workflows` checks the workflow files with `make workflows` and with a security check of the workflows. The job `dependency review` examines the dependencies that a pull request adds or changes. The job `integration` runs `make integration-essential`. The job `ingress image` builds the image of the ingress, checks it and runs the short form of the measurement of the traffic switch against it.
 
 The tools run at pinned versions. `make tools` provides `golangci-lint` as the released binary in `bin/`, checked against the checksums in `tools/golangci-lint-checksums.txt`; `make fmt` formats the code with it. `govulncheck` and `actionlint` are pinned in `tools/go.mod`, a module of its own that holds no code, and run through `go tool`.
 
 `make integration` runs `go test -race -tags integration ./...`. Most integration tests deploy to a test server: a privileged container with an SSH server and a Docker Engine of its own, which the package `internal/testserver` builds, starts and removes. The integration tests need Docker with BuildKit, the right to start a privileged container, the OpenSSH client, and access to the registry and the package repositories from which the images of the tests are built. A test removes the containers, networks, volumes and images that it created when it ends. The base images that were pulled and the build cache of Docker stay on the machine.
 
-`make integration-essential` runs the integration tests of every package except the suite of the setup script in `internal/script`, which takes long. CI runs this target on every pull request and on the main branch, in the job `integration` on amd64. The measurement of the traffic switch in `internal/ingress/switchtest` runs only when `STARSHIFT_SWITCHTEST_FORM` is set, and CI does not set it.
+`make integration-essential` runs the integration tests of every package except the suite of the setup script in `internal/script`, which takes long. CI runs this target on every pull request and on the main branch, in the job `integration` on amd64. The measurement of the traffic switch in `internal/ingress/switchtest` runs only when `STARSHIFT_SWITCHTEST_FORM` is set, and this target does not set it.
+
+`make ingress-image` builds the image of the ingress from the folder `caddy/` for the architecture of the machine, under the local name `starshift-ingress:local`. Nothing is published, and the image stays on the machine. The measurement of the traffic switch runs against it with `STARSHIFT_SWITCHTEST_MECHANISM=module`: `STARSHIFT_SWITCHTEST_FORM=short` makes 10 switches and takes about 7 minutes, `full` makes the 100 switches of ING-036 and needs `-timeout 120m`. With `STARSHIFT_SWITCHTEST_IMAGE` the measurement and the checks of the image (`TestIngressImage`) use the named image as it is; without the variable the measurement builds the image itself. CI builds the image and runs the checks and the short form in the job `ingress image`, on amd64 and on arm64.
 
 `make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time.
 

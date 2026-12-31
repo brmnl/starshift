@@ -905,8 +905,10 @@ func TestServerTrust_ServerThatIsNotReached(t *testing.T) {
 		name string
 		host standInHost
 		args []string
-		// clock makes the waits pass on the clock.
+		// clock makes the waits pass on the clock, and limitHeld makes the
+		// limit of --timeout pass when the stand-in hangs.
 		clock        bool
+		limitHeld    bool
 		wantClass    exit.Class
 		wantCode     exit.Code
 		wantAttempts int
@@ -946,6 +948,7 @@ func TestServerTrust_ServerThatIsNotReached(t *testing.T) {
 			host:      standInHost{Hang: true},
 			args:      []string{"--timeout", "1s"},
 			clock:     true,
+			limitHeld: true,
 			wantClass: exit.Failed, wantCode: exit.TimeoutInvocation, wantAttempts: 1,
 			wantStderr: []string{"--timeout 1s"},
 		},
@@ -953,7 +956,7 @@ func TestServerTrust_ServerThatIsNotReached(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := newSite(t, map[string]string{"starshift.yaml": oneServerConfiguration}, map[string]standInHost{addressWeb1: tt.host})
-			in := invocation{args: append([]string{"server", "trust", "--accept-new"}, tt.args...), env: isolated(), clock: tt.clock}
+			in := invocation{args: append([]string{"server", "trust", "--accept-new"}, tt.args...), env: isolated(), clock: tt.clock, limitHeld: tt.limitHeld}
 			got := s.run(in)
 			golden.check(t, tt.name+".golden", s.transcript(in, got))
 			if got.class != tt.wantClass || codeOf(got.err) != string(tt.wantCode) {

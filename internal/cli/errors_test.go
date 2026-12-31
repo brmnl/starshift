@@ -79,6 +79,8 @@ type remoteFailure struct {
 	answers  string
 	// clock makes the waits of the invocation pass on the clock.
 	clock bool
+	// limitHeld makes the limit of --timeout pass when the stand-in hangs.
+	limitHeld bool
 	// signals states the signals that the invocation receives.
 	signals *signalPlan
 	// prepare changes the site before the invocation runs.
@@ -188,7 +190,7 @@ func remoteFailures(t *testing.T) []failure {
 		},
 		{
 			name: "limit_of_the_invocation", args: trust("--accept-new", "--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
-			remote: &remoteFailure{host: standInHost{Hang: true}, clock: true},
+			remote: &remoteFailure{host: standInHost{Hang: true}, clock: true, limitHeld: true},
 		},
 		{
 			name: "signal_while_the_server_is_contacted", args: trust("--accept-new"), ownDocument: true, signalled: true, wantCode: "interrupted.signal",
@@ -315,7 +317,7 @@ func remoteFailures(t *testing.T) []failure {
 		},
 		{
 			name: "limit_of_the_invocation_while_a_script_runs", args: locks("--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
-			remote: &remoteFailure{host: standInHost{Script: standInScript{Hang: true}}, clock: true},
+			remote: &remoteFailure{host: standInHost{Script: standInScript{Hang: true}}, clock: true, limitHeld: true},
 		},
 		{name: "release_identifier_that_has_not_its_form", args: listing("3f9a1c2b"), remote: holding, wantCode: "usage.invalid_value"},
 		{name: "limit_of_releases_that_is_zero", args: listing("--limit", "0"), remote: holding, wantCode: "usage.invalid_value"},
@@ -353,7 +355,7 @@ func remoteFailures(t *testing.T) []failure {
 		},
 		{
 			name: "limit_of_the_invocation_while_release_records_are_read", args: listing("--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
-			remote: &remoteFailure{host: standInHost{Script: standInScript{Hang: true}}, clock: true},
+			remote: &remoteFailure{host: standInHost{Script: standInScript{Hang: true}}, clock: true, limitHeld: true},
 		},
 	}
 }
@@ -530,7 +532,7 @@ func (f failure) run(t *testing.T, s *site, asJSON bool) result {
 	if _, named := env["STARSHIFT_SSH_PROFILE"]; !named {
 		env["STARSHIFT_SSH_PROFILE"] = "isolated"
 	}
-	return s.runTo(invocation{args: args, env: env, terminal: f.remote.terminal, answers: f.remote.answers, clock: f.remote.clock, signals: f.remote.signals}, stdout)
+	return s.runTo(invocation{args: args, env: env, terminal: f.remote.terminal, answers: f.remote.answers, clock: f.remote.clock, limitHeld: f.remote.limitHeld, signals: f.remote.signals}, stdout)
 }
 
 // failsOnce is a standard output whose first write fails.

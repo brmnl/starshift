@@ -140,6 +140,13 @@ type server struct {
 	// front is the identifier of the container of the second instance,
 	// where the mechanism has one.
 	front string
+	// image is the image of the ingress container: the official one, or
+	// with the mechanism byModule the image with the switch module.
+	image string
+	// replaced holds, for the mechanism byModule, the identity of the
+	// target that the last load of each site replaced, by the name of the
+	// site.
+	replaced map[string]string
 }
 
 // startServer creates the network and the ingress container, which serves
@@ -154,7 +161,7 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *ser
 	}
 	s := &server{
 		name: namePrefix + hex.EncodeToString(suffix), dir: t.TempDir(), program: t.TempDir(), records: t.TempDir(),
-		mechanism: m, dials: map[string]string{},
+		mechanism: m, dials: map[string]string{}, image: caddyImage, replaced: map[string]string{},
 	}
 
 	var err error
@@ -172,7 +179,7 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *ser
 	if s.roots, err = writeCertificate(s.config); err != nil {
 		t.Fatalf("certificate: %v", err)
 	}
-	if err := s.config.Mkdir(pointerDir, 0o750); err != nil {
+	if err := s.config.MkdirAll(filepath.Join(pointerDir, moduleApp), 0o750); err != nil {
 		t.Fatalf("directory of the upstream files: %v", err)
 	}
 	if err := s.write(1, nil, m.options()...); err != nil {
@@ -185,6 +192,12 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *ser
 	if _, err := docker(ctx, commandTimeout, "image", "inspect", "--format", "{{.Id}}", "--", caddyImage); err != nil {
 		if _, err := docker(ctx, pullTimeout, "pull", "--quiet", "--", caddyImage); err != nil {
 			t.Fatalf("pull the Caddy image: %v", err)
+		}
+	}
+
+	if m == byModule {
+		if s.image, err = ingressImage(ctx); err != nil {
+			t.Fatalf("image of the ingress: %v", err)
 		}
 	}
 
@@ -220,7 +233,7 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *ser
 		"--cpuset-cpus", serverCPUs,
 		"--restart", "no",
 		"--mount", "type=bind,source="+s.dir+",target="+configDir+",readonly",
-		"--", caddyImage,
+		"--", s.image,
 		"caddy", "run", "--config", configDir+"/live.caddy", "--adapter", "caddyfile")
 	if err != nil {
 		t.Fatalf("start the ingress container: %v", err)
@@ -453,9 +466,15 @@ func (s *server) inFlight(ctx context.Context) (map[string]int, error) {
 }
 
 // drain waits until the ingress reports no request in flight for the
-// address in two readings one second apart, or until the timeout (ING-032).
-// It returns the number of requests still in flight.
-func (s *server) drain(ctx context.Context, upstream string, timeout time.Duration) (int, error) {
+// address in two readings one second apart, or until the timeout. It
+// returns the number of requests still in flight. With the mechanism
+// byModule the switch module is asked instead for the container that the
+// last switch of the site with the given name replaced, and its first
+// answer that no request is left ends the drain (ING-032).
+func (s *server) drain(ctx context.Context, name, upstream string, timeout time.Duration) (int, error) {
+	if s.mechanism == byModule {
+		return s.awaitIdle(ctx, name, timeout)
+	}
 	deadline := time.Now().Add(timeout)
 	zeros, left := 0, 0
 	for {

@@ -111,7 +111,14 @@ func testSupport() []place {
 // reads what exists when the test runs: no file and no package is named.
 func loadModule(t *testing.T) []*source {
 	t.Helper()
-	tree := os.DirFS(moduleRoot)
+	return loadModuleAt(t, moduleRoot)
+}
+
+// loadModuleAt parses every Go file that is no test file of the module with
+// the given root directory, seen from this package.
+func loadModuleAt(t *testing.T, root string) []*source {
+	t.Helper()
+	tree := os.DirFS(root)
 	module := modulePath(t, tree)
 	fset := token.NewFileSet()
 	var files []*source
@@ -140,7 +147,7 @@ func loadModule(t *testing.T) []*source {
 		t.Fatalf("read the Go files of the module: got error %v, want none", err)
 	}
 	if len(files) == 0 {
-		t.Fatalf("Go files of the module below %s: got none, want the source of the product", moduleRoot)
+		t.Fatalf("Go files of the module below %s: got none, want the source of the product", root)
 	}
 	return files
 }
@@ -298,6 +305,9 @@ func rules() map[string]rule {
 		"starts":       startRule(),
 		"streams":      streamRule(),
 		"test_support": supportRule(),
+		"two_modules":  separationRule(),
+		"switch":       switchRule(),
+		"linters":      linterRule(),
 	}
 }
 

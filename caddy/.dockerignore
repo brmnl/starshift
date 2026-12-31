@@ -1,0 +1,7 @@
+# The build of the image reads the module files, the source of the program
+# and the default configuration. Tests and their data are no part of it.
+**/*_test.go
+**/testdata
+.dockerignore
+.golangci.yml
+Dockerfile

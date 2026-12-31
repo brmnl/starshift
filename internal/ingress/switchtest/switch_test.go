@@ -31,7 +31,9 @@ const (
 	envLatency = "STARSHIFT_SWITCHTEST_LATENCY"
 	// envMechanism selects the way in which a switch changes the upstream
 	// of a route: "reload", the default and the mechanism of the design, or
-	// one of the other values that the file mechanism_test.go names.
+	// one of the other values that the file mechanism_test.go names. With
+	// "module" the ingress runs the image with the switch module, which the
+	// variable STARSHIFT_SWITCHTEST_IMAGE can name.
 	envMechanism = "STARSHIFT_SWITCHTEST_MECHANISM"
 
 	// warmUp is the time of load before the first change of a period, and
@@ -255,7 +257,7 @@ func (b *bench) replace(ctx context.Context) (switchTime, int, error) {
 	}
 	old := b.current
 	b.current = next
-	left, err := b.server.drain(ctx, upstreamOf(old), drainTimeout)
+	left, err := b.server.drain(ctx, "a", upstreamOf(old), drainTimeout)
 	return s, left, errors.Join(err, b.stop(ctx, old))
 }
 
@@ -298,7 +300,7 @@ func (b *bench) switchUnready(ctx context.Context) (switchTime, error) {
 	if _, err = b.await(ctx, next); err != nil {
 		return s, err
 	}
-	_, err = b.server.drain(ctx, upstreamOf(old), drainTimeout)
+	_, err = b.server.drain(ctx, "a", upstreamOf(old), drainTimeout)
 	return s, errors.Join(err, b.stop(ctx, old))
 }
 
@@ -446,6 +448,7 @@ func TestTrafficSwitch(t *testing.T) {
 	defer stop()
 	b := newBench(ctx, t, f)
 
+	loadBefore := machineLoad()
 	measured, failures, err := b.period(ctx, "m", true, func(ctx context.Context) ([]switchTime, error) {
 		var switches []switchTime
 		start := time.Now()
@@ -468,7 +471,8 @@ func TestTrafficSwitch(t *testing.T) {
 		t.Fatalf("measurement: %v", err)
 	}
 	var result strings.Builder
-	fmt.Fprintf(&result, "traffic switch by %s, with %s\n%s\n%s%s", f.mechanism, caddyImage, f, measured.table(), failures)
+	fmt.Fprintf(&result, "traffic switch by %s, with %s\n%s\nload of the machine over 1, 5 and 15 minutes: %s before the measurement, %s after it\n%s%s",
+		f.mechanism, b.server.describeImage(ctx), f, loadBefore, machineLoad(), measured.table(), failures)
 
 	controls := []struct {
 		name string
@@ -511,4 +515,30 @@ func TestTrafficSwitch(t *testing.T) {
 	if got := measured.other.total(); got != 0 {
 		t.Errorf("other failures: got %d, want 0", got)
 	}
+	if f.mechanism == byModule {
+		// A traffic switch by the module changes no configuration: every
+		// failed request fails the test, and so does every WebSocket
+		// connection of B that is closed (ING-036).
+		if got := measured.total().failed; got != 0 {
+			t.Errorf("failed requests in %d switches: got %d, want 0", f.switches, got)
+		}
+		if got := measured.closed; got != 0 {
+			t.Errorf("WebSocket connections of B that were closed in %d switches: got %d, want 0", f.switches, got)
+		}
+	}
+}
+
+// machineLoad returns the load averages of the machine over 1, 5 and 15
+// minutes, so that a run beside other work can be recognised. The harness
+// reports the value and asserts nothing on it.
+func machineLoad() string {
+	content, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return "unknown"
+	}
+	fields := strings.Fields(string(content))
+	if len(fields) < 3 {
+		return "unknown"
+	}
+	return strings.Join(fields[:3], " ")
 }

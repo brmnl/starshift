@@ -38,6 +38,10 @@ type frameHooks struct {
 	// after returns the channel that states that the limit of the orderly
 	// stop is reached.
 	after func(limit time.Duration) <-chan time.Time
+	// timeLimit returns the context of the work that the limit of
+	// --timeout ends, as stop.WithTimeout does, and the function that
+	// releases it.
+	timeLimit func(ctx context.Context, limit time.Duration, text string) (context.Context, context.CancelFunc)
 }
 
 // ending is the state of the end of one invocation. The frame, which
@@ -312,6 +316,15 @@ func (a *app) after(limit time.Duration) <-chan time.Time {
 		return a.inv.hooks.after(limit)
 	}
 	return time.After(limit)
+}
+
+// withTimeLimit returns the context of the work that the limit of
+// --timeout ends, and the function that releases it.
+func (a *app) withTimeLimit(ctx context.Context, limit timeLimit) (context.Context, context.CancelFunc) {
+	if a.inv.hooks.timeLimit != nil {
+		return a.inv.hooks.timeLimit(ctx, limit.duration, limit.text)
+	}
+	return stop.WithTimeout(ctx, limit.duration, limit.text)
 }
 
 // stopped returns the error of work that did not complete. When a signal

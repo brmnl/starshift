@@ -1,0 +1,13 @@
+{
+  "module": {
+    "line": 1,
+    "version": "1.0.0"
+  },
+  "app": "shop-production",
+  "service": "web",
+  "target": "0123456789abcdef-1",
+  "known": true,
+  "current": false,
+  "idle": false,
+  "leases": 1
+}

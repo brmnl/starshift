@@ -277,7 +277,7 @@ func standInSession(directory *os.Root, host standInHost, destination string, ar
 		return 255
 	}
 	answer := host.Script
-	if found, reads := standInState(host, string(input)); reads {
+	if found, reads := standInState(directory, host, string(input)); reads {
 		answer = found
 	}
 	if _, err := fmt.Fprint(os.Stdout, answer.Stdout); err != nil {
@@ -290,10 +290,11 @@ func standInSession(directory *os.Root, host standInHost, destination string, ar
 // answers for the files that the behaviour of the server states, in the
 // form in which the script answers. It reports false for the input of
 // another script, and for a server whose behaviour states nothing about
-// its state directory. The stand-in reads no file: the scripts themselves,
-// with the real shell, are tested in the package script.
-func standInState(host standInHost, input string) (standInScript, bool) {
-	if host.State == nil && !host.NoStateDirectory && !host.StateLink {
+// its state directory. The stand-in reads the files that the site wrote
+// for the server and nothing of the machine: the scripts themselves, with
+// the real shell, are tested in the package script.
+func standInState(directory *os.Root, host standInHost, input string) (standInScript, bool) {
+	if host.StateFolder == "" && !host.NoStateDirectory && !host.StateLink {
 		return standInScript{}, false
 	}
 	values, listing := strings.CutPrefix(input, script.StateList().Text())
@@ -325,15 +326,30 @@ func standInState(host standInHost, input string) (standInScript, bool) {
 	if host.StateLink {
 		return standInScript{Stdout: "starshift refused root\n", Status: 82}, true
 	}
+	state, err := directory.OpenRoot(host.StateFolder)
+	if err != nil {
+		panic(err)
+	}
+	defer func() {
+		if err := state.Close(); err != nil {
+			panic(err)
+		}
+	}()
+	// The files of the server are the regular files below its folder,
+	// and a directory exists where a file lies below it. A path in
+	// another form names nothing.
+	if !fs.ValidPath(path) || path == "." {
+		return standInScript{Stdout: "starshift missing\n", Status: 91}, true
+	}
 	if reading {
-		content, exists := host.State[path]
-		if !exists {
+		info, err := state.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
 			return standInScript{Stdout: "starshift missing\n", Status: 91}, true
 		}
 		// The script prints nothing of a file above the size that is
 		// read, and otherwise one piece with the size and the digest of
 		// the file.
-		if len(content) > script.MaxFile {
+		if info.Size() > script.MaxFile {
 			return standInScript{Stdout: "starshift too-large\n", Status: 92}, true
 		}
 		offset, offsetErr := strconv.Atoi(fields[2])
@@ -341,25 +357,24 @@ func standInState(host standInHost, input string) (standInScript, bool) {
 		if offsetErr != nil || lengthErr != nil || offset < 0 || length < 1 || length > script.MaxRead {
 			return standInScript{Stdout: "starshift malformed\n", Status: 83}, true
 		}
-		digest := sha256.Sum256([]byte(content))
+		data, err := state.ReadFile(path)
+		if err != nil {
+			panic(err)
+		}
+		content := string(data)
+		digest := sha256.Sum256(data)
 		piece := content[min(offset, len(content)):min(offset+length, len(content))]
 		return standInScript{Stdout: fmt.Sprintf("starshift piece %d %x\n%sstarshift end\n", len(content), digest, piece)}, true
 	}
-	var names []string
-	exists := false
-	for file := range host.State {
-		rest, below := strings.CutPrefix(file, path+"/")
-		if !below {
-			continue
-		}
-		exists = true
-		name, _, _ := strings.Cut(rest, "/")
-		if name != "" && !strings.HasPrefix(name, ".") && !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	if !exists {
+	entries, err := fs.ReadDir(state.FS(), path)
+	if err != nil || len(entries) == 0 {
 		return standInScript{Stdout: "starshift missing\n", Status: 91}, true
+	}
+	var names []string
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
 	}
 	slices.Sort(names)
 	listed := ""

@@ -420,7 +420,7 @@ func TestServerTrust_LimitOfTheInvocationWithServersNotStarted(t *testing.T) {
 			addressWeb1: {Keys: offered(web1)},
 			addressWeb2: {Port: 2222, Hang: true},
 		},
-		in:        invocation{args: []string{"server", "trust", "--accept-new", "--connect-parallel", "1", "--timeout", "1s"}, clock: true},
+		in:        invocation{args: []string{"server", "trust", "--accept-new", "--connect-parallel", "1", "--timeout", "1s"}, clock: true, limitHeld: true},
 		wantClass: exit.Failed, wantCode: exit.TimeoutInvocation,
 		wantFile: recorded, wantContacted: []string{addressWeb1, addressWeb2},
 		wantOutcomes: []string{"succeeded", "failed", "not_started", "not_started"},
@@ -432,6 +432,26 @@ func TestServerTrust_LimitOfTheInvocationWithServersNotStarted(t *testing.T) {
 		},
 	}
 	tt.run(t, golden)
+}
+
+// The limit of --timeout passes on the clock. The other tests of the
+// limit make it pass at the moment at which a stand-in hangs, so that the
+// step that it ends does not depend on the load of the machine. This
+// test leaves the limit to the clock, and so checks only what holds at
+// every step: the error, its exit class, and no runtime directory and no
+// stand-in left behind.
+//
+// Spec: CLI-009
+func TestServerTrust_LimitOfTheInvocationOnTheClock(t *testing.T) {
+	s := newSite(t, map[string]string{"starshift.yaml": oneServerConfiguration}, map[string]standInHost{addressWeb1: {Hang: true}})
+	got := s.run(invocation{args: []string{"server", "trust", "--accept-new", "--timeout", "1s"}, env: isolated(), clock: true})
+	want := "Error: the time limit of the invocation was reached: --timeout 1s (timeout.invocation)\n"
+	if got.class != exit.Failed || codeOf(got.err) != string(exit.TimeoutInvocation) || !strings.Contains(got.stderr, want) {
+		t.Errorf("run: got the exit class %d, the code %q and the standard error %q, want %d, %q and the line %q", got.class, codeOf(got.err), got.stderr, exit.Failed, exit.TimeoutInvocation, want)
+	}
+	if left := s.leftovers(); len(left) != 0 {
+		t.Errorf("after the run: got %q, want no runtime directory", left)
+	}
 }
 
 // The orderly stop that the limit of --timeout begins is bounded as the
@@ -446,7 +466,7 @@ func TestServerTrust_OrderlyStopAfterTheLimitOfTheInvocationThatDoesNotEnd(t *te
 	golden := goldenFolder(t, "signals")
 	s := newSite(t, map[string]string{"starshift.yaml": oneServerConfiguration}, map[string]standInHost{addressWeb1: {Hang: true}})
 	in := invocation{
-		args: []string{"server", "trust", "--accept-new", "--timeout", "1s"}, env: isolated(), clock: true,
+		args: []string{"server", "trust", "--accept-new", "--timeout", "1s"}, env: isolated(), clock: true, limitHeld: true,
 		stdoutBlocks: true, limitReached: true,
 	}
 	got := s.run(in)

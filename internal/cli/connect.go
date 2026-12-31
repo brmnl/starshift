@@ -126,7 +126,7 @@ func (a *app) withServers(ctx context.Context, work func(ctx context.Context, r 
 	}
 	if limit.duration > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = stop.WithTimeout(ctx, limit.duration, limit.text)
+		ctx, cancel = a.withTimeLimit(ctx, limit)
 		defer cancel()
 		// The stop that the limit begins is bounded as the stop after a
 		// signal is.
