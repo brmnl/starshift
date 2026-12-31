@@ -10,7 +10,20 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/state"
+
+	// The package is named ending here, because the tests of this
+	// package have a function stop.
+	ending "github.com/brmnl/starshift/internal/stop"
 )
+
+// halted returns the reason for which the work of the invocation ended
+// before it was complete: a signal, or the limit of the option --timeout.
+// It returns nil while the context lasts, and for a context that ended
+// for another reason.
+func halted(ctx context.Context) *ending.EndError {
+	reason, _ := ending.Reason(ctx)
+	return reason
+}
 
 // Deploy brings an application service without a route to its wanted
 // state on the server: a container of the definition runs and is current.
@@ -22,6 +35,16 @@ import (
 // follows the release, its stop is completed where its kept container
 // runs, and the kept container is removed when the definition differs
 // (section 5.6).
+//
+// When the work of the invocation ends while the procedure runs, by a
+// signal or by the limit of --timeout, the procedure stops in an orderly
+// way (design, section 7.2, rule 4; docs/spec/15-cli-and-output.md,
+// CLI-032). No request that was sent and no write of the state directory
+// is cut off. A service whose new container is not yet current, and that
+// is not past its point of no return, has failed: the wait for readiness
+// is cancelled, the new container is removed and its log tail kept, and
+// the current container keeps serving. A service whose new container is
+// current, or that is past its point of no return, is completed.
 func (s *Server) Deploy(ctx context.Context, service Service) (Outcome, error) {
 	if err := service.validate(); err != nil {
 		return Outcome{}, err
@@ -30,17 +53,19 @@ func (s *Server) Deploy(ctx context.Context, service Service) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	// What the procedure has begun is completed whatever becomes of ctx.
+	work := context.WithoutCancel(ctx)
 	// Steps 1 and 2: observe and clear.
-	obs, err := r.observe(ctx)
+	obs, err := r.observe(work)
 	if err != nil {
 		return r.out, err
 	}
-	if err := r.clearAll(ctx, obs); err != nil {
+	if err := r.clearAll(work, obs); err != nil {
 		return r.out, r.leftoverStays(obs, err)
 	}
 	// Step 3: compare.
 	if obs.record != nil && obs.record.Wanted == state.WantedStopped {
-		return r.keepStopped(ctx, obs, service.Definition)
+		return r.keepStopped(work, obs, service.Definition)
 	}
 	if service.unchanged(obs) {
 		r.out.Action, r.out.Result = ActionUnchanged, state.ResultDone
@@ -49,6 +74,12 @@ func (s *Server) Deploy(ctx context.Context, service Service) (Outcome, error) {
 	r.out.Action = ActionReplace
 	if obs.current == nil {
 		r.out.Action = ActionCreate
+	}
+	// Nothing is begun for the service once the work has ended.
+	if reason := halted(ctx); reason != nil {
+		r.out.Result = state.ResultFailed
+		f := &failure{kind: failedHalted, reason: reason, text: reason.Error(), note: "nothing was changed for the service"}
+		return r.out, r.failed(f, exit.Failed, f.note+"; "+obs.serving(), r.again())
 	}
 	if service.Mode == StopFirst {
 		return r.stopFirst(ctx, obs, service)
@@ -95,10 +126,13 @@ const noContainer = "the service is being replaced and has no container"
 func (r *run) startFirst(ctx context.Context, obs *observation, service Service) (Outcome, error) {
 	definition := service.Definition
 	former := obs.current
+	// Every write, and the retirement of the former container, is
+	// completed whatever becomes of ctx. Only the creation ends with it.
+	work := context.WithoutCancel(ctx)
 	// The record of a service is written before its first container is
 	// created (design, section 3.3).
 	if obs.record == nil || obs.record.Wanted != state.WantedRunning {
-		err := r.write(ctx, obs, func(record *state.Service) {
+		err := r.write(work, obs, func(record *state.Service) {
 			record.Wanted, record.Release = state.WantedRunning, definition.Release
 			record.Container, record.Replacing = nil, false
 		})
@@ -121,14 +155,14 @@ func (r *run) startFirst(ctx context.Context, obs *observation, service Service)
 		return r.out, r.failed(failedStep, exit.Failed, failedStep.note+"; "+obs.serving(), r.again())
 	}
 	// Step 5: make current. The current container changes by this write.
-	if err := r.promote(ctx, obs, definition.Release, container); err != nil {
+	if err := r.promote(work, obs, definition.Release, container); err != nil {
 		return r.out, err
 	}
 	r.out.Result = state.ResultDone
 	// Step 6: retire the former current container. A removal that is not
 	// confirmed here does not fail the service.
 	if former != nil {
-		if err := r.retireFormer(ctx, *former); err != nil {
+		if err := r.retireFormer(work, *former); err != nil {
 			return r.out, err
 		}
 	}
@@ -170,9 +204,21 @@ func (r *run) stopFirst(ctx context.Context, obs *observation, service Service) 
 	if old != nil {
 		keep = old.ID
 	}
+	// Past the point of no return the replacement is completed whatever
+	// becomes of ctx: the old container is retired, and the new one is
+	// created, awaited within its readiness timeout and made current.
+	halt := ctx
+	ctx = context.WithoutCancel(ctx)
 	// Step 2: no other container writes to the storage of the service.
 	if err := r.exclusive(ctx, obs, definition, keep); err != nil {
 		return r.out, err
+	}
+	// The work may have ended while the storage was checked: the point of
+	// no return is not passed then.
+	if reason := halted(halt); reason != nil {
+		r.out.Result = state.ResultFailed
+		f := &failure{kind: failedHalted, reason: reason, text: reason.Error(), note: "nothing was changed for the service"}
+		return r.out, r.failed(f, exit.Failed, f.note+"; "+obs.serving(), r.again())
 	}
 	// Step 3: the point of no return. The mark is one durable write; a
 	// run that finds the mark of the wanted release continues from it.
@@ -388,6 +434,8 @@ func (s *Server) Stop(ctx context.Context, target Target) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	// What the procedure has begun is completed whatever becomes of ctx.
+	ctx = context.WithoutCancel(ctx)
 	// Step 1: observe and clear.
 	obs, err := r.observe(ctx)
 	if err != nil {
@@ -446,6 +494,8 @@ func (s *Server) Remove(ctx context.Context, target Target) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	// What the procedure has begun is completed whatever becomes of ctx.
+	ctx = context.WithoutCancel(ctx)
 	// Step 1: observe and clear.
 	obs, err := r.observe(ctx)
 	if err != nil {

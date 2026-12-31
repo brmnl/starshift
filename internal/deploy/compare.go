@@ -45,7 +45,9 @@ func (s *Server) Compare(ctx context.Context, service Service) (Comparison, erro
 	if err != nil {
 		return Comparison{}, err
 	}
-	obs, err := r.observe(ctx)
+	// A request that was sent is not cut off when the work of the
+	// invocation ends: its own deadline bounds it.
+	obs, err := r.observe(context.WithoutCancel(ctx))
 	if err != nil {
 		return Comparison{}, err
 	}

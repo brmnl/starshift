@@ -56,6 +56,14 @@ func (r *run) clear(ctx context.Context, c subject) (kept string, err error) {
 // for its stop timeout (rule R4, steps 3 and 4). It reports whether the
 // container is known not to run afterwards.
 func (r *run) stop(ctx context.Context, c engine.Container) (exited bool, err error) {
+	done := r.step(stepStop, c.StopTimeout)
+	exited, err = r.signalAndWait(ctx, c)
+	done(err)
+	return exited, err
+}
+
+// signalAndWait makes the requests of stop.
+func (r *run) signalAndWait(ctx context.Context, c engine.Container) (exited bool, err error) {
 	// The stop signal of a container is that of its configuration, or
 	// SIGTERM when it names none (F-521).
 	signal := c.StopSignal
@@ -131,6 +139,14 @@ func (r *run) keepLog(ctx context.Context, c subject) string {
 // that is already in progress (F-657), is followed by a further attempt.
 // A removal that is not confirmed after three attempts fails.
 func (r *run) remove(ctx context.Context, c subject) error {
+	done := r.step(stepRemove, 0)
+	err := r.removeForced(ctx, c)
+	done(err)
+	return err
+}
+
+// removeForced makes the attempts of remove.
+func (r *run) removeForced(ctx context.Context, c subject) error {
 	var last error
 	for attempt := range removeAttempts {
 		if attempt > 0 {
@@ -286,7 +302,15 @@ type created struct {
 // identifier of the current container of the service, or empty. When a
 // step fails, the container is cleared, and the returned *failure states
 // what became of it.
+//
+// When the work of the invocation ends with ctx, nothing further is
+// begun: a pull and the wait for readiness are cancelled, and the
+// container is cleared as after a failed step. No request that was sent
+// is cut off. A caller that completes its service whatever becomes of
+// the invocation gives a context that does not end with it.
 func (r *run) create(ctx context.Context, definition Definition, keep string) (created, error) {
+	halt := ctx
+	ctx = context.WithoutCancel(ctx)
 	suffix, err := r.suffix()
 	if err != nil {
 		return created{}, &failure{kind: failedCreate, text: fmt.Sprintf("no name could be formed for the container: %v", err), note: "no container was created"}
@@ -296,12 +320,21 @@ func (r *run) create(ctx context.Context, definition Definition, keep string) (c
 
 	pulled := false
 	for attempt := 1; ; attempt++ {
+		if reason := halted(halt); reason != nil {
+			return created{}, &failure{kind: failedHalted, reason: reason, text: reason.Error(), note: "no container was created"}
+		}
 		if err := r.allowed(ctx, stepCreate); err != nil {
 			return created{}, err
 		}
+		done := r.step(stepCreate, 0)
 		requestCtx, cancel := r.deadline(ctx)
 		c.id, err = r.server.Engine.ContainerCreate(requestCtx, spec)
 		cancel()
+		if lostServer(err) {
+			done(r.unknown(stepCreate, err))
+		} else {
+			done(err)
+		}
 		var conflict *engine.ConflictError
 		var noImage *engine.NoSuchImageError
 		var unanswered *engine.NoAnswerError
@@ -323,7 +356,7 @@ func (r *run) create(ctx context.Context, definition Definition, keep string) (c
 			// Another project may have deleted the image (F-545): the
 			// digest is pulled, and the creation is repeated once.
 			pulled = true
-			if err := r.pull(ctx, definition.Image); err != nil {
+			if err := r.pull(halt, definition.Image); err != nil {
 				return created{}, err
 			}
 			continue
@@ -337,13 +370,23 @@ func (r *run) create(ctx context.Context, definition Definition, keep string) (c
 	}
 
 	// Step 4. The container is started once, by the identifier of the
-	// create answer.
+	// create answer. A container that is not started any more, because
+	// the work has ended, is cleared.
+	if reason := halted(halt); reason != nil {
+		return c, r.discard(ctx, c, &failure{kind: failedHalted, reason: reason, text: reason.Error()})
+	}
 	if err := r.allowed(ctx, stepStart); err != nil {
 		return c, err
 	}
+	done := r.step(stepStart, 0)
 	requestCtx, cancel := r.deadline(ctx)
 	err = r.server.Engine.ContainerStart(requestCtx, c.id)
 	cancel()
+	if lostServer(err) {
+		done(r.unknown(stepStart, err))
+	} else {
+		done(err)
+	}
 	switch {
 	case err == nil:
 	case lostServer(err):
@@ -353,10 +396,17 @@ func (r *run) create(ctx context.Context, definition Definition, keep string) (c
 	}
 
 	// Step 5.
-	err = r.ready(ctx, c, definition.Readiness)
+	awaited := r.step(stepReady, definition.Readiness.Timeout)
+	err = r.ready(halt, c, definition.Readiness)
+	awaited(err)
 	var notReady *failure
 	if errors.As(err, &notReady) {
 		return c, r.discard(ctx, c, notReady)
+	}
+	// A container that became ready when the work had ended is not made
+	// current any more.
+	if reason := halted(halt); err == nil && reason != nil {
+		return c, r.discard(ctx, c, &failure{kind: failedHalted, reason: reason, text: reason.Error()})
 	}
 	return c, err
 }
@@ -414,15 +464,25 @@ func (r *run) free(ctx context.Context, name, keep string, conflict error) error
 
 // pull pulls an image by its digest reference (rule R3, step 2). The
 // request streams and has the deadline of its operation, which ctx
-// carries.
+// carries. It is a transfer: it is cancelled when the work of the
+// invocation ends with ctx.
 func (r *run) pull(ctx context.Context, reference string) error {
-	if err := r.allowed(ctx, stepPull); err != nil {
+	if err := r.allowed(context.WithoutCancel(ctx), stepPull); err != nil {
 		return err
 	}
+	done := r.step(stepPull, 0)
 	err := r.server.Engine.ImagePull(ctx, reference)
+	reason := halted(ctx)
+	if reason == nil && lostServer(err) {
+		done(r.unknown(stepPull, err))
+	} else {
+		done(err)
+	}
 	switch {
 	case err == nil:
 		return nil
+	case reason != nil:
+		return &failure{kind: failedHalted, reason: reason, text: reason.Error(), note: "no container was created"}
 	case lostServer(err):
 		return r.unknown(stepPull, err)
 	default:
@@ -480,10 +540,19 @@ func (r *run) discard(ctx context.Context, c created, f *failure) error {
 // check is bounded by the readiness timeout, counted from the start. It
 // has failed when the container exits, when Docker restarts it, and when
 // the timeout passes; the health unhealthy alone is no failure.
+//
+// The wait is cancelled when the work of the invocation ends with ctx.
 func (r *run) ready(ctx context.Context, c created, readiness Readiness) error {
 	begin := r.server.Clock.Now()
+	halt := ctx
 	ctx, cancel := r.server.Clock.WithTimeout(ctx, readiness.Timeout)
 	defer cancel()
+	stopped := func() *failure {
+		if reason := halted(halt); reason != nil {
+			return &failure{kind: failedHalted, reason: reason, text: reason.Error()}
+		}
+		return nil
+	}
 	late := func(last *engine.Container) *failure {
 		text := fmt.Sprintf("the readiness timeout of %s passed", readiness.Timeout)
 		if last != nil && readiness.Check == CheckHealth {
@@ -493,9 +562,15 @@ func (r *run) ready(ctx context.Context, c created, readiness Readiness) error {
 	}
 	var last *engine.Container
 	for {
+		if f := stopped(); f != nil {
+			return f
+		}
 		inspected, err := r.inspect(ctx, c.id)
+		f := stopped()
 		switch {
 		case err == nil:
+		case f != nil:
+			return f
 		case lostServer(err):
 			return r.unknown(stepReady, err)
 		case errors.Is(err, context.DeadlineExceeded):
@@ -523,6 +598,9 @@ func (r *run) ready(ctx context.Context, c created, readiness Readiness) error {
 			}
 		}
 		if err := r.server.Clock.Sleep(ctx, readyPause); err != nil {
+			if f := stopped(); f != nil {
+				return f
+			}
 			if errors.Is(err, context.DeadlineExceeded) {
 				return late(last)
 			}

@@ -257,6 +257,16 @@ func (obs *observation) serving() string {
 	}
 }
 
+// step tells the watcher of the server that a step of the run begins, and
+// returns the function that tells it of the end of the step. limit is the
+// timeout of a step that is a wait, or zero.
+func (r *run) step(name string, limit time.Duration) func(err error) {
+	r.server.tell(Progress{Service: r.target.Name, Step: name, Limit: limit})
+	return func(err error) {
+		r.server.tell(Progress{Service: r.target.Name, Step: name, Ended: true, Err: err})
+	}
+}
+
 // write writes the record of the service durably, after the given change
 // of what the observation holds. It is the one write that changes the
 // current container of a service without a route (design, sections 4.2
@@ -275,9 +285,13 @@ func (r *run) write(ctx context.Context, obs *observation, change func(*state.Se
 	if err != nil {
 		return &InputError{Field: "record", Problem: err.Error()}
 	}
+	done := r.step(stepRecord, 0)
 	if err := r.change(r.server.Directory.WriteFile(ctx, obs.file, content)); err != nil {
-		return r.unknown(stepRecord, err)
+		stopped := r.unknown(stepRecord, err)
+		done(stopped)
+		return stopped
 	}
+	done(nil)
 	obs.record = &record
 	r.out.Current = record.Container
 	return nil

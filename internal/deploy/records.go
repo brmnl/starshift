@@ -151,6 +151,9 @@ func (s *Server) Records(ctx context.Context, namespace state.Namespace) (Record
 	if s.Reader == nil {
 		return Records{}, &InputError{Field: "server", Problem: "the reader is missing"}
 	}
+	// A read that was sent is not cut off when the work of the invocation
+	// ends: its own deadline bounds it.
+	ctx = context.WithoutCancel(ctx)
 	names, err := s.Reader.ReadDir(ctx, namespace.ReleasesDir())
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
