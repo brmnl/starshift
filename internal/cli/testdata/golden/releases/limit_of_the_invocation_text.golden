@@ -1,0 +1,16 @@
+$ starshift releases --servers web1 --timeout 1s
+exit class: 1
+--- standard output ---
+Environment default of the project myapp: unknown
+No release is recorded on the servers that were read.
+Servers:
+  web1: unknown, not read (timeout.invocation)
+Release records read on 0 of 1 selected server.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+Error: the time limit of the invocation was reached: --timeout 1s (timeout.invocation)
+  Scope:     server web1
+  Cause:     the limit of 1s that --timeout sets for the work of the invocation ended it while the release records of the server web1 were being read
+  Observed:  the work on the server web1 was ended; the release records of the server were not read, and no server was changed; a fixed script that was reading may still run on a server, where it changes nothing
+  Next:      run the command again with a longer --timeout, or without the option
+--- no .starshift/known_hosts ---

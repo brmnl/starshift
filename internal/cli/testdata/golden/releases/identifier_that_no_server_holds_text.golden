@@ -1,0 +1,18 @@
+$ starshift releases --servers web,db1 20261230-090000-5d6e7f80
+exit class: 1
+--- standard output ---
+Release 20261230-090000-5d6e7f80: recorded on no selected server that was read
+Servers:
+  web1: current release 20261229-143015-3f9a1c2b
+  web2: current release 20261229-143015-3f9a1c2b
+  db1: current release 20261220-101500-9b8c7d6e
+Release records read on 3 of 3 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 3 servers: web1, web2, db1.
+Error: the release 20261230-090000-5d6e7f80 is recorded on no selected server (release.not_recorded)
+  Scope:     release 20261230-090000-5d6e7f80
+  Cause:     no release record of the project myapp, environment default, that was read on 3 of 3 selected servers names the release; a record is deleted by retention, by prune and by remove
+  Observed:  nothing was shown for the release, and no server was changed
+  Next:      list the releases that the servers record
+               starshift releases
+--- no .starshift/known_hosts ---

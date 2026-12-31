@@ -1,0 +1,100 @@
+$ starshift releases --servers web,db1 --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "ssh.unreachable",
+      "message": "the server db1 cannot be reached",
+      "scope": {
+        "server": "db1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the address 198.51.100.20 (IPv4) cannot be reached from the operator machine: no route leads to it, or its address family is not available",
+      "observed": {
+        "summary": "no connection was opened and no server was changed"
+      },
+      "next": [
+        {
+          "action": "check the network of the operator machine and the address of the server",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "state": "unknown",
+  "recorded": 1,
+  "limit": 20,
+  "releases": [
+    {
+      "release": "20261229-143015-3f9a1c2b",
+      "version": "4f2a91c",
+      "kind": "deploy",
+      "created_at": "2026-12-29T14:30:20Z",
+      "operator": "ana@laptop",
+      "current_on": [
+        "web1",
+        "web2"
+      ],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "web2",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "db1",
+      "outcome": "failed",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 3 servers: web1, web2, db1.
+Error: the server db1 cannot be reached (ssh.unreachable)
+  Scope:     server db1
+  Cause:     the address 198.51.100.20 (IPv4) cannot be reached from the operator machine: no route leads to it, or its address family is not available
+  Observed:  no connection was opened and no server was changed
+  Next:      check the network of the operator machine and the address of the server
+--- no .starshift/known_hosts ---

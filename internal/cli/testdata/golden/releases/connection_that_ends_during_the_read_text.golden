@@ -1,0 +1,16 @@
+$ starshift releases --servers web1
+exit class: 1
+--- standard output ---
+Environment default of the project myapp: unknown
+No release is recorded on the servers that were read.
+Servers:
+  web1: unknown, not read (ssh.connection_lost)
+Release records read on 0 of 1 selected server.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+Error: the connection to the server web1 ended (ssh.connection_lost)
+  Scope:     server web1
+  Cause:     the connection ended, or the server left keep-alives unanswered for 45s
+  Observed:  nothing was changed on the server by this invocation
+  Next:      run the command again
+--- no .starshift/known_hosts ---

@@ -1,0 +1,253 @@
+$ starshift releases --servers web,db1 20261229-143015-3f9a1c2b --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [],
+  "errors": [],
+  "log_file": null,
+  "state": "mixed",
+  "recorded": 2,
+  "limit": null,
+  "releases": [
+    {
+      "release": "20261229-143015-3f9a1c2b",
+      "version": "4f2a91c",
+      "kind": "deploy",
+      "created_at": "2026-12-29T14:40:20Z",
+      "operator": "ana@laptop",
+      "current_on": [
+        "web1",
+        "web2"
+      ],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": "20261220-101500-9b8c7d6e",
+      "records": 2,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "web2",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": "20261220-101500-9b8c7d6e",
+      "records": 3,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "db1",
+      "outcome": "succeeded",
+      "current_release": "20261220-101500-9b8c7d6e",
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": {
+    "release": "20261229-143015-3f9a1c2b",
+    "servers": [
+      {
+        "name": "web1",
+        "records": [
+          {
+            "seq": 2,
+            "kind": "deploy",
+            "status": "succeeded",
+            "reason": null,
+            "version": "4f2a91c",
+            "manifest_hash": "sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+            "scope_all": true,
+            "scope_services": [],
+            "previous_release": "20261220-101500-9b8c7d6e",
+            "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+            "operator": "ana@laptop",
+            "tool_version": "1.4.2",
+            "created_at": "2026-12-29T14:30:20Z",
+            "finished_at": "2026-12-29T14:31:00Z",
+            "error": null,
+            "services": [
+              {
+                "name": "web",
+                "image": "registry.example.com/myapp/web@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "start-first",
+                "result": "done",
+                "definition": null
+              },
+              {
+                "name": "worker",
+                "image": "registry.example.com/myapp/worker@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "stop-first",
+                "result": "done",
+                "definition": null
+              }
+            ]
+          }
+        ],
+        "pre_switch": {
+          "record": "readable",
+          "entries": [
+            {
+              "name": "migrate",
+              "state": "completed",
+              "where": "web1",
+              "run": "7c1d0a9b8e2f",
+              "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+              "time": "2026-12-29T14:30:31Z"
+            },
+            {
+              "name": "2",
+              "state": "skipped",
+              "where": "operator",
+              "run": null,
+              "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+              "time": "2026-12-29T14:30:33Z"
+            }
+          ]
+        }
+      },
+      {
+        "name": "web2",
+        "records": [
+          {
+            "seq": 3,
+            "kind": "deploy",
+            "status": "succeeded",
+            "reason": null,
+            "version": "4f2a91c",
+            "manifest_hash": "sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+            "scope_all": true,
+            "scope_services": [],
+            "previous_release": "20261220-101500-9b8c7d6e",
+            "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+            "operator": "ana@laptop",
+            "tool_version": "1.4.2",
+            "created_at": "2026-12-29T14:40:20Z",
+            "finished_at": "2026-12-29T14:41:00Z",
+            "error": null,
+            "services": [
+              {
+                "name": "web",
+                "image": "registry.example.com/myapp/web@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "start-first",
+                "result": "done",
+                "definition": null
+              },
+              {
+                "name": "worker",
+                "image": "registry.example.com/myapp/worker@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "stop-first",
+                "result": "done",
+                "definition": null
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "kind": "deploy",
+            "status": "failed",
+            "reason": "error",
+            "version": "4f2a91c",
+            "manifest_hash": "sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+            "scope_all": true,
+            "scope_services": [],
+            "previous_release": "20261220-101500-9b8c7d6e",
+            "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+            "operator": "ana@laptop",
+            "tool_version": "1.4.2",
+            "created_at": "2026-12-29T14:30:20Z",
+            "finished_at": "2026-12-29T14:31:00Z",
+            "error": {
+              "phase": "rollout",
+              "service": "web",
+              "class": 1,
+              "code": "rollout.not_ready",
+              "message": "the new container of web did not become ready"
+            },
+            "services": [
+              {
+                "name": "web",
+                "image": "registry.example.com/myapp/web@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "start-first",
+                "result": "failed",
+                "definition": null
+              },
+              {
+                "name": "worker",
+                "image": "registry.example.com/myapp/worker@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "stop-first",
+                "result": "not_started",
+                "definition": null
+              }
+            ]
+          }
+        ],
+        "pre_switch": {
+          "record": "readable",
+          "entries": [
+            {
+              "name": "migrate",
+              "state": "completed",
+              "where": "web1",
+              "run": "7c1d0a9b8e2f",
+              "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+              "time": "2026-12-29T14:30:31Z"
+            },
+            {
+              "name": "2",
+              "state": "skipped",
+              "where": "operator",
+              "run": null,
+              "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+              "time": "2026-12-29T14:30:33Z"
+            }
+          ]
+        }
+      },
+      {
+        "name": "db1",
+        "records": [],
+        "pre_switch": {
+          "record": "none",
+          "entries": []
+        }
+      }
+    ]
+  }
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 3 servers: web1, web2, db1.
+--- no .starshift/known_hosts ---

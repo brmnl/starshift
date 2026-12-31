@@ -1,0 +1,49 @@
+$ starshift releases --output json
+exit class: 130
+--- standard output ---
+{
+  "schema": "error/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": null,
+  "environment": null,
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "interrupted",
+  "exit_class": 130,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 130,
+      "code": "interrupted.signal",
+      "message": "the command was interrupted by SIGINT",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the signal SIGINT was received while the version of the OpenSSH client was being read",
+      "observed": {
+        "summary": "no server was contacted, and nothing was changed"
+      },
+      "next": [
+        {
+          "action": "run the command again",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null
+}
+--- standard error ---
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Cause:     the signal SIGINT was received while the version of the OpenSSH client was being read
+  Observed:  no server was contacted, and nothing was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---

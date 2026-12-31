@@ -1,0 +1,17 @@
+$ starshift releases --servers web
+exit class: 0
+--- standard output ---
+Environment default of the project myapp: unknown
+Releases, newest first (2 of 2):
+  20261229-143015-3f9a1c2b  version 4f2a91c  deploy  2026-12-29T14:30:20Z  ana@laptop  current on 1 of 2 servers
+  20261220-101500-9b8c7d6e  version 3e1b80a  deploy  2026-12-20T10:15:05Z  ana@laptop  succeeded earlier on 2 of 2 servers
+Servers:
+  web1: current release unknown: a record that is newer than the newest succeeded record cannot be read
+  web2: current release 20261229-143015-3f9a1c2b
+Unreadable records:
+  web1: /var/lib/starshift/projects/myapp/default/releases/42-20261229-143015-3f9a1c2b.json: the text is not valid JSON at byte 18
+  web2: /var/lib/starshift/projects/myapp/default/releases/40-20261230-090000-5d6e7f80.json: the text is not valid JSON at byte 18
+Release records read on 2 of 2 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+--- no .starshift/known_hosts ---

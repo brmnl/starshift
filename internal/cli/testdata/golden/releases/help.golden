@@ -1,0 +1,59 @@
+List releases
+
+Usage:
+  starshift releases [<release>] [--definition] [--limit <number>] [--servers <selection>] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+
+Lists the releases that the selected servers record for the project and
+environment. The output begins with the state of the environment:
+uniform when every server has the same current release, mixed when the
+current releases differ, none when no server has one, and unknown when
+a server could not be read or its current release is not known. One
+line per release follows, newest first: the identifier, the version,
+the kind and the time of its newest record, the operator, and on how
+many servers the release is current, pending, failed or succeeded
+earlier. One line per server states its current release and marks a
+pending record as a run that is open or was interrupted. A record that
+cannot be read is not counted and is listed with its file; when it is
+newer than the newest succeeded record, the current release of its
+server is unknown. With <release> the command shows that release in
+detail: for each server its records with sequence number, kind, status,
+reason and times, for each service the image, the definition hash, the
+replacement mode and the result, and the recorded state of each
+pre-switch entry. The current release is the release of the newest
+succeeded record: which containers run, and whether they match, is
+shown by status. The command reads all selected servers at the same
+time, takes no lock and changes nothing. A server that cannot be read
+is reported with its error, and the other servers are listed.
+
+Options:
+  --definition      With <release>: also print the stored definitions of the services. Default: off.
+  --limit <number>  Set the number of releases to list, newest first. Default: 20.
+
+Global options:
+  --config <file>                    Select the configuration file. Default: STARSHIFT_CONFIG, otherwise the file found in the current directory.
+  --environment <name>               Select the environment. Default: the only environment of the configuration, unless it is named production.
+  --servers <selection>              Limit the command to the selected servers. Default: the whole inventory.
+  --output <text|json>               Select the form of the result. Default: STARSHIFT_OUTPUT, otherwise text.
+  --verbose, -v                      Show more detail; can be given twice. Default: off.
+  --quiet, -q                        Show warnings and errors only. Default: off.
+  --no-color                         Turn colour off. Default: off.
+  --timeout <duration>               Limit the work of the invocation. Default: none.
+  --connect-timeout <duration>       Limit the time to establish a connection, from 1s to 5m. Default: 15s.
+  --ssh-profile <operator|isolated>  Select the SSH profile. Default: STARSHIFT_SSH_PROFILE, otherwise operator.
+  --connect-parallel <number>        Set the number of connections established at the same time, from 1 to 64. Default: 8.
+  --help, -h                         Print help. Default: off.
+
+Examples:
+  starshift releases
+  starshift releases --servers web --environment production --limit 5
+  starshift releases 20261229-143015-3f9a1c2b
+  starshift releases 20261229-143015-3f9a1c2b --definition --output json
+
+Exit classes:
+  0    Every selected server was read, whatever its records state
+  1    One or more selected servers could not be read, <release> is recorded on no selected server, or the limit of --timeout was reached; the others are listed
+  2    The command line or the selection of servers is not valid
+  3    The configuration file cannot be found or read, or it is not valid, or the identity file of a selected server does not exist
+  4    The OpenSSH client is missing or too old, or the connections could not be prepared
+  130  SIGINT ended the command before every selected server was read
+  143  SIGTERM or SIGHUP ended the command before every selected server was read

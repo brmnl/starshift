@@ -1,0 +1,13 @@
+$ starshift releases --servers web1 --limit 2
+exit class: 0
+--- standard output ---
+Environment default of the project myapp: uniform
+Releases, newest first (2 of 3):
+  20261230-090000-5d6e7f80  version 7c0d2e5  deploy  2026-12-30T09:00:05Z  ana@laptop  current on 1 of 1 server
+  20261229-143015-3f9a1c2b  version 4f2a91c  deploy  2026-12-29T14:30:20Z  ana@laptop  succeeded earlier on 1 of 1 server
+Servers:
+  web1: current release 20261230-090000-5d6e7f80
+Release records read on 1 of 1 selected server.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---

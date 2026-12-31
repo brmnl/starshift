@@ -1,0 +1,93 @@
+$ starshift releases --connect-parallel 1 --output json
+exit class: 130
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "interrupted",
+  "exit_class": 130,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 130,
+      "code": "interrupted.signal",
+      "message": "the command was interrupted by SIGINT",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the signal SIGINT was received while the connection to the server web2 was being established",
+      "observed": {
+        "summary": "the work on the servers web1 and web2 was ended, and no work was started on the servers db1 and tools; the release records of these servers were not read, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "run the command again",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "state": "unknown",
+  "recorded": 0,
+  "limit": 20,
+  "releases": [],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "web2",
+      "outcome": "failed",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "db1",
+      "outcome": "not_started",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "tools",
+      "outcome": "not_started",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 4 servers: web1, web2, db1, tools.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Cause:     the signal SIGINT was received while the connection to the server web2 was being established
+  Observed:  the work on the servers web1 and web2 was ended, and no work was started on the servers db1 and tools; the release records of these servers were not read, and no server was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---

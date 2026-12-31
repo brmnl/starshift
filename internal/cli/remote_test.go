@@ -92,6 +92,15 @@ type standInHost struct {
 	Connection standInConnection `json:"connection"`
 	Script     standInScript     `json:"script"`
 	Effective  string            `json:"effective"`
+	// State holds the files of the state directory of the server, by
+	// their paths relative to it. With it, a session answers the scripts
+	// that read the state directory from these files, in the form in
+	// which the scripts answer. NoStateDirectory makes the server one
+	// without a state directory, and StateLink one whose state directory
+	// is a symbolic link.
+	State            map[string]string `json:"state"`
+	NoStateDirectory bool              `json:"no_state_directory"`
+	StateLink        bool              `json:"state_link"`
 }
 
 // standInStart is how a stand-in was started.

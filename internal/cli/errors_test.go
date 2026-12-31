@@ -14,6 +14,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/state"
 )
 
 // failure is one invocation that ends with an error.
@@ -110,6 +111,12 @@ func remoteFailures(t *testing.T) []failure {
 	answered := func(line string, status int) *remoteFailure {
 		return &remoteFailure{host: standInHost{Script: standInScript{Stdout: line, Status: status}}}
 	}
+	// listing is an invocation of releases, and holding a server whose
+	// state directory holds one succeeded record of the release P.
+	listing := func(options ...string) []string {
+		return append([]string{"releases", "--quiet"}, options...)
+	}
+	holding := &remoteFailure{host: recording(t, releaseRecord(t, 1, releaseP, state.StatusSucceeded))}
 	withIdentity := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    identity:\n      file: ~/keys/web1\n", 1)
 	withSecret := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    identity:\n      secret: deploy_key\n", 1)
 	withSecret = strings.Replace(withSecret, "services:", "secrets:\n  deploy_key:\n    environment: DEPLOY_KEY\nservices:", 1)
@@ -311,6 +318,44 @@ func remoteFailures(t *testing.T) []failure {
 		},
 		{
 			name: "limit_of_the_invocation_while_a_script_runs", args: locks("--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
+			remote: &remoteFailure{host: standInHost{Script: standInScript{Hang: true}}, clock: true},
+		},
+		{name: "release_identifier_that_has_not_its_form", args: listing("3f9a1c2b"), remote: holding, wantCode: "usage.invalid_value"},
+		{name: "limit_of_releases_that_is_zero", args: listing("--limit", "0"), remote: holding, wantCode: "usage.invalid_value"},
+		{name: "release_that_no_server_records", args: listing(releaseQ), remote: holding, ownDocument: true, wantCode: "release.not_recorded"},
+		{
+			name: "releases_of_a_server_that_cannot_be_reached", args: listing(), ownDocument: true, class: exit.Failed, wantCode: "ssh.unreachable",
+			remote: connection("ssh: connect to host 192.0.2.11 port 22: Network is unreachable\r\n"),
+		},
+		{
+			name: "releases_of_a_server_without_a_state_directory", args: listing(), ownDocument: true, class: exit.Failed, wantCode: "state.directory_missing",
+			remote: &remoteFailure{host: standInHost{NoStateDirectory: true}},
+		},
+		{
+			name: "releases_of_a_state_directory_that_is_a_symbolic_link", args: listing(), ownDocument: true, class: exit.Failed, wantCode: "state.directory_unusable",
+			remote: &remoteFailure{host: standInHost{StateLink: true}},
+		},
+		{
+			name: "releases_of_a_directory_of_records_that_is_a_symbolic_link", args: listing(), ownDocument: true, class: exit.Failed, wantCode: "state.directory_unusable",
+			remote: answered("starshift refused directory 4\n", 82),
+		},
+		{
+			name: "releases_of_a_fixed_script_that_fails", args: listing(), ownDocument: true, wantCode: "state.read_failed",
+			remote: answered("starshift failed open\n", 84),
+		},
+		{
+			name: "releases_of_a_connection_that_ends_while_a_script_runs", args: listing(), ownDocument: true, class: exit.Failed, wantCode: "ssh.connection_lost",
+			remote: &remoteFailure{host: standInHost{Script: standInScript{Lost: true}}},
+		},
+		{
+			name: "signal_while_release_records_are_read", args: listing(), ownDocument: true, signalled: true, wantCode: "interrupted.signal",
+			remote: &remoteFailure{
+				host:    standInHost{Script: standInScript{Hang: true}},
+				signals: &signalPlan{at: whenClientHangs, send: []os.Signal{syscall.SIGINT}},
+			},
+		},
+		{
+			name: "limit_of_the_invocation_while_release_records_are_read", args: listing("--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
 			remote: &remoteFailure{host: standInHost{Script: standInScript{Hang: true}}, clock: true},
 		},
 	}
@@ -684,8 +729,9 @@ func TestEveryErrorIsComplete(t *testing.T) {
 func notYetReachable() map[exit.Code]string {
 	return map[exit.Code]string{
 		// internal/state reports the code for a state directory of a
-		// later format. The first command that reads the state directory
-		// reaches it.
+		// later format. The first command that changes state reaches it: a
+		// command that only reads, such as releases, shows what it can
+		// interpret and warns.
 		exit.StateUnsupportedFormat: "#35",
 		// internal/lock reports these codes for a lock that cannot be
 		// taken. The first command that takes a lock reaches them.

@@ -1,0 +1,66 @@
+$ starshift releases --servers web1 --timeout 1s --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 1,
+      "code": "timeout.invocation",
+      "message": "the time limit of the invocation was reached: --timeout 1s",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the limit of 1s that --timeout sets for the work of the invocation ended it while the release records of the server web1 were being read",
+      "observed": {
+        "summary": "the work on the server web1 was ended; the release records of the server were not read, and no server was changed; a fixed script that was reading may still run on a server, where it changes nothing"
+      },
+      "next": [
+        {
+          "action": "run the command again with a longer --timeout, or without the option",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "state": "unknown",
+  "recorded": 0,
+  "limit": 20,
+  "releases": [],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+Error: the time limit of the invocation was reached: --timeout 1s (timeout.invocation)
+  Scope:     server web1
+  Cause:     the limit of 1s that --timeout sets for the work of the invocation ended it while the release records of the server web1 were being read
+  Observed:  the work on the server web1 was ended; the release records of the server were not read, and no server was changed; a fixed script that was reading may still run on a server, where it changes nothing
+  Next:      run the command again with a longer --timeout, or without the option
+--- no .starshift/known_hosts ---

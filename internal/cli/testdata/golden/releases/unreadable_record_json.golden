@@ -1,0 +1,93 @@
+$ starshift releases --servers web --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [],
+  "errors": [],
+  "log_file": null,
+  "state": "unknown",
+  "recorded": 2,
+  "limit": 20,
+  "releases": [
+    {
+      "release": "20261229-143015-3f9a1c2b",
+      "version": "4f2a91c",
+      "kind": "deploy",
+      "created_at": "2026-12-29T14:30:20Z",
+      "operator": "ana@laptop",
+      "current_on": [
+        "web2"
+      ],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    },
+    {
+      "release": "20261220-101500-9b8c7d6e",
+      "version": "3e1b80a",
+      "kind": "deploy",
+      "created_at": "2026-12-20T10:15:05Z",
+      "operator": "ana@laptop",
+      "current_on": [],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [
+        "web1",
+        "web2"
+      ],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 1,
+      "pending": [],
+      "unreadable_records": [
+        {
+          "file": "/var/lib/starshift/projects/myapp/default/releases/42-20261229-143015-3f9a1c2b.json",
+          "reason": "unparsable",
+          "detail": "the text is not valid JSON at byte 18",
+          "seq": 42,
+          "release": "20261229-143015-3f9a1c2b"
+        }
+      ]
+    },
+    {
+      "name": "web2",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": "20261220-101500-9b8c7d6e",
+      "records": 2,
+      "pending": [],
+      "unreadable_records": [
+        {
+          "file": "/var/lib/starshift/projects/myapp/default/releases/40-20261230-090000-5d6e7f80.json",
+          "reason": "unparsable",
+          "detail": "the text is not valid JSON at byte 18",
+          "seq": 40,
+          "release": "20261230-090000-5d6e7f80"
+        }
+      ]
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+--- no .starshift/known_hosts ---

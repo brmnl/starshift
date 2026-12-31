@@ -31,6 +31,7 @@ const (
 	NameCollision                   Code = "name.collision"
 	PlanNotConfirmed                Code = "plan.not_confirmed"
 	PlanNotObserved                 Code = "plan.not_observed"
+	ReleaseNotRecorded              Code = "release.not_recorded"
 	RetentionFailed                 Code = "retention.failed"
 	RolloutCreateFailed             Code = "rollout.create_failed"
 	RolloutHeldBack                 Code = "rollout.held_back"
@@ -237,6 +238,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The plan of a deployment cannot be computed, because a targeted server could not be observed. Nothing was changed",
 			Next:    "Make the server reachable, or limit the command to the other servers with `--servers`",
+		},
+		{
+			Code:    ReleaseNotRecorded,
+			Classes: []Class{Failed},
+			Meaning: "A release that the command line of a command that only reads names is recorded on no selected server that was read. Nothing was changed",
+			Next:    "List the releases that the servers record with `starshift releases`",
 		},
 		{
 			Code:    RetentionFailed,

@@ -1,0 +1,120 @@
+$ starshift releases 20261220-101500-9b8c7d6e --servers web --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "ssh.authentication",
+      "message": "the authentication on the server web2 failed",
+      "scope": {
+        "server": "web2",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the server accepted none of the identities that the OpenSSH client offered; only public key authentication is used",
+      "observed": {
+        "summary": "no connection was opened and no server was changed"
+      },
+      "next": [
+        {
+          "action": "make sure that the account exists on the server and accepts a key that the client can offer",
+          "command": null
+        }
+      ]
+    },
+    {
+      "class": 1,
+      "code": "release.not_recorded",
+      "message": "the release 20261220-101500-9b8c7d6e is recorded on no selected server",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": "20261220-101500-9b8c7d6e",
+        "operation": null,
+        "phase": null
+      },
+      "cause": "no release record of the project myapp, environment default, that was read on 1 of 2 selected servers names the release; a record is deleted by retention, by prune and by remove",
+      "observed": {
+        "summary": "nothing was shown for the release, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "list the releases that the servers record",
+          "command": "starshift releases"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "state": "unknown",
+  "recorded": 1,
+  "limit": null,
+  "releases": [],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "web2",
+      "outcome": "failed",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": {
+    "release": "20261220-101500-9b8c7d6e",
+    "servers": [
+      {
+        "name": "web1",
+        "records": [],
+        "pre_switch": {
+          "record": "none",
+          "entries": []
+        }
+      },
+      {
+        "name": "web2",
+        "records": [],
+        "pre_switch": null
+      }
+    ]
+  }
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+Error: the authentication on the server web2 failed (ssh.authentication)
+  Scope:     server web2
+  Cause:     the server accepted none of the identities that the OpenSSH client offered; only public key authentication is used
+  Observed:  no connection was opened and no server was changed
+  Next:      make sure that the account exists on the server and accepts a key that the client can offer
+Error: the release 20261220-101500-9b8c7d6e is recorded on no selected server (release.not_recorded)
+  Scope:     release 20261220-101500-9b8c7d6e
+  Cause:     no release record of the project myapp, environment default, that was read on 1 of 2 selected servers names the release; a record is deleted by retention, by prune and by remove
+  Observed:  nothing was shown for the release, and no server was changed
+  Next:      list the releases that the servers record
+               starshift releases
+--- no .starshift/known_hosts ---

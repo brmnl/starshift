@@ -124,6 +124,8 @@ func staticCommandLines() [][]string {
 		{"lock", "--help"},
 		{"lock", "status", "--help"},
 		{"lock", "status", "--servers", "web-1", "-h"},
+		{"releases", "--help"},
+		{"releases", "20261229-143015-3f9a1c2b", "--definition", "--servers", "web-1", "-h"},
 	}
 }
 

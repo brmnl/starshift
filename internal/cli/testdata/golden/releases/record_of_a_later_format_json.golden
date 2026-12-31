@@ -1,0 +1,74 @@
+$ starshift releases --servers web1 --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [
+    {
+      "code": "state.unsupported_format",
+      "message": "the server web1 holds 1 release record of a later format than this version of starshift supports, which is shown as a record that cannot be read; the state directory names starshift 2.0 as the minimum version that reads it",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      }
+    }
+  ],
+  "errors": [],
+  "log_file": null,
+  "state": "unknown",
+  "recorded": 1,
+  "limit": 20,
+  "releases": [
+    {
+      "release": "20261220-101500-9b8c7d6e",
+      "version": "3e1b80a",
+      "kind": "deploy",
+      "created_at": "2026-12-20T10:15:05Z",
+      "operator": "ana@laptop",
+      "current_on": [],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [
+        "web1"
+      ],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 1,
+      "pending": [],
+      "unreadable_records": [
+        {
+          "file": "/var/lib/starshift/projects/myapp/default/releases/2-20261229-143015-3f9a1c2b.json",
+          "reason": "format",
+          "detail": "the record has the format 2; this version of starshift supports the format 1",
+          "seq": 2,
+          "release": "20261229-143015-3f9a1c2b"
+        }
+      ]
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+Warning: the server web1 holds 1 release record of a later format than this version of starshift supports, which is shown as a record that cannot be read; the state directory names starshift 2.0 as the minimum version that reads it
+--- no .starshift/known_hosts ---

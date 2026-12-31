@@ -1,0 +1,81 @@
+$ starshift releases --servers web1 --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [],
+  "errors": [],
+  "log_file": null,
+  "state": "uniform",
+  "recorded": 3,
+  "limit": 20,
+  "releases": [
+    {
+      "release": "20261230-090000-5d6e7f80",
+      "version": "7c0d2e5",
+      "kind": "deploy",
+      "created_at": "2026-12-30T09:00:05Z",
+      "operator": "ana@laptop",
+      "current_on": [
+        "web1"
+      ],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    },
+    {
+      "release": "20261229-143015-3f9a1c2b",
+      "version": "4f2a91c",
+      "kind": "deploy",
+      "created_at": "2026-12-29T14:30:20Z",
+      "operator": "ana@laptop",
+      "current_on": [],
+      "pending_on": [],
+      "failed_on": [
+        "web1"
+      ],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    },
+    {
+      "release": "20261220-101500-9b8c7d6e",
+      "version": "3e1b80a",
+      "kind": "deploy",
+      "created_at": "2026-12-20T10:15:05Z",
+      "operator": "ana@laptop",
+      "current_on": [],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [
+        "web1"
+      ],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "20261230-090000-5d6e7f80",
+      "previous_release": "20261220-101500-9b8c7d6e",
+      "records": 3,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---
