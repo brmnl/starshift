@@ -75,6 +75,13 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, confirmation := range trustConfirmations() {
 		confirmations = append(confirmations, string(confirmation))
 	}
+	var states, records []string
+	for _, state := range lockStates() {
+		states = append(states, string(state))
+	}
+	for _, record := range holderRecords() {
+		records = append(records, string(record))
+	}
 	return map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[output.Timestamp]():          jsonschema.DateTime(),
 		reflect.TypeFor[output.Outcome]():            jsonschema.Closed(outcomes...),
@@ -86,6 +93,8 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		reflect.TypeFor[serverResult]():              jsonschema.Closed(results...),
 		reflect.TypeFor[trustChange]():               jsonschema.Closed(changes...),
 		reflect.TypeFor[trustConfirmation]():         jsonschema.Closed(confirmations...),
+		reflect.TypeFor[lockState]():                 jsonschema.Closed(states...),
+		reflect.TypeFor[holderRecord]():              jsonschema.Closed(records...),
 		reflect.TypeFor[static.ShownJSON]():          jsonschema.Any("The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."),
 	}
 }
@@ -151,7 +160,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaServerTrust)}
+	return []string{string(static.SchemaConfigValidate), string(schemaLockStatus), string(schemaServerTrust)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -227,6 +236,7 @@ func TestDocuments_Declaration(t *testing.T) {
 	wantByCommand := map[string][]output.Schema{
 		commandConfigShow:     {"config-show/v1"},
 		commandConfigValidate: {"config-validate/v1"},
+		commandLockStatus:     {"lock-status/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandVersion:        {"version/v1"},
 	}
@@ -577,6 +587,9 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// HST-029 names no member of the document of server trust: the kind
 	// follows from CLI-024, and the members are those of the declaration.
 	further[schemaServerTrust] = []string{"ssh_profile", "known_hosts_file", "changed", "servers"}
+	// STA-016 names no member of the document of lock status either: its
+	// one member holds what the table of the requirement shows per server.
+	further[schemaLockStatus] = []string{"servers"}
 	t.Run("diagnostic_of_config-validate", func(t *testing.T) {
 		members := propertiesOf(t, schemaOf(t, static.SchemaConfigValidate))
 		entry, _ := members["diagnostics"]["items"].(map[string]any)

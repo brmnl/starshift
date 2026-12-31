@@ -1,0 +1,64 @@
+$ starshift lock status --servers web1 --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [],
+  "errors": [],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "lock": {
+        "state": "held",
+        "holder_record": "readable",
+        "holder": {
+          "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+          "command": "deploy",
+          "release": "20261229-143015-3f9a1c2b",
+          "operator": "ana@laptop",
+          "account": "deploy",
+          "started_at": "2026-12-29T14:30:20Z",
+          "tool_version": "1.4.2",
+          "stale": false
+        },
+        "eviction": {
+          "operator": "ben@laptop",
+          "account": "ops",
+          "requested_at": "2026-12-29T15:00:00Z"
+        },
+        "freeze": null
+      },
+      "server_wide_lock": {
+        "state": "held",
+        "holder_record": "readable",
+        "holder": {
+          "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+          "command": "deploy",
+          "release": "20261229-143015-3f9a1c2b",
+          "operator": "ana@laptop",
+          "account": "deploy",
+          "started_at": "2026-12-29T14:30:20Z",
+          "tool_version": "1.4.2",
+          "stale": false
+        },
+        "eviction": null,
+        "freeze": null
+      }
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---

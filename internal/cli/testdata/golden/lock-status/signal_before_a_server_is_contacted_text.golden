@@ -1,0 +1,10 @@
+$ starshift lock status
+exit class: 130
+--- standard output ---
+--- standard error ---
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Cause:     the signal SIGINT was received while the version of the OpenSSH client was being read
+  Observed:  no server was contacted, and nothing was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---

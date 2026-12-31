@@ -1,0 +1,10 @@
+$ starshift lock status --servers web1
+exit class: 0
+--- standard output ---
+web1:
+  lock of myapp, environment default: free
+  server-wide lock: free
+Locks read on 1 of 1 selected server.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---

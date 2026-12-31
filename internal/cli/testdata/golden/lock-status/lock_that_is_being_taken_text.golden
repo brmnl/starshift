@@ -1,0 +1,13 @@
+$ starshift lock status --servers web1
+exit class: 1
+--- standard output ---
+web1: not read (lock.status_busy)
+Locks read on 0 of 1 selected server.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+Error: the locks of the server web1 could not be read, because a lock is being taken or given up there (lock.status_busy)
+  Scope:     server web1
+  Cause:     the step lock locks/myapp/default/step.lock was not obtained within 5s: an operation that takes the lock, or that gives it up, holds it for that long; the lock was not tried
+  Observed:  the locks of the server were not read, and no server was changed
+  Next:      run the command again; if it is refused again, look on the server for the process that holds the step lock
+--- no .starshift/known_hosts ---

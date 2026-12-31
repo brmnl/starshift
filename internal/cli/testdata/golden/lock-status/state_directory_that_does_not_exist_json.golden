@@ -1,0 +1,77 @@
+$ starshift lock status --servers web --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "state.directory_missing",
+      "message": "the server web1 has no state directory",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the directory /var/lib/starshift does not exist on the server: the server was not set up, so no operation can hold a lock on it",
+      "observed": {
+        "summary": "the locks of the server were not read, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "set the server up",
+          "command": "starshift server setup --servers web1"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "lock": null,
+      "server_wide_lock": null
+    },
+    {
+      "name": "web2",
+      "outcome": "succeeded",
+      "lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      },
+      "server_wide_lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      }
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 2 servers: web1, web2.
+Error: the server web1 has no state directory (state.directory_missing)
+  Scope:     server web1
+  Cause:     the directory /var/lib/starshift does not exist on the server: the server was not set up, so no operation can hold a lock on it
+  Observed:  the locks of the server were not read, and no server was changed
+  Next:      set the server up
+               starshift server setup --servers web1
+--- no .starshift/known_hosts ---

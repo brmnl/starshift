@@ -33,6 +33,10 @@ type failure struct {
 	ownDocument bool
 	// stdoutFailsOnce makes the first write to standard output fail.
 	stdoutFailsOnce bool
+	// namesRuntime states that the error names a file in the runtime
+	// directory of the invocation, which every run creates under a name of
+	// its own.
+	namesRuntime bool
 	// jsonByOption selects the JSON form with --output json. The default
 	// is the variable STARSHIFT_OUTPUT, which leaves the command line as
 	// it is.
@@ -48,7 +52,12 @@ type failure struct {
 	// signalled states that the line of a signal stands before the error
 	// on standard error.
 	signalled bool
-	wantCode  exit.Code
+	// class is the exit class of the command where it is not the class
+	// that the error leads to on its own: a command that only reads ends
+	// with the class 1 when a server could not be read, whatever the
+	// class of the error of that server.
+	class    exit.Class
+	wantCode exit.Code
 }
 
 // remoteFailure is the site of a failure of a command that contacts
@@ -89,6 +98,21 @@ func remoteFailures(t *testing.T) []failure {
 	withJump := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    jump: ops@bastion.example.com\n", 1)
 	sameAddress := strings.Replace(oneServerConfiguration, "services:", "  web2:\n    host: 192.0.2.11\n    user: deploy\n    port: 2222\nservices:", 1)
 	sameAddress = strings.Replace(sameAddress, "    port: 8080\n", "    port: 8080\n    servers: [web1]\n", 1)
+	locks := func(options ...string) []string {
+		return append([]string{"lock", "status", "--quiet"}, options...)
+	}
+	// connection is a server whose shared connection is not opened: the
+	// client writes the text. answered is a server whose fixed script
+	// answers the line with the status.
+	connection := func(text string) *remoteFailure {
+		return &remoteFailure{host: standInHost{Connection: standInConnection{Log: text}}}
+	}
+	answered := func(line string, status int) *remoteFailure {
+		return &remoteFailure{host: standInHost{Script: standInScript{Stdout: line, Status: status}}}
+	}
+	withIdentity := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    identity:\n      file: ~/keys/web1\n", 1)
+	withSecret := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    identity:\n      secret: deploy_key\n", 1)
+	withSecret = strings.Replace(withSecret, "services:", "secrets:\n  deploy_key:\n    environment: DEPLOY_KEY\nservices:", 1)
 	return []failure{
 		{name: "accept_new_with_replace", args: trust("--accept-new", "--replace"), remote: &remoteFailure{host: offered1}, wantCode: "usage.conflicting_options"},
 		{name: "fingerprint_of_another_hash", args: trust("--fingerprint", "MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48"), remote: &remoteFailure{host: offered1}, wantCode: "usage.invalid_value"},
@@ -211,6 +235,83 @@ func remoteFailures(t *testing.T) []failure {
 					KnownHosts: "globalknownhostsfile none\nuserknownhostsfile " + filepath.Join(s.home, "keys", "known_hosts") + "\n",
 				})
 			}},
+		},
+		// The failures of a command that authenticates to its server and
+		// runs a fixed script there. The command only reads: it ends with
+		// the class 1 when its one server could not be read.
+		{
+			name: "server_that_accepts_no_identity", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.authentication",
+			remote: connection("deploy@192.0.2.11: Permission denied (publickey).\r\n"),
+		},
+		{
+			name: "control_socket_that_cannot_be_created", args: locks(), ownDocument: true, namesRuntime: true, class: exit.Failed, wantCode: "ssh.control_socket",
+			remote: connection("unix_listener: cannot bind to path c1.Vd3qmwmB4PvKyzYJ: No space left on device\r\n"),
+		},
+		{
+			name: "host_key_that_no_trust_source_holds", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.host_key_unknown",
+			remote: connection("debug1: Server host key: ssh-ed25519 " + hostKey(t, 1).Fingerprint() + "\r\n" +
+				"No ED25519 host key is known for 192.0.2.11 and you have requested strict checking.\r\nHost key verification failed.\r\n"),
+		},
+		{
+			name: "host_key_that_is_revoked", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.host_key_revoked",
+			remote: connection("debug1: Server host key: ssh-ed25519 " + hostKey(t, 1).Fingerprint() + "\r\n" +
+				"Host key ED25519 " + hostKey(t, 1).Fingerprint() + " revoked by file known_hosts\r\n" +
+				"Error: host key 192.0.2.11 is marked as revoked\r\nHost key verification failed.\r\n"),
+		},
+		{
+			name: "connection_that_ends_while_a_script_runs", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.connection_lost",
+			remote: &remoteFailure{host: standInHost{Script: standInScript{Lost: true}}},
+		},
+		{
+			name: "session_that_the_server_refuses", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.session_limit",
+			remote: &remoteFailure{host: standInHost{Script: standInScript{Log: "mux_client_request_session: session request failed: Session open refused by peer\r\n"}}},
+		},
+		{
+			name: "identity_that_another_configuration_file_adds", args: locks(), env: map[string]string{"STARSHIFT_SSH_PROFILE": "operator"},
+			ownDocument: true, class: exit.Failed, wantCode: "ssh.identity_conflict",
+			remote: &remoteFailure{
+				configuration: withIdentity, host: standInHost{Effective: "identityfile ~/.ssh/id_ed25519\n"},
+				prepare: func(_ *testing.T, s *site) { s.write(s.home, "keys/web1", "") },
+			},
+		},
+		{
+			name: "identity_file_that_is_a_directory", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.identity_unusable",
+			remote: &remoteFailure{configuration: withIdentity, prepare: func(_ *testing.T, s *site) { s.write(s.home, "keys/web1/keep", "") }},
+		},
+		{
+			name: "identity_file_that_does_not_exist", args: locks(), wantCode: "config.invalid",
+			remote: &remoteFailure{configuration: withIdentity},
+		},
+		{
+			name: "identity_from_a_secret", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.identity_secret_unsupported",
+			remote: &remoteFailure{configuration: withSecret},
+		},
+		{
+			name: "server_without_a_state_directory", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "state.directory_missing",
+			remote: answered("starshift missing\n", 91),
+		},
+		{
+			name: "state_directory_that_is_a_symbolic_link", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "state.directory_unusable",
+			remote: answered("starshift refused root\n", 82),
+		},
+		{
+			name: "lock_that_is_being_taken_while_it_is_read", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "lock.status_busy",
+			remote: answered("starshift step-lock-busy 2\n", 81),
+		},
+		{
+			name: "fixed_script_that_fails", args: locks(), ownDocument: true, wantCode: "state.read_failed",
+			remote: answered("starshift failed flock\n", 84),
+		},
+		{
+			name: "signal_while_a_connection_is_opened", args: locks(), ownDocument: true, signalled: true, wantCode: "interrupted.signal",
+			remote: &remoteFailure{
+				host:    standInHost{Connection: standInConnection{Hang: true}},
+				signals: &signalPlan{at: whenClientHangs, send: []os.Signal{syscall.SIGINT}},
+			},
+		},
+		{
+			name: "limit_of_the_invocation_while_a_script_runs", args: locks("--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
+			remote: &remoteFailure{host: standInHost{Script: standInScript{Hang: true}}, clock: true},
 		},
 	}
 }
@@ -485,8 +586,12 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			if !declared {
 				t.Errorf("code: got %q, which is not declared, want a declared code", e.Code)
 			}
-			if !slices.Contains(declaration.Classes, e.Class) || e.Class != asText.class {
-				t.Errorf("class: got %d with the exit class %d, want one of the declared classes %v as the exit class", e.Class, asText.class, declaration.Classes)
+			wantClass := e.Class
+			if f.class != exit.Success {
+				wantClass = f.class
+			}
+			if !slices.Contains(declaration.Classes, e.Class) || asText.class != wantClass {
+				t.Errorf("class: got %d with the exit class %d, want one of the declared classes %v, and the exit class %d", e.Class, asText.class, declaration.Classes, wantClass)
 			}
 			if e.Message == "" || e.Cause == "" || e.Observed == "" {
 				t.Errorf("message, cause and observed state: got %q, %q and %q, want none empty", e.Message, e.Cause, e.Observed)
@@ -539,8 +644,9 @@ func TestEveryErrorIsComplete(t *testing.T) {
 				t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the diagnostics of the configuration: %t", asJSON.stderr, want, f.diagnostics)
 			}
 			// A write that fails is another write in each form, so the
-			// cause of that failure differs between the two.
-			if !f.stdoutFailsOnce && asText.stderr != asJSON.stderr {
+			// cause of that failure differs between the two, and so does
+			// the name of a runtime directory.
+			if !f.stdoutFailsOnce && !f.namesRuntime && asText.stderr != asJSON.stderr {
 				t.Errorf("standard error with text output:\n got %q\nwant the same as with JSON output, %q", asText.stderr, asJSON.stderr)
 			}
 		})
@@ -577,20 +683,6 @@ func TestEveryErrorIsComplete(t *testing.T) {
 // not listed needs a failure that reports it.
 func notYetReachable() map[exit.Code]string {
 	return map[exit.Code]string{
-		// internal/transport reports these codes for a connection that is
-		// authenticated and carries sessions. The command server trust
-		// reads host keys without authenticating; the first command that
-		// opens a shared connection reaches them.
-		exit.SSHAuthentication: "#27",
-		exit.SSHConnectionLost: "#27",
-		exit.SSHControlSocket:  "#27",
-		exit.SSHHostKeyUnknown: "#27",
-		exit.SSHSessionLimit:   "#27",
-		// internal/transport reports these codes for the identity file of
-		// a server, before and while a shared connection is opened. The
-		// first command that opens a shared connection reaches them.
-		exit.SSHIdentityConflict: "#27",
-		exit.SSHIdentityUnusable: "#27",
 		// internal/state reports the code for a state directory of a
 		// later format. The first command that reads the state directory
 		// reaches it.

@@ -165,7 +165,7 @@ func TestVersion_Text(t *testing.T) {
 				"Platform:              linux/arm64\n" +
 				"Configuration format:  1\n" +
 				"State format:          1\n" +
-				"Schemas:               config-show/v1, config-validate/v1, error/v1, server-trust/v1, version/v1\n" +
+				"Schemas:               config-show/v1, config-validate/v1, error/v1, lock-status/v1, server-trust/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
 				"Ingress:               not set\n",
 		},
@@ -278,7 +278,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "platform", want: "linux/arm64"},
 		{member: "configuration_formats", want: []any{float64(1)}},
 		{member: "state_formats", want: []any{float64(1)}},
-		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "error/v1", "server-trust/v1", "version/v1"}},
+		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "error/v1", "lock-status/v1", "server-trust/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
 		{member: "ingress", want: nil},
 	}
@@ -1176,6 +1176,8 @@ func FuzzRun(f *testing.F) {
 		"server", "server trust", "server trust --config testdata/fuzz-project/valid.yaml --environment staging --accept-new",
 		"server trust --accept-new --replace", "server trust --fingerprint MD5:16:27", "server trust --servers web-1,,web-2 --config testdata/fuzz-project/valid.yaml --environment staging",
 		"server trust --ssh-profile isolated --output json --config testdata/fuzz-project/valid.yaml --environment staging", "server trsut", "server -h",
+		"lock", "lock status", "lock status --config testdata/fuzz-project/valid.yaml --environment staging", "lock status --server-wide", "lock stauts", "lock -h",
+		"lock status --servers web-1,,web-2 --config testdata/fuzz-project/valid.yaml --environment staging --output json", "lock status --lock-wait 5m", "lock status extra",
 	} {
 		f.Add(seed, "")
 	}
@@ -1188,11 +1190,11 @@ func FuzzRun(f *testing.F) {
 		// A command that contacts servers finds no client here, because
 		// the environment of the run holds no search path: it ends with
 		// class 4 before it starts a program or creates a file.
-		refused := got.class == exit.Refused && slices.Contains(args, "server")
+		refused := got.class == exit.Refused && (slices.Contains(args, "server") || slices.Contains(args, "lock"))
 		if got.class != exit.Success && got.class != exit.Usage && got.class != exit.InvalidConfiguration && !refused {
 			t.Errorf("exit class of %q: got %d, want 0, 2 or 3, or 4 for a command that contacts servers", args, got.class)
 		}
-		if got.class == exit.InvalidConfiguration && !slices.Contains(args, "config") && !slices.Contains(args, "server") {
+		if got.class == exit.InvalidConfiguration && !slices.Contains(args, "config") && !slices.Contains(args, "server") && !slices.Contains(args, "lock") {
 			t.Errorf("exit class of %q: got 3, want it for a command that reads the configuration only", args)
 		}
 		if (got.class == exit.Success) != (got.err == nil) {

@@ -81,6 +81,13 @@ type standInHost struct {
 	// holds the lock of a file of its own, and it tells a test that
 	// listens that it has been started.
 	Hang bool `json:"hang"`
+	// Connection is what a client does that opens the shared connection
+	// to the server, Script what a fixed script answers in a session of
+	// that connection, and Effective what another configuration file adds
+	// to the effective configuration of the client for the server.
+	Connection standInConnection `json:"connection"`
+	Script     standInScript     `json:"script"`
+	Effective  string            `json:"effective"`
 }
 
 // standInStart is how a stand-in was started.
@@ -98,6 +105,9 @@ func standIn() {
 	directory, err := os.OpenRoot(filepath.Dir(os.Args[0]))
 	if err != nil {
 		panic(err)
+	}
+	if len(os.Args) > 1 && os.Args[1] == standInMasterArgument {
+		standInMaster(directory, os.Args[2])
 	}
 	working, err := os.Getwd()
 	if err != nil {
@@ -132,10 +142,13 @@ func standIn() {
 		}
 		syscall.Exit(0)
 	}
+	if status, shared := standInShared(directory, b, arguments); shared {
+		syscall.Exit(status)
+	}
 	destination := arguments[len(arguments)-1]
 	host, known := b.Hosts[destination]
 	if arguments[0] == "-G" {
-		if _, err := fmt.Fprint(os.Stdout, effectiveConfiguration(destination, host, b.KnownHosts)); err != nil {
+		if _, err := fmt.Fprint(os.Stdout, effectiveConfiguration(destination, host, b.KnownHosts)+standInIdentities(host, destination, arguments)); err != nil {
 			panic(err)
 		}
 		syscall.Exit(0)
@@ -499,7 +512,10 @@ func (s *site) contacted() []string {
 	s.t.Helper()
 	var addresses []string
 	for _, start := range s.starts() {
-		if address := start.Args[len(start.Args)-1]; !slices.Contains(addresses, address) {
+		// The address follows the end of the options. The remote command of
+		// a session follows the address.
+		address := start.Args[slices.Index(start.Args, "--")+1]
+		if !slices.Contains(addresses, address) {
 			addresses = append(addresses, address)
 		}
 	}

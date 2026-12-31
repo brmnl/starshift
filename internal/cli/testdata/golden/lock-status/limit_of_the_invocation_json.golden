@@ -1,0 +1,58 @@
+$ starshift lock status --servers web2 --timeout 1s --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 1,
+      "code": "timeout.invocation",
+      "message": "the time limit of the invocation was reached: --timeout 1s",
+      "scope": {
+        "server": "web2",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the limit of 1s that --timeout sets for the work of the invocation ended it while the connection to the server web2 was being established",
+      "observed": {
+        "summary": "the work on the server web2 was ended; the locks of the server were not read, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "run the command again with a longer --timeout, or without the option",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web2",
+      "outcome": "failed",
+      "lock": null,
+      "server_wide_lock": null
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web2.
+Error: the time limit of the invocation was reached: --timeout 1s (timeout.invocation)
+  Scope:     server web2
+  Cause:     the limit of 1s that --timeout sets for the work of the invocation ended it while the connection to the server web2 was being established
+  Observed:  the work on the server web2 was ended; the locks of the server were not read, and no server was changed
+  Next:      run the command again with a longer --timeout, or without the option
+--- no .starshift/known_hosts ---

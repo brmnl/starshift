@@ -1,0 +1,20 @@
+$ starshift lock status --servers web
+exit class: 1
+--- standard output ---
+web1:
+  lock of myapp, environment default: held
+    holder: operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, command deploy, release 20261229-143015-3f9a1c2b, operator ana@laptop, account deploy, since 2026-12-29T14:30:20Z
+  server-wide lock: free
+web2: not read (ssh.refused)
+Locks read on 1 of 2 selected servers.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 2 servers: web1, web2.
+Server web2, hop web2: attempt 1 failed (ssh.refused: connection refused); it is made again.
+Server web2, hop web2: attempt 2 failed (ssh.refused: connection refused); it is made again.
+Server web2, hop web2: attempt 3 failed (ssh.refused: connection refused); it is made again.
+Error: the server web2 refused the connection (ssh.refused)
+  Scope:     server web2
+  Cause:     the server refused the connection
+  Observed:  4 attempts were made; no connection was opened and no server was changed
+  Next:      check that the SSH service of the server runs and that port names its port
+--- no .starshift/known_hosts ---

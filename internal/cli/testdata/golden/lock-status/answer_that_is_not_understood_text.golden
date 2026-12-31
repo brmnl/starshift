@@ -1,0 +1,14 @@
+$ starshift lock status --servers web1
+exit class: 1
+--- standard output ---
+web1: not read (state.read_failed)
+Locks read on 0 of 1 selected server.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+Error: the locks of the server web1 could not be read (state.read_failed)
+  Scope:     server web1
+  Cause:     the fixed script that reads the locks failed: fixed script lock-status failed (shell, exit status 127): ""
+  Observed:  the locks of the server were not read, and no server was changed
+  Next:      check the server, then run the command again
+               starshift server check --servers web1
+--- no .starshift/known_hosts ---

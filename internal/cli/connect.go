@@ -353,3 +353,221 @@ func (n *retryNotes) retry(r transport.Retry) {
 	// A notice on standard error; a failure to write it changes nothing.
 	_ = n.a.messages.Notice(fmt.Sprintf("Server %s, hop %s: attempt %d failed (%s: %s); it is made again.", r.Server, r.Hop, r.Attempt, r.Code, r.Reason))
 }
+
+// contact is one selected server of a command that authenticates to its
+// servers: the shared connection to the server, or the reason why the
+// work on it did not complete.
+type contact struct {
+	server inventory.Server
+	// started states that work was started for the server: an attempt to
+	// open its connection was made.
+	started bool
+	// stopped states that a signal or the limit of --timeout ended the
+	// work on the server before it was complete, or kept it from being
+	// started. step then states what was in progress.
+	stopped bool
+	step    string
+	// connection is the shared connection to the server. It is nil when
+	// none was opened.
+	connection *transport.Connection
+	// err is the reason why the work on the server did not complete.
+	err *exit.StructuredError
+}
+
+// The steps of the work on one server, each a sentence with a place for
+// the name of the server.
+const (
+	stepIdentity = "the identity of the server %s was being checked"
+	stepConnect  = "the connection to the server %s was being established"
+)
+
+// connect opens the authenticated shared connection to every selected
+// server and returns one contact for each, in the order of the inventory.
+// It is the one way by which a command authenticates to a server:
+//
+//  1. A server that this version cannot authenticate to is refused and is
+//     not contacted: a server behind jump servers, and a server whose
+//     identity is a secret.
+//  2. For every other server the checks of its identity that need no
+//     connection are made (transport.Dialer.CheckIdentity). An identity
+//     file that does not exist makes the configuration invalid for the
+//     command: its error is returned, and no server is contacted. Every
+//     other failure is the error of its server, which is not contacted.
+//  3. The connections are opened at the same time, within the limit of
+//     --connect-parallel, each with the retries of the dialer. A server
+//     without the key identity may use the SSH agent of the operator. A
+//     server with an identity file is offered that file alone, and its
+//     client does not receive the agent. A failure for one server does
+//     not stop the others.
+//
+// After the context of the work has ended, nothing new is started: a
+// server that was not started, and a server whose work was ended, is
+// marked as stopped. The connections belong to the dialer, which closes
+// them when the command closes its remote.
+func (r *remote) connect(ctx context.Context) ([]*contact, error) {
+	contacts := make([]*contact, len(r.servers))
+	var checked []*contact
+	for i, server := range r.servers {
+		c := &contact{server: server}
+		contacts[i] = c
+		switch refusal, unsupported := r.unsupported[server.Name]; {
+		case unsupported:
+			c.err = refusal
+		case server.Identity.Secret != "":
+			c.err = secretIdentityUnsupported(server)
+		default:
+			checked = append(checked, c)
+		}
+	}
+
+	problems := make([]error, len(checked))
+	var group sync.WaitGroup
+	for i, c := range checked {
+		group.Go(func() { problems[i] = r.dialer.CheckIdentity(ctx, c.server.Name) })
+	}
+	group.Wait()
+	var connecting []*contact
+	for i, c := range checked {
+		var known *exit.StructuredError
+		switch err := problems[i]; {
+		case err == nil:
+			connecting = append(connecting, c)
+		case errors.As(err, &known) && known.Class == exit.InvalidConfiguration:
+			return nil, known
+		default:
+			c.fail(ctx, err, stepIdentity)
+		}
+	}
+
+	// The servers are started in the order of the inventory, as many at
+	// the same time as connections are established at the same time.
+	places := make(chan struct{}, r.dialer.Parallel())
+	for _, c := range connecting {
+		taken := false
+		select {
+		case places <- struct{}{}:
+			taken = true
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			if taken {
+				<-places
+			}
+			c.stopped = true
+			continue
+		}
+		group.Go(func() {
+			defer func() { <-places }()
+			// With the key identity, no other identity is offered: the
+			// client of such a server does not receive the agent.
+			target := transport.Target{Server: c.server.Name, Agent: c.server.Identity.IsZero()}
+			result := r.dialer.ConnectAll(ctx, []transport.Target{target})[0]
+			c.started = result.Attempts > 0
+			c.connection = result.Connection
+			if result.Err != nil {
+				c.fail(ctx, result.Err, stepConnect)
+			}
+		})
+	}
+	group.Wait()
+	return contacts, nil
+}
+
+// fail settles a server whose work did not complete. When a signal or the
+// limit of --timeout ended the context of the work, and err is not the
+// structured error of another condition, the server is marked as stopped
+// in the step, a sentence with a place for the server name, or without a
+// step when nothing was in progress on the server: the one error of that
+// end is reported for the command and not for each server. Every other
+// error becomes the structured error of the server.
+func (c *contact) fail(ctx context.Context, err error, step string) {
+	var known *exit.StructuredError
+	other := errors.As(err, &known) && known.Code != exit.TimeoutInvocation
+	if _, ended := stop.Reason(ctx); ended && !other {
+		c.stopped = true
+		if step != "" {
+			c.step = fmt.Sprintf(step, c.server.Name)
+		}
+		return
+	}
+	e := *structured(err)
+	if e.Scope.Server == "" {
+		e.Scope.Server = c.server.Name
+	}
+	if known == nil {
+		// An internal error: it occurred while servers were contacted.
+		e.Observed = "the work on the server was not completed, and no server was changed"
+	}
+	c.err = &e
+}
+
+// result returns the result of the work on the server.
+func (c *contact) result() serverResult {
+	switch {
+	case !c.started:
+		return resultNotStarted
+	case c.err != nil || c.stopped:
+		return resultFailed
+	default:
+		return resultSucceeded
+	}
+}
+
+// stopErrorOf returns the one error of a command whose work a signal or
+// the limit of --timeout ended before every server was settled, or nil
+// when no server was stopped. It names the step in progress, the servers
+// whose work was ended and the servers that were not started. one states
+// what holds afterwards where one server was stopped, and several where
+// more were.
+func stopErrorOf(ctx context.Context, contacts []*contact, one, several string) *exit.StructuredError {
+	reason, ended := stop.Reason(ctx)
+	if !ended {
+		return nil
+	}
+	var cut, waiting []string
+	step := ""
+	for _, c := range contacts {
+		switch {
+		case !c.stopped:
+		case c.started:
+			cut = append(cut, c.server.Name)
+			if step == "" {
+				step = c.step
+			}
+		default:
+			waiting = append(waiting, c.server.Name)
+		}
+	}
+	var parts []string
+	if len(cut) > 0 {
+		parts = append(parts, fmt.Sprintf("the work on %s was ended", servers(cut)))
+	} else {
+		step = "the selected servers waited for their turn"
+	}
+	if len(waiting) > 0 {
+		parts = append(parts, fmt.Sprintf("no work was started on %s", servers(waiting)))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	server, observed := "", several
+	if len(cut)+len(waiting) == 1 {
+		server, observed = append(cut, waiting...)[0], one
+	}
+	return stopError(reason, server, step, strings.Join(parts, ", and ")+"; "+observed)
+}
+
+// secretIdentityUnsupported returns the error of a server whose identity
+// is a secret, which this version does not resolve.
+func secretIdentityUnsupported(server inventory.Server) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:   exit.Refused,
+		Code:    exit.SSHIdentitySecretUnsupported,
+		Message: fmt.Sprintf("the identity of the server %s is a secret, which this version of starshift does not support", server.Name),
+		Scope:   exit.Scope{Server: server.Name},
+		Cause: fmt.Sprintf("the key servers.%s.identity.secret names the secret %s, and this version authenticates with an identity file or with the SSH agent of the operator only",
+			server.Name, quote(server.Identity.Secret)),
+		Observed: "no connection to the server was attempted, and no server was changed",
+		Next:     []exit.Action{{Action: fmt.Sprintf("name a key file under servers.%s.identity.file, or leave the server out with --servers all,-%s", server.Name, server.Name)}},
+	}
+}

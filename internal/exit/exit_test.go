@@ -30,6 +30,11 @@ func TestClassOf(t *testing.T) {
 		{name: "structured_error", err: refused, want: Refused},
 		{name: "wrapped_structured_error", err: fmt.Errorf("deploy: %w", refused), want: Refused},
 		{name: "other_error", err: errors.New("unexpected"), want: Failed},
+		// A command that only prints records ends with the class 1 when a
+		// server could not be read, whatever the class of the error of
+		// that server on its own.
+		{name: "class_of_a_command", err: &ClassError{Class: Failed, Err: refused}, want: Failed},
+		{name: "wrapped_class_of_a_command", err: fmt.Errorf("lock status: %w", &ClassError{Class: Failed, Err: refused}), want: Failed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -37,6 +42,22 @@ func TestClassOf(t *testing.T) {
 				t.Errorf("ClassOf(%v): got %d, want %d", tt.err, got, tt.want)
 			}
 		})
+	}
+}
+
+// The error of a command keeps the class that it leads to on its own,
+// and its code and message, when the command ends with another class.
+//
+// Spec: CLI-029, CLI-030
+func TestClassError(t *testing.T) {
+	refused := &StructuredError{Class: Refused, Code: "ssh.refused", Message: "the server web1 refused the connection"}
+	err := error(&ClassError{Class: Failed, Err: refused})
+	var own *StructuredError
+	if !errors.As(err, &own) || own != refused || own.Class != Refused {
+		t.Errorf("error of the command: got %v, want the error with its own class 4", own)
+	}
+	if got, want := err.Error(), refused.Error(); got != want {
+		t.Errorf("Error(): got %q, want %q", got, want)
 	}
 }
 

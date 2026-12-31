@@ -148,7 +148,7 @@ func (a *app) run(ctx context.Context) error {
 		// reported the failure.
 		var reported *reportedError
 		if errors.As(err, &reported) {
-			return reported.err
+			return reported.carried()
 		}
 		// An error of work that a signal or the limit of --timeout ended
 		// is reported as that end, wherever the command met it.
