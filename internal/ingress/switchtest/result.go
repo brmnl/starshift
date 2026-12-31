@@ -21,6 +21,19 @@
 // The variable STARSHIFT_SWITCHTEST_MECHANISM selects another way of
 // changing the upstream, for comparison with the reload. The file
 // mechanism_test.go names the values.
+//
+// The test TestUpstreamFileCost measures what the mechanism "file" costs
+// for each request while nothing is switched: the latency of a request and
+// the processor time of the ingress container, on two routes that differ
+// only in how the upstream is named. It runs on request, with a variable of
+// its own that holds the rates in requests per second, and with the clients
+// kept off the processors of the server:
+//
+//	STARSHIFT_SWITCHTEST_COST=100,1000 taskset -c 2,3 go test -tags integration -run TestUpstreamFileCost -timeout 2h ./internal/ingress/switchtest/ -v
+//
+// The file filecost_test.go names the other variables. The files cost.go
+// and cost_test.go hold the numbers of a run and their spread, which need
+// no external component.
 package switchtest
 
 import (
