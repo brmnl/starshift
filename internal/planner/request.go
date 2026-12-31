@@ -171,6 +171,10 @@ type Compared struct {
 	// Leftovers is the number of leftovers of the service, which a run
 	// removes first.
 	Leftovers int
+	// Stopped states that the service is stopped on purpose. The plan
+	// then shows the action record, also where the action of the
+	// comparison is unchanged because the stop is complete (REL-013).
+	Stopped bool
 	// Stateful holds what the comparison of a stateful service states
 	// beside its action, which is create, create_from_record, stop or
 	// none. It is nil for an application service.

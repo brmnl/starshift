@@ -66,6 +66,10 @@ func TestPlan_ActionOfAService(t *testing.T) {
 		{name: "stopped_on_purpose", compared: Compared{Action: comparedRecord}, action: ActionRecord, code: reasonStopped},
 		// REL-013-8.
 		{name: "stopped_on_purpose_and_running", compared: Compared{Action: comparedStop}, action: ActionRecord, code: reasonStop},
+		// REL-013-4, second run: the stop is complete, and the plan still
+		// tells the service from one that runs.
+		{name: "stopped_on_purpose_and_settled", compared: Compared{Action: comparedUnchanged, Stopped: true}, action: ActionRecord, code: reasonStoppedKept},
+		{name: "stopped_on_purpose_and_settled_with_a_leftover", compared: Compared{Action: comparedUnchanged, Stopped: true, Leftovers: 1}, action: ActionRecord, code: reasonStoppedKept},
 		{name: "matches", compared: Compared{Action: comparedUnchanged}, action: ActionUnchanged, code: reasonMatches},
 		{name: "matches_with_a_leftover", compared: Compared{Action: comparedUnchanged, Leftovers: 2}, action: ActionUnchanged, code: reasonLeftovers},
 		{name: "action_that_the_planner_does_not_know", compared: Compared{Action: "rename"}, action: ActionUnknown, code: reasonUnobserved},
@@ -93,6 +97,16 @@ func TestPlan_UnchangedServer(t *testing.T) {
 		recordOnly bool
 	}{
 		{name: "everything_matches", change: func(*Observation, map[string]Compared) {}, status: StatusUnchanged},
+		{
+			// REL-013-4: a service that is stopped on purpose
+			// and has reached the stopped state leaves the server
+			// unchanged, although its action is record.
+			name: "stopped_service_that_is_settled",
+			change: func(_ *Observation, compared map[string]Compared) {
+				compared["worker"] = Compared{Action: comparedUnchanged, Stopped: true}
+			},
+			status: StatusUnchanged,
+		},
 		{
 			// REL-019-9.
 			name: "leftover",
@@ -177,6 +191,13 @@ func TestPlan_UnchangedServer(t *testing.T) {
 			}
 			if plan.Unchanged() != (tt.status == StatusUnchanged) {
 				t.Errorf("Unchanged: got %t, want it exactly when every server is unchanged", plan.Unchanged())
+			}
+			if tt.name == "stopped_service_that_is_settled" {
+				for _, step := range server.Steps {
+					if want := map[string]Action{"web": ActionUnchanged, "worker": ActionRecord}[step.Service]; step.Action != want {
+						t.Errorf("%s: got the action %s, want %s", step.Service, step.Action, want)
+					}
+				}
 			}
 		})
 	}

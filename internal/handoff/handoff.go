@@ -41,7 +41,7 @@ func Observation(records deploy.Records) planner.Observation {
 // Compared returns what the planner takes of the comparison of one
 // service on one server.
 func Compared(comparison deploy.Comparison) planner.Compared {
-	return planner.Compared{Action: string(comparison.Action), Leftovers: comparison.Leftovers}
+	return planner.Compared{Action: string(comparison.Action), Leftovers: comparison.Leftovers, Stopped: comparison.Stopped}
 }
 
 // NotBuiltError reports a run that the planner returned and that the run

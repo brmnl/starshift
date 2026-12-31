@@ -796,7 +796,7 @@ func TestRecords(t *testing.T) {
 
 // Compare states what Deploy would do, and changes nothing.
 //
-// Spec: REL-019, STA-001
+// Spec: REL-013, REL-019, STA-001
 func TestCompare(t *testing.T) {
 	requireTools(t)
 	t.Parallel()
@@ -806,6 +806,8 @@ func TestCompare(t *testing.T) {
 		service   func(w *world) Service
 		action    Action
 		leftovers int
+		// stopped states that the service is stopped on purpose.
+		stopped bool
 	}{
 		{name: "no_container", setup: func(*world) {}, action: ActionCreate},
 		{name: "container_of_another_definition", setup: serving, action: ActionReplace},
@@ -818,10 +820,12 @@ func TestCompare(t *testing.T) {
 		{name: "leftovers_beside_the_current_container", setup: diedBeforeCurrent, action: ActionReplace, leftovers: 2},
 		{name: "former_container_beside_the_current_one", setup: diedAfterCurrent, action: ActionUnchanged, leftovers: 1},
 		{name: "being_replaced", setup: diedAfterMark, action: ActionCreate, leftovers: 2},
-		{name: "stop_that_was_interrupted", setup: stopInterrupted, action: ActionStop},
-		{name: "stopped_with_another_definition", setup: keptStopped, action: ActionRecord},
+		{name: "stop_that_was_interrupted", setup: stopInterrupted, action: ActionStop, stopped: true},
+		{name: "stopped_with_another_definition", setup: keptStopped, action: ActionRecord, stopped: true},
 		{
-			name: "stopped_with_the_definition", setup: keptStopped, action: ActionUnchanged,
+			// REL-013-4: the comparison says that the service is stopped
+			// on purpose, so that the plan does not show it as unchanged.
+			name: "stopped_with_the_definition", setup: keptStopped, action: ActionUnchanged, stopped: true,
 			service: func(w *world) Service {
 				return Service{Target: w.target(), Mode: StartFirst, Definition: oldDefinition()}
 			},
@@ -843,6 +847,9 @@ func TestCompare(t *testing.T) {
 			}
 			if got.Action != tt.action || got.Leftovers != tt.leftovers || got.Settled() != (tt.action == ActionUnchanged && tt.leftovers == 0) {
 				t.Errorf("got %+v, want the action %s and %d leftovers", got, tt.action, tt.leftovers)
+			}
+			if got.Stopped != tt.stopped {
+				t.Errorf("stopped on purpose: got %t, want %t", got.Stopped, tt.stopped)
 			}
 			after := w.containers()
 			if len(after) != len(before) || (record == nil) != (w.record() == nil) {

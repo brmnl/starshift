@@ -28,7 +28,9 @@ const (
 	// it yet, because routes are not planned.
 	ActionRoutes Action = "routes"
 	// ActionRecord: the service is stopped on purpose. No container is
-	// created; a stop that was interrupted is completed.
+	// created; a stop that was interrupted is completed. A service that
+	// has reached the stopped state has this action as well, with a
+	// reason of its own.
 	ActionRecord Action = "record"
 	// ActionUnchanged: the current container runs and matches the
 	// release.
@@ -67,6 +69,7 @@ const (
 	reasonNoMatch     = "not_matching_or_not_running"
 	reasonStopped     = "stopped_on_purpose"
 	reasonStop        = "stop_completed"
+	reasonStoppedKept = "stopped_and_settled"
 	reasonMatches     = "matches"
 	reasonLeftovers   = "matches_with_leftovers"
 	reasonUndeclared  = "not_declared"
@@ -859,6 +862,11 @@ func reasoned(observed Compared, member Member, first bool, changes []string) (A
 	case comparedStop:
 		return ActionRecord, reasonStop, "the service is stopped on purpose and its kept container runs: the stop is completed"
 	case comparedUnchanged:
+		if observed.Stopped {
+			// A service that is stopped on purpose is never shown as
+			// unchanged: the plan would not tell it from one that runs.
+			return ActionRecord, reasonStoppedKept, "the service is stopped on purpose and has reached the stopped state: nothing is changed for it"
+		}
 		if observed.Leftovers > 0 {
 			return ActionUnchanged, reasonLeftovers, "the current container runs and matches the release; leftover containers that are removed: " + strconv.Itoa(observed.Leftovers)
 		}
