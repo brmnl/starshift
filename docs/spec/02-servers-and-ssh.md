@@ -414,7 +414,7 @@ env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKE
 
 ### HST-033 Requirements of the engine
 **Tier:** Core
-The engine of a server shall meet the requirements below. Every command that uses the engine to change something verifies them, with the engine identity (HST-034) and the items of HST-037, in its preflight phase on every targeted server before the first change on any server: an unmet requirement is a finding of severity `blocking` ([14-operations.md](14-operations.md), OPR-023), and the command ends with exit class 4 and has changed nothing. `server setup` has prerequisites of its own (HST-046), and `server exec` and `server shell` use no engine and are not subject to these requirements.
+The engine of a server shall meet the requirements below. Every command that uses the engine to change something verifies them, with the engine identity (HST-034) and the items of HST-037, in its preflight phase on every targeted server before the first change on any server: an unmet requirement is a finding of severity `blocking` ([14-operations.md](14-operations.md), OPR-023), and the command ends with exit class 4 and has changed nothing. The checks that need no lock, which are those of this requirement, of the engine identity and of HST-037, are made when the server is reached: before it is observed for a plan and before its lock is taken, because a server that was not set up holds no lock file. They count as checks of the preflight phase, and the error of a blocking finding names the phase in which the check was made. `server setup` has prerequisites of its own (HST-046), and `server exec` and `server shell` use no engine and are not subject to these requirements.
 
 | Requirement | Finding when it is not met |
 |---|---|
