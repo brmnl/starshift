@@ -97,7 +97,7 @@ starshift run --list | --status <id> | --logs <id> | --wait <id> | --cancel <id>
 
 ### TSK-006 One server by default
 **Tier:** Core
-Without `--servers`, `run` shall create exactly one container on exactly one server, however many servers the base service runs on: the `server` of the task, otherwise the first server of the base service in inventory order. The chosen server is printed before the container is created. A selected server on which the base service does not run is a usage error (exit class 2). If the chosen server cannot be reached, the command ends with exit class 4 and uses no other server.
+Without `--servers`, `run` shall create exactly one container on exactly one server, however many servers the base service runs on: the `server` of the task, otherwise the first server of the base service in inventory order. The chosen server is printed before the container is created. This requirement takes precedence over the general rule for a command that acts on services ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-006): the selection of `run` is resolved against the servers of the base service, so `all`, a group and a pattern select among them, and a server named in full on which the base service does not run is a usage error (exit class 2, `usage.unknown_target`) that names the server and the servers of the base service, before a container is created on any server. If the chosen server cannot be reached, the command ends with exit class 4 and uses no other server.
 
 ### TSK-007 Explicit fan-out
 **Tier:** Release 1

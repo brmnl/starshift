@@ -73,7 +73,7 @@ Why: the same private address can exist in two networks that are reached through
 
 ### HST-006 The `--servers` option
 **Tier:** Core
-Every command that contacts servers shall accept `--servers <selection>`, which limits it to the selected servers of the inventory. A selection is a list of terms separated by commas; the option may be given several times, and the selections are joined. The result is every server that a term other than an exclusion selects, without the servers of any exclusion, always in inventory order. A command that acts on services acts on the servers that are both selected and used by those services.
+Every command that contacts servers shall accept `--servers <selection>`, which limits it to the selected servers of the inventory. A selection is a list of terms separated by commas; the option may be given several times, and the selections are joined. The result is every server that a term other than an exclusion selects, without the servers of any exclusion, always in inventory order. A command that acts on services acts on the servers that are both selected and used by those services; `run` is the exception, for which a selected server without the base service is an error ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-006).
 
 | Term | Selects |
 |---|---|
@@ -219,7 +219,7 @@ A server shall be reachable over IPv4, over IPv6 or over both, also over IPv6 on
 | Situation | Behaviour |
 |---|---|
 | Operator profile, and the effective configuration of a hop holds an identity file or a certificate file other than those of `identity` | The connection is refused before it is attempted: exit class 4, `ssh.identity_conflict`, naming the server, the hop and each additional entry, with the two remedies: remove the entry from the SSH configuration of the operator, or use the isolated profile |
-| The file of `identity.file` does not exist | A warning during validation, which does not read the file ([01-configuration.md](01-configuration.md), CFG-038). A command that connects to the server stops before connecting, with exit class 3, and names the server and the path |
+| The file of `identity.file` does not exist | A warning during validation, which does not read the file ([01-configuration.md](01-configuration.md), CFG-038). A command that connects to the server stops before connecting, with exit class 3 and the code `config.invalid`, and names the server and the path |
 | The file exists and cannot be used: unreadable, no private key, a passphrase that cannot be asked for, or a passphrase that the value of `identity.passphrase_secret` does not open (HST-054) | The connection fails with `ssh.identity_unusable` |
 
 ### HST-021 Identity from a secret
@@ -462,12 +462,12 @@ A connection counts as lost when it ends or when keep-alives stay unanswered for
 
 ### HST-042 One result per server
 **Tier:** Core
-A command that acts on several servers shall work on them at the same time within the limits of HST-039, unless its definition states an order, wait for all work it started and report one result for every server, with every failing server and its diagnostic in one report. For `server check`, `server trust` and `server exec`, a failure on one server does not stop the others. On an interrupt or termination signal `starshift` starts no new work, closes its connections, ends its private agent, removes the runtime directory, reports the result of every server and ends with the exit class for signals ([15-cli-and-output.md](15-cli-and-output.md), CLI-032); a script that was running on a server may continue to run, and the report says so.
+A command that acts on several servers shall work on them at the same time within the limits of HST-039, unless its definition states an order, wait for all work it started and report one result for every server, with every failing server and its diagnostic in one report. For `server check`, `server trust` and `server exec`, a failure on one server does not stop the others. The servers are started in inventory order. On an interrupt or termination signal `starshift` starts no new work, closes its connections, ends its private agent where it has one, removes the runtime directory, reports the result of every server and ends with the exit class for signals ([15-cli-and-output.md](15-cli-and-output.md), CLI-032); where a script was running on a server, it may continue to run, and the report says so. The end of the work by a signal or by the limit of `--timeout` is one error of the command, which names the servers whose work was ended and those that were not started.
 
 | Result, for the commands of this document | Meaning |
 |---|---|
 | `succeeded` | The work on the server completed |
-| `failed` | The work did not complete; the state of the server is known |
+| `failed` | The work did not complete; the state of the server is known. This includes a server whose work a signal ended before anything was changed for it; what was completed for a server before the signal keeps its result |
 | `not_started` | No work was started on the server; the reason is given |
 | `unknown` | The outcome on the server is not known (HST-041) |
 
@@ -528,7 +528,7 @@ starshift server check [--servers <selection>] [--strict]
 
 ### HST-045 `server setup`
 **Tier:** Core
-`starshift server setup` shall determine what a server lacks and provide the steps that supply it; without `--apply` it changes nothing. For each selected server it connects, evaluates the items of HST-044 and writes the pending steps of HST-047 to standard output as one POSIX shell script that a person can read and run as `root` on that server, with explanations as comments; every other message goes to standard error. The script is the one that `--apply` runs and is complete in itself: a person who runs the saved script gets the same checks and refusals.
+`starshift server setup` shall determine what a server lacks and provide the steps that supply it; without `--apply` it changes nothing. For each selected server it connects, evaluates the items of HST-044 and writes the pending steps of HST-047 to standard output as one POSIX shell script that a person can read and run as `root` on that server, with explanations as comments; every other message goes to standard error. The script is the one that `--apply` runs and is complete in itself: a person who runs the saved script gets the same checks and refusals. It is written in the POSIX shell language, so a person runs it with `sh`, and `--apply` gives it to the shell of the fixed scripts, which is Bash (HST-036, HST-037).
 
 ```
 starshift server setup [--servers <selection>] [--apply] [--yes] [--grant-docker-access] [--skip-hook <name>]...

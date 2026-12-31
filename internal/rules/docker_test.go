@@ -75,7 +75,7 @@ func dockerRule() rule {
 		text: "Docker is reached in three named places: Docker Engine on a server through the interface of internal/engine alone, " +
 			"the docker program on the operator machine through the listed functions of internal/localdocker alone, and test fixtures in the listed test support packages; " +
 			"no other package imports a client of Docker Engine or names the docker program to start it",
-		written: "CONTRIBUTING.md, \"Rules specific to this project\", rule 3; AGENTS.md, \"Rules that tools do not enforce\"",
+		written: "CONTRIBUTING.md, \"Rules specific to this project\", rule 3; AGENTS.md, \"Rules of the project\"",
 		exception: "a test support package that starts docker as a fixture goes into dockerFixtures() in internal/rules/docker_test.go with the reason; " +
 			"a function of internal/localdocker that starts the program goes into dockerOperator() and into startSites() in internal/rules/programs_test.go; " +
 			"a text that names the program and starts nothing goes into dockerPhrases(); a second package of the product that starts docker needs a change of the rule first",

@@ -5,7 +5,7 @@ Test cases for the requirements of [17-distribution-and-compatibility.md](../spe
 | Case | Requirement | Case in one sentence |
 |---|---|---|
 | DST-001-1 | DST-001 | The Linux binary is copied into a minimal container image without shared libraries and without a shell: `starshift version` prints the version and ends with exit class 0. |
-| DST-001-2 | DST-001 | A release candidate has a binary larger than 32 MiB, or `starshift version` takes longer than 50 ms: the release pipeline fails. |
+| DST-001-2 | DST-001 | A release candidate has a binary larger than 32 MiB, or the median of 20 consecutive starts of `starshift version` on the hosted runner of a platform, after one start that is not counted, is above 50 ms: the release pipeline fails. A single start of 80 ms among 20 whose median is 30 ms does not fail it. |
 | DST-001-3 | DST-001 | The release pipeline lists the libraries each binary is linked against: a Linux binary that reports any fails the pipeline, and so does the macOS binary when it reports a library other than the system libraries that the requirement allows. |
 | DST-001-4 | DST-001 | On the macOS runner, the binary of the release archive for macOS arm64 starts and carries the ad hoc signature of the toolchain. |
 | DST-002-1 | DST-002 | The assets of a published release are listed: every artefact of the table is present, and `checksums.txt` has one line for each of the others except its own signature bundle. |

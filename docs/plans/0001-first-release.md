@@ -139,4 +139,4 @@ The numbers 0002 and 0003 belong to the records of the YAML library and the term
 - The Homebrew package is a formula that the release workflow writes from a template into the tap repository `brmnl/homebrew-tap` (DST-041). The repository is listed under "Repository settings" and is created together with the release workflow.
 - The macOS binary carries no Developer ID signature and is not notarised in Release 1. The question is decided again after the first release, from what users report.
 
-Not answered: R-3, R-7 and R-11 of the proposal, which are open decisions D-283, D-287 and D-291 in [docs/open-decisions.md](../open-decisions.md).
+**31 December 2026.** R-3, R-7 and R-11 of the proposal are answered as well. The tests use no library for containers and keep the helper `internal/testserver`. The requirements of distribution keep their tier lines, so the release workflow of step 5 is built with milestone M12. The start time of DST-001 is measured as the median of 20 consecutive starts on the hosted runner of each platform, after one start that is not counted.
