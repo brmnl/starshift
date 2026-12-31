@@ -19,6 +19,7 @@ const (
 	ContainerNotRemoved             Code = "container.not_removed"
 	ContainerNotStopped             Code = "container.not_stopped"
 	EngineRequestFailed             Code = "engine.request_failed"
+	FindingsBlocking                Code = "findings.blocking"
 	HookFailed                      Code = "hook.failed"
 	HookTimedOut                    Code = "hook.timed_out"
 	InternalUnexpected              Code = "internal.unexpected"
@@ -175,6 +176,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused},
 			Meaning: "Docker Engine answered a request that observes a server with an error. The class is 4 when nothing was changed on the server before",
 			Next:    "Check the server with `starshift server check`, then run the command again",
+		},
+		{
+			Code:    FindingsBlocking,
+			Classes: []Class{ProblemsFound},
+			Meaning: "A command whose purpose is to check ran to its end, and one or more of its findings are blocking: a check failed, or its result could not be established. The findings are the result of the command; nothing was changed",
+			Next:    "Follow the remediation of each blocking finding, then run the command again",
 		},
 		{
 			Code:    HookFailed,

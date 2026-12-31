@@ -1,0 +1,54 @@
+$ starshift doctor
+exit class: 7
+--- standard output ---
+Local checks:
+  pass     local.config_found
+      observed:     the configuration file was found
+  fail     local.config_valid
+      observed:     the configuration file starshift.yaml cannot be read: openat starshift.yaml: permission denied
+      expected:     a configuration that parses, renders and validates by the rules of starshift config validate
+      remediation:  check the path and the permissions of the file
+  skipped  local.config_references
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     every reference to a server, service, task, secret or volume names something declared
+  skipped  local.tool_version
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     a version of starshift that satisfies minimum_tool_version
+  skipped  local.route_conflicts
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     no two routes with the same host name and path prefix
+  skipped  local.hook_files
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     every hook entry whose run is one word with a slash names an existing, executable file
+  skipped  local.secret_sources
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     every file source exists and is readable, and every environment source names a variable that is set
+  pass     ssh.client_missing
+      observed:     the program <client>/ssh
+  pass     ssh.client_unsupported
+      observed:     OpenSSH 9.9
+  skipped  local.known_servers
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     a host key in .starshift/known_hosts for every server of the inventory
+  skipped  local.docker_client
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     Docker with Buildx, where the configuration builds an image or delivers through the local registry
+  skipped  local.builder
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     the builder that build.builder names exists, and a build for several platforms has the containerd image store
+  skipped  local.git
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     Git and a Git working tree, where the source of a build or the version is taken from Git
+  pass     local.log_directory
+      observed:     the directory <home>/state/starshift/logs does not exist and can be created
+  pass     local.environment_variables
+      observed:     no such variable is set
+Results: 5 pass, 0 warn, 1 fail, 9 skipped, 0 unknown.
+--- standard error ---
+Error: the checks found 1 blocking finding (findings.blocking)
+  Cause:     these checks failed, or their result could not be established: local.config_valid
+  Observed:  the operator machine and the configuration were checked; no server was contacted, and nothing was changed
+  Next:      follow the remediation of each blocking finding, then run the checks again
+               starshift doctor
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

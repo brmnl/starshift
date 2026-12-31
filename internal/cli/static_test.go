@@ -126,6 +126,10 @@ func staticCommandLines() [][]string {
 		{"lock", "status", "--servers", "web-1", "-h"},
 		{"releases", "--help"},
 		{"releases", "20261229-143015-3f9a1c2b", "--definition", "--servers", "web-1", "-h"},
+		// So is the help of the command that reads the version of the
+		// client.
+		{"doctor", "--help"},
+		{"doctor", "--environment", "staging", "-h"},
 	}
 }
 
@@ -439,6 +443,18 @@ func staticCommandFiles() map[string]string {
 	}
 }
 
+// localCommands returns the commands that are neither static commands
+// nor commands that contact servers, each with the reason. Such a command
+// works on the operator machine alone and may start a program there, so
+// it is none of the static commands of SEC-010, and it accepts no option
+// of the connections.
+func localCommands() map[string]string {
+	return map[string]string{
+		commandDoctor: "it reads the version of the OpenSSH client, which starts the client, and contacts no server without --remote (OPR-023); " +
+			"its own tests show that it starts nothing else and contacts nothing",
+	}
+}
+
 // The file of a static command in this package holds no work of its own:
 // it imports the package of the static commands and, of the module,
 // nothing but the packages of the exit classes and of the output.
@@ -446,11 +462,27 @@ func staticCommandFiles() map[string]string {
 // Spec: SEC-010
 func TestStaticCommands_AreRunByThePackageOfTheStaticCommands(t *testing.T) {
 	allowed := []string{modulePath + "/" + staticPackage, modulePath + "/internal/exit", modulePath + "/internal/output"}
-	// Every command is a static command of the table or a command that
-	// contacts servers, which accepts the options of the connections.
+	// Every command is a static command of the table, a command that
+	// contacts servers, which accepts the options of the connections, or
+	// a command of the table of the commands that work on the operator
+	// machine alone.
 	for _, cmd := range commands() {
-		if _, static := staticCommandFiles()[cmd.name]; static == contactsServers(cmd) {
-			t.Errorf("command %s: got it in the table of the static commands: %t, and as a command that contacts servers: %t, want exactly one of the two", cmd.name, static, contactsServers(cmd))
+		_, static := staticCommandFiles()[cmd.name]
+		_, local := localCommands()[cmd.name]
+		kinds := 0
+		for _, is := range []bool{static, local, contactsServers(cmd)} {
+			if is {
+				kinds++
+			}
+		}
+		if kinds != 1 {
+			t.Errorf("command %s: got it in the table of the static commands: %t, in the table of the local commands: %t, and as a command that contacts servers: %t, want exactly one of the three",
+				cmd.name, static, local, contactsServers(cmd))
+		}
+	}
+	for name, reason := range localCommands() {
+		if _, found := commandNamed(commands(), name); !found || reason == "" {
+			t.Errorf("local command %s: got a command of that name: %t, and the reason %q, want a command with its reason", name, found, reason)
 		}
 	}
 	for name, file := range staticCommandFiles() {

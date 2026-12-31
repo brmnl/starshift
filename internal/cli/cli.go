@@ -28,6 +28,12 @@ type Invocation struct {
 	// these variables are read through Getenv, and a variable with an
 	// empty value then counts as not set.
 	LookupEnv func(name string) (value string, set bool)
+	// Environ returns the environment of the process as entries of the
+	// form "name=value", as os.Environ does. Only the names are taken
+	// from it, by the check that looks for variables with the prefix of
+	// starshift that it does not recognise. With a nil Environ no such
+	// variable is found.
+	Environ func() []string
 	// Stdin holds the answers to the questions that a command asks. It is
 	// read only when standard input and standard error are terminals, and
 	// only for a question; a nil Stdin holds no answer.

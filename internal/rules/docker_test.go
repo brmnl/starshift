@@ -38,10 +38,16 @@ func dockerFixtures() []place {
 }
 
 // dockerPhrases returns the texts outside these places that begin with
-// the name of the docker program and start nothing. None exists when this
-// is written.
+// the name of the docker program and start nothing.
 func dockerPhrases() []phrase {
-	return nil
+	return []phrase{
+		{
+			pkg: "internal/cli", start: dockerProgram,
+			reason: "the check local.docker_client of doctor (OPR-024): the name under which the program is looked for in the absolute entries of PATH. " +
+				"The package starts no program: the table of startSites() holds no function of it, so the program is found and never started. " +
+				"Its version, Buildx and the engine are left to the operation that builds",
+		},
+	}
 }
 
 func dockerRule() rule {

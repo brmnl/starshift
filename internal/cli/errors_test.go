@@ -457,6 +457,12 @@ func failures() []failure {
 			name: "key_path_that_does_not_exist", args: []string{"config", "show", "services.wbe"},
 			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "usage.invalid_value",
 		},
+		{
+			// The environment of the run holds no search path, so no client
+			// is found, and the directory holds no configuration file.
+			name: "blocking_findings_of_doctor", args: []string{"doctor"},
+			files: map[string]string{}, ownDocument: true, wantCode: "findings.blocking",
+		},
 	}
 }
 

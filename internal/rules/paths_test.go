@@ -111,6 +111,12 @@ func pathSites() []pathSite {
 				"and everything below it is reached through an os.Root",
 		},
 		{
+			pkg: "internal/cli", function: "workTree", call: "os.Lstat",
+			reason: "the check local.git of doctor (OPR-024): looks from the project root upwards for the fixed name of the folder of Git, " +
+				"to tell whether the project lies in a Git working tree without starting Git (SEC-014); " +
+				"the name is a constant of the program, only its existence is read, and nothing is opened",
+		},
+		{
 			pkg: "internal/hook", function: "fileProblem", call: "os.Stat",
 			reason: "the check local.hook_files of doctor (OPR-024): the run of a local hook entry that is one word with a slash, the path of a program or script; " +
 				"the shell starts the file by this path, resolved against the folder of the configuration file, and follows a link in it, " +

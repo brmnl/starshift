@@ -249,6 +249,21 @@ func (r *variableReader) redact(diags config.Diagnostics) config.Diagnostics {
 	if len(r.values) == 0 {
 		return diags
 	}
+	cleaned := make(config.Diagnostics, 0, len(diags))
+	for _, d := range diags {
+		d.Message = r.replace(d.Message)
+		d.Hint = r.replace(d.Hint)
+		cleaned = append(cleaned, d)
+	}
+	return cleaned
+}
+
+// replace returns a text with every occurrence of a value that was read
+// from an environment variable replaced.
+func (r *variableReader) replace(text string) string {
+	if len(r.values) == 0 {
+		return text
+	}
 	// A longer value is replaced first, so that a value that is part of
 	// another leaves no rest of the longer one.
 	values := slices.Clone(r.values)
@@ -257,14 +272,7 @@ func (r *variableReader) redact(diags config.Diagnostics) config.Diagnostics {
 	for _, value := range values {
 		pairs = append(pairs, value, config.Redacted)
 	}
-	replacer := strings.NewReplacer(pairs...)
-	cleaned := make(config.Diagnostics, 0, len(diags))
-	for _, d := range diags {
-		d.Message = replacer.Replace(d.Message)
-		d.Hint = replacer.Replace(d.Hint)
-		cleaned = append(cleaned, d)
-	}
-	return cleaned
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 // environmentRequired returns the usage error of a command without
@@ -278,22 +286,6 @@ func (c *Call) environmentRequired(e *config.SelectionError) *exit.StructuredErr
 		Observed: e.Observed,
 		Next:     append([]exit.Action{{Action: e.Next}}, c.Help...),
 	}
-}
-
-// invalidConfiguration reports the diagnostics of a configuration that is
-// not valid on standard error, and returns the error with which a command
-// that needs a valid configuration ends. environment is the environment
-// whose effective configuration was validated, or empty when the file
-// gave none.
-func (c *Call) invalidConfiguration(source config.Source, diags config.Diagnostics, environment string, unsupportedVersion bool) error {
-	// Standard error is the last place to report to: a failure to write
-	// there cannot be reported anywhere.
-	_ = writeDiagnostics(c.Stderr, diags)
-	var validated []string
-	if environment != "" {
-		validated = []string{environment}
-	}
-	return invalidFailure(source, diags, validated, unsupportedVersion, false)
 }
 
 // everyDiagnostic returns the diagnostics of a file that is not valid
@@ -353,28 +345,88 @@ type Loaded struct {
 	// Warnings holds the warnings of the file and of the effective
 	// configuration, without a value of an environment variable.
 	Warnings config.Diagnostics
+
+	// reader holds the values of the environment variables that the
+	// configuration referred to.
+	reader *variableReader
 }
 
-// Load finds, reads and checks the configuration file, selects the
+// Redact returns a text that quotes the configuration without a value
+// that was read from an environment variable, as a diagnostic of the
+// static validation is written.
+func (l *Loaded) Redact(text string) string {
+	if l.reader == nil {
+		return text
+	}
+	return l.reader.replace(text)
+}
+
+// Inspection is what the static validation finds about the configuration
+// of an invocation. Exactly one of its three states holds: the file
+// cannot be used, the configuration is not valid, or it is loaded.
+type Inspection struct {
+	// Unusable is the error of a configuration file that cannot be found,
+	// is ambiguous or cannot be read. Found then states whether exactly
+	// one file was found at the expected or given path.
+	Unusable *exit.StructuredError
+	Found    bool
+	// Source is the file that was read. It is the zero value for a file
+	// that cannot be used.
+	Source config.Source
+	// Environment is the environment whose effective configuration was
+	// validated. It is empty when the file gave none.
+	Environment string
+	// Diagnostics holds the errors and the warnings of the file and of
+	// that environment, in the order of their positions, without a value
+	// of an environment variable.
+	Diagnostics config.Diagnostics
+	// UnsupportedVersion states that the file has a format version that
+	// this version of starshift does not read.
+	UnsupportedVersion bool
+	// Loaded is the configuration of the selected environment. It is nil
+	// unless the configuration is valid.
+	Loaded *Loaded
+}
+
+// Failure returns the error with which a command that needs a valid
+// configuration ends, or nil for a configuration that is loaded.
+func (i *Inspection) Failure() *exit.StructuredError {
+	switch {
+	case i.Unusable != nil:
+		return i.Unusable
+	case i.Loaded != nil:
+		return nil
+	}
+	var validated []string
+	if i.Environment != "" {
+		validated = []string{i.Environment}
+	}
+	return invalidFailure(i.Source, i.Diagnostics, validated, i.UnsupportedVersion, false)
+}
+
+// Inspect finds, reads and checks the configuration file, selects the
 // environment that the command acts on and resolves its effective
-// configuration. It contacts no server, resolves no secret and runs
-// nothing.
+// configuration, as Load does, and writes nothing: the result holds what
+// was found. It contacts no server, resolves no secret and runs nothing.
 //
-// For a configuration that is not valid, Load writes the diagnostics to
-// standard error and returns the error config.invalid or
-// config.unsupported_version. A file that cannot be found or read, and a
-// selection that gives no environment, are structured errors as well. The
-// caller writes the warnings of a valid configuration with WriteWarnings.
-func Load(ctx context.Context, c *Call) (*Loaded, error) {
+// An error is the usage error of a selection that gives no environment,
+// or an error that is none of the configuration.
+func Inspect(ctx context.Context, c *Call) (*Inspection, error) {
 	cfg, err := c.loadConfiguration(ctx)
 	var source *config.SourceError
 	var invalid *config.InvalidError
+	var empty *exit.StructuredError
 	switch {
 	case errors.As(err, &source):
-		return nil, sourceFailure(source)
+		// The file is found when it can be located: it could not be read
+		// then.
+		_, located := config.Locate("", c.ConfigFile)
+		return &Inspection{Unusable: sourceFailure(source), Found: located == nil}, nil
+	case errors.As(err, &empty):
+		return &Inspection{Unusable: empty}, nil
 	case errors.As(err, &invalid):
 		diags, validated := c.everyDiagnostic(invalid)
-		return nil, c.invalidConfiguration(invalid.Source, diags, validated, invalid.UnsupportedVersion())
+		return &Inspection{Found: true, Source: invalid.Source, Environment: validated, Diagnostics: diags, UnsupportedVersion: invalid.UnsupportedVersion()}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -388,18 +440,47 @@ func Load(ctx context.Context, c *Call) (*Loaded, error) {
 	switch {
 	case errors.As(err, &invalid):
 		diags := reader.redact(mergeDiagnostics(cfg.Warnings, invalid.Diagnostics))
-		return nil, c.invalidConfiguration(invalid.Source, diags, environment, invalid.UnsupportedVersion())
+		return &Inspection{Found: true, Source: invalid.Source, Environment: environment, Diagnostics: diags, UnsupportedVersion: invalid.UnsupportedVersion()}, nil
 	case errors.As(err, &source):
-		return nil, sourceFailure(source)
+		return &Inspection{Unusable: sourceFailure(source), Found: true}, nil
 	case err != nil:
 		return nil, fmt.Errorf("resolve the environment %s: %w", environment, err)
 	}
-	return &Loaded{
-		Config:      cfg,
+	warnings := reader.redact(mergeDiagnostics(cfg.Warnings, effective.Warnings))
+	return &Inspection{
+		Found:       true,
+		Source:      cfg.Source,
 		Environment: environment,
-		Effective:   effective,
-		Warnings:    reader.redact(mergeDiagnostics(cfg.Warnings, effective.Warnings)),
+		Diagnostics: warnings,
+		Loaded:      &Loaded{Config: cfg, Environment: environment, Effective: effective, Warnings: warnings, reader: reader},
 	}, nil
+}
+
+// Load finds, reads and checks the configuration file, selects the
+// environment that the command acts on and resolves its effective
+// configuration. It contacts no server, resolves no secret and runs
+// nothing.
+//
+// For a configuration that is not valid, Load writes the diagnostics to
+// standard error and returns the error config.invalid or
+// config.unsupported_version. A file that cannot be found or read, and a
+// selection that gives no environment, are structured errors as well. The
+// caller writes the warnings of a valid configuration with WriteWarnings.
+func Load(ctx context.Context, c *Call) (*Loaded, error) {
+	inspection, err := Inspect(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	failure := inspection.Failure()
+	if failure != nil && inspection.Unusable == nil {
+		// Standard error is the last place to report to: a failure to
+		// write there cannot be reported anywhere.
+		_ = writeDiagnostics(c.Stderr, inspection.Diagnostics)
+	}
+	if failure != nil {
+		return nil, failure
+	}
+	return inspection.Loaded, nil
 }
 
 // WriteWarnings writes the warnings of the configuration to standard
