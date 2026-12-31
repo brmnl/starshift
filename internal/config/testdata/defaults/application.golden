@@ -172,7 +172,7 @@ environment default
   services.dns.secrets[1] = tsig_backup
   services.dns.files[0].content = hello
   services.dns.files[0].target = /etc/dns/motd
-+ services.dns.files[0].mode = 0444
++ services.dns.files[0].mode = "0444"
   services.dns.tmpfs[0] = /tmp
   services.dns.tmpfs[1].path = /run/dns
 + services.dns.enabled = true

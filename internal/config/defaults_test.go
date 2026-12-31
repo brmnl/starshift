@@ -318,6 +318,9 @@ func TestDefaults_AreOfTheFormOfTheirKey(t *testing.T) {
 		switch {
 		case row.text != "":
 			supplied = scalarOf(row.text)
+			if row.inQuotes {
+				supplied.Style = StyleQuoted
+			}
 		case row.empty != 0:
 			supplied = &Node{Kind: row.empty}
 		default:
@@ -515,7 +518,7 @@ func TestDefaults_ThatDependOnOtherValues(t *testing.T) {
 		},
 		{
 			name: "target_and_mode_of_a_secret_file", text: service("secrets: [{source: token}, key]") + secrets,
-			want: map[string]string{"services.web.secrets.0.target": "token", "services.web.secrets.0.mode": "0400"},
+			want: map[string]string{"services.web.secrets.0.target": "token", "services.web.secrets.0.mode": `"0400"`},
 			held: map[string]string{"services.web.secrets.1": "key"},
 		},
 		{

@@ -378,6 +378,13 @@ func resembled(scalars []*form, text string) *form {
 func (r *report) typed(v value, f *form, accepted string) {
 	switch f.kind {
 	case formString:
+		// A value that is written in quotes only, such as a file mode, is
+		// reported with the quoted form to write. A value that a variable
+		// supplies has no quotes of its own to check.
+		if n := v.node; f.inQuotes && n.Kind == KindScalar && n.Style == StylePlain && len(n.Variables) == 0 && !isNull(n) {
+			r.fault(codeValueType, v, "quote this value: without quotes, readers of YAML take "+n.Text+" as a number, and not all as the same one; required is "+accepted, "write "+strconv.Quote(n.Text))
+			return
+		}
 		// A word that a string field takes only in quotes is reported as
 		// such where the key takes the word. Where it does not, quotes
 		// would not help.

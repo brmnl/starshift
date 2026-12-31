@@ -14,8 +14,10 @@ type builtin struct {
 	// implies and does not list has a row where the table states when it
 	// exists.
 	path string
-	// text is the default of a scalar that is the same at every place.
-	text string
+	// text is the default of a scalar that is the same at every place,
+	// and inQuotes states that it is written in quotes.
+	text     string
+	inQuotes bool
 	// empty is KindList or KindMap for a key whose default is the empty
 	// list or the empty map.
 	empty Kind
@@ -167,7 +169,7 @@ func builtins() []builtin {
 		none("services.<name>.secrets[]", reasonItem),
 		none("services.<name>.secrets[].source", reasonRequired),
 		derived("services.<name>.secrets[].target", sibling(keySource)),
-		fixed("services.<name>.secrets[].mode", "0400"),
+		fixedInQuotes("services.<name>.secrets[].mode", "0400"),
 		none("services.<name>.port", reasonUnset),
 		none("services.<name>.servers", "the placement of a service follows SVC-009 and is no default of the key"),
 		derived("services.<name>.hostname", nameOfHolder),
@@ -272,7 +274,7 @@ func builtins() []builtin {
 		none("services.<name>.files[].source", reasonUnset),
 		none("services.<name>.files[].content", reasonUnset),
 		none("services.<name>.files[].target", reasonRequired),
-		fixed("services.<name>.files[].mode", "0444"),
+		fixedInQuotes("services.<name>.files[].mode", "0444"),
 
 		// Networking: 11-networking.md.
 		none("services.<name>.publish", reasonUnset),
@@ -365,6 +367,12 @@ func builtins() []builtin {
 // fixed returns the row of a scalar whose default is the same everywhere.
 func fixed(path, text string) builtin {
 	return builtin{path: path, text: text}
+}
+
+// fixedInQuotes returns the row of a key whose default is one text that
+// is written in quotes, as the form of the key requires: a file mode.
+func fixedInQuotes(path, text string) builtin {
+	return builtin{path: path, text: text, inQuotes: true}
 }
 
 // emptyList returns the row of a key whose default is the empty list.

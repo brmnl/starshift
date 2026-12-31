@@ -93,7 +93,11 @@ func newDefaulter(index *schema, project string, top value) *defaulter {
 		d.rows[row.path] = row
 		switch {
 		case row.text != "":
-			d.shared[row.path] = scalarOf(row.text)
+			node := scalarOf(row.text)
+			if row.inQuotes {
+				node.Style = StyleQuoted
+			}
+			d.shared[row.path] = node
 		case row.empty != 0:
 			d.shared[row.path] = &Node{Kind: row.empty}
 		}
