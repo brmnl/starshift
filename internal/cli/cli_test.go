@@ -165,7 +165,7 @@ func TestVersion_Text(t *testing.T) {
 				"Platform:              linux/arm64\n" +
 				"Configuration format:  1\n" +
 				"State format:          1\n" +
-				"Schemas:               config-show/v1, config-validate/v1, doctor/v1, error/v1, lock-status/v1, releases/v1, server-trust/v1, version/v1\n" +
+				"Schemas:               config-show/v1, config-validate/v1, doctor/v1, error/v1, lock-status/v1, operation/v1, releases/v1, server-trust/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
 				"Ingress:               not set\n",
 		},
@@ -278,7 +278,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "platform", want: "linux/arm64"},
 		{member: "configuration_formats", want: []any{float64(1)}},
 		{member: "state_formats", want: []any{float64(1)}},
-		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "doctor/v1", "error/v1", "lock-status/v1", "releases/v1", "server-trust/v1", "version/v1"}},
+		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "doctor/v1", "error/v1", "lock-status/v1", "operation/v1", "releases/v1", "server-trust/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
 		{member: "ingress", want: nil},
 	}
@@ -655,7 +655,7 @@ type listedOption struct {
 // listedOptions reads the options from the help of a command.
 func listedOptions(t *testing.T, help string) []listedOption {
 	t.Helper()
-	form := regexp.MustCompile(`^  --([a-z][a-z-]*)(?:, -([A-Za-z0-9]))?( <[^>]+>)? {2,}\S`)
+	form := regexp.MustCompile(`^  --([a-z][a-z0-9-]*)(?:, -([A-Za-z0-9]))?( <[^>]+>)? {2,}\S`)
 	var listed []listedOption
 	section := ""
 	for _, line := range strings.Split(help, "\n") {
@@ -712,8 +712,11 @@ func TestHelpListsWhatIsAccepted(t *testing.T) {
 			if !slices.Equal(listedNames, acceptedNames) {
 				t.Errorf("options in the help: got %v, want the accepted options %v", listedNames, acceptedNames)
 			}
-			if len(acceptedNames)+len(rejectedNames) != len(known) || len(rejectedNames) == 0 {
-				t.Errorf("accepted and rejected options: got %v and %v, want every option in one of them", acceptedNames, rejectedNames)
+			// A command that the table gives every global option, as
+			// deploy, rejects none.
+			rejects := slices.ContainsFunc(globalOptions(), func(opt option) bool { return !cmd.accepts(opt) })
+			if len(acceptedNames)+len(rejectedNames) != len(known) || (len(rejectedNames) == 0) == rejects {
+				t.Errorf("accepted and rejected options: got %v and %v, want every option in one of them, and one rejected exactly where the table withholds one", acceptedNames, rejectedNames)
 			}
 
 			var acceptedShorts []string

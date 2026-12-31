@@ -130,6 +130,10 @@ func globalOptions() []option {
 // help and the tests read this one table.
 func globalsByCommand() map[string][]string {
 	return map[string][]string{
+		commandDeploy: {
+			optionConfig, optionEnvironment, optionServers, optionServices, optionOutput, optionYes, optionTimeout,
+			optionConnectTimeout, optionSSHProfile, optionConnectParallel, optionLockWait, optionLogFile,
+		},
 		commandReleases:       {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandLockStatus:     {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandServerTrust:    {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},

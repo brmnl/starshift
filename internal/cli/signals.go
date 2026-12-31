@@ -60,6 +60,30 @@ type ending struct {
 	beginOnce sync.Once
 }
 
+// send writes the line of an event of the stop through the presentation
+// of the invocation.
+func (e *ending) send(event output.Event) {
+	e.mu.Lock()
+	emit := e.emit
+	e.mu.Unlock()
+	emit(event)
+}
+
+// present makes the events of the stop reach the presentation of a
+// command, and returns the function that gives them back to the lines of
+// the frame.
+func (e *ending) present(emit func(output.Event)) (restore func()) {
+	e.mu.Lock()
+	previous := e.emit
+	e.emit = emit
+	e.mu.Unlock()
+	return func() {
+		e.mu.Lock()
+		e.emit = previous
+		e.mu.Unlock()
+	}
+}
+
 // enter states that the command ends in an orderly way from now on. It
 // reports false when the invocation has ended at once: the command then
 // starts nothing.
@@ -264,7 +288,7 @@ func (a *app) say(e output.Event) {
 	// drops it when the invocation has ended at once.
 	go func() {
 		defer close(written)
-		a.ending.emit(e)
+		a.ending.send(e)
 	}()
 	timer := time.NewTimer(lineLimit)
 	defer timer.Stop()

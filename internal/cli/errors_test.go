@@ -363,6 +363,8 @@ func remoteFailures(t *testing.T) []failure {
 func failures() []failure {
 	return []failure{
 		{name: "no_command", args: nil, wantCode: "usage.missing_command"},
+		{name: "deploy_with_a_dry_run_that_reads_servers", args: []string{"deploy", "--version", "1.4.0", "--dry-run"}, wantCode: "deploy.not_built"},
+		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_command_with_a_close_name", args: []string{"versoin"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_option", args: []string{"version", "--all"}, wantCode: "usage.unknown_option"},
@@ -723,9 +725,11 @@ func TestEveryErrorIsComplete(t *testing.T) {
 	}
 }
 
-// notYetReachable returns the declared codes that no command line can
-// reach yet, each with the issue whose work makes it reachable. A package
-// can report a condition before a command uses the package. The list only
+// notYetReachable returns the declared codes that no command line of
+// this file reaches, each with the issue whose work makes it reachable. A
+// package can report a condition before a command uses the package, and a
+// command can report a condition only for a server whose engine answers,
+// which the stand-in of this file does not provide. The list only
 // shrinks: the test fails when a listed code is reported by a failure of
 // this file, and when a listed code is no longer declared. A code that is
 // not listed needs a failure that reports it.
@@ -828,6 +832,30 @@ func notYetReachable() map[exit.Code]string {
 		exit.HookFailed:           "#92",
 		exit.HookTimedOut:         "#92",
 		exit.SecretNotDeliverable: "#92",
+		// The command deploy reports these codes for a server whose
+		// engine answers: the checks of a server, the images and the
+		// networks of a deployment. The stand-in of this file answers no
+		// request to an engine, so no failure of this file reaches them.
+		// The tests of internal/check and of internal/operation, against
+		// the model server, and the integration tests of deploy report
+		// them.
+		exit.DockerCgroup:           "#98",
+		exit.DockerEngine:           "#98",
+		exit.DockerIdentity:         "#98",
+		exit.DockerInsecureRegistry: "#98",
+		exit.DockerLocal:            "#98",
+		exit.DockerMode:             "#98",
+		exit.DockerSecurity:         "#98",
+		exit.DockerSwarm:            "#98",
+		exit.DockerVersion:          "#98",
+		exit.ImageNotResolved:       "#98",
+		exit.ImagePlatformMismatch:  "#98",
+		exit.ImagePullFailed:        "#98",
+		exit.NetGatewayMode:         "#98",
+		exit.NetworkCreateFailed:    "#98",
+		exit.PlatformTools:          "#98",
+		exit.SecretNotGiven:         "#98",
+		exit.StateOtherEngine:       "#98",
 	}
 }
 
