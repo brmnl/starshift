@@ -36,6 +36,10 @@ type variable struct {
 	// conventional marks a variable that other programs read as well. Its
 	// value is never an error.
 	conventional bool
+	// given marks a variable that starshift gives to hooks. Set in the
+	// environment of starshift, it has the one effect that the
+	// specification states for it, and its value is never an error.
+	given bool
 	// check returns why a value is not valid, or the empty string. It is
 	// nil where every value that is not empty is accepted when the
 	// invocation starts.
@@ -43,8 +47,10 @@ type variable struct {
 }
 
 // variables returns the environment variables that starshift recognises:
-// its own, then the conventional ones. No other variable is read as an
-// input, and a variable that is set to the empty string counts as not set.
+// its own, then the conventional ones, then the two that it gives to hooks
+// and that mark an invocation as started from a hook. No other variable is
+// read as an input, and a variable that is set to the empty string counts
+// as not set.
 func variables() []variable {
 	return []variable{
 		// Any text can name a file. Whether the file exists is found when
@@ -71,6 +77,14 @@ func variables() []variable {
 		{name: "SSH_AUTH_SOCK", value: "a socket path", conventional: true},
 		{name: "PATH", value: "a list of directories", conventional: true},
 		{name: "HOME", value: "a directory path", conventional: true},
+		// The OpenSSH client receives the two, and the runtime folder lies
+		// under the third where XDG_RUNTIME_DIR names no usable directory.
+		{name: "USER", value: "an account name", conventional: true},
+		{name: "LOGNAME", value: "an account name", conventional: true},
+		{name: "TMPDIR", value: "an absolute directory path", conventional: true},
+
+		{name: "STARSHIFT_HOOK", value: "a hook point", given: true},
+		{name: "STARSHIFT_OPERATION_ID", value: "an operation identifier", given: true},
 	}
 }
 
@@ -83,7 +97,7 @@ func readEnvironment(getenv func(name string) string) (map[string]string, []*exi
 	values := map[string]string{}
 	var errs []*exit.StructuredError
 	for _, v := range variables() {
-		if v.conventional || v.check == nil {
+		if v.conventional || v.given || v.check == nil {
 			continue
 		}
 		value := getenv(v.name)

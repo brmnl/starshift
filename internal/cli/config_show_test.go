@@ -267,7 +267,7 @@ func TestConfigShow(t *testing.T) {
 			files:      map[string]string{"starshift.yaml": minimalConfiguration},
 			args:       []string{"config", "show", "servers", "services"},
 			wantClass:  exit.Usage,
-			wantCode:   "usage.invalid_value",
+			wantCode:   "usage.unexpected_argument",
 			wantStderr: []string{"config show takes at most 1 argument"},
 		},
 		{
@@ -327,7 +327,7 @@ func TestConfigShow(t *testing.T) {
 			in:         "app",
 			args:       []string{"config", "show"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.not_found",
 			wantStderr: []string{"no configuration file was found in "},
 		},
 		{

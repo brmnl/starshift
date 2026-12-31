@@ -119,15 +119,15 @@ func TestScan_Subcommands(t *testing.T) {
 		{name: "argument_that_is_the_name_of_a_subcommand", args: []string{"set", "show", "check"}, wantCommand: "set show", wantGroup: "set", wantArguments: []string{"check"}, wantSynopsis: ofShow},
 		{name: "argument_after_the_end_of_options", args: []string{"set", "show", "--", "--plain"}, wantCommand: "set show", wantGroup: "set", wantArguments: []string{"--plain"}, wantSynopsis: ofShow},
 		{
-			name: "no_subcommand", args: []string{"set"}, wantGroup: "set", wantCode: "usage.unknown_command",
+			name: "no_subcommand", args: []string{"set"}, wantGroup: "set", wantCode: "usage.missing_command",
 			wantMessage: "set needs a subcommand", wantSynopsis: ofSet,
 		},
 		{
-			name: "no_subcommand_with_an_option", args: []string{"set", "--quiet"}, wantGroup: "set", wantCode: "usage.unknown_command",
+			name: "no_subcommand_with_an_option", args: []string{"set", "--quiet"}, wantGroup: "set", wantCode: "usage.missing_command",
 			wantMessage: "set needs a subcommand", wantSynopsis: ofSet,
 		},
 		{
-			name: "subcommand_after_the_end_of_options", args: []string{"set", "--", "show"}, wantGroup: "set", wantArguments: []string{"show"}, wantCode: "usage.unknown_command",
+			name: "subcommand_after_the_end_of_options", args: []string{"set", "--", "show"}, wantGroup: "set", wantArguments: []string{"show"}, wantCode: "usage.missing_command",
 			wantMessage: "set needs a subcommand", wantSynopsis: ofSet,
 		},
 		{
@@ -168,17 +168,17 @@ func TestScan_Subcommands(t *testing.T) {
 		},
 		{
 			name: "more_arguments_than_the_subcommand_takes", args: []string{"set", "show", "services.web", "servers"}, wantCommand: "set show", wantGroup: "set",
-			wantArguments: []string{"services.web", "servers"}, wantCode: "usage.invalid_value",
+			wantArguments: []string{"services.web", "servers"}, wantCode: "usage.unexpected_argument",
 			wantMessage: "set show takes at most 1 argument", wantSynopsis: ofShow,
 		},
 		{
 			name: "argument_for_a_subcommand_without_arguments", args: []string{"set", "check", "services.web"}, wantCommand: "set check", wantGroup: "set",
-			wantArguments: []string{"services.web"}, wantCode: "usage.invalid_value",
+			wantArguments: []string{"services.web"}, wantCode: "usage.unexpected_argument",
 			wantMessage: "set check takes no argument", wantSynopsis: ofCheck,
 		},
 		{
 			name: "subcommand_twice", args: []string{"set", "check", "check"}, wantCommand: "set check", wantGroup: "set",
-			wantArguments: []string{"check"}, wantCode: "usage.invalid_value",
+			wantArguments: []string{"check"}, wantCode: "usage.unexpected_argument",
 			wantMessage: "set check takes no argument", wantSynopsis: ofCheck,
 		},
 	}

@@ -139,9 +139,10 @@ func (a *app) guard() {
 // The work runs with a context that carries the child processes of the
 // invocation. Until the command states that it ends in an orderly way,
 // which a command that contacts servers does before it creates anything,
-// the first signal ends the invocation at once: such a command has
-// nothing to bring to an end. From then on the first signal is stated on
-// standard error and ends the context of the work with the signal as its
+// the first signal ends the invocation at once and without a line on
+// standard error: such a command has nothing to bring to an end. From
+// then on the first signal is stated on standard error and ends the
+// context of the work with the signal as its
 // reason, and the frame waits for the command, which reports what it has
 // done and returns its exit class. A second signal, and the limit of the
 // orderly stop, end the invocation at once: one line is written, the
@@ -179,10 +180,12 @@ func (a *app) supervise(ctx context.Context, work func(ctx context.Context) erro
 			first = signal
 		}
 		if received == 1 {
-			// The line is written before the work is ended, so that it
-			// precedes what the command reports about its end.
-			a.say(output.SignalReceived{Signal: signal.String(), Count: 1})
+			// A command that has nothing to stop ends at once and writes
+			// no line about stopping.
 			if a.ending.stops() {
+				// The line is written before the work is ended, so that it
+				// precedes what the command reports about its end.
+				a.say(output.SignalReceived{Signal: signal.String(), Count: 1})
 				end(&stop.EndError{Signal: signal})
 				a.ending.begin()
 				a.noted()

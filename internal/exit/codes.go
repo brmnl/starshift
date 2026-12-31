@@ -12,7 +12,10 @@ type Code string
 const (
 	AuditEndFailed                  Code = "audit.end_failed"
 	AuditStartFailed                Code = "audit.start_failed"
+	ConfigAmbiguous                 Code = "config.ambiguous"
 	ConfigInvalid                   Code = "config.invalid"
+	ConfigNotFound                  Code = "config.not_found"
+	ConfigUnreadable                Code = "config.unreadable"
 	ConfigUnsupportedVersion        Code = "config.unsupported_version"
 	ConfirmationDeclined            Code = "confirmation.declined"
 	ConfirmationRequired            Code = "confirmation.required"
@@ -115,7 +118,9 @@ const (
 	UsageEnvironmentRequired        Code = "usage.environment_required"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
+	UsageMissingCommand             Code = "usage.missing_command"
 	UsageOptionNotApplicable        Code = "usage.option_not_applicable"
+	UsageUnexpectedArgument         Code = "usage.unexpected_argument"
 	UsageUnknownCommand             Code = "usage.unknown_command"
 	UsageUnknownEnvironment         Code = "usage.unknown_environment"
 	UsageUnknownOption              Code = "usage.unknown_option"
@@ -154,10 +159,28 @@ func Codes() []CodeDeclaration {
 			Next:    "Check the server with `starshift server check`, then run the command again",
 		},
 		{
+			Code:    ConfigAmbiguous,
+			Classes: []Class{InvalidConfiguration},
+			Meaning: "No path names the configuration file, and the current working directory holds more than one candidate. No file was loaded",
+			Next:    "Remove all but one of the files that the message names, or name one with `--config`",
+		},
+		{
 			Code:    ConfigInvalid,
 			Classes: []Class{InvalidConfiguration},
-			Meaning: "The configuration file cannot be found, is ambiguous or cannot be read, or the configuration is not valid",
+			Meaning: "The configuration is not valid: the static validation found an error, or a command found that a value of the configuration cannot be used, such as an identity file that does not exist",
 			Next:    "Correct the configuration and check it with `starshift config validate`",
+		},
+		{
+			Code:    ConfigNotFound,
+			Classes: []Class{InvalidConfiguration},
+			Meaning: "No configuration file was found: the current working directory holds no candidate, or the path that `--config` or `STARSHIFT_CONFIG` names does not exist or is empty",
+			Next:    "Run the command in the project root, or name the file with `--config` or `STARSHIFT_CONFIG`",
+		},
+		{
+			Code:    ConfigUnreadable,
+			Classes: []Class{InvalidConfiguration},
+			Meaning: "The configuration file exists and cannot be read: it is a directory or another file that is not regular, it leads out of its directory through a symbolic link, the account may not read it, or it is a template file, which this version of `starshift` does not render",
+			Next:    "Check the path and the permissions of the file",
 		},
 		{
 			Code:    ConfigUnsupportedVersion,
@@ -768,8 +791,14 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    UsageInvalidValue,
 			Classes: []Class{Usage},
-			Meaning: "The value of an option is missing or not valid, a switch was given a value, the command line holds an argument that the command does not take or that names nothing, such as a key path that does not exist, or a selection of servers does not fit the command: it is absent where the command needs one, or it names several servers where the command acts on one",
+			Meaning: "The value of an option is missing or not valid, a switch was given a value, an argument names nothing, such as a key path that does not exist, or a selection of servers does not fit the command: it is absent where the command needs one, or it names several servers where the command acts on one",
 			Next:    "Correct the value as the help of the command states",
+		},
+		{
+			Code:    UsageMissingCommand,
+			Classes: []Class{Usage},
+			Meaning: "The command line names no command, or a command that has subcommands is followed by none of them",
+			Next:    "Choose a command from the overview of `starshift --help`, or a subcommand from the help of its command",
 		},
 		{
 			Code:    UsageOptionNotApplicable,
@@ -778,9 +807,15 @@ func Codes() []CodeDeclaration {
 			Next:    "Leave the option out; the help of the command lists the global options that apply",
 		},
 		{
+			Code:    UsageUnexpectedArgument,
+			Classes: []Class{Usage},
+			Meaning: "The command line holds an argument that the command does not take, or more arguments than it takes",
+			Next:    "Leave the argument out; the help of the command shows its synopsis",
+		},
+		{
 			Code:    UsageUnknownCommand,
 			Classes: []Class{Usage},
-			Meaning: "The command line names no command, its first word is not a command, or a command that has subcommands is followed by none of them",
+			Meaning: "The first word of the command line is not a command, or the word after a command that has subcommands is none of them",
 			Next:    "Choose a command from the overview of `starshift --help`, or a subcommand from the help of its command",
 		},
 		{

@@ -2,7 +2,7 @@ $ starshift config show servers services
 exit class: 2
 --- standard output ---
 --- standard error ---
-Error: config show takes at most 1 argument (usage.invalid_value)
+Error: config show takes at most 1 argument (usage.unexpected_argument)
   Cause:     the command line holds 2 arguments; the first that is not taken is "services"
   Observed:  the command line was rejected before a configuration was loaded or a server was contacted; nothing was changed
   Next:      see the help of the command

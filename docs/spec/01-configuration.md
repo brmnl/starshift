@@ -6,7 +6,7 @@ This document specifies the configuration file: where it is found, its format, v
 
 ### CFG-001 Configuration file
 **Tier:** Core
-The configuration of a project shall be one file in the project root, named as one of the candidates of the table. Without an explicit path (CFG-002), `starshift` shall look for a candidate in the current working directory only: it searches no parent directory, reads no user-level or system-level file, and knows no include and no file per environment. When no candidate exists, a command that needs the configuration shall end with exit class 3, naming the directory, the candidate names and, as a hint only, a candidate found in a parent directory. `version`, `completion`, `init`, `config schema`, `ingress hash-password` and the help of every command need no configuration file.
+The configuration of a project shall be one file in the project root, named as one of the candidates of the table. Without an explicit path (CFG-002), `starshift` shall look for a candidate in the current working directory only: it searches no parent directory, reads no user-level or system-level file, and knows no include and no file per environment. When no candidate exists, a command that needs the configuration shall end with exit class 3 and the code `config.not_found`, naming the directory, the candidate names and, as a hint only, a candidate found in a parent directory: the one in the nearest parent directory that holds one, at any distance. An entry with a candidate name counts as a candidate whatever it is, also a directory or a symbolic link without a target; reading it then fails as CFG-002 states. `version`, `completion`, `init`, `config schema`, `ingress hash-password` and the help of every command need no configuration file.
 
 | Candidate | Kind |
 |---|---|
@@ -15,11 +15,11 @@ The configuration of a project shall be one file in the project root, named as o
 
 ### CFG-002 Explicit path
 **Tier:** Core
-The global option `--config <path>`, or without it a non-empty environment variable `STARSHIFT_CONFIG`, shall select the configuration file; no candidate is then considered. A relative path is resolved against the current working directory. A name that ends in `.tmpl` makes a template file, any other name a plain file. A path that does not exist, is a directory or cannot be read shall end the command with exit class 3, naming the path.
+The global option `--config <path>`, or without it a non-empty environment variable `STARSHIFT_CONFIG`, shall select the configuration file; no candidate is then considered. A relative path is resolved against the current working directory. A name that ends in `.tmpl` makes a template file, any other name a plain file. A path that does not exist, and an empty path given with `--config`, shall end the command with exit class 3 and the code `config.not_found`, naming the path. The configuration file shall be a regular file in the directory that its path names: a directory, a named pipe, a device, a symbolic link that leads out of that directory and a file that the account may not read are not read, and the command ends with exit class 3 and the code `config.unreadable`, naming the path.
 
 ### CFG-003 More than one candidate
 **Tier:** Core
-When no path is given and more than one candidate exists in the current working directory, in any combination, the configuration file is ambiguous: `starshift` shall load no file and end with exit class 3, naming every candidate present.
+When no path is given and more than one candidate exists in the current working directory, in any combination, the configuration file is ambiguous: `starshift` shall load no file and end with exit class 3 and the code `config.ambiguous`, naming every candidate present.
 
 ### CFG-004 Project root and the folder of `starshift`
 **Tier:** Core
@@ -29,7 +29,7 @@ The project root shall be the directory that contains the configuration file. In
 
 ### CFG-005 Accepted YAML subset
 **Tier:** Core
-A plain file, and the rendered output of a template file, shall be a YAML document within the subset of the table; anything outside it is an error with exit class 3. A key with the same meaning as a key of Docker Compose shall have the same name, except for the keys that [08-services.md](08-services.md) (SVC-003) and [11-networking.md](11-networking.md) (NET-025) reject with the key to use; a Docker Compose file is not a valid configuration.
+A plain file, and the rendered output of a template file, shall be a YAML document within the subset of the table; anything outside it is an error with exit class 3. A duplicate key, an explicit tag and an invalid merge key leave the document usable and are reported together with the other diagnostics; a problem of the encoding or the syntax, a directive, a second document and an exceeded limit are reported alone (CFG-034). A key with the same meaning as a key of Docker Compose shall have the same name, except for the keys that [08-services.md](08-services.md) (SVC-003) and [11-networking.md](11-networking.md) (NET-025) reject with the key to use; a Docker Compose file is not a valid configuration.
 
 | Aspect | Rule |
 |---|---|
@@ -45,23 +45,23 @@ A plain file, and the rendered output of a template file, shall be a YAML docume
 
 ### CFG-006 Limits on size and structure
 **Tier:** Core
-`starshift` shall enforce the limits of the table; they are not configurable. When one is exceeded, loading stops, no part of the file is used, and the command ends with exit class 3, naming the limit, its value and, where one exists, the line. Parsing a text within the size limits and expanding its aliases and merge keys shall end within `1s`, whether the text is accepted or rejected.
+`starshift` shall enforce the limits of the table; they are not configurable. When one is exceeded, loading stops, no part of the file is used, and the command ends with exit class 3, naming the limit, its value and, where one exists, the line. Parsing a text within the size limits and expanding its aliases and merge keys shall need at most `1s` of processor time on a platform of the operator machine ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-020), whether the text is accepted or rejected; the tests measure it on each of them. The limits alone bound this work: the text is read once by one YAML reader, no second reader scans it before, and no deadline ends the loading, so the same text is accepted or rejected on every machine. The bound covers parsing and expansion, not the computation of the effective configuration with its defaults (CFG-029).
 
 | Limit | Value |
 |---|---|
 | Size of a plain file, of a template file, and of the rendered output of a template file | 1 MiB each |
-| Nesting depth of maps and lists, after expansion of aliases | 32 levels |
+| Nesting depth of maps and lists, after expansion of aliases | 32 levels; the top-level map is level 1 |
 | Anchors in a document | 100 |
 | Alias references in a document, including those of merge keys | 1,000 |
-| Values (scalars, maps and lists) in a document, after expansion of aliases and merge keys | 100,000 |
+| Values (scalars, maps and lists) in a document, after expansion of aliases and merge keys | 100,000; a key is no value |
 
 ### CFG-007 Typing of values
 **Tier:** Core
-The type of a value shall be determined by the definition of its key, never by the implicit typing of YAML or by quoting, except as the table states for strings. A null value (`null`, `~` or a key without a value) shall be rejected in the base configuration, with the suggestion to remove the key or to write `{}` or `[]`; inside an environment entry it means removal (CFG-027). A file mode is a string and is written in quotes, for example `"0640"`.
+The type of a value shall be determined by the definition of its key, never by the implicit typing of YAML or by quoting, except as the table states for strings: for every other type quoting changes nothing, so `"true"` and `"5"` are accepted where `true` and `5` are. A null value (`null`, `~` or a key without a value) shall be rejected in the base configuration, with the suggestion to remove the key or to write `{}` or `[]`; inside an environment entry it means removal (CFG-027). A file mode is a string and is written in quotes, for example `"0640"`.
 
 | Type | Accepted text | Rejected, with the reason in the message |
 |---|---|---|
-| String | A quoted scalar, a block scalar or a plain scalar. A plain scalar that looks like a number is taken as written: `1.10` stays `1.10`, `0777` stays `0777` | A plain scalar equal to `true`, `false`, `yes`, `no`, `on`, `off`, `y`, `n`, `null` or `~` in any letter case: "quote this value" |
+| String | A quoted scalar, a block scalar or a plain scalar. A plain scalar that looks like a number is taken as written: `1.10` stays `1.10`, `0777` stays `0777` | A plain scalar equal to `true`, `false`, `yes`, `no`, `on`, `off`, `y` or `n` in any letter case: "quote this value". A plain `null` in any letter case and a plain `~` are null values, with the suggestion of this requirement |
 | Boolean | `true` or `false`, in lower case | Every other text, including `yes`, `no`, `on`, `off`, `True` and `1`: "use true or false" |
 | Integer | Decimal digits with an optional leading `-`, without leading zeros | Octal, hexadecimal and binary forms (`0777`, `0o17`, `0x1F`), digit separators, exponents, fractions |
 | Decimal number | An integer, optionally followed by `.` and decimal digits | Exponents, `.inf`, `.nan` |
@@ -70,7 +70,7 @@ The type of a value shall be determined by the definition of its key, never by t
 
 ### CFG-008 Durations and sizes
 **Tier:** Core
-A duration shall be one or more pairs of a non-negative decimal integer and a unit, without spaces, with the units in descending order and each at most once, for example `1m30s`; a number without a unit is rejected, and the message suggests a unit. Where a duration key states no range, the range is `1s` to `24h`; `0s` is accepted only where the definition of the key gives it a meaning. A size shall be a non-negative decimal integer followed by a unit, without spaces, for example `512MiB`; output shows sizes in the upper-case units.
+A duration shall be one or more pairs of a non-negative decimal integer and a unit, without spaces, with the units in descending order and each at most once, for example `1m30s`; a number without a unit is rejected, and the message suggests a unit. Where a duration key states no range, the range is `1s` to `24h`; `0s` is accepted only where the definition of the key gives it a meaning. A size shall be a non-negative decimal integer followed by a unit, without spaces, for example `512MiB`; the units are exactly those of the table, and output shows a size in the largest upper-case unit that gives a whole number. The integer of a duration and of a size is written in decimal digits without a sign; leading zeros are accepted and change nothing, so `1m05s` is `1m5s`.
 
 | Kind | Unit | Meaning |
 |---|---|---|
@@ -81,13 +81,13 @@ A duration shall be one or more pairs of a non-negative decimal integer and a un
 
 ### CFG-009 Anchors, aliases and merge keys
 **Tier:** Core
-Anchors, aliases and the merge key `<<` shall be accepted within the limits of CFG-006 and under the rules of the table. They are expanded before environments are merged and variables substituted, and the expanded document is validated like one written out in full. A diagnostic about a value that came from an anchor shall give the line of the alias and the line of the anchor.
+Anchors, aliases and the merge key `<<` shall be accepted within the limits of CFG-006 and under the rules of the table. They are expanded before environments are merged and variables substituted, and the expanded document is validated like one written out in full. A diagnostic about a value that came from an anchor shall stand at the position of the alias and give the line of the anchor and the line of the value.
 
 | Subject | Rule |
 |---|---|
-| Alias | Refers to an anchor defined earlier in the same document; an undefined anchor is an error. It may stand for a scalar, a map or a list; as a key it is rejected |
+| Alias | Refers to an anchor defined earlier in the same document; an undefined anchor is an error. Where a name is defined more than once, the alias refers to the latest definition before it. It may stand for a scalar, a map or a list; as a key it is rejected |
 | Value of a merge key | An alias to a map, or a list of aliases to maps; every other value is rejected |
-| Effect of a merge key | Copies the keys of the referenced map into the containing map, not recursively. A key written in the containing map takes precedence over a merged key; in a list of aliases, an earlier entry over a later one |
+| Effect of a merge key | Copies the keys of the referenced map into the containing map, not recursively. A key written in the containing map takes precedence over a merged key; in a list of aliases, an earlier entry over a later one. The merged keys stand after the written ones. A quoted `"<<"` is an ordinary key and no merge key |
 | Number | At most one merge key in a map |
 
 ```yaml
@@ -117,17 +117,18 @@ The required top-level key `version` shall state the version of the configuratio
 
 | Situation | Result |
 |---|---|
-| Missing, or not an integer | An error; validation continues as for the newest supported format version, so that one run reports every problem |
-| Higher than the newest supported format version | Exit class 3 with a single message that names the version found, the newest supported version and the version of the running `starshift`, and says that a newer `starshift` is needed |
+| Missing, not an integer, or lower than `1` | An error; validation continues as for the newest supported format version, so that one run reports every problem |
+| Higher than the newest supported format version | Exit class 3 and the code `config.unsupported_version`, with a single message that names the version found, the newest supported version and the version of the running `starshift`, and says that a newer `starshift` is needed |
 | A format version that is no longer supported ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-025) | Exit class 3; the message names the last release of `starshift` that supported it and the migration notes of that release |
+| Higher than the newest supported format version, in a file whose `minimum_tool_version` the running `starshift` does not meet | The single message of CFG-012, which is checked first |
 
 ### CFG-012 Minimum tool version
 **Tier:** Core
-The optional top-level key `minimum_tool_version` shall state the lowest version of `starshift` that may use the file. Versions are compared by semantic version precedence: `MAJOR.MINOR` means `MAJOR.MINOR.0`, and a pre-release is lower than its version. The key is checked after parsing and before any other validation; when the running `starshift` is older, the command shall end with exit class 3 and a single message that names the required and the running version. A development build without a release version warns and continues.
+The optional top-level key `minimum_tool_version` shall state the lowest version of `starshift` that may use the file. Versions are compared by semantic version precedence: `MAJOR.MINOR` means `MAJOR.MINOR.0`, and a pre-release is lower than its version. The key is checked after parsing and before any other validation; when the running `starshift` is older, the command shall end with exit class 3 and a single message that names the required and the running version. A development build without a release version cannot compare versions: it warns and continues, and it still reports a value that has not the form of the table as an error.
 
 | Key | Type | Default | Allowed values |
 |---|---|---|---|
-| `minimum_tool_version` | String | None: no minimum | `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`, each part a decimal integer; any other form is an error (exit class 3) |
+| `minimum_tool_version` | String | None: no minimum | `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`, each part a decimal integer without a leading zero, so `1.04` is not accepted; any other form is an error (exit class 3) |
 
 ### CFG-013 Changes within a format version
 **Tier:** Release 1

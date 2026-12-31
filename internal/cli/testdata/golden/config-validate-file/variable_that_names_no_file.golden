@@ -2,7 +2,7 @@ $ starshift config validate
 exit class: 3
 --- standard output ---
 --- standard error ---
-Error: the configuration file missing.yaml does not exist (config.invalid)
+Error: the configuration file missing.yaml does not exist (config.not_found)
   Cause:     stat missing.yaml: no such file or directory
   Observed:  no configuration was loaded and nothing was changed
   Next:      check the path given with --config or STARSHIFT_CONFIG
