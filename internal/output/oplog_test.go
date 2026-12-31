@@ -195,6 +195,44 @@ func TestOperationLog_Header(t *testing.T) {
 	}
 }
 
+// A command that decides its release after its targets are known reports
+// it when it is decided: the events before name no release, the events
+// after it and the final summary name it.
+//
+// Spec: CLI-025, CLI-020
+func TestOperationLog_ReleaseDecidedLater(t *testing.T) {
+	var log, stderr bytes.Buffer
+	run := NewRun(RunSetup{
+		Header: sampleHeader(), Settings: Settings{Progress: PlainLines}, Stderr: &stderr,
+		Logs: []LogSink{{Name: "log", Writer: &log}}, Now: sampleStart,
+	})
+	run.Emit(OperationStarted{Servers: []string{"web-2"}, Services: []string{"web"}, Version: sampleVersion})
+	run.Emit(PhaseStarted{Phase: PhaseLock})
+	run.Emit(ReleaseDecided{Release: sampleRelease})
+	run.Emit(PhaseFinished{Phase: PhaseLock, State: StateDone})
+	summary, err := run.Finish(Final{Class: exit.Success})
+	if err != nil {
+		t.Fatalf("Finish: got error %v, want none", err)
+	}
+	if summary.Release != sampleRelease || summary.Version != sampleVersion {
+		t.Errorf("summary: got the release %q and the version %q, want %q and %q", summary.Release, summary.Version, sampleRelease, sampleVersion)
+	}
+	lines := strings.Split(strings.TrimSuffix(log.String(), "\n"), "\n")
+	for i, want := range map[int]string{
+		1: `"type":"operation.started","level":"info","operation":"5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c","phase":null,"server":null,"service":null,"release":null`,
+		2: `"type":"phase.started","level":"info","operation":"5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c","phase":"lock","server":null,"service":null,"release":null`,
+		3: `"type":"debug","level":"debug","operation":"5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c","phase":null,"server":null,"service":null,"release":"` + sampleRelease + `"`,
+		4: `"type":"phase.finished","level":"info","operation":"5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c","phase":"lock","server":null,"service":null,"release":"` + sampleRelease + `"`,
+	} {
+		if !strings.Contains(lines[i], want) {
+			t.Errorf("line %d:\n got %s\nwant it to hold %s", i+1, lines[i], want)
+		}
+	}
+	if want := "release " + sampleRelease; !strings.Contains(stderr.String(), want) {
+		t.Errorf("standard error: got %q, want a line that holds %q", stderr.String(), want)
+	}
+}
+
 // The scope of an event names the phase, the server, the service, the
 // release and the step, and the data what the type states: the outcome
 // and the duration of an end, the exit code of a hook entry, the answer

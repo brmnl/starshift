@@ -202,6 +202,15 @@ type OperationStarted struct {
 	Version string
 }
 
+// ReleaseDecided reports the release that the command acts on, for a
+// command that decides it after its targets are known: a deployment
+// decides under its lock whether it creates a release or continues one.
+// Every later event of the operation log names the release, and so does
+// the final summary.
+type ReleaseDecided struct {
+	Release string
+}
+
 // PhaseStarted reports the start of a lifecycle phase.
 type PhaseStarted struct {
 	Phase Phase
@@ -403,6 +412,7 @@ type Diagnostic struct {
 }
 
 func (OperationStarted) event() {}
+func (ReleaseDecided) event()   {}
 func (PhaseStarted) event()     {}
 func (PhaseFinished) event()    {}
 func (ServerStarted) event()    {}
