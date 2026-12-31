@@ -119,7 +119,7 @@ A secret shall be referred to by the map `{ secret: <name> }`, or by its bare na
 | Hook entry, `pre_update` entry | `secrets` list of the entry: names | Environment variable named as the secret | [13-hooks.md](13-hooks.md) (HKS-008), [09-stateful-services-and-storage.md](09-stateful-services-and-storage.md) (DAT-015) |
 | Registry credentials | `username` and `password` under `registry`, `registry.pull` and `registry.additional.<address>` | SCT-022 | [03-build-and-images.md](03-build-and-images.md) (IMG-002, IMG-003) |
 | Build secret | `build.secrets`, at the top level and in a service: names | Secret mount of the build, never a build argument | [03-build-and-images.md](03-build-and-images.md) (IMG-014) |
-| SSH identity | `identity.secret` and `identity.certificate_secret` of a server: names | Held in memory; no key file is written | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-021) |
+| SSH identity | `identity.secret`, `identity.certificate_secret` and `identity.passphrase_secret` of a server: names | Held in memory; no key file is written, and a passphrase reaches OpenSSH through the helper of HST-054 | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-021, HST-054) |
 | Supplied TLS certificate and key | `tls.certificate` and `tls.key` of a route | File in the storage of the ingress | [07-tls-and-request-handling.md](07-tls-and-request-handling.md) (TLS-009, TLS-011) |
 | Password hash for basic authentication | `basic_auth[].password_hash` of a route: `{ secret: <name> }`, the only form that the key accepts | File in the storage of the ingress | [07-tls-and-request-handling.md](07-tls-and-request-handling.md) (TLS-019, TLS-011) |
 | Credentials of a DNS provider | Values of `ingress.acme.dns.arguments` and `ingress.acme.dns.options` | File in the storage of the ingress | [07-tls-and-request-handling.md](07-tls-and-request-handling.md) (TLS-008, TLS-011) |
@@ -177,7 +177,7 @@ Each failure to resolve a secret shall be reported, in the terminal output and i
 | `secret.field_missing` | The JSON Pointer selects nothing |
 | `secret.field_not_string` | The JSON Pointer selects something other than a string |
 | `secret.empty` | The value has zero bytes |
-| `secret.not_deliverable` | The value cannot be delivered in the form that a consumer declares (SCT-016) |
+| `secret.not_deliverable` | The value cannot be delivered in the form that a consumer declares (SCT-016), or is no passphrase that can be passed to OpenSSH ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-054) |
 
 ### SCT-015 Sources come from the local configuration only
 **Tier:** Core
@@ -258,7 +258,7 @@ Registry credentials that come from secrets shall be sent to a server with each 
 | Secret delivered as a file | The writable layer of the container or its anonymous volume, in the data directory of Docker | root; every user with access to Docker, by running a command in the container or copying from it; in the container, the users that the file mode permits | When the container is removed |
 | Supplied TLS certificate and key, password hash of a route, credentials of a DNS provider | The storage of the ingress | root; every user with access to Docker | As [07-tls-and-request-handling.md](07-tls-and-request-handling.md) (TLS-011) defines |
 | A secret value that a container wrote to its output, in a kept log tail | A file of the state directory, which holds the lines as the container wrote them, without redaction ([14-operations.md](14-operations.md), OPR-028) | root; every user with access to Docker ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-003) | When the tail is deleted by the retention of OPR-028, in the finalise phase of a deployment or by `prune` |
-| Registry credentials, SSH identities | Nowhere | Not applicable | Not applicable |
+| Registry credentials, SSH identities and their passphrases | Nowhere | Not applicable | Not applicable |
 
 ### SCT-024 Warning when the Docker daemon runs in debug mode
 **Tier:** Release 1
@@ -319,7 +319,7 @@ Redaction is a safeguard against accidental disclosure and not a guarantee; the 
 
 | Place | Rule |
 |---|---|
-| Command-line arguments | No argument of a process that `starshift` starts, on the operator machine or on a server, contains a secret value. Values travel inside the SSH connection, in the environment of the one process that consumes them, or on standard input |
+| Command-line arguments | No argument of a process that `starshift` starts, on the operator machine or on a server, contains a secret value. Values travel inside the SSH connection, in the environment of the one process that consumes them, or on standard input; the passphrase of an SSH key travels over the socket and the pipe of [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-054) |
 | Command echoes | A command that `starshift` prints before running it contains no secret value |
 | Environment of other processes | A process started by `starshift` receives a secret in its environment only if it is the declared consumer |
 | Files on the operator machine | `starshift` writes no secret value to any file, temporary files included, except the directory of SCT-022 |

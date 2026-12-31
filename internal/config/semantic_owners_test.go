@@ -89,6 +89,18 @@ func TestSemantic_Inventory(t *testing.T) {
 			want: []expected{fault(codeReference, "servers.a.identity.secret", 6, "the secret deploy_key is not declared")},
 		},
 		{name: "identity_with_a_secret", text: inventory("a: {host: 192.0.2.1, identity: {secret: deploy_key, certificate_secret: deploy_key}}") + deployKey},
+		{name: "identity_with_a_file_and_a_passphrase", text: inventory("a: {host: 192.0.2.1, identity: {file: ~/.ssh/key, passphrase_secret: deploy_key}}") + deployKey},
+		{name: "identity_with_a_secret_and_a_passphrase", text: inventory("a: {host: 192.0.2.1, identity: {secret: deploy_key, passphrase_secret: deploy_key}}") + deployKey},
+		{
+			name: "identity_with_a_passphrase_that_is_not_declared",
+			text: inventory("a: {host: 192.0.2.1, identity: {file: ~/.ssh/key, passphrase_secret: key_passphrase}}") + deployKey,
+			want: []expected{fault(codeReference, "servers.a.identity.passphrase_secret", 6, "the secret key_passphrase is not declared")},
+		},
+		{
+			name: "identity_with_a_passphrase_and_no_key",
+			text: inventory("a: {host: 192.0.2.1, identity: {passphrase_secret: deploy_key}}") + deployKey,
+			want: []expected{fault(codeKeyMissing, "servers.a.identity", 6, "neither a file nor a secret")},
+		},
 		{
 			name: "server_without_a_platform_and_several_build_platforms",
 			text: inventory("a: {host: 192.0.2.1, platform: linux/amd64}", "b: 192.0.2.2") + "build: {platforms: [linux/amd64, linux/arm64]}\n",

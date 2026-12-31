@@ -6,7 +6,7 @@ This folder holds what is to be built and how.
 
 | Folder | Content | Read it to |
 |---|---|---|
-| [spec/](spec/) | The specification: what a user can observe. 684 requirements in 17 documents, an overview, and the list of what is deferred or excluded | Know what a command, a configuration key or a guarantee is |
+| [spec/](spec/) | The specification: what a user can observe. 685 requirements in 17 documents, an overview, and the list of what is deferred or excluded | Know what a command, a configuration key or a guarantee is |
 | [cases/](cases/) | Test cases, one line each, keyed to the requirements. One file per specification document | Write or check the tests of a requirement |
 | [design/](design/) | How the engine achieves the specified behaviour, the threat model and the security design, and the facts about external components that the documents rely on | Implement or change the engine |
 | [reference/](reference/) | What is written from the code and published with every release: the list of error codes, each with its exit class, its meaning and its typical next action, and in [reference/schemas/](reference/schemas/) one JSON Schema file for each kind and major version of the JSON documents, named `<kind>-v<major>.schema.json`. A test fails when a file differs from the code; `go test ./internal/exit -update` writes the list again and `go test ./internal/cli -update` the schema files | Look up an error code or the members of a JSON document |
@@ -29,7 +29,7 @@ This folder holds what is to be built and how.
 |---|---|---|
 | [00-overview.md](spec/00-overview.md) | none | none |
 | [01-configuration.md](spec/01-configuration.md) | `CFG` | 47 |
-| [02-servers-and-ssh.md](spec/02-servers-and-ssh.md) | `HST` | 53 |
+| [02-servers-and-ssh.md](spec/02-servers-and-ssh.md) | `HST` | 54 |
 | [03-build-and-images.md](spec/03-build-and-images.md) | `IMG` | 47 |
 | [04-deployment-and-releases.md](spec/04-deployment-and-releases.md) | `REL` | 43 |
 | [05-state-locking-and-recovery.md](spec/05-state-locking-and-recovery.md) | `STA` | 28 |

@@ -138,6 +138,7 @@ func builtins() []builtin {
 		none("servers.<name>.identity.file", reasonUnset),
 		none("servers.<name>.identity.secret", reasonUnset),
 		none("servers.<name>.identity.certificate_secret", reasonUnset),
+		none("servers.<name>.identity.passphrase_secret", reasonUnset),
 
 		// Secret sources: 12-secrets.md. The timeout and the passed
 		// variables apply to the source command only.

@@ -203,27 +203,52 @@ A server shall be reachable over IPv4, over IPv6 or over both, also over IPv6 on
 
 ### HST-019 Public key authentication
 **Tier:** Core
-`starshift` shall authenticate to every hop with public key authentication only, performed by the OpenSSH client: agent keys, key files, OpenSSH user certificates and hardware-backed keys, as far as the client supports them. No key, option or variable carries an SSH password, and `starshift` shall not read, copy, store or log private keys of the operator. Questions of OpenSSH, such as a passphrase, a PIN or the touch of a hardware key, go to the terminal when one is attached; without one, authentication that needs an answer fails at once. A value under `servers` that contains the first line of a private key in PEM or OpenSSH format is invalid (exit class 3), and the message does not repeat it.
+`starshift` shall authenticate to every hop with public key authentication only, performed by the OpenSSH client: agent keys, key files, OpenSSH user certificates and hardware-backed keys, as far as the client supports them. No key, option or variable carries an SSH password, and `starshift` shall not read, copy, store or log private keys of the operator. Questions of OpenSSH, such as a passphrase, a PIN or the touch of a hardware key, go to the terminal when one is attached; without one, authentication that needs an answer fails at once; `starshift` answers one question only, that for the passphrase of a key with `identity.passphrase_secret` (HST-054). A value under `servers` that contains the first line of a private key in PEM or OpenSSH format is invalid (exit class 3), and the message does not repeat it.
 
 ### HST-020 The `identity` key
 **Tier:** Core
-`identity` shall name the one identity that is offered to the server and to its jump servers; with it, no other identity is offered, with either profile. Exactly one of `identity.file` and `identity.secret` shall be set: both, neither, a relative path, an undeclared secret or `identity.certificate_secret` without `identity.secret` makes the configuration invalid (exit class 3). With `identity.file`, OpenSSH reads the key file itself and uses a certificate file of the same name with the suffix `-cert.pub` when one exists; with `identity.secret`, the only agent consulted is the private agent of HST-021.
+`identity` shall name the one identity that is offered to the server and to its jump servers; with it, no other identity is offered, with either profile, and the SSH agent of the operator is not consulted. Exactly one of `identity.file` and `identity.secret` shall be set: both, neither, a relative path, an undeclared secret, `identity.certificate_secret` without `identity.secret` or `identity.passphrase_secret` without one of the two makes the configuration invalid (exit class 3). With `identity.file`, OpenSSH reads the key file itself and uses a certificate file of the same name with the suffix `-cert.pub` when one exists; with `identity.secret`, and with `identity.file` together with `identity.passphrase_secret`, the only agent consulted is the private agent of HST-021.
 
 | Key | Type | Default | Allowed values |
 |---|---|---|---|
 | `identity.file` | string | none | Path of a private key file on the operator machine: absolute or beginning with `~/`, without control characters. Spaces, path separators and `%` are taken literally |
 | `identity.secret` | string | none | Name of a secret declared under `secrets` whose value is a private key (HST-021) |
 | `identity.certificate_secret` | string | none | Name of a declared secret whose value is the OpenSSH user certificate of that key. Only together with `identity.secret` |
+| `identity.passphrase_secret` | string | none | Name of a declared secret whose value is the passphrase of the key of `identity.file` or of `identity.secret` (HST-054) |
 
 | Situation | Behaviour |
 |---|---|
 | Operator profile, and the effective configuration of a hop holds an identity file or a certificate file other than those of `identity` | The connection is refused before it is attempted: exit class 4, `ssh.identity_conflict`, naming the server, the hop and each additional entry, with the two remedies: remove the entry from the SSH configuration of the operator, or use the isolated profile |
 | The file of `identity.file` does not exist | A warning during validation, which does not read the file ([01-configuration.md](01-configuration.md), CFG-038). A command that connects to the server stops before connecting, with exit class 3, and names the server and the path |
-| The file exists and cannot be used: unreadable, no private key, or a passphrase that cannot be asked for | The connection fails with `ssh.identity_unusable` |
+| The file exists and cannot be used: unreadable, no private key, a passphrase that cannot be asked for, or a passphrase that the value of `identity.passphrase_secret` does not open (HST-054) | The connection fails with `ssh.identity_unusable` |
 
 ### HST-021 Identity from a secret
 **Tier:** Release 1
-With `identity.secret`, `starshift` shall resolve the secret on the operator machine ([12-secrets.md](12-secrets.md), SCT-012) only for a command that connects to that server, and use the key for every session of the invocation. The value shall be a private key in OpenSSH or PEM format without a passphrase; otherwise the connection fails with `ssh.identity_unusable`, and no question is asked. The key is held only in a private SSH agent of the invocation with its socket in the runtime directory: it is added through standard input with a lifetime of `1h` and renewed before that ends, is never written to a file, a process argument or an environment variable, and is never forwarded; the agent ends with the invocation, also after a failure or a signal. A certificate from `identity.certificate_secret` is public data and may be written to the runtime directory. `ssh-agent` and `ssh-add` are needed for this feature only; a missing one ends the command with exit class 4 and is named.
+With `identity.secret`, `starshift` shall resolve the secret on the operator machine ([12-secrets.md](12-secrets.md), SCT-012) only for a command that connects to that server, and use the key for every session of the invocation. The value shall be a private key in OpenSSH or PEM format, without a passphrase unless `identity.passphrase_secret` supplies it (HST-054); otherwise the connection fails with `ssh.identity_unusable`, and no question is asked. The key is held only in a private SSH agent of the invocation with its socket in the runtime directory: it is added through standard input with a lifetime of `1h` and renewed before that ends, is never written to a file, a process argument or an environment variable, and is never forwarded; the agent ends with the invocation, also after a failure or a signal. A certificate from `identity.certificate_secret` is public data and may be written to the runtime directory. `ssh-agent` and `ssh-add` are needed for this feature and for HST-054 only; a missing one ends the command with exit class 4 and is named.
+
+### HST-054 Passphrase of a key from a secret
+**Tier:** Release 1
+With `identity.passphrase_secret`, `starshift` shall resolve the secret on the operator machine ([12-secrets.md](12-secrets.md), SCT-012) only for a command that connects to that server, and unlock the key of `identity.file` or of `identity.secret` with its value, without a terminal and without a question to the operator. The key is unlocked by `ssh-add` of OpenSSH into the private agent of HST-021, with the lifetime, the renewal and the end stated there: with `identity.file`, `ssh-add` reads the key file and the certificate file beside it, and `starshift` reads neither (HST-019). The passphrase shall never be written to a file, a process argument or an environment variable, and is a secret value under [12-secrets.md](12-secrets.md) (SCT-027, SCT-028, SCT-030): `ssh-add` puts its question to a helper, which is `starshift` itself, started through a symbolic link in the runtime directory to its own program file, and the helper receives the value from the invocation over a socket in the runtime directory (mode 0600) and writes it to the pipe that `ssh-add` reads. The socket exists only while `ssh-add` runs and answers the first question of a run and no other, so that a wrong passphrase is tried once and never again.
+Why: OpenSSH documents two ways to take a passphrase: from a terminal, and from a program that it starts.
+
+```yaml
+servers:
+  web1:
+    identity:
+      file: ~/.ssh/deploy_key
+      passphrase_secret: DEPLOY_KEY_PASSPHRASE
+```
+
+| Aspect | Rule |
+|---|---|
+| The value | At most 1023 bytes, without a NUL byte, a carriage return or a line feed. Another value is `secret.not_deliverable` ([12-secrets.md](12-secrets.md), SCT-014), reported when the secret is resolved |
+| `ssh-add` and the helper | They receive the variables of HST-013, of which `SSH_AUTH_SOCK` names the private agent, and in addition `SSH_ASKPASS`, which holds the path of the link, and `SSH_ASKPASS_REQUIRE=force`. No argument and no variable holds the value, and no file holds it at any time; the link and the socket hold none |
+| The helper | It passes the question of `ssh-add` to the invocation whose runtime directory holds the link, prints the answer and ends. It reads no configuration, contacts no server and is no command of `starshift` |
+| The passphrase opens the key | The key is used for every session of the invocation, and nothing else is offered (HST-020) |
+| The passphrase does not open the key | The connection fails with `ssh.identity_unusable`, which names the server, the key `identity.passphrase_secret` and the secret, and never the value. No question is asked on a terminal, and nothing is retried (HST-040) |
+| The key has no passphrase | OpenSSH adds such a key without a question, so the key is used and the value is not |
+| The file of `identity.file` does not exist or cannot be used | As HST-020 states |
+| No `identity.passphrase_secret` | Nothing of this requirement applies: for `identity.file` OpenSSH asks on a terminal or fails without one (HST-019), and for `identity.secret` the key has no passphrase (HST-021) |
 
 ## 5. Host identity
 
@@ -613,7 +638,7 @@ Whatever its options, `server setup` shall make only the changes of HST-047, and
 
 ### HST-050 `server exec`
 **Tier:** Release 1
-`starshift server exec` shall run one command on one or more servers as the account of the server entry, outside any container, in the home directory of the account and with the environment of the SSH service. Without `--shell`, each argument reaches the program as one argument and no shell interprets it; in both forms the command travels as data (HST-036). `starshift` passes no variable of its own, resolves no secret other than an SSH identity, takes no lock and is not stopped by a freeze; what the command changes counts as drift ([00-overview.md](00-overview.md), section 6.5). Each run is recorded in the audit log without the arguments of the command ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025); on a server without a state directory it still runs, with a warning that no audit record was written. The output of one server is passed through byte for byte; with several servers each line is preceded by the server name, and the exit status per server is reported. After a lost connection or an expired timeout the process may continue to run on the server, and the report says so.
+`starshift server exec` shall run one command on one or more servers as the account of the server entry, outside any container, in the home directory of the account and with the environment of the SSH service. Without `--shell`, each argument reaches the program as one argument and no shell interprets it; in both forms the command travels as data (HST-036). `starshift` passes no variable of its own, resolves no secret other than an SSH identity and its passphrase, takes no lock and is not stopped by a freeze; what the command changes counts as drift ([00-overview.md](00-overview.md), section 6.5). Each run is recorded in the audit log without the arguments of the command ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025); on a server without a state directory it still runs, with a warning that no audit record was written. The output of one server is passed through byte for byte; with several servers each line is preceded by the server name, and the exit status per server is reported. After a lost connection or an expired timeout the process may continue to run on the server, and the report says so.
 
 ```
 starshift server exec [--servers <selection>] [--shell] [-i|--interactive] [-t|--tty] [--timeout <duration>] -- <command> [<argument>...]
@@ -675,7 +700,7 @@ Every failure to reach a server or its engine shall be reported with one of the 
 | `ssh.host_key_revoked` | A trust source marks the presented key as revoked |
 | `ssh.implicit_root` | The effective account of a hop is `root`, and the configuration does not name `root` for it (HST-005) |
 | `ssh.authentication` | The hop accepted none of the offered identities, or none could be offered |
-| `ssh.identity_unusable` | The identity of HST-020 is unreadable, is no private key or needs a passphrase that cannot be asked for |
+| `ssh.identity_unusable` | The identity of HST-020 is unreadable, is no private key, needs a passphrase that cannot be asked for, or is not opened by the passphrase of `identity.passphrase_secret` (HST-054) |
 | `ssh.identity_conflict` | Another configuration file adds an identity file or a certificate file for a hop with an explicit `identity` (HST-020) |
 | `ssh.session_limit` | The server refused a session within the limit of HST-039 |
 | `ssh.unexpected_output` | A session produced output that is not part of the expected exchange (HST-032) |

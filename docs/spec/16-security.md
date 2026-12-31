@@ -160,7 +160,7 @@ The configuration format shall offer no way to supply anything of the table. A c
 | Not configurable | Remark |
 |---|---|
 | Options of the SSH client, a proxy command, the path of an SSH configuration file, agent forwarding | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-014); the SSH configuration of the operator, outside the repository, is the place for anything else |
-| Private key material written in the configuration file | An identity is a file or a secret, or comes from an agent (HST-020, HST-021) |
+| Private key material or the passphrase of a key written in the configuration file | An identity is a file or a secret, or comes from an agent, and a passphrase is the value of a secret (HST-020, HST-021, HST-054) |
 | Options of the Docker command line or fields of the Docker Engine API, other than through the documented keys | No raw options are passed through |
 | The path of a program that `starshift` starts for its own purposes | SEC-014 |
 | A label in the `dev.starshift.` namespace | SEC-022 |
@@ -286,7 +286,7 @@ Why: names stay readable, so two valid pairs of project and environment can prod
 | Folder ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-016) | Content | Mode |
 |---|---|---|
 | `$XDG_STATE_HOME/starshift/` | Operation logs with secret values redacted ([15-cli-and-output.md](15-cli-and-output.md), CLI-034) | Folders `0700`, files `0600` |
-| A private directory for each invocation, with an unpredictable name, under `$XDG_RUNTIME_DIR/starshift/` or, where that variable names no usable directory, as on macOS by default, under the directory that `TMPDIR` names, otherwise under `/tmp` | Control sockets and the generated configuration of the SSH connections (HST-011); temporary files, each created exclusively | Folder `0700`, files `0600` |
+| A private directory for each invocation, with an unpredictable name, under `$XDG_RUNTIME_DIR/starshift/` or, where that variable names no usable directory, as on macOS by default, under the directory that `TMPDIR` names, otherwise under `/tmp` | Control sockets and the generated configuration of the SSH connections (HST-011); the socket of the private agent (HST-021); the symbolic link and the socket of the passphrase helper (HST-054), of which neither holds a value; temporary files, each created exclusively | Folder `0700`, files and sockets `0600` |
 | `$XDG_CACHE_HOME/starshift/` | Data that can be recreated; no secret value | Folders `0700`, files `0600` |
 
 ## 8. Security process of the project

@@ -155,6 +155,7 @@ func index() []key {
 		{path: "servers.<name>.identity.file", owner: "HST-020", tier: core, is: str(identityFiles())},
 		{path: "servers.<name>.identity.secret", owner: "HST-020", tier: core, is: secretName},
 		{path: "servers.<name>.identity.certificate_secret", owner: "HST-020", tier: core, is: secretName},
+		{path: "servers.<name>.identity.passphrase_secret", owner: "HST-020", tier: core, is: secretName},
 
 		// Secret sources: 12-secrets.md.
 		{path: "secrets", implied: true, is: namedMap(secretNames())},
