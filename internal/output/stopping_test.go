@@ -153,6 +153,34 @@ func TestAskContext(t *testing.T) {
 			t.Errorf("standard error: got %q, want %q", stderr.String(), want)
 		}
 	})
+	t.Run("question_of_a_run", func(t *testing.T) {
+		// The question that a run asks ends in the same way, and the
+		// run records it without an answer.
+		ended := errors.New("the work was ended")
+		ctx, end := context.WithCancelCause(context.Background())
+		stdin := &heldAnswer{waiting: make(chan struct{}), release: make(chan struct{})}
+		defer close(stdin.release)
+		var stderr, log bytes.Buffer
+		run := NewRun(RunSetup{
+			Header:   sampleHeader(),
+			Settings: Settings{Progress: PlainLines, Interactive: true},
+			Stderr:   &stderr,
+			Logs:     []LogSink{{Name: "log", Writer: &log}},
+			Now:      sampleStart,
+		})
+		go func() {
+			<-stdin.waiting
+			end(ended)
+		}()
+		answer, err := run.Confirm(ctx, sampleConfirmation(), stdin)
+		if answer != AnswerAbsent || !errors.Is(err, ended) {
+			t.Errorf("Confirm: got the answer %q and the error %v, want no answer and the cause of the context", answer, err)
+		}
+		events := decodeLog(t, log.String())
+		if last := events[len(events)-1]; last.Type != logConfirmation || last.data(t)["answer"] != string(AnswerAbsent) {
+			t.Errorf("last event of the operation log: got %s with the data %s, want the confirmation without an answer", last.Type, last.Data)
+		}
+	})
 	t.Run("answer_before_the_context_ends", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()

@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -230,12 +231,14 @@ func (r *Run) Tick() {
 	r.show(r.beats(at), at)
 }
 
-// Confirm asks for a confirmation through the streams of the run, as Ask
-// states, and records it with its answer. While the question is open,
-// nothing is redrawn, and the run is not blocked for events. The command
-// proceeds exactly when the error is nil; the error is then a structured
-// error with exit class 4.
-func (r *Run) Confirm(c Confirmation, stdin io.Reader) (Answer, error) {
+// Confirm asks for a confirmation through the streams of the run, as
+// AskContext states, and records it with its answer. While the question
+// is open, nothing is redrawn, and the run is not blocked for events. The
+// command proceeds exactly when the error is nil. An error is a
+// structured error with exit class 4, or, for a question that the end of
+// ctx ended before it was answered, an error that wraps the cause of
+// ctx: nothing was confirmed then.
+func (r *Run) Confirm(ctx context.Context, c Confirmation, stdin io.Reader) (Answer, error) {
 	r.mu.Lock()
 	r.suspended = true
 	r.show(nil, r.now())
@@ -245,7 +248,7 @@ func (r *Run) Confirm(c Confirmation, stdin io.Reader) (Answer, error) {
 		stderr = io.Discard
 	}
 
-	answer, err := Ask(c, r.settings.Interactive, stdin, stderr)
+	answer, err := AskContext(ctx, c, r.settings.Interactive, stdin, stderr)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -317,11 +317,11 @@ func (r *recorder) Emit(e output.Event) {
 	r.events = append(r.events, e)
 }
 
-func (r *recorder) Confirm(c output.Confirmation, stdin io.Reader) (output.Answer, error) {
+func (r *recorder) Confirm(ctx context.Context, c output.Confirmation, stdin io.Reader) (output.Answer, error) {
 	r.mu.Lock()
 	r.questions = append(r.questions, c)
 	r.mu.Unlock()
-	return output.Ask(c, r.interactive, stdin, io.Discard)
+	return output.AskContext(ctx, c, r.interactive, stdin, io.Discard)
 }
 
 // errorsOf returns the errors that were reported, in their order.

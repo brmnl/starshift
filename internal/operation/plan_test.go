@@ -13,6 +13,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/stop"
 )
 
 // answering is a standard input that gives one answer. Before it gives
@@ -175,6 +176,93 @@ func TestDeploy_Confirmation(t *testing.T) {
 				// there, and no container was created.
 				if got, want := w.serving(web1), "web:one:running worker:one:exited"; got != want {
 					t.Errorf("containers of %s: got %q, want %q", web1, got, want)
+				}
+			}
+		})
+	}
+}
+
+// waiting is an input that gives no answer: its first read tells the
+// test that the question waits, and every read blocks until the test
+// ends.
+type waiting struct {
+	asked chan struct{}
+	once  sync.Once
+	done  <-chan struct{}
+}
+
+func (w *waiting) Read([]byte) (int, error) {
+	w.once.Do(func() { close(w.asked) })
+	<-w.done
+	return 0, io.EOF
+}
+
+// A confirmation that waits for its answer is ended by the end of the
+// work of the invocation: a signal, or the limit of --timeout. No lock
+// was taken, and nothing was changed.
+//
+// Spec: REL-033, CLI-014, CLI-032
+func TestDeploy_ConfirmationEndedWhileItWaits(t *testing.T) {
+	requireTools(t)
+	tests := []struct {
+		name    string
+		reason  *stop.EndError
+		class   exit.Class
+		outcome output.Outcome
+		errors  string
+	}{
+		{
+			// Cases REL-033-4 and CLI-032-7.
+			name: "signal", reason: &stop.EndError{Signal: stop.Interrupt},
+			class: exit.Interrupted, outcome: output.OutcomeInterrupted, errors: "interrupted.signal/130",
+		},
+		{
+			name: "limit_of_the_invocation", reason: &stop.EndError{Limit: 10 * time.Minute, LimitText: "10m"},
+			class: exit.Failed, outcome: output.OutcomeFailed, errors: "timeout.invocation/1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, shop)
+			ctx, end := context.WithCancelCause(t.Context())
+			defer end(nil)
+			done := make(chan struct{})
+			defer close(done)
+			input := &waiting{asked: make(chan struct{}), done: done}
+			// The signal arrives when the question waits for its answer.
+			go func() {
+				select {
+				case <-input.asked:
+					end(tt.reason)
+				case <-done:
+				}
+			}()
+			run := w.attempt(ctx, 1, w.one(), plain(), func(request *Request, _ fleet) {
+				request.Confirm, request.Yes = true, false
+				request.Events.(*recorder).interactive = true
+				request.Answers = input
+			})
+			result := run.result
+			if result.Class != tt.class || result.Outcome != tt.outcome || codes(result) != tt.errors {
+				t.Errorf("result: got the class %d, the outcome %s and %q, want %d, %s and %q", result.Class, result.Outcome, codes(result), tt.class, tt.outcome, tt.errors)
+			}
+			if got := len(run.events.questions); got != 1 {
+				t.Errorf("confirmations: got %d, want the one that waited", got)
+			}
+			// No lock was taken, so the audit log holds no entry, and no
+			// record was written.
+			for _, name := range w.names {
+				if got := w.entries(name, 1); got != "" {
+					t.Errorf("audit entries of %s: got %q, want none", name, got)
+				}
+				if got := w.records(name); got != "" {
+					t.Errorf("records of %s: got %q, want none", name, got)
+				}
+			}
+			for _, server := range result.Servers {
+				if server.Outcome != output.ServerNotStarted {
+					t.Errorf("outcome of %s: got %s, want not_started", server.Name, server.Outcome)
 				}
 			}
 		})
