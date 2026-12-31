@@ -117,6 +117,17 @@ func pathSites() []pathSite {
 				"which an os.Root would refuse, so the check looks at the same path; the path comes from the configuration of the operator machine and never from a server; " +
 				"only existence, kind and mode are read, and the file is neither opened nor started",
 		},
+		{
+			pkg: "internal/output", function: "logFolderInfo", call: "os.Stat",
+			reason: "the check local.log_directory of doctor (OPR-024): the base of the local log files, the state directory that XDG_STATE_HOME or HOME names, " +
+				"or the parent of the directory that STARSHIFT_LOG_DIR names, and the directories that lead to it; an absolute path of the environment of the operator, " +
+				"not of the project or of a server; only kind and mode are read, and nothing is created or opened",
+		},
+		{
+			pkg: "internal/output", function: "logFolderInfo", call: "os.Lstat",
+			reason: "the same check: a folder of starshift below that base, which is no symbolic link; only kind and mode are read, " +
+				"and nothing is created or opened, because doctor changes nothing on the operator machine",
+		},
 	}
 }
 
