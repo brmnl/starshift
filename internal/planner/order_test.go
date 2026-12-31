@@ -214,6 +214,82 @@ func TestWork_Units(t *testing.T) {
 	}
 }
 
+// A service starts only after one new container of every service that
+// it needs and that the rollout replaces is ready on some server. A
+// container of the release that runs on a server already counts: a run
+// that continues a release finds it so.
+//
+// Spec: SVC-032, REL-027, REL-037
+func TestWork_Stuck(t *testing.T) {
+	// worker needs web. The first batch replaces worker only, and the
+	// second batch replaces web.
+	later := work{
+		servers:  []string{"web1", "web2", "web3"},
+		services: map[string][]string{"web1": {"worker"}, "web2": {"worker"}, "web3": {"web", "worker"}},
+		needs:    map[string][]string{"worker": {"web"}},
+	}
+	rolled := [][]string{{"web1", "web2"}, {"web3"}}
+	tests := []struct {
+		name string
+		// ready holds the services of which a container of the release
+		// runs already.
+		ready    map[string]bool
+		services []string
+		servers  []string
+	}{
+		{name: "no_container_of_the_release", services: []string{"worker"}, servers: []string{"web1", "web2"}},
+		{name: "container_of_the_release_runs_already", ready: map[string]bool{"web": true}},
+		{name: "container_of_another_service_runs", ready: map[string]bool{"worker": true}, services: []string{"worker"}, servers: []string{"web1", "web2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := later
+			w.ready = tt.ready
+			services, servers := w.stuck(rolled, false)
+			if !slices.Equal(services, tt.services) || !slices.Equal(servers, tt.servers) {
+				t.Errorf("stuck: got the services %q on %q, want %q on %q", services, servers, tt.services, tt.servers)
+			}
+		})
+	}
+}
+
+// A run that continues a release whose needed service is at the release
+// on the servers of the first batch, and is replaced on a server of a
+// later batch, has a plan: the services of the first batch do not wait
+// for a container that runs already.
+//
+// Spec: REL-037, SVC-032, REL-027
+func TestPlan_ContinuationWithANeededServiceThatRuns(t *testing.T) {
+	r := newVersion(later(t, history(t, shop), shop+"deploy: {batch_size: 2}\n", nil, nil))
+	draft, err := Prepare(r)
+	if err != nil {
+		t.Fatalf("Prepare: got error %v, want a draft", err)
+	}
+	// An interrupted run made web current on web1 and web2 and reached
+	// nothing else.
+	compared := seen(draft)
+	compared["web1"]["web"] = Compared{Action: comparedUnchanged}
+	compared["web2"]["web"] = Compared{Action: comparedUnchanged}
+	plan, err := draft.Plan(compared)
+	if err != nil {
+		t.Fatalf("Plan: got error %v, want a plan", err)
+	}
+	if want := [][]string{{"web1", "web2"}, {"web3"}}; !reflect.DeepEqual(plan.Batches.List, want) {
+		t.Errorf("batches: got %q, want %q", plan.Batches.List, want)
+	}
+	for _, server := range plan.Servers {
+		want := map[string]Action{"web": ActionUnchanged, "worker": ActionReplace}
+		if server.Name == "web3" {
+			want["web"] = ActionReplace
+		}
+		for _, step := range server.Steps {
+			if step.Action != want[step.Service] {
+				t.Errorf("%s on %s: got the action %s, want %s", step.Service, server.Name, step.Action, want[step.Service])
+			}
+		}
+	}
+}
+
 // A placement, dependencies and a batch size that no order satisfies are
 // a configuration error, which names the services, the servers and the
 // batch size.

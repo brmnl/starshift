@@ -562,7 +562,7 @@ func (d *Draft) Plan(compared map[string]map[string]Compared) (*Plan, error) {
 	}
 	plan := d.frame()
 	plan.Decision, plan.runs = d.Decision, map[string]Run{}
-	changed := work{services: map[string][]string{}, needs: map[string][]string{}}
+	changed := work{services: map[string][]string{}, needs: map[string][]string{}, ready: map[string]bool{}}
 	for i, s := range d.sites {
 		server := &plan.Servers[i]
 		if !s.observed {
@@ -582,6 +582,13 @@ func (d *Draft) Plan(compared map[string]map[string]Compared) (*Plan, error) {
 			server.Current = current
 		}
 		server.Steps = d.steps(s, compared[s.server.Name])
+		// A service whose container runs the release on this server has a
+		// container that is ready, for the services that need it.
+		for _, step := range server.Steps {
+			if step.Action == ActionUnchanged {
+				changed.ready[step.Service] = true
+			}
+		}
 		settled := true
 		for _, name := range d.orders[s.server.Name] {
 			settled = settled && compared[s.server.Name][name].settled()
