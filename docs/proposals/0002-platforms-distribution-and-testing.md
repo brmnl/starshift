@@ -1,7 +1,10 @@
 # 0002. Platforms, distribution and testing
 
-**Status:** proposed
+**Status:** accepted
+**Date:** 31 December 2026
 **Issue:** none yet; it is opened with the pull request of this proposal
+
+The amendments are made in the specification, the cases, the plans and the other documents, apart from those that depend on one of the remaining decisions R-1 to R-11. These decisions and R-12, a further question on the facts that are not established, are open decisions D-281 to D-292 in [docs/open-decisions.md](../open-decisions.md). Each entry there states what the documents hold until the answer.
 
 ## Summary
 

@@ -57,12 +57,12 @@ Dependencies that the facts F-446 to F-456 of the assumptions prepare, each with
 | 1. Unit | Pure code: the planner, parsers, formats, the grammar of the command line. Every parser has a fuzz test | Nothing external | `make check`; fuzzing nightly |
 | 2. Engine tests | The procedures, the locks and the run of a command, including every fault-injection scenario | A model server (below) | `make check` |
 | 3. Contract tests | That the model server answers as the real components do, request by request | Docker Engine, the OpenSSH server and Caddy in containers, and the model server | `make integration` |
-| 4. Integration | Commands end to end: `server setup`, `deploy`, `rollback`, `status`, with real connections, images and certificates from a test authority | A test server in a container: an SSH server and Docker Engine at the minimum and at the newest supported version | `make integration`; a CI job on every pull request once M3 is complete |
-| 5. Acceptance | The Tier 1 platforms of DST-019 and DST-020, with dual-stack servers and servers reachable over IPv6 only; the acceptance test of the traffic switch (ING-036) | Real machines of each Tier 1 distribution | Before each release |
+| 4. Integration | Commands end to end: `server setup`, `deploy`, `rollback`, `status`, with real connections, images and certificates from a test authority | A test server in a container: an SSH server and Docker Engine at the minimum and at the newest supported version | `make integration`; a CI job on every pull request once M3 is complete, with the essential set, on amd64 |
+| 5. Acceptance | The Tier 1 platforms of DST-019 and DST-020, with dual-stack servers and servers reachable over IPv6 only; the acceptance test of the traffic switch (ING-036) | The container suite and the host suite of DST-019: test servers in containers with the userspace of each Tier 1 distribution, and the hosted runner itself as an Ubuntu host (see "Acceptance suite on the Tier 1 platforms") | Before each release |
 
 **The model server.** Level 2 runs against an implementation of the engine interface and of the transport that keeps containers, networks, volumes and images in memory and the state directory in a temporary directory. The fixed scripts run unchanged, with the real `bash`, `flock` and `sync`. Each behaviour of the model that the design relies on names its fact `F-nnn`. Level 3 keeps the model honest: the same sequence of requests is sent to the model and to the real component, and the answers are compared.
 
-**The test server.** The hosted runners of GitHub carry Docker Engine 28, which is below the minimum version of HST-033, so the server of level 4 is a container image of the project with an SSH server, Bash, `flock`, GNU coreutils and its own Docker Engine. IPv6 is tested on networks inside that container.
+**The test server.** The hosted runners of GitHub carry Docker Engine 28.0.4 on Ubuntu 24.04 and 29.4.2 on Ubuntu 26.04 (F-764), both below the minimum version of HST-033, so the server of level 4 is a container image of the project with an SSH server, Bash, `flock`, GNU coreutils and its own Docker Engine. IPv6 is tested on networks inside that container.
 
 **Security properties and fuzz targets.** The properties of SEC-027 and the fuzz targets of SEC-032 are tests of the milestone that builds the code concerned. M12 checks that each row of the two tables has its test.
 
@@ -196,13 +196,29 @@ Requirements: OPR-001 to OPR-008, OPR-010, OPR-012 to OPR-014, OPR-016 to OPR-02
 
 ### M12. Security checks, distribution and the complete Core tier
 
-Every property of SEC-027 and every fuzz target of SEC-032 has its test. The release workflow builds the archives, the checksums and the signature of DST-002 to DST-004. The quick start, the troubleshooting guide and the release notes exist. The acceptance suite has run on the Tier 1 platforms.
+Every property of SEC-027 and every fuzz target of SEC-032 has its test. The release workflow builds the archives, the checksums and the signature of DST-002 to DST-004. The quick start, the troubleshooting guide and the release notes exist. The container suite and the host suite of DST-019 have run.
 
 Requirements: SEC-001 to SEC-004, SEC-027 to SEC-032, DST-001 to DST-004, DST-008 to DST-011, DST-015, DST-019 to DST-021, DST-023, DST-024, DST-033 to DST-035, DST-038, DST-040, CLI-002, CLI-003, CLI-042.
 
 ### After the Core tier
 
 The Release 1 tier follows in an order that this plan states when M11 begins. Its larger parts are: updates of stateful services and the service commands; batches and parallel services; templates, aliases and `init`; published ports and external networks; maintenance mode, `ingress upgrade` and `ingress remove`; supplied certificates and access control of routes; provisioned files and assets; jump servers; packages, the software bill of materials, build provenance and the reproducible-build check; the remaining documentation.
+
+## Work packages of proposal 0002
+
+[Proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is accepted. Its work is added here as packages. Each becomes one or more issues when it is taken up. The packages on the port and on the tests go with the milestones whose code they test; the release workflow and the packages go with M12 and the Release 1 tier. Where a part of a package depends on a remaining decision of the proposal, the package names the open decision, and that part waits for the answer.
+
+- [ ] 1. **Port to macOS.** The build for `darwin/arm64` in the checks of a pull request; the folders (open decision D-286), `TMPDIR` and the name of the control socket (HST-011, HST-017); process groups and signals; the tests that need Bash 4 and `flock` marked as Linux-only; the native job on the macOS runner (its label: open decision D-284); a probe for an SSH server on its loopback address. The job records the output of `ssh -V`, the form of `TMPDIR` and what `/bin/sh` is. It confirms the command of step 3 of DST-008 for macOS; the table of DST-008 is amended after that.
+- [ ] 2. **Test server.** Images with the userspace of Ubuntu 24.04 and Ubuntu 26.04; an image with Bash 4.0 and GNU coreutils 8.24; several servers in one test; IPv4, IPv6-only and dual-stack networks; a local registry; a local ACME server. The helper `internal/testserver` is the base (open decision D-283).
+- [ ] 3. **Container suite.** The scenarios of DST-019 on that base, with every fixed script on the userspace of Ubuntu 26.04 (open decision D-164) and a relayed socket in one of the test servers (open decision D-183).
+- [ ] 4. **Host suite.** Removal of the Docker Engine of the image, an account and an SSH server, `server setup --apply`, systemd, the restart of the daemon, AppArmor, a firewall, the state directory, `server check`, the quick start (DST-035), and a trial of a real network file system (open decision D-183). The suite records what it finds on the runner: the SSH server, the state of AppArmor, the firewall tools and the output of `sync --version`.
+- [ ] 5. **Debian 13 host.** A probe for KVM on the amd64 runner, then the job that runs the host suite in a virtual machine. Whether the job blocks a release is open decision D-281. Whether it reboots the virtual machine for the cases that name a reboot is open decision D-288.
+- [ ] 6. **Traffic switch.** The full test of ING-036 on both architectures and both address families, with HTTP/3.
+- [ ] 7. **Workflow of a pull request.** The integration job with the essential set on amd64 (the branch `ci/integration-job` holds it); cross-compilation for the three platforms; the coverage figure in the summary of the job, without a threshold and without an outside service.
+- [ ] 8. **Scheduled workflow.** The interruption matrices behind the flag `-full`, pairs of interruptions, and case STA-026-3. Whether the complete matrix of the gate also runs on a schedule is open decision D-289.
+- [ ] 9. **Release workflow**, as a change of its own that is asked for first ([AGENTS.md](../../AGENTS.md), "Boundaries"): the build of the three binaries, the archives, the `.deb` and `.rpm` packages, the checksums, the signature, the bill of materials, the provenance, the reproducible-build check, a draft release that is published after the gate, and the definition for the Arch User Repository. The Homebrew package waits for open decision D-285. Candidates for the tools: GoReleaser in its open-source edition, with nFPM and Syft (F-461, F-462, F-772), cosign (F-463, F-464) and the attestation action of GitHub (F-468). Each tool and its version is checked at its source and pinned when the workflow is written. The macOS binary is cross-compiled on a Linux runner (F-428), and the Go linker signs it ad hoc (F-767). The macOS runner tests the binary and builds nothing that is published.
+- [ ] 10. **Package tests and tests of the release artefacts.** Installation, upgrade and removal of each package in containers of its family; the distributions for the `.rpm` packages are open decision D-290. Checksums, the signature, the provenance, the bill of materials and the documented verification steps, on the artefacts that will be published, on Linux and on macOS.
+- [ ] 11. **Documentation.** Installation on each platform; the page on WSL2; the compatibility matrix, which gives every Tier 1 platform one of the three states of verification, "verified on a host", "verified in a container userspace" or "not verified" (DST-019, DST-020, DST-022); the form of the release notes, which give the same states (DST-040). The statement on Gatekeeper waits for open decision D-282.
 
 ## Issues
 
@@ -234,11 +250,11 @@ First issues:
 
 ### Open points of the assumptions
 
-The section "Open points" of [docs/design/assumptions.md](../design/assumptions.md) holds 100 points. Each is settled in the milestone that first relies on its fact, by the test or the reading that the point names; the status of the fact is then updated and the point removed.
+The section "Open points" of [docs/design/assumptions.md](../design/assumptions.md) holds 101 points. Each is settled in the milestone that first relies on its fact, by the test or the reading that the point names; the status of the fact is then updated and the point removed.
 
 | Area of the open points | Milestone | Exceptions |
 |---|---|---|
-| OpenSSH (12) | M3 | F-052 and the macOS part of F-053 wait for macOS as a platform of the operator machine. The forwarding points F-501 to F-508 are settled in M10 |
+| OpenSSH (12) | M3 | F-052 and the macOS part of F-053 wait for the port to macOS (work package 1 of proposal 0002). The forwarding points F-501 to F-508 are settled in M10 |
 | Docker Engine and its API (22) | M5 | The archive uploads F-069, F-073, F-079 and F-082 in M7; F-106 in M3; `DOCKER_AUTH_CONFIG` in M7 |
 | Docker networking and firewall (11) | M5 | The IPv6 points F-199, F-565, F-566 and F-568 and the published ports F-552 to F-557 in M6; rootless Docker (F-199, F-200) is excluded and is settled by the refusal of HST-033 |
 | BuildKit, Buildx and image formats (11) | M10 | |
@@ -246,22 +262,31 @@ The section "Open points" of [docs/design/assumptions.md](../design/assumptions.
 | Caddy (11) | M6 | F-311 to F-314 and F-630 by task S1 |
 | ACME and certificates (3) | M6 | |
 | Linux (11) | M4 | The apt points F-641 to F-646 and the key F-419 with `server setup`, on every Tier 1 distribution (HST-047); F-702 in M6 |
-| Go and release tooling (7) | M12 | F-448 in M3 |
+| Go and release tooling (8) | M12 | F-448 in M3 |
 
 ### Acceptance suite on the Tier 1 platforms
 
-DST-019 and ING-036 need installations of each Tier 1 distribution on amd64 and arm64, with dual-stack servers and servers reachable over IPv6 only. No machines are rented for this. How the suite runs is decided with the maintainer before M6. Virtual machines on the hosted runners of GitHub are one way: the terms for Actions allow the testing of the project, and the documentation of the runners states that nested virtualisation is possible and not officially supported. Nothing of this kind is set up without the agreement of the maintainer. A combination that cannot be tested is put to the maintainer with the gap, before the first release.
+The suite runs as [proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) states, on the free standard hosted runners of GitHub (F-760, F-761). No machine is rented, no self-hosted runner is registered and no outside account is used. Level 5 is the two suites of DST-019, with the tests of the operator machine of DST-020:
+
+- **Container suite.** The test server of level 4, widened: several independent servers, each a privileged container with an SSH server and a Docker Engine of its own; the userspace of each Tier 1 distribution; the minimum and the newest supported version of Docker Engine and of the ingress image; IPv4, IPv6-only and dual-stack networks; a local registry and a local ACME server, for which Pebble is the candidate (F-371). It runs on `ubuntu-24.04` and `ubuntu-24.04-arm`.
+- **Host suite.** The runner itself is the server: a virtual machine with Ubuntu on which the job has administrative rights (F-760), reached over SSH on its loopback address. The job first removes the Docker Engine that the image carries (F-764), and `server setup` installs the engine. It runs on `ubuntu-24.04`, `ubuntu-26.04`, `ubuntu-24.04-arm` and `ubuntu-26.04-arm`. The suite changes the machine that it runs on. Locally it runs only in a disposable virtual machine, and it refuses to start unless a variable says that the machine is disposable.
+- **Debian 13.** GitHub offers no hosted runner with Debian. Its userspace is tested in the container suite. A further job starts a virtual machine with KVM on an amd64 runner, from the cloud image that Debian publishes, and runs the host suite in it. Nested virtualisation is possible on the runners and not officially supported (F-763). Whether this job blocks a release is open decision D-281.
+- **Operator machine.** The tests of DST-020 run natively on the four Ubuntu runners and on the macOS runner, and in containers with the userspace of Debian 13 and of Arch Linux. The macOS runner has no Docker and no nested virtualisation (F-763, F-765), and no test on it connects to anything outside its runner. The tests that run the fixed scripts of servers need Bash 4 and `flock` and stay Linux-only. Which label is the gate for macOS is open decision D-284.
+
+The release workflow builds the artefacts once, runs the gate on them and publishes only when every job of the gate has passed. No manual test is part of the gate. The layers, the occasions on which each runs, the matrices and the list of what the hosted runners cannot test are in proposal 0002, "Test architecture". What cannot be tested is named "not verified" in the compatibility matrix and in the release notes (DST-019, DST-022, DST-040) and is replaced by no manual duty.
+
+The facts that proposal 0002 lists as not established are settled by the first runs of these jobs, or before them by the job of open decision D-292.
 
 ### Use of the hosted runners
 
-The terms of GitHub for Actions allow hosted runners for the production, testing, deployment and publication of the project of the repository, and restrict excessive usage in public repositories. The workflows therefore keep to these rules:
+The terms of GitHub for Actions allow hosted runners for the production, testing, deployment and publication of the project of the repository, and restrict excessive usage in public repositories (F-773). The gate of a release has about 50 jobs and stays inside the limits of the free plan (F-761). The workflows keep to these rules:
 
 - A job only builds and tests this repository.
 - A load test addresses only containers inside its own runner, never another machine.
-- A job connects to nothing outside its runner, except to download what the build and the tests need (Go modules, the pinned tools, container images, the vulnerability database) and to send its results to GitHub and to the Scorecard service. No job opens an SSH connection to, or probes, a machine outside its runner.
+- A job connects to nothing outside its runner, except to download what the build and the tests need (Go modules, the pinned tools, container images, the vulnerability database) and to send its results to GitHub and to the Scorecard service. No job opens an SSH connection to, or probes, a machine outside its runner. The host suite reaches its server over SSH on the loopback address of its own runner.
 - Workflows of pull requests from outside the project run only after approval, so that no one else decides what the runners do.
 - No job offers a service, opens remote access to a runner or runs longer than its work needs; every job has a time limit.
-- Long jobs, such as the full acceptance test of ING-036, run only on request.
+- Long jobs run on a schedule and before a release, and can be started on request: the complete interruption matrices and long cases such as STA-026-3 on a schedule, the full acceptance test of ING-036 and the suites of DST-019 before a release. Whether the complete matrix of the gate also runs on a schedule is open decision D-289.
 
 ## Decisions
 
@@ -271,6 +296,9 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 | The full acceptance test of ING-036, about 75 minutes for each of four combinations | It runs only on request; a release is such a request (ING-002). A short form of a few minutes runs in CI for changes to the ingress |
 | A published version at the end of the Core tier | None. The first published version follows the Release 1 tier |
 | Rented machines for the acceptance suite | None; see "Acceptance suite on the Tier 1 platforms" |
+| How the acceptance suite runs without rented machines (was open decision D-008) | As the container suite and the host suite of DST-019 on the hosted runners ([proposal 0002](../proposals/0002-platforms-distribution-and-testing.md)). No test by hand is part of a release |
+| Integration tests on every pull request (was open decision D-037) | Yes: the essential set, on amd64 (work package 7 of proposal 0002) |
+| Case STA-026-3, which takes about two hours (was open decision D-136) | It runs in the scheduled run, and its reduced form on every pull request |
 | Dependencies | `go.yaml.in/yaml/v4` and `golang.org/x/term` are approved, each with its decision record (0002 and 0003) |
 | Way of working | Several streams run at the same time, each on its own branch with its own pull request. Until the first release, a pull request of the project's own work is merged when all its checks pass |
 | Questions that the work meets | They do not stop the work. The nearest reading is implemented, the requirement stays `partial`, and the question is entered in [docs/open-decisions.md](../open-decisions.md) |
@@ -296,3 +324,5 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 **31 December 2026.** Three commands exist beside `version`: `config validate` and `config show` (#16, with the built-in defaults of #73), `server trust` (#25, #86) and `lock status` (#33). Milestone M2 has no open issue. Of M3, the inventory (#26) and the identity checks (#66) are done; the Engine API over the engine stream (#27) and the contract tests (#29) wait for open decision D-010. Of M4, the audit log (#34) and the setup script (part of #35) are done; `server check` and `server setup` need the Engine API. Of M5, these parts exist and pass their scenarios against the model server: the procedures of a service without a route (#64), the definition of a container and its hash (#79), the run of a release on one server with the scripts that read state files (#80), the planner (#95), the output of a run (#72) and signals (#87); the run of a deployment across servers (#98) and `releases` (#102) are in work. Brought forward because they are independent of servers: the secret value type, the filter and the sources of secrets of M7 (#65, #84), and the hook entries on the operator machine of M9 (#92). The package table above names the packages that this work added. The open decisions stand at D-243; those that block further work are D-010, D-037, D-076 and D-157.
 
 **31 December 2026.** Open decision D-010 is answered: the Go client of the Moby project gets a decision record of its own, [decision 0022](../decisions/0022-moby-client-for-the-engine-api.md), which holds the reason for the dependency and the plan for replacing it. The record is proposed and waits for the approval of the maintainer, and the Engine API over the engine stream (#27) and the contract tests (#29) wait with it.
+
+**31 December 2026.** [Proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is accepted. The specification and the cases are amended: macOS on arm64 is a platform of the operator machine, a release holds `.rpm` packages (DST-042), DST-014 is withdrawn, and the acceptance level is the container suite and the host suite of DST-019 on the hosted runners, with three states of verification for every Tier 1 platform. Open decisions D-008, D-037 and D-136 are answered by the proposal and are recorded under "Decisions"; D-164 and D-183 stay and name their tests. The amendments that depend on a remaining decision of the proposal are not made: these decisions are open decisions D-281 to D-292. The work packages of the proposal are added under "Work packages of proposal 0002"; none is begun. The facts of the proposal are F-760 to F-774.
