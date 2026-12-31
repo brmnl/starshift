@@ -362,6 +362,8 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 | A probe of the hosted runners (was open decision D-292) | Yes: a workflow that is started by hand and prints their properties |
 | HST-037 and the core utilities of Ubuntu 26.04 (was open decision D-164) | The requirement names both implementations, and every fixed script is tested on Ubuntu 26.04 (case HST-037-6) |
 | Dependencies | `go.yaml.in/yaml/v4` and `golang.org/x/term` are approved, each with its decision record (0002 and 0003) |
+| The warnings of the validation in the offline plan (was open decision D-229) | The command `deploy` adds every warning of the static validation to the plan of `deploy --dry-run --offline` (REL-042). The planner receives a configuration that passed and adds none |
+| A disabled service of which a server still holds a container (was open decision D-141) | The commands that accept a service which is no longer declared accept its name where a record names it (CFG-028, CLI-007). The selection of the inventory states such a name as disabled, and `remove`, `status`, `logs` and `volume remove` mark it so when they are built |
 | Way of working | Several streams run at the same time, each on its own branch with its own pull request. Until the first release, a pull request of the project's own work is merged when all its checks pass |
 | Questions that the work meets | They do not stop the work. The nearest reading is implemented, the requirement stays `partial`, and the question is entered in [docs/open-decisions.md](../open-decisions.md) |
 
