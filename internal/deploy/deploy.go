@@ -63,6 +63,15 @@
 // pending record of the interrupted run, and continues from what is there
 // (design, sections 5.7 and 8).
 //
+// # The run of a task container
+//
+// The command "run" creates one container for a task or an ad hoc command
+// and starts it once (design, section 9.1). TaskBase reads the image of
+// the base service, StartTask creates and starts the container under the
+// lock, and AwaitTask waits for its end without the lock; FindTask,
+// CancelTask and RemoveTask act on an earlier run by its run identifier.
+// The file task.go states the order.
+//
 // # Not in this package yet
 //
 // The procedures for a service with a route and for a stateful service
@@ -70,7 +79,9 @@
 // 3), the removal of a service that is no longer declared within a run,
 // the hook entries of a command (design, section 7.1), and the retention
 // of images (section 7.2, rule 5). The phases of a command across its
-// servers are in package operation.
+// servers are in package operation. Of a task: the files of its
+// container, an interactive run with a terminal, and output while the
+// task runs, for which the engine interface has no request.
 //
 // # When the work of the invocation ends
 //
