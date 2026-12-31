@@ -13,10 +13,16 @@ import (
 	"github.com/brmnl/starshift/internal/cli"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/subprocess"
 	"github.com/brmnl/starshift/internal/version"
 )
 
 func main() {
+	// A file that was open when the program was started stays with the
+	// program: no program that it starts inherits one (SEC-011). This
+	// comes first, before a file is opened or a program is started.
+	subprocess.MarkInherited()
+
 	// The interrupt and termination signals reach the program here and
 	// nowhere else. The invocation takes them from the channel: the first
 	// begins its orderly end, and the second ends it at once. The channel

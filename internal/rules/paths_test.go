@@ -66,6 +66,11 @@ func pathSites() []pathSite {
 				"to refuse a list that can be read in two ways, and nothing is opened",
 		},
 		{
+			pkg: "internal/subprocess", function: "MarkInherited", call: "os.ReadDir",
+			reason: "the directory in which the system lists the open descriptors of the process; the path is a constant of the program, " +
+				"only the names of its entries are read, and nothing is opened through them",
+		},
+		{
 			pkg: "internal/config", function: "locateExplicit", call: "os.Stat",
 			reason: "the path that the operator gives with --config or STARSHIFT_CONFIG: it comes from the command line or the environment, " +
 				"not from a configuration or a server; only its kind is read, and the file is then read through an os.Root",
