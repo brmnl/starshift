@@ -1,0 +1,95 @@
+$ starshift server setup --apply --yes
+exit class: 4
+--- standard output ---
+web1 (deploy@192.0.2.11, port 22, SSH profile isolated): not started (setup.root_unavailable)
+  Connection:
+    pass     ssh.connection
+        observed:     connected without a jump server to the address 192.0.2.11 with the OpenSSH client 9.9, as the account deploy
+    pass     ssh.root_account
+        observed:     the account on the server is deploy, not root
+    pass     ssh.host_key
+        observed:     the client verified the host key and did not report it
+    pass     ssh.authentication
+        observed:     public key authentication succeeded; the identity used is not reported
+    pass     ssh.sessions
+        observed:     the server permitted 10 of 10 sessions on one connection
+    pass     ssh.output
+        observed:     a session without a terminal prints nothing of its own
+  Platform:
+    pass     platform.os
+        observed:     Linux, Debian GNU/Linux 13 (trixie) (distribution "debian", version "13"), a distribution of Tier 1
+    pass     platform.architecture
+        observed:     x86_64, by the kernel
+    pass     platform.kernel
+        observed:     kernel 6.12.57-amd64
+    pass     platform.tools
+        observed:     Bash 5.2 and every utility; flock accepts -E, sync takes an operand, and the command line of the fixed scripts runs under the login shell of the account
+    pass     platform.resources
+        observed:     4 CPUs, 7.8 GiB of memory; the free space on the file system of the data directory of Docker is not established
+  Docker:
+    fail     docker.engine
+        observed:     no Docker Engine is installed on web1: the docker program is missing, and /var/run/docker.sock does not exist
+        expected:     an engine that answers on /var/run/docker.sock for the account
+        remediation:  starshift server setup shows the steps that install Docker Engine on a Tier 1 server, and with --apply it runs them
+    skipped  docker.local
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the engine of the server
+    skipped  docker.insecure_registry
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no insecure registry
+    skipped  docker.version
+        observed:     not checked: the check docker.engine did not pass
+        expected:     Docker Engine 29.8.2 or later
+    skipped  docker.mode
+        observed:     not checked: the check docker.engine did not pass
+        expected:     a Docker Engine that does not run in rootless mode
+    skipped  docker.userns
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.cgroup
+        observed:     not checked: the check docker.engine did not pass
+        expected:     control groups version 2
+    skipped  docker.security
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the security option name=seccomp,profile=builtin
+    skipped  docker.swarm
+        observed:     not checked: the check docker.engine did not pass
+        expected:     an engine whose swarm mode is inactive
+    skipped  docker.identity
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the recorded engine identity
+    pass     docker.package
+        observed:     no package of dpkg holds a Docker Engine; no package source names the repository of Docker
+    skipped  docker.storage_driver
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.logging_driver
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.live_restore
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.firewall_backend
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no requirement
+    skipped  docker.start_at_boot
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the Docker service enabled to start when the server boots
+    skipped  docker.warnings
+        observed:     not checked: the check docker.engine did not pass
+        expected:     no warning of the engine
+  State:
+    skipped  state.directory
+        observed:     not checked: the check docker.engine did not pass
+        expected:     the state directory as server setup prepares it
+  not ready: 1 blocking finding, 0 warnings
+--- standard error ---
+Examining 1 server: web1.
+web1 (deploy@192.0.2.11, port 22, SSH profile isolated): not started (setup.root_unavailable).
+Error: the setup script cannot run as root on the server web1 (setup.root_unavailable)
+  Scope:     server web1
+  Cause:     the account is not root, and sudo is not installed on the server, or the search path of the account does not hold it: the session ended with the status 127 and did not print the one line of the probe: standard error began with "bash: line 1: sudo: command not found?"
+  Observed:  nothing was changed on the server; starshift never asks for, accepts, stores or sends a password for sudo
+  Next:      run the printed script as root on the server, or permit sudo without a password for the account, then run the command again
+               starshift server setup --servers web1
+--- no .starshift/known_hosts ---

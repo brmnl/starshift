@@ -540,10 +540,28 @@ func (s *setupServer) elevate(ctx context.Context) {
 	case err == nil:
 		s.refusal = rootUnavailable(name, fmt.Sprintf("sudo -n started the shell as the user %d, not as root", euid))
 	case errors.As(err, &printed):
-		s.refusal = rootUnavailable(name, "the account is not root, and sudo -n did not start the shell: "+printed.Error())
+		s.refusal = rootUnavailable(name, rootCause(printed))
 	default:
 		s.fail(ctx, err, stepSetupRoot)
 	}
+}
+
+// rootCause states why sudo -n did not start the shell as root for an
+// account that is not root, from the answer of the probe: sudo is not
+// installed, it needs a password, or it permits the account nothing. The
+// answer of the session follows, so that a line of sudo that starshift
+// does not know is still shown.
+func rootCause(printed *script.OutputError) string {
+	reason := "sudo -n did not start the shell"
+	switch script.RootRefusal(printed) {
+	case script.RootNotInstalled:
+		reason = "sudo is not installed on the server, or the search path of the account does not hold it"
+	case script.RootPasswordNeeded:
+		reason = "a password is needed: sudo -n runs nothing where it would have to ask for one, and it gives the same answer to an account that none of its rules permits to run the shell"
+	case script.RootNotPermitted:
+		reason = "no rule of sudo permits the account to run the shell as root"
+	}
+	return "the account is not root, and " + reason + ": " + printed.Error()
 }
 
 // rootUnavailable returns the refusal of a server on which the setup
