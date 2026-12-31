@@ -226,17 +226,60 @@ func TestRunEntry_NoInputAndNoTerminal(t *testing.T) {
 func TestRunEntry_NoOtherOpenFile(t *testing.T) {
 	p := newProject(t)
 	// An open file of the process that runs the entry.
-	held, err := os.Open(p.root)
+	opened, err := os.Open(p.root)
 	if err != nil {
 		t.Fatalf("open a file in the test: got error %v, want none", err)
 	}
-	defer func() { _ = held.Close() }()
+	defer func() { _ = opened.Close() }()
 	// Another program lists the open files of the shell, so that the
 	// list holds no file of the listing itself.
 	wantStatus(t, runOne(t, p, local("files", "ls /proc/$$/fd\n: done")), StatusSucceeded)
-	if got, want := p.lines(), []string{"0", "1", "2"}; !slices.Equal(got, want) {
-		t.Errorf("open files of the entry: got the descriptors %q, want only %q", got, want)
+	// A descriptor that the test process itself received from its parent
+	// without the close-on-exec mark is no file of starshift: every child
+	// receives it, whatever the program does.
+	permitted := append([]string{"0", "1", "2"}, inheritable(t)...)
+	held := strconv.Itoa(int(opened.Fd()))
+	for _, descriptor := range p.lines() {
+		if descriptor == held {
+			t.Errorf("open files of the entry: got the descriptor %s of a file that the process opened, want it closed", descriptor)
+		}
+		if !slices.Contains(permitted, descriptor) {
+			t.Errorf("open files of the entry: got the descriptor %s, want only the standard streams and what the process itself inherited (%q)", descriptor, permitted)
+		}
 	}
+	for _, descriptor := range []string{"0", "1", "2"} {
+		if !slices.Contains(p.lines(), descriptor) {
+			t.Errorf("open files of the entry: got %q, want the standard stream %s among them", p.lines(), descriptor)
+		}
+	}
+}
+
+// inheritable returns the descriptors above the standard streams that the
+// test process holds without the close-on-exec mark. The Go runtime sets
+// the mark on every file it opens, so these come from the parent of the
+// test process.
+func inheritable(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatalf("list the open files of the test: got error %v, want none", err)
+	}
+	var found []string
+	for _, entry := range entries {
+		number, err := strconv.Atoi(entry.Name())
+		if err != nil || number < 3 {
+			continue
+		}
+		flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(number), syscall.F_GETFD, 0)
+		if errno != 0 {
+			// The descriptor of the listing itself is closed by now.
+			continue
+		}
+		if flags&syscall.FD_CLOEXEC == 0 {
+			found = append(found, entry.Name())
+		}
+	}
+	return found
 }
 
 // An entry that does not run on the operator machine, and one without a
