@@ -1,0 +1,18 @@
+$ starshift releases --servers web
+exit class: 1
+--- standard output ---
+Environment default of the project myapp: unknown
+Releases, newest first (1 of 1):
+  20261229-143015-3f9a1c2b  version 4f2a91c  deploy  2026-12-29T14:30:20Z  ana@laptop  current on 1 of 2 servers
+Servers:
+  web1: current release 20261229-143015-3f9a1c2b
+  web2: unknown, not read (ssh.authentication)
+Release records read on 1 of 2 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+Error: the authentication on the server web2 failed (ssh.authentication)
+  Scope:     server web2
+  Cause:     the server accepted none of the identities that the OpenSSH client offered; only public key authentication is used
+  Observed:  no connection was opened and no server was changed
+  Next:      make sure that the account exists on the server and accepts a key that the client can offer
+--- no .starshift/known_hosts ---

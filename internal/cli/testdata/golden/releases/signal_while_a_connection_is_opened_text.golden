@@ -1,0 +1,19 @@
+$ starshift releases --connect-parallel 1
+exit class: 130
+--- standard output ---
+Environment default of the project myapp: unknown
+No release is recorded on the servers that were read.
+Servers:
+  web1: unknown, not read (interrupted.signal)
+  web2: unknown, not read (interrupted.signal)
+  db1: unknown, not started (interrupted.signal)
+  tools: unknown, not started (interrupted.signal)
+Release records read on 0 of 4 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 4 servers: web1, web2, db1, tools.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Cause:     the signal SIGINT was received while the connection to the server web2 was being established
+  Observed:  the work on the servers web1 and web2 was ended, and no work was started on the servers db1 and tools; the release records of these servers were not read, and no server was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---

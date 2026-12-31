@@ -68,6 +68,20 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
+// The program names the system-wide known hosts files of the machine, the
+// ones that the OpenSSH client reads when no configuration names others.
+// The test only compares the names: it reads neither file, and the process
+// of the other test of this file runs with the isolated profile, with
+// which the files are no trust source.
+//
+// Spec: HST-010
+func TestSystemKnownHosts(t *testing.T) {
+	want := []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}
+	if got := systemKnownHosts(); !slices.Equal(got, want) {
+		t.Errorf("systemKnownHosts: got %q, want %q", got, want)
+	}
+}
+
 // standIn acts as the OpenSSH client. It reports a version, and for every
 // other start it stays until it is ended: it holds the lock of a file of
 // its own for as long as it lives, and it tells the test that it runs.

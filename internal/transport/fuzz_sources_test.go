@@ -22,7 +22,7 @@ func FuzzKnownHostsEntries(f *testing.F) {
 		"",
 		"none",
 		"NONE",
-		"/etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2",
+		"/system/ssh_known_hosts /system/ssh_known_hosts2",
 		"/home/operator/.ssh/known_hosts /home/operator/.ssh/known_hosts2",
 		// What OpenSSH 10.2 printed for files of the user with "~", tokens
 		// and a variable, a relative path and a path with a space.

@@ -1,0 +1,113 @@
+$ starshift releases --servers web,db1 20261230-090000-5d6e7f80 --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 1,
+      "code": "release.not_recorded",
+      "message": "the release 20261230-090000-5d6e7f80 is recorded on no selected server",
+      "scope": {
+        "server": null,
+        "service": null,
+        "release": "20261230-090000-5d6e7f80",
+        "operation": null,
+        "phase": null
+      },
+      "cause": "no release record of the project myapp, environment default, that was read on 3 of 3 selected servers names the release; a record is deleted by retention, by prune and by remove",
+      "observed": {
+        "summary": "nothing was shown for the release, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "list the releases that the servers record",
+          "command": "starshift releases"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "state": "mixed",
+  "recorded": 2,
+  "limit": null,
+  "releases": [],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": "20261220-101500-9b8c7d6e",
+      "records": 2,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "web2",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": "20261220-101500-9b8c7d6e",
+      "records": 3,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "db1",
+      "outcome": "succeeded",
+      "current_release": "20261220-101500-9b8c7d6e",
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": {
+    "release": "20261230-090000-5d6e7f80",
+    "servers": [
+      {
+        "name": "web1",
+        "records": [],
+        "pre_switch": {
+          "record": "none",
+          "entries": []
+        }
+      },
+      {
+        "name": "web2",
+        "records": [],
+        "pre_switch": {
+          "record": "none",
+          "entries": []
+        }
+      },
+      {
+        "name": "db1",
+        "records": [],
+        "pre_switch": {
+          "record": "none",
+          "entries": []
+        }
+      }
+    ]
+  }
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 3 servers: web1, web2, db1.
+Error: the release 20261230-090000-5d6e7f80 is recorded on no selected server (release.not_recorded)
+  Scope:     release 20261230-090000-5d6e7f80
+  Cause:     no release record of the project myapp, environment default, that was read on 3 of 3 selected servers names the release; a record is deleted by retention, by prune and by remove
+  Observed:  nothing was shown for the release, and no server was changed
+  Next:      list the releases that the servers record
+               starshift releases
+--- no .starshift/known_hosts ---

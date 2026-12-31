@@ -1,0 +1,13 @@
+$ starshift releases --servers web
+exit class: 0
+--- standard output ---
+Environment default of the project myapp: none
+Releases, newest first (1 of 1):
+  20261230-090000-5d6e7f80  version 7c0d2e5  deploy  2026-12-30T09:00:05Z  ana@laptop  failed on 2 of 2 servers
+Servers:
+  web1: no current release
+  web2: no current release
+Release records read on 2 of 2 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+--- no .starshift/known_hosts ---

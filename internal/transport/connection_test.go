@@ -14,11 +14,13 @@ import (
 )
 
 // The placeholders are written in the golden files in place of the
-// runtime directory and of the project root of a test, which have other
-// names in every run.
+// runtime directory, of the project root and of the folder of the
+// system-wide known hosts files of a test, which have other names in
+// every run.
 const (
 	placeholder        = "<runtime directory>"
 	projectPlaceholder = "<project root>"
+	systemPlaceholder  = "<system files>"
 )
 
 // goldenArguments compares an argument list of a client of the fake with
@@ -28,6 +30,7 @@ func goldenArguments(t *testing.T, name string, f *fake, arguments []string) {
 	lines := make([]string, 0, len(arguments))
 	for _, argument := range arguments {
 		argument = strings.ReplaceAll(argument, f.runtime.Path(), placeholder)
+		argument = strings.ReplaceAll(argument, f.system, systemPlaceholder)
 		if f.project != "" {
 			argument = strings.ReplaceAll(argument, f.project, projectPlaceholder)
 		}

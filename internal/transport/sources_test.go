@@ -889,7 +889,7 @@ func TestKnownHostsEntries(t *testing.T) {
 	}{
 		{value: "none", ok: true},
 		{value: "None", ok: true},
-		{value: "/etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2", want: []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}, ok: true},
+		{value: "/system/ssh_known_hosts /system/ssh_known_hosts2", want: []string{"/system/ssh_known_hosts", "/system/ssh_known_hosts2"}, ok: true},
 		{value: "/home/operator/.ssh/known_hosts", want: []string{"/home/operator/.ssh/known_hosts"}, ok: true},
 		// The path is taken as it is printed.
 		{value: "/keys/../keys/100%d/~x/${HOME}", want: []string{"/keys/../keys/100%d/~x/${HOME}"}, ok: true},

@@ -1,0 +1,37 @@
+$ starshift releases --servers web,db1 20261229-143015-3f9a1c2b
+exit class: 0
+--- standard output ---
+Release 20261229-143015-3f9a1c2b: version 4f2a91c, current on 2 of 3 servers
+web1:
+  record 2: deploy, succeeded, scope all, created 2026-12-29T14:30:20Z, finished 2026-12-29T14:31:00Z
+    version 4f2a91c, manifest hash sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, previous release 20261220-101500-9b8c7d6e
+    operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, operator ana@laptop, recorded by starshift 1.4.2
+    service web: image registry.example.com/myapp/web@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, platform linux/amd64, definition hash 1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, mode start-first, result done
+    service worker: image registry.example.com/myapp/worker@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, platform linux/amd64, definition hash 1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, mode stop-first, result done
+  pre-switch entries:
+    migrate: completed, where web1, run 7c1d0a9b8e2f, operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, at 2026-12-29T14:30:31Z
+    2: skipped, where operator, operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, at 2026-12-29T14:30:33Z
+web2:
+  record 3: deploy, succeeded, scope all, created 2026-12-29T14:40:20Z, finished 2026-12-29T14:41:00Z
+    version 4f2a91c, manifest hash sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, previous release 20261220-101500-9b8c7d6e
+    operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, operator ana@laptop, recorded by starshift 1.4.2
+    service web: image registry.example.com/myapp/web@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, platform linux/amd64, definition hash 1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, mode start-first, result done
+    service worker: image registry.example.com/myapp/worker@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, platform linux/amd64, definition hash 1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, mode stop-first, result done
+  record 2: deploy, failed, reason error, scope all, created 2026-12-29T14:30:20Z, finished 2026-12-29T14:31:00Z
+    version 4f2a91c, manifest hash sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, previous release 20261220-101500-9b8c7d6e
+    operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, operator ana@laptop, recorded by starshift 1.4.2
+    error: phase rollout, service web, exit class 1: the new container of web did not become ready (rollout.not_ready)
+    service web: image registry.example.com/myapp/web@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, platform linux/amd64, definition hash 1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, mode start-first, result failed
+    service worker: image registry.example.com/myapp/worker@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, platform linux/amd64, definition hash 1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b, mode stop-first, result not_started
+  pre-switch entries:
+    migrate: completed, where web1, run 7c1d0a9b8e2f, operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, at 2026-12-29T14:30:31Z
+    2: skipped, where operator, operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, at 2026-12-29T14:30:33Z
+db1: not recorded
+Servers:
+  web1: current release 20261229-143015-3f9a1c2b
+  web2: current release 20261229-143015-3f9a1c2b
+  db1: current release 20261220-101500-9b8c7d6e
+Release records read on 3 of 3 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 3 servers: web1, web2, db1.
+--- no .starshift/known_hosts ---

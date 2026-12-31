@@ -1,0 +1,63 @@
+$ starshift releases --servers web --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [],
+  "errors": [],
+  "log_file": null,
+  "state": "none",
+  "recorded": 1,
+  "limit": 20,
+  "releases": [
+    {
+      "release": "20261230-090000-5d6e7f80",
+      "version": "7c0d2e5",
+      "kind": "deploy",
+      "created_at": "2026-12-30T09:00:05Z",
+      "operator": "ana@laptop",
+      "current_on": [],
+      "pending_on": [],
+      "failed_on": [
+        "web1",
+        "web2"
+      ],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": null,
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "web2",
+      "outcome": "succeeded",
+      "current_release": null,
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+--- no .starshift/known_hosts ---

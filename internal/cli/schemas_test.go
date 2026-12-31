@@ -19,6 +19,7 @@ import (
 	"github.com/brmnl/starshift/internal/cli/static"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/tools/jsonschema"
 	"github.com/brmnl/starshift/internal/version"
 )
@@ -82,6 +83,28 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, record := range holderRecords() {
 		records = append(records, string(record))
 	}
+	var environments, kinds, statuses, modes, reasons, gates, entries []string
+	for _, environment := range state.EnvironmentStates() {
+		environments = append(environments, string(environment))
+	}
+	for _, kind := range releaseKinds() {
+		kinds = append(kinds, string(kind))
+	}
+	for _, status := range recordStatuses() {
+		statuses = append(statuses, string(status))
+	}
+	for _, mode := range replacementModes() {
+		modes = append(modes, string(mode))
+	}
+	for _, reason := range uncountedReasons() {
+		reasons = append(reasons, string(reason))
+	}
+	for _, gate := range gateRecords() {
+		gates = append(gates, string(gate))
+	}
+	for _, entry := range entryStates() {
+		entries = append(entries, string(entry))
+	}
 	return map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[output.Timestamp]():          jsonschema.DateTime(),
 		reflect.TypeFor[output.Outcome]():            jsonschema.Closed(outcomes...),
@@ -95,6 +118,14 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		reflect.TypeFor[trustConfirmation]():         jsonschema.Closed(confirmations...),
 		reflect.TypeFor[lockState]():                 jsonschema.Closed(states...),
 		reflect.TypeFor[holderRecord]():              jsonschema.Closed(records...),
+		reflect.TypeFor[state.EnvironmentState]():    jsonschema.Closed(environments...),
+		reflect.TypeFor[releaseKind]():               jsonschema.Closed(kinds...),
+		reflect.TypeFor[recordStatus]():              jsonschema.Closed(statuses...),
+		reflect.TypeFor[replacementMode]():           jsonschema.Closed(modes...),
+		reflect.TypeFor[uncountedReason]():           jsonschema.Closed(reasons...),
+		reflect.TypeFor[gateRecord]():                jsonschema.Closed(gates...),
+		reflect.TypeFor[entryState]():                jsonschema.Closed(entries...),
+		reflect.TypeFor[storedDefinition]():          jsonschema.Any("The stored definition of the service as an object, as the release record holds it, or null without --definition."),
 		reflect.TypeFor[static.ShownJSON]():          jsonschema.Any("The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."),
 	}
 }
@@ -160,7 +191,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaLockStatus), string(schemaServerTrust)}
+	return []string{string(static.SchemaConfigValidate), string(schemaLockStatus), string(schemaReleases), string(schemaServerTrust)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -237,6 +268,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandConfigShow:     {"config-show/v1"},
 		commandConfigValidate: {"config-validate/v1"},
 		commandLockStatus:     {"lock-status/v1"},
+		commandReleases:       {"releases/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandVersion:        {"version/v1"},
 	}
@@ -590,6 +622,11 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// STA-016 names no member of the document of lock status either: its
 	// one member holds what the table of the requirement shows per server.
 	further[schemaLockStatus] = []string{"servers"}
+	// REL-041 names no member of the document of releases: the state of
+	// the environment, the list of its second table with the number of
+	// releases that the servers record and the limit of the list, the
+	// servers, and the release that its first table shows in detail.
+	further[schemaReleases] = []string{"state", "recorded", "limit", "releases", "servers", "detail"}
 	t.Run("diagnostic_of_config-validate", func(t *testing.T) {
 		members := propertiesOf(t, schemaOf(t, static.SchemaConfigValidate))
 		entry, _ := members["diagnostics"]["items"].(map[string]any)
@@ -698,6 +735,7 @@ func writtenDocuments(t *testing.T) []written {
 		all = append(all, written{name: "failure_" + f.name, got: f.run(t, f.enter(t), true)})
 	}
 	all = append(all, trustDocuments(t)...)
+	all = append(all, releasesDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},

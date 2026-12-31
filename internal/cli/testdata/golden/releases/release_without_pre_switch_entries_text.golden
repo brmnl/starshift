@@ -1,0 +1,17 @@
+$ starshift releases 20261220-101500-9b8c7d6e --servers web1
+exit class: 0
+--- standard output ---
+Release 20261220-101500-9b8c7d6e: version 3e1b80a, succeeded earlier on 1 of 1 server
+web1:
+  record 1: deploy, succeeded, scope all, created 2026-12-20T10:15:05Z, finished 2026-12-20T10:15:45Z
+    version 3e1b80a, manifest hash sha256:9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e, previous release none
+    operation 9b8c7d6e5d6e7f8091a2b3c4d5e6f708, operator ana@laptop, recorded by starshift 1.4.2
+    service web: image registry.example.com/myapp/web@sha256:9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e, platform linux/amd64, definition hash 1:9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e, mode start-first, result done
+    service worker: image registry.example.com/myapp/worker@sha256:9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e, platform linux/amd64, definition hash 1:9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e9b8c7d6e, mode stop-first, result done
+  pre-switch entries: none recorded
+Servers:
+  web1: current release 20261229-143015-3f9a1c2b
+Release records read on 1 of 1 selected server.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---

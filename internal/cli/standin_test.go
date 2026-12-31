@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/brmnl/starshift/internal/script"
 )
 
 // What the stand-in for the client does for a shared connection: it
@@ -273,10 +275,81 @@ func standInSession(directory *os.Root, host standInHost, destination string, ar
 		standInEndMaster(pid, socket)
 		return 255
 	}
-	if _, err := fmt.Fprint(os.Stdout, host.Script.Stdout); err != nil {
+	answer := host.Script
+	if found, reads := standInState(host, string(input)); reads {
+		answer = found
+	}
+	if _, err := fmt.Fprint(os.Stdout, answer.Stdout); err != nil {
 		panic(err)
 	}
-	return host.Script.Status
+	return answer.Status
+}
+
+// standInState returns what a script that reads the state directory
+// answers for the files that the behaviour of the server states, in the
+// form in which the script answers. It reports false for the input of
+// another script, and for a server whose behaviour states nothing about
+// its state directory. The stand-in reads no file: the scripts themselves,
+// with the real shell, are tested in the package script.
+func standInState(host standInHost, input string) (standInScript, bool) {
+	if host.State == nil && !host.NoStateDirectory && !host.StateLink {
+		return standInScript{}, false
+	}
+	values, listing := strings.CutPrefix(input, script.StateList().Text())
+	reading := false
+	if !listing {
+		values, reading = strings.CutPrefix(input, script.StateRead().Text())
+	}
+	if _, status := strings.CutPrefix(input, script.LockStatus().Text()); status && (host.NoStateDirectory || host.StateLink) {
+		// The script that reads the status of locks tells a state
+		// directory that does not exist from one that is refused.
+		if host.NoStateDirectory {
+			return standInScript{Stdout: "starshift missing\n", Status: 91}, true
+		}
+		return standInScript{Stdout: "starshift refused root\n", Status: 82}, true
+	}
+	fields := strings.Split(values, "\x00")
+	if (!listing && !reading) || len(fields) != 3 || fields[2] != "" {
+		return standInScript{}, false
+	}
+	path := fields[1]
+	if host.NoStateDirectory || host.StateLink {
+		return standInScript{Stdout: "starshift refused root\n", Status: 82}, true
+	}
+	if reading {
+		content, exists := host.State[path]
+		if !exists {
+			return standInScript{Stdout: "starshift missing\n", Status: 91}, true
+		}
+		// The script prints one byte more than is read of a file, so that
+		// a larger file is told from one of that size.
+		if len(content) > script.MaxRead+1 {
+			content = content[:script.MaxRead+1]
+		}
+		return standInScript{Stdout: "starshift content\n" + content + "starshift end\n"}, true
+	}
+	var names []string
+	exists := false
+	for file := range host.State {
+		rest, below := strings.CutPrefix(file, path+"/")
+		if !below {
+			continue
+		}
+		exists = true
+		name, _, _ := strings.Cut(rest, "/")
+		if name != "" && !strings.HasPrefix(name, ".") && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if !exists {
+		return standInScript{Stdout: "starshift missing\n", Status: 91}, true
+	}
+	slices.Sort(names)
+	listed := ""
+	for _, name := range names {
+		listed += name + "\x00"
+	}
+	return standInScript{Stdout: fmt.Sprintf("starshift names %d %d\n", len(names), len(listed)) + listed}, true
 }
 
 // standInArgumentAfter returns the argument that follows the given

@@ -245,7 +245,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		return abandon(fmt.Errorf("prepare the trust record of the project: %w", err))
 	}
 	r.project = project.WithSleep(a.inv.Sleep)
-	if r.trust, err = transport.NewTrust(r.project, knownHosts, runtime); err != nil {
+	if r.trust, err = transport.NewTrust(r.project, knownHosts, a.inv.SystemKnownHosts, runtime); err != nil {
 		return abandon(err)
 	}
 	file, err := configuration.Write(runtime)

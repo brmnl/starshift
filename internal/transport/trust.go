@@ -27,12 +27,6 @@ const (
 	sourceOperator = "the known hosts files of the operator and of the system, as the OpenSSH client resolves them"
 )
 
-// systemKnownHosts returns the system-wide known hosts files, the ones
-// that OpenSSH reads when no configuration names others.
-func systemKnownHosts() []string {
-	return []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}
-}
-
 // Trust holds the trust sources of one invocation that starshift itself
 // supplies: the project file and the value of the variable
 // STARSHIFT_KNOWN_HOSTS. The profile decides whether the known hosts
@@ -46,23 +40,34 @@ type Trust struct {
 	variable string
 	runtime  *RuntimeDir
 	// system holds the system-wide known hosts files, which the client is
-	// given with the operator profile. Tests name files of their own.
+	// given with the operator profile. The invocation names them.
 	system []string
 }
 
 // NewTrust prepares the trust sources of an invocation. The project may
 // be nil. The text is the value of the variable STARSHIFT_KNOWN_HOSTS,
 // empty when the variable is not set: it is validated and written to the
-// runtime directory, never into the project.
+// runtime directory, never into the project. The system files are the
+// system-wide known hosts files, the ones that OpenSSH reads when no
+// configuration names others: the invocation names them, each by an
+// absolute path, and with none the client is given no such file.
 //
 // A line of the value that is no line of a known hosts file is a usage
 // error (exit class 2) that names the number of the line. A project file
 // that cannot be opened below the project root is refused (exit class 4).
-func NewTrust(project *ProjectTrust, knownHosts string, runtime *RuntimeDir) (*Trust, error) {
+func NewTrust(project *ProjectTrust, knownHosts string, system []string, runtime *RuntimeDir) (*Trust, error) {
 	if runtime == nil {
 		return nil, errors.New("transport: the trust sources have no runtime directory")
 	}
-	trust := &Trust{project: project, runtime: runtime, system: systemKnownHosts()}
+	for _, file := range system {
+		// The client takes the path of a global known hosts file as it
+		// stands, so a relative path would name a file of the directory in
+		// which the client is started.
+		if !filepath.IsAbs(file) {
+			return nil, errors.New("transport: a system-wide known hosts file is not named by an absolute path")
+		}
+	}
+	trust := &Trust{project: project, runtime: runtime, system: slices.Clone(system)}
 	if project != nil {
 		// The file is read once here, so that a file that leads outside the
 		// project is refused before the client is given its path.

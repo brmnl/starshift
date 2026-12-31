@@ -31,6 +31,9 @@ type fake struct {
 	// project is the project root of the test. It is empty for a fake
 	// without a project.
 	project string
+	// system is the folder of the system-wide known hosts files of the
+	// test, which do not exist.
+	system string
 
 	mu      sync.Mutex
 	retries []Retry
@@ -111,7 +114,9 @@ func newFake(t *testing.T, b behaviour, settings Settings, servers []Server, giv
 			t.Fatalf("NewProjectTrust: got the error %v, want none", err)
 		}
 	}
-	trust, err := NewTrust(project, trusted.knownHosts, runtime)
+	system := systemFiles(t)
+	f.system = filepath.Dir(system[0])
+	trust, err := NewTrust(project, trusted.knownHosts, system, runtime)
 	if err != nil {
 		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}
@@ -271,7 +276,7 @@ func TestNewDialer_Refused(t *testing.T) {
 			t.Errorf("Remove: got the error %v, want none", err)
 		}
 	})
-	elsewhere, err := NewTrust(nil, "", other)
+	elsewhere, err := NewTrust(nil, "", systemFiles(t), other)
 	if err != nil {
 		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}

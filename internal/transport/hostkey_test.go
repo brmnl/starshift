@@ -163,7 +163,7 @@ func TestClientText_HostKey(t *testing.T) {
 			"Host key for web1 example has changed and you have requested strict checking.\r\n",
 			"Host key for web1.example.com has changed\r\n",
 			"debug1: Host key for web1.example.com has changed and you have requested strict checking.\r\n",
-			"Offending RSA key in relative/known_hosts:3\r\nOffending RSA key in /etc/ssh/ssh_known_hosts:0\r\nOffending RSA key in /etc/ssh/ssh_known_hosts\r\nOffending RSA key in /etc/ssh/ssh_known_hosts:x\r\n",
+			"Offending RSA key in relative/known_hosts:3\r\nOffending RSA key in /system/ssh_known_hosts:0\r\nOffending RSA key in /system/ssh_known_hosts\r\nOffending RSA key in /system/ssh_known_hosts:x\r\n",
 		} {
 			text := parseClientText([]byte(log))
 			if name, ok := text.changedName(); ok {

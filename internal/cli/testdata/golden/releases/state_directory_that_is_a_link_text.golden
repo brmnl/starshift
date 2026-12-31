@@ -1,0 +1,17 @@
+$ starshift releases --servers web1
+exit class: 1
+--- standard output ---
+Environment default of the project myapp: unknown
+No release is recorded on the servers that were read.
+Servers:
+  web1: unknown, not read (state.directory_unusable)
+Release records read on 0 of 1 selected server.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+Error: the state directory of the server web1 is not what it must be (state.directory_unusable)
+  Scope:     server web1
+  Cause:     the state directory /var/lib/starshift is a symbolic link or no directory
+  Observed:  the release records of the server were not read, and no server was changed
+  Next:      look at the named path on the server, then check the server
+               starshift server check --servers web1
+--- no .starshift/known_hosts ---

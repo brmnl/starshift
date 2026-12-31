@@ -1,0 +1,17 @@
+$ starshift releases --servers web1
+exit class: 1
+--- standard output ---
+Environment default of the project myapp: unknown
+No release is recorded on the servers that were read.
+Servers:
+  web1: unknown, not read (state.read_failed)
+Release records read on 0 of 1 selected server.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+Error: the release records of the server web1 could not be read (state.read_failed)
+  Scope:     server web1
+  Cause:     a fixed script that reads the state directory failed: list the release records of web1: fixed script state-list failed (shell, exit status 127): ""
+  Observed:  the release records of the server were not read, and no server was changed
+  Next:      check the server, then run the command again
+               starshift server check --servers web1
+--- no .starshift/known_hosts ---

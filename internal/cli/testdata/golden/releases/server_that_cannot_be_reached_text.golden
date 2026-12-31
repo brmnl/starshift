@@ -1,0 +1,19 @@
+$ starshift releases --servers web,db1
+exit class: 1
+--- standard output ---
+Environment default of the project myapp: unknown
+Releases, newest first (1 of 1):
+  20261229-143015-3f9a1c2b  version 4f2a91c  deploy  2026-12-29T14:30:20Z  ana@laptop  current on 2 of 3 servers
+Servers:
+  web1: current release 20261229-143015-3f9a1c2b
+  web2: current release 20261229-143015-3f9a1c2b
+  db1: unknown, not read (ssh.unreachable)
+Release records read on 2 of 3 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 3 servers: web1, web2, db1.
+Error: the server db1 cannot be reached (ssh.unreachable)
+  Scope:     server db1
+  Cause:     the address 198.51.100.20 (IPv4) cannot be reached from the operator machine: no route leads to it, or its address family is not available
+  Observed:  no connection was opened and no server was changed
+  Next:      check the network of the operator machine and the address of the server
+--- no .starshift/known_hosts ---

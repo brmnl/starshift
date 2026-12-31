@@ -1,0 +1,19 @@
+$ starshift releases --servers web
+exit class: 1
+--- standard output ---
+Environment default of the project myapp: unknown
+Releases, newest first (1 of 1):
+  20261229-143015-3f9a1c2b  version 4f2a91c  deploy  2026-12-29T14:30:20Z  ana@laptop  current on 1 of 2 servers
+Servers:
+  web1: unknown, not read (state.directory_missing)
+  web2: current release 20261229-143015-3f9a1c2b
+Release records read on 1 of 2 selected servers.
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+Error: the server web1 has no state directory (state.directory_missing)
+  Scope:     server web1
+  Cause:     the directory /var/lib/starshift does not exist on the server: the server was not set up, so it records no release
+  Observed:  the release records of the server were not read, and no server was changed
+  Next:      set the server up
+               starshift server setup --servers web1
+--- no .starshift/known_hosts ---

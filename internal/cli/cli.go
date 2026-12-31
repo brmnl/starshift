@@ -57,6 +57,13 @@ type Invocation struct {
 	// takes its own files from that directory, whatever the variable HOME
 	// holds. It is empty when the directory is not known.
 	AccountHome string
+	// SystemKnownHosts names the system-wide known hosts files, the ones
+	// that the OpenSSH client reads when no configuration names others,
+	// each by an absolute path. With the operator profile they are trust
+	// sources of a command that contacts servers, which gives them to the
+	// client and reads them itself. The main function names the files of
+	// the machine. Without a file, no system-wide file is a trust source.
+	SystemKnownHosts []string
 	// Build describes the running program.
 	Build version.Build
 

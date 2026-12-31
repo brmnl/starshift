@@ -1,0 +1,91 @@
+$ starshift releases --servers web --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "state.directory_missing",
+      "message": "the server web1 has no state directory",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the directory /var/lib/starshift does not exist on the server: the server was not set up, so it records no release",
+      "observed": {
+        "summary": "the release records of the server were not read, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "set the server up",
+          "command": "starshift server setup --servers web1"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "state": "unknown",
+  "recorded": 1,
+  "limit": 20,
+  "releases": [
+    {
+      "release": "20261229-143015-3f9a1c2b",
+      "version": "4f2a91c",
+      "kind": "deploy",
+      "created_at": "2026-12-29T14:30:20Z",
+      "operator": "ana@laptop",
+      "current_on": [
+        "web2"
+      ],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "current_release": "unknown",
+      "previous_release": "unknown",
+      "records": 0,
+      "pending": [],
+      "unreadable_records": []
+    },
+    {
+      "name": "web2",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": null,
+      "records": 1,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": null
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 2 servers: web1, web2.
+Error: the server web1 has no state directory (state.directory_missing)
+  Scope:     server web1
+  Cause:     the directory /var/lib/starshift does not exist on the server: the server was not set up, so it records no release
+  Observed:  the release records of the server were not read, and no server was changed
+  Next:      set the server up
+               starshift server setup --servers web1
+--- no .starshift/known_hosts ---

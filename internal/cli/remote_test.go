@@ -64,6 +64,10 @@ type standInBehaviour struct {
 	// Without it the client states the files that it reads by default:
 	// those of the home directory and those of the system.
 	KnownHosts string `json:"known_hosts"`
+	// SystemKnownHosts names the system-wide known hosts files of the
+	// site, which the client states as the files of the system. The site
+	// fills it in.
+	SystemKnownHosts []string `json:"system_known_hosts"`
 }
 
 // standInHost is one server of a stand-in.
@@ -88,6 +92,15 @@ type standInHost struct {
 	Connection standInConnection `json:"connection"`
 	Script     standInScript     `json:"script"`
 	Effective  string            `json:"effective"`
+	// State holds the files of the state directory of the server, by
+	// their paths relative to it. With it, a session answers the scripts
+	// that read the state directory from these files, in the form in
+	// which the scripts answer. NoStateDirectory makes the server one
+	// without a state directory, and StateLink one whose state directory
+	// is a symbolic link.
+	State            map[string]string `json:"state"`
+	NoStateDirectory bool              `json:"no_state_directory"`
+	StateLink        bool              `json:"state_link"`
 }
 
 // standInStart is how a stand-in was started.
@@ -148,7 +161,7 @@ func standIn() {
 	destination := arguments[len(arguments)-1]
 	host, known := b.Hosts[destination]
 	if arguments[0] == "-G" {
-		if _, err := fmt.Fprint(os.Stdout, effectiveConfiguration(destination, host, b.KnownHosts)+standInIdentities(host, destination, arguments)); err != nil {
+		if _, err := fmt.Fprint(os.Stdout, effectiveConfiguration(destination, host, b)+standInIdentities(host, destination, arguments)); err != nil {
 			panic(err)
 		}
 		syscall.Exit(0)
@@ -212,11 +225,17 @@ func hang(directory *os.Root, destination string) {
 // effective configuration for a server and opens no connection: the
 // address, the port and where it looks known host keys up. The home
 // directory is the one of the environment of the stand-in, which is the
-// home directory of the account of the test.
-func effectiveConfiguration(destination string, host standInHost, knownHosts string) string {
+// home directory of the account of the test, and the files of the system
+// are those of the site: the stand-in names no file of the machine.
+func effectiveConfiguration(destination string, host standInHost, b standInBehaviour) string {
+	knownHosts := b.KnownHosts
 	if knownHosts == "" {
 		folder := filepath.Join(os.Getenv("HOME"), ".ssh")
-		knownHosts = "globalknownhostsfile /etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2\n" +
+		global := noSystemKnownHosts
+		if len(b.SystemKnownHosts) > 0 {
+			global = strings.Join(b.SystemKnownHosts, " ")
+		}
+		knownHosts = "globalknownhostsfile " + global + "\n" +
 			"userknownhostsfile " + filepath.Join(folder, "known_hosts") + " " + filepath.Join(folder, "known_hosts2") + "\n"
 	}
 	return fmt.Sprintf("host %s\nhostname %s\nport %d\n", destination, destination, max(host.Port, 22)) + knownHosts
@@ -378,6 +397,10 @@ type site struct {
 	// TMPDIR.
 	runtime   string
 	temporary string
+	// system is the folder of the system-wide known hosts files of the
+	// site, which every invocation is given in place of those of the
+	// machine. The folder is empty unless a test writes a file.
+	system string
 	// env holds the environment of every invocation.
 	env map[string]string
 }
@@ -387,7 +410,7 @@ type site struct {
 // When the test ends, the site must hold no runtime directory.
 func newSite(t *testing.T, files map[string]string, hosts map[string]standInHost) *site {
 	t.Helper()
-	s := &site{t: t, project: enter(t, files), client: t.TempDir(), home: t.TempDir(), temporary: t.TempDir()}
+	s := &site{t: t, project: enter(t, files), client: t.TempDir(), home: t.TempDir(), temporary: t.TempDir(), system: t.TempDir()}
 	s.runtime = filepath.Join(t.TempDir(), "run")
 	if err := os.Mkdir(s.runtime, 0o700); err != nil {
 		t.Fatalf("create the runtime folder of the test: got error %v, want none", err)
@@ -416,9 +439,41 @@ func newSite(t *testing.T, files map[string]string, hosts map[string]standInHost
 	return s
 }
 
-// behave states what the stand-in does from now on.
+// systemKnownHosts returns the system-wide known hosts files of the site:
+// two files of its own folder, named as OpenSSH names those of a machine.
+func (s *site) systemKnownHosts() []string {
+	return []string{filepath.Join(s.system, "ssh_known_hosts"), filepath.Join(s.system, "ssh_known_hosts2")}
+}
+
+// noSystemKnownHosts is what a client states for a list without a known
+// hosts file.
+const noSystemKnownHosts = "none"
+
+// ownSystemKnownHosts checks the system-wide known hosts files that an
+// invocation of a test is given: there are files, and each lies below the
+// folder of the site, which is a temporary directory of the test. An
+// invocation without them, or with a file elsewhere, could read a file of
+// the machine.
+func ownSystemKnownHosts(files []string, folder string) error {
+	if len(files) == 0 {
+		return errors.New("the invocation names no system-wide known hosts file of its own")
+	}
+	if !filepath.IsAbs(folder) {
+		return fmt.Errorf("the folder %q of the system-wide known hosts files is no absolute path", folder)
+	}
+	for _, file := range files {
+		if inside, err := filepath.Rel(folder, file); err != nil || inside == "." || !filepath.IsLocal(inside) {
+			return fmt.Errorf("the system-wide known hosts file %q does not lie below the folder %q of the site", file, folder)
+		}
+	}
+	return nil
+}
+
+// behave states what the stand-in does from now on. The stand-in names
+// the system-wide known hosts files of the site.
 func (s *site) behave(b standInBehaviour) {
 	s.t.Helper()
+	b.SystemKnownHosts = s.systemKnownHosts()
 	data, err := json.Marshal(b)
 	if err != nil {
 		s.t.Fatalf("encode the behaviour of the stand-in: got error %v, want none", err)
@@ -621,6 +676,11 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 	s.t.Helper()
 	env := maps.Clone(s.env)
 	maps.Copy(env, in.env)
+	// No invocation of a test is given the files of the machine.
+	system := s.systemKnownHosts()
+	if err := ownSystemKnownHosts(system, s.system); err != nil {
+		s.t.Fatalf("invocation of the test: %v", err)
+	}
 	stderr := &lockedBuffer{}
 	start := time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC)
 	var clock sync.Mutex
@@ -674,8 +734,9 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			ticks++
 			return start.Add(time.Duration(ticks-1) * 1500 * time.Millisecond)
 		},
-		Signals:     signals,
-		AccountHome: s.home,
+		Signals:          signals,
+		AccountHome:      s.home,
+		SystemKnownHosts: system,
 		Build: version.Build{
 			Version:  "1.4.2",
 			Revision: "8b1f4e7a0d4e5f6c8b1f4e7a0d4e5f6c8b1f4e7a",
@@ -875,5 +936,5 @@ func (s *site) transcript(in invocation, got result) string {
 	} else {
 		text += "--- no .starshift/known_hosts ---\n"
 	}
-	return strings.NewReplacer(s.home, "<home>", s.client, "<client>", s.runtime, "<runtime>", s.temporary, "<temporary>").Replace(text)
+	return strings.NewReplacer(s.home, "<home>", s.client, "<client>", s.runtime, "<runtime>", s.temporary, "<temporary>", s.system, "<system>").Replace(text)
 }
