@@ -49,6 +49,7 @@ Test cases for [12-secrets.md](../spec/12-secrets.md); each case names the requi
 | SCT-012-3 | SCT-012 | An SSH identity from the secret `deploy_key` and application secrets `a` and `b`: `status` resolves only `deploy_key`. |
 | SCT-012-4 | SCT-012 | A route with a supplied certificate from `site_cert` and `site_key`, an SSH identity from `deploy_key` and an application secret `a`: `ingress setup --certificates` resolves `deploy_key`, `site_cert` and `site_key` and not `a`. |
 | SCT-012-5 | SCT-012 | An interrupted deployment of `web`, whose secret `a` has a command that appends a line to a local file: `recover --resume` creates the container of `web`, and the file has gained exactly one line. |
+| SCT-012-6 | SCT-012 | An SSH identity from a key file whose passphrase comes from the secret `key_passphrase` (`identity.passphrase_secret`), and an application secret `a`: `status` resolves only `key_passphrase`. |
 | SCT-013-1 | SCT-013 | A deployment to three servers and a secret `api_key` whose environment variable is not set: the image is built and pulled, the deployment fails in the preflight phase with `secret.source_missing` for `api_key` and exit class 4, every server still runs the previous release, and no new container exists. |
 | SCT-013-2 | SCT-013 | Two needed secrets that both fail in the preflight phase: the error report lists both. |
 | SCT-013-3 | SCT-013 | A build secret whose command fails: `build` fails before the build starts, with exit class 4. |

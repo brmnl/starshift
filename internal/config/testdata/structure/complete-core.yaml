@@ -41,6 +41,7 @@ servers:
     allow_unmanaged_firewall: false
     identity:
       file: ~/.ssh/shop_deploy
+      passphrase_secret: deploy_key_passphrase
   web-2:
     host: "2001:db8::20"
     user: deploy
@@ -70,6 +71,8 @@ secrets:
   deploy_certificate:
     file: .starshift/deploy-cert.pub
     format: text
+  deploy_key_passphrase:
+    environment: DEPLOY_KEY_PASSPHRASE
   db_password:
     command: secret-store get --format json shop/db
     format: json

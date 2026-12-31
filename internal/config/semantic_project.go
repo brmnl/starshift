@@ -206,7 +206,10 @@ func (s *semantics) inventory() {
 }
 
 // identity checks the identity of a server (HST-020): exactly one of a
-// key file and a secret, and a certificate only together with the secret.
+// key file and a secret, a certificate only together with the secret, and
+// a declared secret for the passphrase of the key. A passphrase without a
+// key file and without a secret is the fault of an identity that names
+// neither.
 func (s *semantics) identity(server value) {
 	identity, found := server.child("identity")
 	if !found || !identity.isMap() {
@@ -227,6 +230,9 @@ func (s *semantics) identity(server value) {
 			s.faultKey(codeKeyNotPermitted, certificate, "the key is allowed together with identity.secret only")
 		}
 		s.secretName(certificate)
+	}
+	if passphrase, ok := identity.child("passphrase_secret"); ok {
+		s.secretName(passphrase)
 	}
 }
 

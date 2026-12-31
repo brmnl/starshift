@@ -582,7 +582,7 @@ The configuration shall accept exactly the keys of this index and the extension 
 | `servers.<name>.host`, `servers.<name>.user`, `servers.<name>.port`, `servers.<name>.jump`, `servers.<name>.groups` | [02](02-servers-and-ssh.md), HST-002 |
 | `servers.<name>.platform` | [02](02-servers-and-ssh.md), HST-002; its use: [03](03-build-and-images.md), IMG-018 |
 | `servers.<name>.allow_unmanaged_firewall` | [02](02-servers-and-ssh.md), HST-002; its effect: [11](11-networking.md), NET-032 |
-| `servers.<name>.identity.file`, `servers.<name>.identity.secret`, `servers.<name>.identity.certificate_secret` | [02](02-servers-and-ssh.md), HST-020 |
+| `servers.<name>.identity.file`, `servers.<name>.identity.secret`, `servers.<name>.identity.certificate_secret`, `servers.<name>.identity.passphrase_secret` | [02](02-servers-and-ssh.md), HST-020; the use of the passphrase: HST-054 |
 | `secrets.<name>.command`, `secrets.<name>.environment`, `secrets.<name>.file`, `secrets.<name>.format`, `secrets.<name>.field`, `secrets.<name>.decode`, `secrets.<name>.timeout`, `secrets.<name>.pass_environment` | [12](12-secrets.md), SCT-001 |
 | `services.<name>.enabled` | CFG-028 |
 | `services.<name>.image` | [03](03-build-and-images.md), IMG-005, IMG-006 |
