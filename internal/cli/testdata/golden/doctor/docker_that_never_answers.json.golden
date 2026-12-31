@@ -180,7 +180,7 @@ exit class: 7
         "server": null,
         "service": null
       },
-      "observed": "the program <client>/tools/docker; the configuration builds the image of the service web\nthe query docker info --format {{json .}} gave no result: no answer within 300ms",
+      "observed": "the program <client>/tools/docker; the configuration builds the image of the service web\nthe query docker info --format {{json .}} gave no result: no answer within 5s",
       "expected": "Docker with Buildx 0.31.0 or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry",
       "remediation": "run docker info --format {{json .}} and correct what it reports, then run the checks again"
     },
