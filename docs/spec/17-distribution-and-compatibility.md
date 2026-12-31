@@ -57,7 +57,7 @@ The content of a binary shall depend only on the source at the tag and on the ve
 
 ### DST-008 Verification of a download
 **Tier:** Core
-The documentation shall present the steps of the table, in this order, as the standard way to install from a release archive on every platform of DST-001, with the download made by a command-line program. It may offer the alternative to steps 2 and 3, always with `--signer-workflow` and `--source-ref`, whose values each release publishes (DST-040). It shall present no way to install that downloads a script and passes it to a shell, and no step that switches off, weakens or bypasses a security mechanism of the operating system.
+The documentation shall present the steps of the table, in this order, as the standard way to install from a release archive on every platform of DST-001, with the download made by a command-line program. It may offer the alternative to steps 2 and 3, always with `--signer-workflow` and `--source-ref`, whose values each release publishes (DST-040). It shall present no way to install that downloads a script and passes it to a shell, and no step that switches off, weakens or bypasses a security mechanism of the operating system. For macOS it shall state that the binary carries no Developer ID signature and is not notarised, that Gatekeeper therefore stops the first start of a binary that was downloaded through a browser, and that the supported ways are the steps of this table and Homebrew (DST-041).
 Why: a check against the repository alone accepts an archive of any other release under the expected file name.
 
 | Step | Action | Command |
@@ -81,9 +81,10 @@ The project shall provide the installation methods of the table; the priority is
 | Priority | Method | Platforms | Tier | Defined in |
 |---|---|---|---|---|
 | 1 | Verified download of the release archive | All platforms of DST-001 | Core | DST-008, DST-011 |
-| 2 | Package for Arch Linux in the Arch User Repository | Linux amd64, arm64 | Release 1 | DST-012 |
-| 3 | Debian and Ubuntu packages as release assets | Linux amd64, arm64 | Release 1 | DST-013 |
-| 4 | RPM packages as release assets | Linux amd64, arm64 | Release 1 | DST-042 |
+| 2 | Homebrew formula in the tap of the project | macOS arm64 | Release 1 | DST-041 |
+| 3 | Package for Arch Linux in the Arch User Repository | Linux amd64, arm64 | Release 1 | DST-012 |
+| 4 | Debian and Ubuntu packages as release assets | Linux amd64, arm64 | Release 1 | DST-013 |
+| 5 | RPM packages as release assets | Linux amd64, arm64 | Release 1 | DST-042 |
 
 ### DST-011 Installation from the release archive
 **Tier:** Core
@@ -108,9 +109,19 @@ Every release shall contain packages in the `.deb` format for amd64 and arm64 th
 | Installs | `/usr/bin/starshift`, completion scripts for Bash, Zsh and Fish, the licence text under `/usr/share/doc/starshift/` |
 | Dependencies | The OpenSSH client; recommended: Git |
 
+### DST-041 Homebrew formula
+**Tier:** Release 1
+The project shall maintain a Homebrew tap, and the release pipeline shall update its formula `starshift` for every release. The formula shall install the binary of the release archive for macOS arm64 unchanged and shall contain no step that removes or changes an extended attribute, a signature or a security setting. The documentation shall give the command that installs the formula by its full name, so that a user trusts this one formula and not the whole tap.
+
+| Property | Value |
+|---|---|
+| Installs | The binary of the release archive for macOS arm64, the licence text, completion scripts for Bash, Zsh and Fish |
+| Integrity | The formula contains the SHA-256 checksum of the archive; the installation fails when the downloaded archive does not match |
+| Dependencies | None: macOS ships the OpenSSH client. Optional: Git, Docker with Buildx |
+
 ### DST-042 RPM packages
 **Tier:** Release 1
-Every release shall contain packages in the `.rpm` format for x86_64 and aarch64. A package shall contain no script that runs at installation or removal, start no service and add no package source. It is listed in `checksums.txt` and verified like an archive (DST-008) before it is installed with the package manager; an upgrade is the installation of the package of a newer release. A package repository is not part of Release 1 ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)), and the package states nothing about RPM-based distributions as servers (DST-019).
+Every release shall contain packages in the `.rpm` format for x86_64 and aarch64 that install on the RPM-based distributions of Tier 1 in DST-020. A package shall contain no script that runs at installation or removal, start no service and add no package source. It is listed in `checksums.txt` and verified like an archive (DST-008) before it is installed with the package manager; an upgrade is the installation of the package of a newer release. A package repository is not part of Release 1 ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)), and the package states nothing about RPM-based distributions as servers (DST-019).
 
 | Property | Value |
 |---|---|
@@ -123,7 +134,7 @@ Every release shall contain packages in the `.rpm` format for x86_64 and aarch64
 
 ### DST-016 Files on the operator machine
 **Tier:** Core
-Outside the project, `starshift` shall keep its own files only in the folders of the table; their content and modes are in [16-security.md](16-security.md) (SEC-026), the files of the project folder `.starshift/` in [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-023, HST-034), the log files in [15-cli-and-output.md](15-cli-and-output.md) (CLI-034). It shall change no start-up file of a shell and no other file of the home directory, except where a command exists for that purpose. Removing the binary and these folders removes `starshift` from the operator machine completely and has no effect on any server.
+Outside the project, `starshift` shall keep its own files only in the folders of the table; their content and modes are in [16-security.md](16-security.md) (SEC-026), the files of the project folder `.starshift/` in [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-023, HST-034), the log files in [15-cli-and-output.md](15-cli-and-output.md) (CLI-034). It shall change no start-up file of a shell and no other file of the home directory, except where a command exists for that purpose. The folders and their defaults are the same on Linux and on macOS. Removing the binary and these folders removes `starshift` from the operator machine completely and has no effect on any server.
 
 | Purpose | Folder | Default |
 |---|---|---|
@@ -177,8 +188,8 @@ The operator machine shall be supported on Linux and on macOS at the levels of t
 |---|---|---|
 | Tier 1, verified on a host | Ubuntu 24.04 LTS and 26.04 LTS on amd64 and arm64 | The test suite for the operator machine runs natively on each before every release, with deployments to servers in containers. A defect blocks a release |
 | Tier 1, verified on a host without deployment | macOS on arm64, the newest major version | The unit tests and the tests of the command line, of the static commands, of the handling of the OpenSSH client, of file modes and of folders run natively before every release, and connect to nothing outside their runner. Deployment, build and delivery through the local registry are verified on Linux only. A defect blocks a release |
-| Tier 1, verified in a container userspace | Debian 13 on amd64 and arm64, and Arch Linux on amd64 | The test suite for the operator machine runs in a container with the userspace of the distribution before every release, with the installation, the upgrade and the removal of the package of that distribution. A defect blocks a release |
-| Tier 2 | Any other Linux distribution with kernel 3.2 or later and the OpenSSH client 8.9 or later, distributions derived from Arch Linux and a Linux distribution in WSL2 among them | Expected to work, not tested for releases |
+| Tier 1, verified in a container userspace | Debian 13, the release of Fedora that is current at the time of the release and AlmaLinux 10, which is compatible with Enterprise Linux 10, each on amd64 and arm64, and Arch Linux on amd64 | The test suite for the operator machine runs in a container with the userspace of the distribution before every release, with the installation, the upgrade and the removal of the package of that distribution. A defect blocks a release |
+| Tier 2 | Any other Linux distribution with kernel 3.2 or later and the OpenSSH client 8.9 or later, Arch Linux on arm64, distributions derived from Arch Linux and a Linux distribution in WSL2 among them | Expected to work, not tested for releases |
 
 ### DST-021 Supported versions of components
 **Tier:** Core

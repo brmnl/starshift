@@ -4,7 +4,22 @@
 **Date:** 31 December 2026
 **Issue:** none yet; it is opened with the pull request of this proposal
 
-The amendments are made in the specification, the cases, the plans and the other documents, apart from those that depend on one of the remaining decisions R-1 to R-11. These decisions and R-12, a further question on the facts that are not established, are open decisions D-281 to D-292 in [docs/open-decisions.md](../open-decisions.md). Each entry there states what the documents hold until the answer.
+The amendments are made in the specification, the cases, the plans and the other documents, apart from those that depend on one of the remaining decisions that are not answered: R-3, R-7 and R-11. These are open decisions D-283, D-287 and D-291 in [docs/open-decisions.md](../open-decisions.md). Each entry there states what the documents hold until the answer.
+
+The other remaining decisions, R-12, a further question on the facts that are not established, and open decision D-164 were answered on 31 December 2026. Their amendments are made. The letters are those of the options in "Remaining decisions for the maintainer" and of the former entry D-164.
+
+| Decision | Answer |
+|---|---|
+| R-1 | b: the job with a Debian 13 virtual machine runs before every release and reports. It never blocks a release |
+| R-2 | a for Release 1: no Developer ID signature and no notarisation. Then c: decided later, from what users report |
+| R-4 | c: `xcode-27` is the gate, and `macos-26` also runs and reports without blocking |
+| R-5 | a: a formula, written by the release workflow from a template, in the tap repository `brmnl/homebrew-tap` |
+| R-6 | a: the same folders as on Linux |
+| R-8 | c: in every release a restart of the Docker service in the host suite and a stop and start of a test server in the container suite, and a reboot of the virtual machine of the Debian job whenever that job runs |
+| R-9 | a: the complete matrix also runs once a week, without publishing |
+| R-10 | a: the current release of Fedora and one distribution that is compatible with Enterprise Linux 10, each tested in its official container image on the hosted runners. The documents name AlmaLinux 10 (open decision D-294). Arch Linux on arm64 moves to Tier 2 |
+| R-12 | a: a workflow that is started by hand prints the properties of the hosted runners |
+| D-164 | a: HST-037 names both implementations of the core utilities, and every fixed script is tested on Ubuntu 26.04 |
 
 ## Summary
 

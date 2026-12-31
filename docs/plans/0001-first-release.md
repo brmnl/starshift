@@ -13,8 +13,8 @@ Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-d
 - [x] 3. The threat model and the security design.
 - [x] 4. Decision records for the decisions that the design already contains.
 - [ ] 5. Implementation of the Core tier, then of the Release 1 tier. It includes the port to macOS on arm64 and the distribution of [proposal 0002](../proposals/0002-platforms-distribution-and-testing.md); the work packages are in [plan 0002](0002-implementation-and-tests.md), "Work packages of proposal 0002".
-- [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1. The description of the repository is checked against the result. Beside this gate, the complete matrix of proposal 0002 is the gate of this and of every later release: the container suite and the host suite of DST-019, the tests of the operator machine of DST-020, the tests of the packages and the verification of the release artefacts ([plan 0002](0002-implementation-and-tests.md), "Acceptance suite on the Tier 1 platforms").
-- [ ] 7. After the first release: the rows of [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md), section 1. Native Windows as a platform of the operator machine is one of them and has no date.
+- [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1. The description of the repository is checked against the result. Beside this gate, the complete matrix of proposal 0002 is the gate of this and of every later release: the container suite and the host suite of DST-019, the tests of the operator machine of DST-020, the tests of the packages and the verification of the release artefacts ([plan 0002](0002-implementation-and-tests.md), "Acceptance suite on the Tier 1 platforms"). Every job of the gate runs on the hosted runners. The gate for macOS is the runner `xcode-27`. Two jobs run with the gate and report without blocking a release: the host suite in a Debian 13 virtual machine, and the tests of the operator machine on the runner `macos-26`. The complete matrix also runs once a week, without publishing.
+- [ ] 7. After the first release: the rows of [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md), section 1. Native Windows as a platform of the operator machine is one of them and has no date. A Developer ID signature and notarisation of the macOS binary is another: it is no part of Release 1 and is decided after the first release, from what users report.
 
 ## State after step 1
 
@@ -80,7 +80,7 @@ To set before the release workflow of [proposal 0002](../proposals/0002-platform
 - [ ] An account and a key for the Arch User Repository (DST-012).
 - [ ] An environment for the publishing credentials of the release workflow, with access for tags `v*` only.
 - [ ] The actions of the release workflow are added to the allowed actions.
-- [ ] A repository for the Homebrew tap, with its credential in that environment. This waits for open decision D-285 (R-5 of proposal 0002), which decides whether a tap exists.
+- [ ] The repository `brmnl/homebrew-tap` for the Homebrew tap (DST-041, F-779), with its credential in that environment. It is created together with the release workflow.
 
 When a second maintainer joins, the ruleset `main` requires one approval.
 
@@ -124,3 +124,13 @@ The numbers 0002 and 0003 belong to the records of the YAML library and the term
 **30 December 2026.** Step 3 is complete: [docs/design/threat-model.md](../design/threat-model.md) holds the threat model that SEC-033 asks for and the security design. Its section 8 lists open points for the maintainer to settle.
 
 **31 December 2026.** [Proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is accepted. Steps 5 to 7, the check of the name and the repository settings that the release workflow needs follow it. Its remaining decisions are open decisions D-281 to D-292 in [docs/open-decisions.md](../open-decisions.md).
+
+**31 December 2026.** Nine of the remaining decisions of [proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) and open decision D-164 are answered, and the amendments that waited for them are made. For this plan they settle the following:
+
+- The host suite in a Debian 13 virtual machine runs before every release and reports. It never blocks a release.
+- The gate for macOS is the runner `xcode-27`, which runs macOS 27. The same tests run on `macos-26` and report without blocking.
+- The complete matrix of the gate also runs once a week, without publishing.
+- The Homebrew package is a formula that the release workflow writes from a template into the tap repository `brmnl/homebrew-tap` (DST-041). The repository is listed under "Repository settings" and is created together with the release workflow.
+- The macOS binary carries no Developer ID signature and is not notarised in Release 1. The question is decided again after the first release, from what users report.
+
+Not answered: R-3, R-7 and R-11 of the proposal, which are open decisions D-283, D-287 and D-291 in [docs/open-decisions.md](../open-decisions.md).
