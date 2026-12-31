@@ -63,9 +63,10 @@ func releasesCommand() command {
 		description: "Lists the releases that the selected servers record for the project and\n" +
 			"environment. The output begins with the state of the environment:\n" +
 			"uniform when every server has the same current release, mixed when the\n" +
-			"current releases differ, none when no server has one, and unknown when\n" +
-			"a server could not be read or its current release is not known. One\n" +
-			"line per release follows, newest first: the identifier, the version,\n" +
+			"current releases differ or only some servers have one, none when no\n" +
+			"server has one, and unknown when a server could not be read or its\n" +
+			"current release is not known. One line per release follows, newest\n" +
+			"first by the time of its newest record: the identifier, the version,\n" +
 			"the kind and the time of its newest record, the operator, and on how\n" +
 			"many servers the release is current, pending, failed or succeeded\n" +
 			"earlier. One line per server states its current release and marks a\n" +
