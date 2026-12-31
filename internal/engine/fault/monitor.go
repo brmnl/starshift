@@ -31,6 +31,11 @@ type Options struct {
 	// only while a release record of the project and environment is
 	// pending (design, section 7.2, rule 2).
 	Release bool
+	// Task states that the run is "run": it runs a task or an ad hoc
+	// command, or acts on an earlier run of one. Such a run changes no
+	// release and no service (docs/spec/10-tasks-and-commands.md,
+	// TSK-009).
+	Task bool
 }
 
 // Monitor checks the invariants of docs/design/design.md, section 10, on
@@ -100,6 +105,19 @@ type Options struct {
 //     the record of a service find a pending record of their project and
 //     environment (design, section 7.2, rule 2; REL-005).
 //
+// The rules of the task containers are no invariants of that section
+// either. A breach of one has the number 0, names its rule and is marked
+// as a rule of the task containers:
+//
+//   - A task container is started once: a run sends at most one start
+//     request for it, whatever the request is answered (design, section
+//     9.1; TSK-019). That a later run does not start it is invariant 2: a
+//     run starts only a container that it created.
+//   - With Options.Task, the run creates only task containers, sends a
+//     changing request only for a task container, creates and removes no
+//     network, volume or image, and changes no file of the state
+//     directory but a kept log tail (TSK-003, TSK-009).
+//
 // Not checked yet. Invariants 4 and 10, and the invariants of
 // docs/design/ingress.md, section 11, need the site record of the live
 // ingress generation and come with milestone M6: their checks go into
@@ -144,9 +162,12 @@ type Monitor struct {
 	// broken the files of those that cannot be read, and highest the
 	// highest sequence number that a record of a project and environment
 	// has or had.
-	releases   map[string]releaseRecord
-	broken     map[string]bool
-	highest    map[string]uint64
+	releases map[string]releaseRecord
+	broken   map[string]bool
+	highest  map[string]uint64
+	// starts holds the number of start requests that the run sent for
+	// each task container.
+	starts     map[string]int
 	violations []Violation
 }
 
@@ -181,6 +202,7 @@ func NewMonitor(ctx context.Context, server string, eng engine.Engine, files Fil
 		releases:    o.releases,
 		broken:      o.broken,
 		highest:     o.highest,
+		starts:      map[string]int{},
 	}
 	for _, c := range o.containers {
 		m.labels[c.ID] = c.Labels
@@ -275,6 +297,24 @@ const (
 	ruleFirst   = "the pending record is written before the first change; design, section 7.2, rule 2"
 )
 
+// The rules of the task containers, as a Violation names them.
+const (
+	ruleStartedOnce = "a task container is started once; design, section 9.1, and TSK-019"
+	ruleTaskOnly    = "a run of a task changes no release and no service; TSK-003 and TSK-009"
+)
+
+// breachTask records a breach of a rule of the task containers at a
+// call. The caller holds the lock.
+func (m *Monitor) breachTask(rule string, call Call, format string, arguments ...any) {
+	m.violations = append(m.violations, Violation{
+		Rule:     rule,
+		Task:     true,
+		Server:   m.server,
+		Boundary: call.Number,
+		Message:  fmt.Sprintf(format, arguments...),
+	})
+}
+
 // breach records a breach of a rule of the release records at a call.
 // The caller holds the lock.
 func (m *Monitor) breach(rule string, call Call, format string, arguments ...any) {
@@ -296,11 +336,18 @@ func (m *Monitor) Before(_ context.Context, call Call) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if call.Interface != EngineRequest {
-		if parts := strings.Split(call.Path, "/"); call.Changes && len(parts) == 5 && (parts[3] == "services" || parts[3] == "stateful") {
+		parts := strings.Split(call.Path, "/")
+		if call.Changes && len(parts) == 5 && (parts[3] == "services" || parts[3] == "stateful") {
 			m.recorded(call, parts[1], parts[2])
+		}
+		// A run of a task keeps the log tail of its own container and
+		// changes no other file.
+		if tail := len(parts) == 5 && parts[0] == state.ProjectsDir && parts[3] == "logs"; m.options.Task && call.Changes && !tail {
+			m.breachTask(ruleTaskOnly, call, "%s changes %s, which is no kept log tail", call.Op, call.Path)
 		}
 		return
 	}
+	m.taskOnly(call)
 	switch call.Op {
 	case "ContainerCreate":
 		m.recorded(call, call.Labels[labelProject], call.Labels[labelEnvironment])
@@ -314,6 +361,14 @@ func (m *Monitor) Before(_ context.Context, call Call) {
 		if !m.created[call.Container] {
 			m.violate(2, call, "the run starts the container %s, which it did not create", call.Container)
 		}
+		// A task container is started once, whatever became of the first
+		// start request.
+		if _, task := m.labels[call.Container][labelRun]; task {
+			m.starts[call.Container]++
+			if m.starts[call.Container] > 1 {
+				m.breachTask(ruleStartedOnce, call, "the run sends start request %d for the task container %s", m.starts[call.Container], call.Container)
+			}
+		}
 		m.container(call)
 	case "ContainerKill", "ContainerUpdate", "ContainerRemove", "ContainerUpload", "NetworkConnect", "NetworkDisconnect":
 		m.container(call)
@@ -323,6 +378,31 @@ func (m *Monitor) Before(_ context.Context, call Call) {
 		if !m.options.VolumeRemove {
 			m.violate(8, call, "the run deletes the volume %s", call.Volume)
 		}
+	}
+}
+
+// taskOnly checks, for a run of a task, a request to the engine that
+// changes the server: it creates a task container, names a task
+// container, or pulls an image. A container of which the monitor knows no
+// labels is not judged: a request of an earlier run that was carried out
+// late may have created it. The caller holds the lock.
+func (m *Monitor) taskOnly(call Call) {
+	if !m.options.Task || !call.Changes {
+		return
+	}
+	switch {
+	case call.Op == "ImagePull":
+	case call.Op == "ContainerCreate":
+		if _, task := call.Labels[labelRun]; !task {
+			m.breachTask(ruleTaskOnly, call, "the run creates a container without the label %s", labelRun)
+		}
+	case call.Container != "":
+		labels, known := m.labels[call.Container]
+		if _, task := labels[labelRun]; known && !task {
+			m.breachTask(ruleTaskOnly, call, "%s names the container %s, which is no task container", call.Op, call.Container)
+		}
+	default:
+		m.breachTask(ruleTaskOnly, call, "the run sends %s", call.Op)
 	}
 }
 

@@ -19,7 +19,9 @@
 //
 // A test scripts what the process of a container does: the Process of
 // the image of the container states when the health check passes, whether
-// the process ends by itself, and how it reacts to a signal.
+// the process ends by itself, and how it reacts to a signal. An image may
+// script another Process for a container that is created with a command
+// of its own, such as the container of a task.
 //
 // # Time
 //

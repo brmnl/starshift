@@ -1,0 +1,191 @@
+{
+  "Task": "db-dump",
+  "Service": "db",
+  "Server": "app-1",
+  "Timeout": "20m",
+  "Hash": "1:60747548e875856ddbaf37e024fbf272a7f9dc1b90407b412346b2b4e94f2750",
+  "BaseHash": "1:4e0179f18b9d15c6344fcebe6097468ccd8e440a347058d31339c51adad0180a",
+  "Mounts": [
+    {
+      "type": "bind",
+      "source": "/srv/backups",
+      "target": "/backups",
+      "read_only": false,
+      "shared": false,
+      "external": false,
+      "size": 0,
+      "Granted": true
+    }
+  ],
+  "Secrets": null,
+  "Mode": "",
+  "Readiness": {
+    "Check": "",
+    "Timeout": 0,
+    "StablePeriod": 0
+  },
+  "Definition": {
+    "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "entrypoint": null,
+    "command": [
+      "pg_dump",
+      "shop"
+    ],
+    "working_dir": "",
+    "environment": [],
+    "user": "",
+    "hostname": "",
+    "labels": {},
+    "init": false,
+    "health": {
+      "command": null,
+      "shell": false,
+      "disable": true,
+      "interval": "0s",
+      "timeout": "0s",
+      "retries": 0,
+      "start_period": "0s",
+      "start_interval": "0s",
+      "stable_period": "0s",
+      "readiness_timeout": "0s"
+    },
+    "restart": {
+      "policy": "no",
+      "retries": 0
+    },
+    "stop": {
+      "signal": "",
+      "timeout": "30s"
+    },
+    "resources": {
+      "memory": 0,
+      "nano_cpus": 0,
+      "pids_limit": 4096
+    },
+    "safety": {
+      "no_new_privileges": true,
+      "cap_drop": [],
+      "cap_add": [],
+      "read_only": false,
+      "privileged": false,
+      "pid": "",
+      "exceptions": []
+    },
+    "logging": {
+      "driver": "local",
+      "options": {
+        "compress": "true",
+        "max-file": "5",
+        "max-size": "20m"
+      }
+    },
+    "networks": [
+      {
+        "name": "shop-default-default",
+        "aliases": [],
+        "gateway_priority": 100
+      }
+    ],
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/srv/backups",
+        "target": "/backups",
+        "read_only": false,
+        "shared": false,
+        "external": false,
+        "size": 0
+      }
+    ]
+  },
+  "Spec": {
+    "Name": "",
+    "Image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "Entrypoint": null,
+    "Command": [
+      "pg_dump",
+      "shop"
+    ],
+    "WorkingDir": "",
+    "Environment": [
+      {
+        "Name": "STARSHIFT_PROJECT",
+        "Value": "shop"
+      },
+      {
+        "Name": "STARSHIFT_ENVIRONMENT",
+        "Value": "default"
+      },
+      {
+        "Name": "STARSHIFT_SERVICE",
+        "Value": "db"
+      },
+      {
+        "Name": "STARSHIFT_SERVER",
+        "Value": "app-1"
+      },
+      {
+        "Name": "STARSHIFT_IMAGE_DIGEST",
+        "Value": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ],
+    "User": "",
+    "Hostname": "",
+    "Labels": {},
+    "Init": false,
+    "HealthCheck": {
+      "Disable": true,
+      "Command": null,
+      "Shell": false,
+      "Interval": 0,
+      "Timeout": 0,
+      "Retries": 0,
+      "StartPeriod": 0,
+      "StartInterval": 0
+    },
+    "RestartPolicy": "no",
+    "RestartRetries": 0,
+    "StopSignal": "",
+    "StopTimeout": 30000000000,
+    "Resources": {
+      "Memory": 0,
+      "NanoCPUs": 0,
+      "PidsLimit": 4096
+    },
+    "Security": {
+      "NoNewPrivileges": true,
+      "CapDrop": [],
+      "CapAdd": [],
+      "ReadOnly": false,
+      "Privileged": false,
+      "PIDMode": ""
+    },
+    "Logging": {
+      "Driver": "local",
+      "Options": {
+        "compress": "true",
+        "max-file": "5",
+        "max-size": "20m"
+      }
+    },
+    "Networks": [
+      {
+        "Network": "shop-default-default",
+        "NetworkID": "",
+        "Aliases": [],
+        "GatewayPriority": 100
+      }
+    ],
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/backups",
+        "Target": "/backups",
+        "ReadOnly": false,
+        "Size": 0
+      }
+    ],
+    "Ports": null
+  },
+  "NoSpec": ""
+}

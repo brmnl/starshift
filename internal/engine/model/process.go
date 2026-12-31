@@ -82,10 +82,27 @@ type Image struct {
 	StopSignal string
 	// Process scripts the process of every container of the image.
 	Process Process
+	// Commands scripts the process of a container that is created with a
+	// command of its own, by the first argument of that command, in the
+	// place of Process. A container whose command has no entry here runs
+	// Process. A test scripts the command of a task this way, whose
+	// container has the image of its base service.
+	Commands map[string]Process
 	// Paths is the part of the file system of the image that a test
 	// scripts, by absolute path. A directory carries fs.ModeDir. A path
 	// that is missing here is not modelled.
 	Paths map[string]engine.PathStat
+}
+
+// processOf returns the script of the process of a container that is
+// created from the image with the given command.
+func (i Image) processOf(command []string) Process {
+	if len(command) > 0 {
+		if process, scripted := i.Commands[command[0]]; scripted {
+			return process
+		}
+	}
+	return i.Process
 }
 
 // The times of the restart manager (F-089): the first delay, its upper

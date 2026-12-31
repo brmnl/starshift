@@ -86,6 +86,14 @@ const (
 	StateRecordTooLarge             Code = "state.record_too_large"
 	StateRecordUnreadable           Code = "state.record_unreadable"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
+	TaskAlreadyRunning              Code = "task.already_running"
+	TaskFailedToStart               Code = "task.failed_to_start"
+	TaskImageUnavailable            Code = "task.image_unavailable"
+	TaskImageUnknown                Code = "task.image_unknown"
+	TaskMountInUse                  Code = "task.mount_in_use"
+	TaskOutcomeUnknown              Code = "task.outcome_unknown"
+	TaskStorageMissing              Code = "task.storage_missing"
+	TaskTimedOut                    Code = "task.timed_out"
 	TimeoutInvocation               Code = "timeout.invocation"
 	TrustCertificateAuthority       Code = "trust.certificate_authority"
 	TrustFile                       Code = "trust.file"
@@ -578,6 +586,54 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The state directory of a server has a format that this version of `starshift` does not support",
 			Next:    "Run the command with the version of `starshift` that the message names, or a later one",
+		},
+		{
+			Code:    TaskAlreadyRunning,
+			Classes: []Class{Refused},
+			Meaning: "The container of a run of a task runs on the server. A further run of a named task is refused while an earlier run of it runs there, and the container of a running task is not removed. No container was created or changed",
+			Next:    "Wait for the earlier run with `starshift run --wait <id>`, end it with `starshift run --cancel <id>`, or start a named task beside it with `--allow-concurrent`",
+		},
+		{
+			Code:    TaskFailedToStart,
+			Classes: []Class{Failed},
+			Meaning: "The container of a task could not be created or started, and the command of the task did not run. A container that was created is removed, unless the message says that its removal was not confirmed",
+			Next:    "Correct the cause that the error names, such as a command that the image does not hold, and run the task again",
+		},
+		{
+			Code:    TaskImageUnavailable,
+			Classes: []Class{Refused},
+			Meaning: "The server does not hold the image of a task, and the image could not be pulled by its digest. No container was created",
+			Next:    "Make the image available to the server, or run the task with the image of a release that the server holds",
+		},
+		{
+			Code:    TaskImageUnknown,
+			Classes: []Class{Refused},
+			Meaning: "The image that a task runs could not be determined on the server: its base service has no container there and no recorded release that holds its image, the named release is not kept, or a stateful base service has no container. No container was created",
+			Next:    "Deploy the base service, or name a release that `starshift releases` lists",
+		},
+		{
+			Code:    TaskMountInUse,
+			Classes: []Class{Refused},
+			Meaning: "A container on the server has a volume or a bind mount mounted for writing that a task would mount for writing as well, and the mount is not declared as shared. No container was created",
+			Next:    "Let the task mount the storage read-only or leave it out, for example with `--no-volumes`, or stop the other container",
+		},
+		{
+			Code:    TaskOutcomeUnknown,
+			Classes: []Class{Partial},
+			Meaning: "The outcome of a run of a task could not be read: the connection or the lock was lost, the stop of its container was not confirmed, or its container was not found or was never started. The task may have run once and may still run. Nothing starts it again",
+			Next:    "Read the state of the run with `starshift run --status <id>`, wait for it with `starshift run --wait <id>` or end it with `starshift run --cancel <id>`, before the task is run again",
+		},
+		{
+			Code:    TaskStorageMissing,
+			Classes: []Class{Refused},
+			Meaning: "A volume that a task mounts does not exist on the server. A run of a task creates no volume. No container was created",
+			Next:    "Deploy the service that declares the volume, create an external volume on the server, or run the task without it",
+		},
+		{
+			Code:    TaskTimedOut,
+			Classes: []Class{Failed},
+			Meaning: "A task did not end within its time limit. Its container received its stop signal, was killed where it did not exit within its stop timeout, and was removed; the last lines of its log are kept on the server. The work of the task may be half done",
+			Next:    "Read the kept log tail that the message names, and run the task again with a longer `--timeout` where it needs more time",
 		},
 		{
 			Code:    TimeoutInvocation,

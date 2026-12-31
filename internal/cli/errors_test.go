@@ -765,6 +765,16 @@ func notYetReachable() map[exit.Code]string {
 		exit.RetentionFailed:     "#80",
 		exit.RolloutHeldBack:     "#80",
 		exit.StateRecordTooLarge: "#80",
+		// internal/deploy reports these codes for the run of a task
+		// container on one server. The command run reaches them.
+		exit.TaskAlreadyRunning:   "#106",
+		exit.TaskFailedToStart:    "#106",
+		exit.TaskImageUnavailable: "#106",
+		exit.TaskImageUnknown:     "#106",
+		exit.TaskMountInUse:       "#106",
+		exit.TaskOutcomeUnknown:   "#106",
+		exit.TaskStorageMissing:   "#106",
+		exit.TaskTimedOut:         "#106",
 		// internal/planner reports these codes for the plan of a
 		// deployment. The first command that computes such a plan reaches
 		// them.
