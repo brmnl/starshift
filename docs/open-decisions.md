@@ -12,7 +12,7 @@ Where the recommendation is the reading that the code already holds, a yes is en
 
 ## Start here
 
-These entries are real choices and deserve attention first: D-076, then D-008, D-010 to D-014, D-037 to D-043, D-078, D-079, D-096 to D-102, D-114, D-117 to D-123, D-133 to D-146, D-157 to D-176, D-185 to D-193, D-200 to D-233 and D-244 to D-266. D-157 names three values that only the maintainer can give. D-186 fixes the form of a hash that release records will hold. D-200, D-201 and D-218 concern security. D-244 decides whether an interrupted release can be continued when its services need each other. D-251 waits for the answer to D-042. The entries under "Readings to confirm" need only a yes.
+These entries are real choices and deserve attention first: D-076, then D-008, D-011 to D-014, D-037 to D-043, D-078, D-079, D-096 to D-102, D-114, D-117 to D-123, D-133 to D-146, D-157 to D-176, D-185 to D-193, D-200 to D-233 and D-244 to D-266. D-157 names three values that only the maintainer can give. D-186 fixes the form of a hash that release records will hold. D-200, D-201 and D-218 concern security. D-244 decides whether an interrupted release can be continued when its services need each other. D-251 waits for the answer to D-042. The entries under "Readings to confirm" need only a yes.
 
 ## Questions on the specification
 
@@ -52,7 +52,6 @@ They come from section 8 of [design/threat-model.md](design/threat-model.md), wh
 
 | No. | Finding | Question | Options | Recommendation | Needed |
 |---|---|---|---|---|---|
-| D-010 | SEC-030 asks for a recorded reason and a plan for replacing each dependency. For the Go client of the Moby project the documents give neither; record [0007](decisions/0007-the-engine-api-over-ssh-and-fixed-scripts.md) only states the choice | Which record covers this dependency? | a: a record of its own, written with issue #27 and put to the maintainer before the module is added. b: record 0007 counts | a | Before issue #27 |
 | D-011 | O-06: the acceptance of declared commands (SEC-012) is Release 1, while HKS-005 and SCT-004, both Core, let a declared command run only after it | What holds in the Core tier? | a: SEC-012 becomes Core. b: in the Core tier a declared command runs only with `--trust` on the command line, and nothing is stored. c: declared commands run without acceptance until Release 1 | a | Before milestone M7 |
 | D-012 | O-01: a configuration can read any environment variable and, through the secret source `file`, any private file of the user, without an acceptance. The value reaches a container | Is this a limit or does it need an acceptance? | a: the acceptance of SEC-012 also covers the secret sources `environment` and `file`. b: it is stated as a limit in SEC-003 | a | Before milestone M7 |
 | D-013 | O-04: a record that was changed on one server names secrets, and at `rollback`, `recover`, `service start` and `service restart` the only check is that each name is declared. Such a record can obtain a secret that the configuration gives to other services or servers | Which check applies? | a: a secret is delivered only if the local configuration assigns it to that service on that server. b: it is stated as a limit in SEC-003 | a | Before milestone M5 |
