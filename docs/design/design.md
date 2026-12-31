@@ -12,7 +12,7 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
 | SSH connection | Authenticity, integrity | Staying up |
 | Server account | Everything: the Docker socket gives root-level privileges (F-137) | Nothing is withheld |
 | Docker daemon | The cited behaviour | Durability of an acknowledgement across a power failure; a time bound for an unanswered request |
-| Ingress container | Loading a configuration as a whole or not at all (F-687, F-619) | Refusing a late reload |
+| Ingress container | Loading a configuration as a whole or not at all (F-687, F-619); through the switch module, admitting every request to one container and counting it until it has ended (F-901) | Refusing a late reload; remembering the counts across a restart |
 | Service, task and hook containers | Nothing | Access to the state directory or the Docker socket |
 | State directory | The only memory outside Docker | Content written without the check of [locking.md](locking.md), section 5 |
 
@@ -40,7 +40,7 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
 | Create, start | Indeterminate (F-514, F-513) | The container may exist or run: a leftover (section 4.2) |
 | Kill, policy update, remove | Run to completion (F-511, F-519, F-515) | Sent only where a late completion is wanted |
 | Network disconnect | Runs to completion (F-519) | Only for the ingress container, under the server-wide lock and the activation marker ([ingress.md](ingress.md), section 7.5) |
-| Exec start | The process keeps running (F-516) | Only for processes without lasting effect, and for `caddy reload` ([ingress.md](ingress.md), section 3) |
+| Exec start | The process keeps running (F-516) | Only for processes without lasting effect, for `caddy reload`, and for the request "load" of the switch module, which does no harm when it runs late ([ingress.md](ingress.md), sections 1 and 3) |
 | Network connect | Indeterminate (F-518) | Only for the ingress container, then inspected |
 | Wait, pull | Cancelled (F-512, F-517) | Repeated |
 | Stop, restart | Run to completion (F-095, F-510) | Never sent |
@@ -63,6 +63,7 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
     live.caddy, activation.json
     gen/<n>/Caddyfile, settings.json
     gen/<n>/sites/<project>-<environment>.caddy, .json
+    upstreams/<project>-<environment>/<service>   pointer files
   projects/<project>/<environment>/
     holder, evict, freeze               lock of the project and environment     locking.md 4, 7, 8
     releases/<seq>-<release>.json       release records                         3.3
@@ -175,16 +176,16 @@ A file is read by a fixed script that changes nothing and takes no lock. A file 
 
 **Wanted state** of a project and environment on a server: the release to run (a release record); per service, `wanted` (running, stopped on purpose, removed); per stateful service, its authorised definition.
 
-**Observed state:** the containers with the labels of the project and environment, in any state; per service the current container; the live ingress generation; the state files. Labels are fixed for the life of a container (F-113), so they state what it is; their names are owned by `docs/spec/00-overview.md`. The stable private name under which other services reach a service is owned by `docs/spec/11-networking.md`.
+**Observed state:** the containers with the labels of the project and environment, in any state; per service the current container; the live ingress generation and the pointer files; the state files. Labels are fixed for the life of a container (F-113), so they state what it is; their names are owned by `docs/spec/00-overview.md`. The stable private name under which other services reach a service is owned by `docs/spec/11-networking.md`.
 
 ### 4.2 The current container
 
 Defined once:
 
-1. If the site record of the live ingress generation has an entry for the service: the container that the entry names as `upstream`, or none ([ingress.md](ingress.md), section 2).
+1. If the site record of the live ingress generation has an entry for the service: none while `upstream` of the entry is `null`; otherwise the container of the service that carries the upstream alias which the pointer file of the service holds ([ingress.md](ingress.md), section 2). The entry says whether the service has a current container, and the pointer file says which.
 2. Otherwise: the container named in `container` of its record, or none.
 
-A named container that no longer exists counts as none. The current container need not run: the kept container of a service that is stopped on purpose stays current (section 5.6). A **leftover** is a container of a service that is neither its current container nor the successor that the present step created: nothing is known about requests still pending for it, and it is never used. The **mark** `replacing` ("being replaced, no current container") is a field beside `upstream` or `container`, `true` only when that is `null`; setting it is one durable write.
+A named container that no longer exists counts as none. The current container need not run: the kept container of a service that is stopped on purpose stays current (section 5.6). A **leftover** is a container of a service that is neither its current container nor the successor that the present step created. It is never used. Whether requests are still pending for it is asked of the switch module where the service has a route ([ingress.md](ingress.md), section 8), and is not known otherwise. The **mark** `replacing` ("being replaced, no current container") is a field beside `upstream` or `container`, `true` only when that is `null`; setting it is one durable write.
 
 ### 4.3 Rules for every request
 
@@ -192,7 +193,7 @@ A named container that no longer exists counts as none. The current container ne
 
 **R2. Clear** a service: for every leftover with the labels of the project, environment and service and without the label `dev.starshift.run`:
 
-1. If it runs: send it the stop signal of its configuration and wait for its exit, at most for its stop timeout (R4, steps 3 and 4). Nothing is relied on from this step; a leftover that does not run goes to step 2 at once.
+1. If it runs: with a route, drain it first ([ingress.md](ingress.md), section 8). Only a former current container can hold leases, so the drain of any other leftover ends at the first answer. Then send it the stop signal of its configuration and wait for its exit, at most for its stop timeout (R4, steps 3 and 4). Nothing is relied on from this step; a leftover that does not run goes to step 2 at once.
 2. Store the last 200 lines of its log, readable for a stopped container with the drivers `json-file` and `local` (F-673). A refusal (F-674, F-675) does not delay the removal.
 3. Remove it with `force=true` and `v=true`. This is the barrier. One request kills and removes; 204 means the container is gone (F-658). Every process in it ends, also one started by exec (F-665, F-701), and a start that arrives later fails (F-534). `v=true` removes only the anonymous volumes of the container (F-654). 404 counts as removed (F-656); "already in progress" is repeated (F-657).
 
@@ -200,7 +201,7 @@ A removal that is not confirmed after three attempts fails the service; nothing 
 
 **R3. Create** a container:
 
-1. Name: `<project>-<environment>-<service>-<release>-<suffix>` for an application service, where `<suffix>` is four characters, lower-case letters and digits, new for every creation; `<project>-<environment>-<service>` for a stateful service. Containers are found by their labels, never by parsing a name. A container name has no maximum length (F-718), but a DNS label is limited to 63 characters, so a longer name cannot be resolved (F-728), so the ingress never addresses a container by its name. Every container that has a route gets an **upstream alias** on the ingress network of its project and environment, set at creation (F-186) and registered as a DNS name (F-727), unique per container and at most 63 characters: `<service>-<release>-<suffix>` for an application container, `<service>-<suffix>` for a stateful one. Routes use the upstream alias, so every upstream name belongs to one container only. Other containers reach a service by its service name, which is also set as its host name, because the default host name is the short identifier (F-721); names and aliases are owned by `docs/spec/11-networking.md`.
+1. Name: `<project>-<environment>-<service>-<release>-<suffix>` for an application service, where `<suffix>` is four characters, lower-case letters and digits, new for every creation; `<project>-<environment>-<service>` for a stateful service. Containers are found by their labels, never by parsing a name. A container name has no maximum length (F-718), but a DNS label is limited to 63 characters, so a longer name cannot be resolved (F-728), so the ingress never addresses a container by its name. Every container that has a route gets an **upstream alias** on the ingress network of its project and environment, set at creation (F-186) and registered as a DNS name (F-727), unique per container and at most 63 characters: `<service>-<release>-<suffix>` for an application container, `<service>-<suffix>` for a stateful one. Pointer files hold the upstream alias, so every upstream name belongs to one container only. Other containers reach a service by its service name, which is also set as its host name, because the default host name is the short identifier (F-721); names and aliases are owned by `docs/spec/11-networking.md`.
 2. Create it with its restart policy, stop signal, stop timeout, labels and all its networks (F-175). A name in use answers 409 (F-116): a leftover of the service is cleared and the creation repeated; any other holder fails the service (`name.collision`). "No such image" (F-547) pulls the digest and repeats once; another project may have deleted the image (F-545).
 3. Check each file destination (F-076, F-077) and upload secret and provisioned files, which works before the first start (F-069). A destination through a symbolic link or into a mount fails (F-074).
 4. Start it, once, by the identifier of the create answer. Host ports are bound during the start (F-552); a port in use leaves the container `created` (F-558).
@@ -210,7 +211,7 @@ A removal that is not confirmed after three attempts fails the service; nothing 
 
 **R4. Retire** a container that is no longer current:
 
-1. With a route: drain ([ingress.md](ingress.md), section 8).
+1. With a route: drain ([ingress.md](ingress.md), section 8). The report of the switch module is exact: the drain ends at the first answer that no request which the ingress admitted to the container is left.
 2. Set the restart policy to `no` (F-086, F-087); it applies to the live restart manager (F-536), and the daemon then never starts the container (F-535).
 3. Kill with `Config.StopSignal`, or `SIGTERM` when empty (F-521). This cancels the restart manager (F-522, F-523), also in the state `restarting` (F-671); 409 means not running (F-672).
 4. Wait for the exit, at most for the stop timeout (F-512, F-530).
@@ -226,18 +227,18 @@ Each runs under the lock, for one service on one server. The current container c
 
 Start-first is what the configuration calls `overlap`, the default value of the key `replacement`; the other value is `stop-first` (section 5.3).
 
-1. **Observe:** list the containers; read the records; under the server-wide lock, settle the ingress and read the site record of the live generation ([ingress.md](ingress.md), section 4.1).
+1. **Observe:** list the containers; read the records; under the server-wide lock, settle the ingress, read the site record of the live generation and the pointer file of the service, and ask the switch module to load that file where the entry forwards ([ingress.md](ingress.md), section 4.1).
 2. **Clear** the service (R2).
 3. **Compare.** If `wanted` is `running` and the current container runs with the wanted definition hash and image digest, nothing more is done. With `--recreate`, or with `recreate` in the record of a continued release, a selected application service counts as different even then, so that a new container is created; this is how changed secret values are applied. If `wanted` is `stopped` or `removed`, section 5.6 applies and nothing is created.
 4. **Create** the new container (R3), after the ingress container was attached to the ingress network of the project ([ingress.md](ingress.md), section 7.5). On failure the current container is untouched (exit class 1).
-5. **Make current:** an activation whose entry names the new container as `upstream`. The current container changes when `live.caddy` is replaced. A rejected activation is a failure of step 4.
+5. **Make current:** a traffic switch ([ingress.md](ingress.md), section 4.4). The pointer file of the service is replaced by one that names the new container, and the current container changes with that rename; the switch module is then asked to load the file and confirms the new container. A pointer file that cannot be replaced is a failure of step 4. A switch that is not confirmed within `60s` stops nothing: the new container is current, both containers run, and the run ends for this server with exit class 5. Where the release changes the entry of the service as well, the activation with the changed entry comes first, and a rejected activation is a failure of step 4. Where the entry does not have its `upstream` yet, as in the first deployment of a service, the pointer file is written first and an activation then gives the entry its `upstream`: the current container changes when `live.caddy` is replaced, and a rejected activation is a failure of step 4.
 6. **Retire** the former current container (R4); write the release into the service record. A removal that is not confirmed here does not fail the service (section 7.2, rule 3): it is reported separately (exit class 6).
 
 ### 5.2 Start-first, service without a route
 
 As section 5.1 without the ingress and the drain. Step 5: the service record is written with `container` naming the new container. Both containers run from step 4 to step 6.
 
-A replacement that adds a route makes the new container current by the activation that adds the entry; the service record is written afterwards and no longer counts. A replacement that removes a route writes the service record with the new container first, which does not count while the entry exists; the activation that drops the entry is then the point at which the current container changes.
+A replacement that adds a route makes the new container current by its pointer file and the activation that adds the entry; the service record is written afterwards and no longer counts. A replacement that removes a route writes the service record with the new container first, which does not count while the entry exists; the activation that drops the entry is then the point at which the current container changes.
 
 ### 5.3 Stop-first
 
@@ -248,7 +249,7 @@ For an application service that publishes a fixed port, has a writable volume th
 3. **Point of no return:** the mark is written. Without a route: the service record with `container` `null`, `replacing` `true` and the wanted release. With a route: an activation whose entry has `upstream` `null` and `replacing` `true`; its routes answer 503. A rejected activation ends the procedure with nothing changed.
 4. **Retire** the old container (R4).
 5. **Create** the new container (R3). If it fails and the release of the old container differs from the wanted one, create a container of that release in the same way; the service has failed (exit class 1 once that container serves).
-6. **Make current** the container that became ready: the service record with `container`, or an activation with `upstream`; `replacing` is `false` in the same write.
+6. **Make current** the container that became ready: the service record with `container`, or, with a route, the pointer file that names it and then an activation with `upstream`; `replacing` is `false` in the same write as `container` or `upstream`.
 
 If a removal is not confirmed or no container becomes ready, the mark stays and the service has no container (exit class 5).
 
@@ -258,7 +259,7 @@ Runs when the service is wanted running and has no current container: always in 
 
 1. Observe and clear.
 2. **Check**, in every case, also for `service restart` and for a service that is stopped on purpose: the service is refused if the image that is about to become its image declares a volume path that no declared volume or bind mount covers, because that path would get an anonymous volume (F-128); and the check of section 5.3, step 2, for another writer runs. Without a record in addition: the second-instance check ([locking.md](locking.md), section 6); managed volumes are created where missing, and their labels checked, because creation under an existing name returns the existing volume (F-667). With a record: every volume and bind source that it names must exist; otherwise the service is refused and the missing one is named. A managed volume that the target of an update attaches for the first time is created. A volume that has a needed name but not the labels is `name.collision`.
-3. Without a record: write it from the configuration, with `container` `null` and `replacing` `true`. If the live generation still names an upstream for the service, an activation sets the mark first, so that its routes answer 503.
+3. Without a record: write it from the configuration, with `container` `null` and `replacing` `true`. If the live generation still has an `upstream` for the service, an activation sets the mark first, so that its routes answer 503.
 4. Create from `current` (R3). On failure the mark stays.
 5. Make current as in section 5.3, step 6. In `service start`, an open update is closed as in section 5.5, step 9.
 
@@ -286,7 +287,7 @@ No previous container is kept.
 
 1. Observe and clear.
 2. Write the record with `wanted` `stopped`; `container` is unchanged.
-3. With a route: an activation that sets `stopped` in the entry, so that its routes answer 503; `upstream` still names the container ([ingress.md](ingress.md), section 9). Then drain.
+3. With a route: an activation that sets `stopped` in the entry, so that its routes answer 503; the entry keeps its `upstream`, and the pointer file still names the container ([ingress.md](ingress.md), section 9). Then drain.
 4. Stop the container: steps 2 to 4 of R4; if it still runs, kill it with `SIGKILL`, for which the daemon waits up to 10 s (F-511). It is not removed. With the restart policy `no` the daemon never starts it (F-535).
 
 A run that finds the current container of a stopped service running, after an interrupted stop, repeats steps 3 and 4. No procedure starts the kept container or creates a container while `wanted` is `stopped`.
@@ -295,7 +296,7 @@ The kept container is removed when it ceases to be current:
 
 | By | How |
 |---|---|
-| `service start` | The procedure of the service, with the kept container as the former or old container: it is removed with force and a new container is created. With a route, the activation that makes the new container current sets `stopped` to `false`. |
+| `service start` | The procedure of the service, with the kept container as the former or old container: it is removed with force and a new container is created. With a route, the pointer file is replaced by one that names the new container, and the activation that follows sets `stopped` to `false`. |
 | A deployment or rollback whose definition for the service differs from that of the kept container, and `service update` | The container is taken out by one durable write (the record with `container` `null`, or an activation with `upstream` `null`) and then removed (R4, step 5). The record gets the new release, the entry the new routes; nothing is created. With an unchanged definition the container is kept. |
 | Removal of the service | The steps below |
 
@@ -305,7 +306,7 @@ The kept container is removed when it ceases to be current:
 2. Write the record with `wanted` `removed`; without a route with `container` `null` in the same write.
 3. With a route: an activation that drops the entry.
 4. Retire the former current container (R4).
-5. Delete the record.
+5. Delete the record and, with a route, the pointer file of the service, which no entry uses any more.
 
 ### 5.7 What the next run finds after an interruption
 
@@ -314,14 +315,14 @@ A run that dies leaves no note. The next run that handles the service starts at 
 | The run died | Left on the server | The next run |
 |---|---|---|
 | Before the current container changed (start-first: steps 1 to 5; otherwise before the point of no return) | The current container, untouched and serving. Perhaps a new or trial container, created or running. Perhaps an activation with unknown outcome. | Settles the activation ([ingress.md](ingress.md), section 5); clears the leftover; proceeds as a first run |
-| After the current container changed | The new container, current and serving. The former one, running, stopping or gone. | Clears the former container: stop signal and stop timeout, but no drain; finds nothing else to do |
+| After the current container changed | The new container, current. With a route the switch module forwards to it, or still to the former one where the run died before the module loaded the pointer file; both passed readiness. The former one, running, stopping or gone. | With a route: asks the module to load the pointer file ([ingress.md](ingress.md), section 4.1, step 6), then drains the former container and clears it. Without a route: clears the former container with its stop signal and stop timeout. Finds nothing else to do |
 | After the point of no return, before a container was made current | No current container; the mark. The old container, running, stopping or gone. Perhaps a new container that may have run. | Clears every container of the service; skips the comparison because of the mark; creates the wanted container and makes it current. An open update of a stateful service is continued only by `service update` and `service start` (section 5.4). |
 
 No other case exists, because the current container changes by one durable write.
 
 ## 6. Commands
 
-"The lock" is taken on every targeted server before the first change. A project operation takes the server-wide lock only for an activation and, in `remove`, for the detachment and network removal of [ingress.md](ingress.md), section 7.5.
+"The lock" is taken on every targeted server before the first change. A project operation takes the server-wide lock only for an activation or a traffic switch and, in `remove`, for the detachment and network removal of [ingress.md](ingress.md), section 7.5.
 
 | Command | Wanted state it sets | Lock | Besides the procedures |
 |---|---|---|---|
@@ -437,10 +438,10 @@ Without `VERSION` every other changing command is refused and names `server setu
 | No. | Invariant | Guaranteed by |
 |---|---|---|
 | 1 | Only the holder of the lock changes objects of a project and environment; only the holder of the server-wide lock changes the shared ingress. | Section 6; [locking.md](locking.md), sections 4 and 5. What a run that lost its lock had started is a leftover. |
-| 2 | A leftover (a container of a service that is neither its current container nor the successor that the present step created) is never routed to, never started, and is removed before anything else is done for that service. | R2 as step 2 of every procedure; R3 starts only its own container; routes change only in "make current". Inside one activation Caddy forwards to the successor from the reload until `live.caddy` is replaced ([ingress.md](ingress.md), section 4.2). |
+| 2 | A leftover (a container of a service that is neither its current container nor the successor that the present step created) is never started and is removed before anything else is done for that service. It is never routed to, with one exception: the former current container of a traffic switch serves the requests that the switch module admitted to it, and admits requests until the module has loaded the pointer file. It has passed readiness and is drained before it is removed. | R2 as step 2 of every procedure; R3 starts only its own container; pointer files and routes change only in "make current"; [ingress.md](ingress.md), sections 4.1 and 4.4. Inside one activation Caddy forwards to the successor from the reload until `live.caddy` is replaced ([ingress.md](ingress.md), section 4.2). |
 | 3 | The current container of a service that is replaced start-first receives no changing request before a ready successor is current. | R1; steps 2 to 4 of section 5.1 name only other containers; step 6 follows step 5. |
-| 4 | A route points only to a container that has passed its readiness check. | An entry gets its `upstream` only in "make current", after R3, step 5; a new generation copies every other entry; an entry with `stopped` forwards to nothing. Every upstream name belongs to one container only (R3, step 1), so a handler of an earlier generation cannot reach a successor. |
-| 5 | Every change of the current container is one durable write, and a successor is promoted at exactly one durable point per replacement. A stop-first replacement has two such writes: the mark and the promotion. | Section 4.2: the replacement of `live.caddy`, or the write of the record (3.2). |
+| 4 | A route points only to a container that has passed its readiness check. | A pointer file is written, and an entry gets its `upstream`, only in "make current", after R3, step 5; a new generation copies every other entry; an entry with `stopped` forwards to nothing. Every upstream alias belongs to one container only (R3, step 1), and the switch module learns an alias only from a pointer file. |
+| 5 | Every change of the current container is one durable write, and a successor is promoted at exactly one durable point per replacement. A stop-first replacement has two such writes: the mark and the promotion. | Section 4.2: the rename of a pointer file, the replacement of `live.caddy`, or the write of the record (3.2). |
 | 6 | A hook entry runs only if it is not recorded as completed, and an unknown outcome is settled only by the operator. | Section 7.3, rules 1, 3 and 5. |
 | 7 | The authorised definition of a stateful service changes only through an explicit update. Without one, its container is created or replaced only from the unchanged record: by a creation when none is current, and by `service start` and `service restart`. A service wanted stopped is started by nothing but `service start`. | Sections 5.4 and 5.5; `wanted` (3.3) and section 5.6. |
 | 8 | Volumes that `starshift` manages are deleted only by `volume remove`; external volumes are never deleted. An anonymous volume belongs to its container. A stateful service is refused when its image declares a volume path that no declared volume or bind mount covers; for an application service this is a warning in the plan. | The volume removal request appears only in 9.4. R2 removes anonymous volumes only (F-654). Section 5.4, step 2, for every image that becomes the image of a stateful service. |
@@ -453,8 +454,8 @@ No mechanism exists for these.
 
 | No. | Limit | What a user sees |
 |---|---|---|
-| 1 | After a run that died following a traffic switch, the former container is retired by the next run without the drain. | Requests still open on it get the stop timeout to finish. `status` shows the leftover until then. |
-| 2 | A request that the proxy accepted before a switch and has not yet passed to an upstream can fail: the drain counts only requests on their way to an upstream (F-631, F-628), and such a request keeps its old upstream (F-627). A reload closes the proxied WebSocket connections on the server (F-310). | A rare 502 during a replacement. WebSocket connections through the ingress of the server, of any project, are closed after a reload; clients reconnect. |
+| 1 | After a run that died following a traffic switch, the former container runs until the next run, which drains and retires it. Where the run died before the switch module loaded the pointer file, the module forwards to the former container until then. | `status` shows the leftover until then. Requests are served throughout, by the former container or by the new one. |
+| 2 | A request that the proxy accepted before a reload and that the switch module has not yet admitted can fail. A reload closes the proxied WebSocket connections on the server (F-310). A traffic switch is no reload: every request is admitted to the old or to the new container, and the drain counts it from its admission (F-901). | A failed request at a change of the ingress configuration, such as an added route or maintenance mode, and none at a traffic switch. WebSocket connections through the ingress of the server, of any project, are closed after a reload; clients reconnect. |
 | 3 | After an activation with unknown outcome the ingress container is replaced. | Requests to all projects on that server are refused for the seconds this takes; open requests are cut. |
 | 4 | The hook gate is recorded on the servers a run targets; a later run that targets only other servers does not see a completion recorded elsewhere. | The plan of a run on a subset of the inventory warns that `pre-switch` entries may run a second time. |
 | 5 | A stateful service is checked for a second instance only on the servers of the current inventory. | A server that left the inventory can still run the service; nothing reports it. |
@@ -464,6 +465,8 @@ No mechanism exists for these.
 | 9 | The deletion request of an interrupted `volume remove` can be carried out late. A volume created under the same name meanwhile, and referenced by no container at that moment, is deleted with its data. | Such a `volume remove` ends with exit class 5 and warns against using the name before the command was run again and answered. Nothing enforces it. |
 | 10 | An acknowledgement of Docker is not durable across a power failure. A container removed just before one can exist afterwards and run until the next run clears it; for a stop-first or stateful service that means two instances. A container that was created or started just before one, and is current, can be missing or down afterwards. | After the restart of the server `status` shows a leftover, or a service as `down` or `no container`; the routes of such a service fail until a run creates its container. |
 | 11 | The check of section 5.3, step 2, is made under the lock of one project. | Two projects that declare the same external volume and are deployed at the same moment are not excluded from each other. |
+| 12 | The switch module counts the requests of a container in the memory of the ingress process. | After a restart or a replacement of the ingress container nothing is counted for a former container; its connections were closed with the restart. |
+| 13 | Long-lived connections of a service that is replaced with overlap stay on the old container. | A deployment of a service with open WebSocket connections or event streams lasts until the drain timeout; the connections are then cut, without a close frame from the ingress. |
 
 ## 12. What the specification must state
 

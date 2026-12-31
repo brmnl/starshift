@@ -4,7 +4,7 @@ This document defines what all other documents share: principles, concepts, name
 
 ## 1. Purpose and principles
 
-StarShift (`starshift`) is a command-line tool that builds container images, or takes images built elsewhere, and deploys them to one or more Linux servers over SSH. The servers need Docker Engine and an SSH server. HTTP and HTTPS traffic reaches services through one shared Caddy container per server.
+StarShift (`starshift`) is a command-line tool that builds container images, or takes images built elsewhere, and deploys them to one or more Linux servers over SSH. The servers need Docker Engine and an SSH server. HTTP and HTTPS traffic reaches services through one shared Caddy container per server, from an image that the project publishes: Caddy with one module of the project, the switch module.
 
 `starshift` reaches a server only over SSH. It drives Docker through the Docker Engine API carried over that connection and uses fixed shell scripts for everything else.
 
@@ -99,9 +99,13 @@ Why: one line, only where the reason is not obvious.
 | Overlapping replacement | The new container is ready before the old one is retired: `replacement: overlap`, the default. The design calls it start-first. | SVC-023, REL-014, REL-015 |
 | Stop-first replacement | The old container is retired before the new one is started, where two cannot run side by side: `replacement: stop-first`. | SVC-023, SVC-024, REL-016 |
 | Batch | The servers that a deployment rolls out at the same time: `deploy.batch_size` servers, by default all. | REL-010, REL-027 |
-| Traffic switch | The one change of the ingress configuration that makes a new container the target of the routes of its service. | ING-030 |
+| Traffic switch | The act that makes a new container the target of the routes of its service: the pointer file of the service is replaced, and the ingress is asked to load it. It is no change of the ingress configuration, and nothing is reloaded. | ING-030 |
+| Switch module | The module of the project in the ingress. It admits every request to the current container of its service and counts the request until it has ended. | ING-049 |
+| Admission | The moment at which the ingress chooses the container for a request. The request is served by that container alone. | ING-049 |
+| Pointer file | A file on the server that holds the upstream alias of the current container of one service with a route, and nothing else. | ING-014 |
+| Line | The series of images of the ingress whose switch module speaks one interface to `starshift`. A build of `starshift` states the lines that it supports. | ING-002 |
 | Drain | The time, up to the drain timeout, in which a container taken out of the routes finishes its open requests. | ING-032 |
-| Current container | The one container of a service on a server that counts: with a route, the container the ingress forwards to; otherwise the container recorded for the service. A replacement changes it at one durable point. It need not run. `status` shows it with the role `current`. | OPR-014; [design.md](../design/design.md), 4.2 |
+| Current container | The one container of a service on a server that counts: with a route, the container that the pointer file of the service names, to which the ingress admits requests; otherwise the container recorded for the service. A replacement changes it at one durable point. It need not run. `status` shows it with the role `current`. | OPR-014; [design.md](../design/design.md), 4.2 |
 | Leftover | A container of a service that is neither current nor the successor the running command created, such as the new container of a run that died. It is never routed to or started, and the next command that handles the service removes it first. | STA-020, OPR-014 |
 | Being replaced | A service past the point of no return of a stop-first replacement or stateful update, before a new container is current. Its routes answer 503. | OPR-003, ING-024 |
 | Stopped on purpose | After `service stop`: the container is stopped and kept, so that its log stays readable, and stays current. Only `service start` starts the service again. | SVC-051 |
@@ -111,7 +115,7 @@ Why: one line, only where the reason is not obvious.
 | Hook | A command of the user that `starshift` runs at a hook point. A hook point holds a list of hook entries. | HKS-001, HKS-002 |
 | Gate | The record on the servers of each `pre-switch` entry of a release and each `pre_update` entry of a stateful update: started, completed, failed or skipped. A completed entry is not run again. A started entry whose outcome cannot be observed has an unknown outcome and is never run automatically. | HKS-015, STA-024 |
 | Secret | A named sensitive value, resolved on the operator machine from a declared source when needed. | SCT-001, SCT-011 |
-| State directory | `/var/lib/starshift` on each server: all that `starshift` remembers outside Docker (release records, records of services, gates, kept log tails, the audit log, the ingress configuration, lock files). It holds no secret value that `starshift` resolved; a kept log tail holds what the container printed ([12-secrets.md](12-secrets.md), SCT-023). | STA-001 |
+| State directory | `/var/lib/starshift` on each server: all that `starshift` remembers outside Docker (release records, records of services, gates, kept log tails, the audit log, the ingress configuration with the pointer files, lock files). It holds no secret value that `starshift` resolved; a kept log tail holds what the container printed ([12-secrets.md](12-secrets.md), SCT-023). | STA-001 |
 | Lock | The mutual exclusion that prevents two operations from changing the same project and environment on a server at once. "The lock" without qualification means this lock. A held lock refuses a command at once and names the holder. | STA-008, STA-009 |
 | Server-wide lock | The mutual exclusion for changes to the shared ingress of a server. | STA-013 |
 | Freeze | A mark on the lock, or on a whole server, that refuses every command that takes a lock until it is lifted. It stops nothing that runs. | STA-017 |
@@ -140,6 +144,8 @@ Names are predictable, so that a person finds everything with standard tools. `s
 | Ingress container | `starshift-ingress` | ING-001 |
 | Helper container of the ingress, short-lived | `starshift-ingress-helper` | ING-001 |
 | Volumes of the ingress | `starshift-ingress-data`, `starshift-ingress-config` | ING-006 |
+| Image of the ingress | `ghcr.io/brmnl/starshift-ingress`, run by the digest that the server records; a tag `line-<n>` names the newest image of a line | ING-002, DST-043 |
+| Pointer file of a service with a route | `upstreams/<project>-<environment>/<service>` below `/var/lib/starshift/ingress`; layout in [ingress.md](../design/ingress.md), section 2 | ING-014 |
 | Edge network of the ingress | `starshift-edge` | NET-001 |
 | State directory | `/var/lib/starshift`; layout in [design.md](../design/design.md), section 3.1 | STA-001 |
 | Image pulled from the local registry | `127.0.0.1:<port>/<image>@sha256:<digest>`, with the stable tag `starshift.invalid/<project>-<environment>/<image>:<version>`, or with `:sha256-<hex>` in place of `:<version>` where that tag already names another image (IMG-035); `<port>` is `registry.transfer.port` | IMG-032, IMG-035 |
@@ -232,19 +238,19 @@ When an application service with a route is replaced with overlap (REL-014, ING-
 - the ingress accepts new requests throughout;
 - if the new container does not become ready, the old container keeps serving untouched, and the new container is removed and its log tail kept.
 
-The guarantee covers a request that the ingress has passed to an upstream, the container that a route points to (ING-023).
+The guarantee covers a request from the moment at which the ingress admits it to a container (ING-049). A traffic switch reloads nothing, so every request is admitted to the old or to the new container.
 
 ### 6.2 What the guarantee does not cover
 
 - Requests and long-lived connections still open on the old container when the drain timeout expires: they are cut.
-- A request that the ingress accepted and has not yet passed to an upstream when a traffic switch is made: it can fail (ING-035).
-- WebSocket connections through the ingress of the server, of any project: every change of the ingress configuration closes them after `ingress.stream_close_delay`, by default at once, and clients reconnect (ING-034).
+- A request that the ingress accepted and has not yet admitted to a container when the ingress configuration is changed, for example by an added route or by maintenance mode: it can fail (ING-035). A traffic switch is no such change.
+- WebSocket connections through the ingress of the server, of any project: every change of the ingress configuration closes them after `ingress.stream_close_delay`, by default at once, and clients reconnect (ING-034). A traffic switch closes none; the WebSocket connections of the replaced service end with its old container.
 - Services that publish a fixed port, stateful services and every service replaced stop-first: their routes answer 503 until the new container is current (REL-016, ING-024).
 - Traffic between services that does not pass through the ingress (NET-014).
 - Replacement of the ingress container: nothing listens from the stop of the old container until the new one listens (ING-044).
 - Failure of a server, lack of capacity to run two containers side by side, and a release that fails after it has passed its readiness check.
 
-ING-035 states the limits that concern the ingress, and ING-036 the test that every tested version of the ingress passes: no request that was passed to an upstream fails in it.
+ING-035 states the limits that concern the ingress, and ING-036 the test that every published image of the ingress passes: no request fails at a traffic switch in it.
 
 ### 6.3 What is never done automatically
 
@@ -257,6 +263,7 @@ ING-035 states the limits that concern the ingress, and ING-036 the test that ev
 - run a hook entry whose outcome is unknown (HKS-015);
 - revert services already made current when a later service fails (REL-030);
 - repair an ingress that does not run during a project operation (ING-001), or repair an unreadable state file silently (STA-005);
+- replace the image of an ingress because a newer one exists (ING-002, ING-042);
 - move an existing image tag (IMG-025), or create or manage a builder (IMG-016);
 - change firewall rules (NET-033) or the configuration of the Docker daemon (HST-049), or correct drift (OPR-013).
 
@@ -278,9 +285,9 @@ After `starshift` is killed or the connection is lost, the lock is normally free
 
 ### 6.5 Accepted limits
 
-1. A run that died after a traffic switch leaves the former container to the next run, which retires it without the drain: requests still open on it get only the stop timeout (ING-035).
+1. A run that died after a traffic switch leaves the former container to the next run, which drains and retires it; it runs until then (ING-035).
 2. A new container that a run started before it died runs until the next run removes it; a service without a route has two instances for that time (STA-020).
-3. After a change of the ingress with unknown outcome, the next command that uses the ingress of that server replaces the ingress container, also when the change had completed: requests to all projects there are refused for some seconds, and open requests are cut (ING-018).
+3. After a change of the ingress configuration with unknown outcome, which a traffic switch never is, the next command that uses the ingress of that server replaces the ingress container, also when the change had completed: requests to all projects there are refused for some seconds, and open requests are cut (ING-018).
 4. The gate is recorded only on the servers a run targets: a later run that targets only other servers may run `pre-switch` entries a second time, and its plan warns (HKS-015).
 5. A second instance of a stateful service is looked for only on the servers of the inventory, all of which must be reachable for its first creation; a server that left the inventory is not checked (DAT-044).
 6. The locks bind invocations of `starshift` only, and `exec`, `server exec` and `server shell` take no lock: what is changed through them or outside `starshift` is drift (STA-015, STA-008).
@@ -346,7 +353,7 @@ The configuration is one YAML file. Key names use lower case with underscores; h
 | `tasks` | Named tasks | [10](10-tasks-and-commands.md), TSK-001 |
 | `hooks` | Hook entries per hook point | [13](13-hooks.md), HKS-001, HKS-002 |
 | `aliases` | Command aliases | [13](13-hooks.md), HKS-025 |
-| `ingress` | Settings of the shared ingress | [06](06-ingress.md), ING-010, ING-013; `acme`, `trusted_proxies`, `timeouts`, `max_header_size`, `access_log`, `log_max_size`, `log_max_files`, `metrics`: [07](07-tls-and-request-handling.md), TLS-004 to TLS-031 |
+| `ingress` | Settings of the shared ingress. `ingress.image` fixes its image; without the key the image follows the supported line | [06](06-ingress.md), ING-002, ING-010, ING-013; `acme`, `trusted_proxies`, `timeouts`, `max_header_size`, `access_log`, `log_max_size`, `log_max_files`, `metrics`: [07](07-tls-and-request-handling.md), TLS-004 to TLS-031 |
 | `deploy` | Rollout settings and shared timeouts | [04](04-deployment-and-releases.md), REL-009, REL-010 |
 | `environments` | Overrides per environment | [01](01-configuration.md), CFG-023, CFG-025, CFG-026 |
 | `x-<name>` | Extension keys, accepted and ignored | [01](01-configuration.md), CFG-010 |
@@ -440,10 +447,12 @@ The static commands `init`, `config validate`, `config render`, `config show`, `
 | Operator machine | OpenSSH client 8.9 or later, for every command that contacts a server | HST-009, DST-017 |
 | Operator machine | Docker with Buildx, only for building images and for delivery through the local registry | DST-017, IMG-046 |
 | Operator machine | Git, only where the source or the version is taken from Git | DST-017, IMG-010 |
+| Operator machine | cosign, optional: where it is installed, the signature of the image of the ingress is verified before an ingress is created or upgraded | ING-002 |
 | Server | Linux on amd64 or arm64, with an SSH server that permits 8 sessions per connection | DST-019, HST-037 |
 | Server | Docker Engine 29.8.2 or later, from any package source, not in rootless mode; an older engine is refused | HST-033, DST-021 |
 | Server | Bash 4.0 or later, `flock` of util-linux, `sync` of GNU coreutils 8.24 or later or of the core utilities that a Tier 1 distribution ships in their place | HST-037 |
 | Server | The state directory on a local file system | STA-002 |
+| Server | Where a service has a route: access of the Docker daemon to `ghcr.io`, the registry of the image of the ingress, unless the configuration fixes an image from another registry | ING-002, ING-003, DST-043 |
 | Server | The account is a member of the group of the Docker socket, which gives it root-level privileges on the server | HST-005, SEC-005 |
 
 `server setup` prepares the state directory and, on a Tier 1 distribution without Docker Engine, installs the engine from Docker's package repository (HST-045, HST-047); `server check` verifies a server (HST-043, HST-044). DST-017 lists the prerequisites of each operation, and DST-019 to DST-021 the supported platforms and versions.
