@@ -1,16 +1,13 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,15 +15,11 @@ import (
 	"github.com/brmnl/starshift/internal/cli/static"
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/definition"
-	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/inventory"
-	"github.com/brmnl/starshift/internal/lock"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
-	"github.com/brmnl/starshift/internal/secret"
-	"github.com/brmnl/starshift/internal/transport"
 )
 
 // commandDeploy is the command that deploys a version.
@@ -377,9 +370,8 @@ type deployRun struct {
 }
 
 // run makes the deployment: it fixes what is deployed from the
-// configuration and the command line, which contacts no server, opens the
-// presentation and the log files, connects, runs the operation, closes
-// the connections and reports.
+// configuration and the command line, which contacts no server, and runs
+// the operation on the servers of its scope.
 func (d *deployRun) run(ctx context.Context) error {
 	a, r := d.a, d.r
 	scope, err := r.inventory.Scope(a.line.given[optionServers], a.line.given[optionServices])
@@ -410,136 +402,40 @@ func (d *deployRun) run(ctx context.Context) error {
 	if err := d.renders(images.images); err != nil {
 		return err
 	}
-
-	operation, err := lock.NewOperation()
-	if err != nil {
-		return fmt.Errorf("create the operation identifier: %w", err)
-	}
-	known := &secret.Set{}
-	definitions, err := secret.Definitions(r.effective)
-	if err != nil {
-		return fmt.Errorf("read the secrets of the configuration: %w", err)
-	}
-	resolver := secret.NewResolver(secret.Options{
-		Definitions: definitions,
-		Root:        r.root,
-		Home:        a.inv.AccountHome,
-		Lookup:      a.lookupEnv,
-		Environ:     a.inv.Environ,
-		Project:     r.config.Project,
-		Environment: r.environment,
-		Operation:   operation,
-		Known:       known,
-	})
-
-	presentation, closeLogs, err := d.present(operation)
-	if err != nil {
-		return err
-	}
-	// From here on the events of the stop reach the presentation.
-	defer a.ending.present(presentation.Emit)()
-
-	presentation.Emit(output.PhaseStarted{Phase: output.PhaseValidate})
-	presentation.Emit(output.PhaseFinished{Phase: output.PhaseValidate, State: output.StateDone})
-	for _, phase := range []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish} {
-		presentation.Emit(output.PhaseFinished{Phase: phase, State: output.StateSkipped})
-	}
-
 	// The command acts on the servers of the scope: those that are
 	// selected and on which a selected service is placed.
 	r.servers = scope.Servers
-	contacts, err := r.connect(ctx)
-	if err != nil {
-		_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
-		closeLogs()
-		return err
-	}
-	reached := newReach(contacts)
-
-	engines, err := transport.NewProjectEngines(r.root)
-	if err != nil {
-		_, _ = presentation.Finish(output.Final{Class: exit.Failed})
-		closeLogs()
-		return fmt.Errorf("prepare the record of the engine identities: %w", err)
-	}
-	request := operations.Request{
-		Operation: operation,
-		Plan: planner.Request{
-			Effective: r.effective,
-			Inventory: r.inventory,
-			Scope:     scope,
-			Options: planner.Options{
-				Recreate:          d.options.recreate,
-				LimitedToServers:  len(a.line.given[optionServers]) > 0,
-				LimitedToServices: limited,
-			},
-			Release: planner.Release{Version: d.options.version, Operator: a.operatorOf(), ToolVersion: a.inv.Build.Version},
+	return a.operate(ctx, r, operating{
+		command: commandDeploy,
+		skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish},
+		run: func(ctx context.Context, s *session) operations.Result {
+			return operations.Deploy(ctx, operations.Request{
+				Operation: s.operation,
+				Plan: planner.Request{
+					Effective: r.effective,
+					Inventory: r.inventory,
+					Scope:     scope,
+					Options: planner.Options{
+						Recreate:          d.options.recreate,
+						LimitedToServers:  len(a.line.given[optionServers]) > 0,
+						LimitedToServices: limited,
+					},
+					Release: planner.Release{Version: d.options.version, Operator: a.operatorOf(), ToolVersion: a.inv.Build.Version},
+				},
+				LockWait:    a.lockWait(),
+				Confirm:     confirms(r.effective),
+				Yes:         len(a.line.given[optionYes]) > 0,
+				Answers:     a.inv.Stdin,
+				Servers:     s.reached,
+				Events:      s.presentation,
+				Images:      images.images,
+				Credentials: credentialsOf(r.effective, s.resolver),
+				Secrets:     resolved{resolver: s.resolver, messages: a.messages},
+				Engines:     s.engines,
+				Redact:      redactor(s.known),
+			})
 		},
-		LockWait:    d.lockWait(),
-		Confirm:     confirms(r.effective),
-		Yes:         len(a.line.given[optionYes]) > 0,
-		Answers:     a.inv.Stdin,
-		Servers:     reached,
-		Events:      presentation,
-		Images:      images.images,
-		Credentials: credentialsOf(r.effective, resolver),
-		Secrets:     resolved{resolver: resolver, messages: a.messages},
-		Engines:     engines.WithSleep(a.inv.Sleep),
-		Redact:      redactor(known),
-	}
-
-	// The presentation is told of the time about once a second while the
-	// operation works.
-	ticking, stopTicking := context.WithCancel(context.WithoutCancel(ctx))
-	var ticker sync.WaitGroup
-	ticker.Go(func() {
-		tick := time.NewTicker(tickInterval)
-		defer tick.Stop()
-		for {
-			select {
-			case <-ticking.Done():
-				return
-			case <-tick.C:
-				presentation.Tick()
-			}
-		}
 	})
-	result := operations.Deploy(ctx, request)
-	stopTicking()
-	ticker.Wait()
-
-	// The connections are closed and the runtime directory is removed
-	// before the result is reported, also after a signal.
-	if err := reached.close(); err != nil {
-		presentation.Emit(output.Warned{Code: "ssh.close_failed", Message: fmt.Sprintf("the engine streams of the invocation could not be closed in an orderly way: %v", err)})
-	}
-	if err := r.close(ctx); err != nil {
-		presentation.Emit(output.Warned{Code: "ssh.close_failed", Message: fmt.Sprintf("the connections of the invocation could not be closed in an orderly way: %v", err)})
-	}
-	summary, _ := presentation.Finish(result.Final())
-	closeLogs()
-	if a.form == outputJSON {
-		// The exit class of the command stands, whether or not the
-		// document could be written.
-		_ = output.WriteDocument(a.inv.Stdout, operations.NewDocument(a.inv.Build.Version, summary, result))
-	}
-	return ended(result)
-}
-
-// ended returns the error with which a command that ran an operation
-// ends: nil for the exit class 0, and otherwise the error that carries
-// the exit class of the command. The presentation has reported every
-// error of the operation.
-func ended(result operations.Result) error {
-	err := result.Err()
-	if err == nil {
-		return nil
-	}
-	var primary *exit.StructuredError
-	if !errors.As(err, &primary) {
-		return err
-	}
-	return &reportedError{err: primary, class: result.Class}
 }
 
 // renders checks that the definition of every enabled application service
@@ -569,186 +465,6 @@ func (d *deployRun) renders(images []operations.Image) error {
 		return notBuilt([]string{"the service " + unsupported.Service + " uses the key " + unsupported.Key + " (" + unsupported.Requirement + ")"})
 	default:
 		return fmt.Errorf("render the definitions of the release: %w", err)
-	}
-}
-
-// lockWait returns the value of --lock-wait, or zero without the option.
-// The command line was checked before, so the option has one valid
-// value.
-func (d *deployRun) lockWait() time.Duration {
-	values := d.a.line.given[optionLockWait]
-	if len(values) == 0 {
-		return 0
-	}
-	wait, _ := parseDuration(values[0])
-	return wait
-}
-
-// confirms reports whether the selected environment demands a
-// confirmation of every change (docs/spec/01-configuration.md, CFG-025).
-func confirms(effective *config.Effective) bool {
-	return textAt(effective.Document, "environments", effective.Environment, "confirm") == "true" || textAt(effective.Document, "confirm") == "true"
-}
-
-// present opens the log files of the invocation and returns its
-// presentation with the function that closes the files
-// (docs/spec/15-cli-and-output.md, CLI-017 to CLI-020, CLI-025,
-// CLI-034).
-func (d *deployRun) present(operation string) (*output.Run, func(), error) {
-	a, r := d.a, d.r
-	var sinks []output.LogSink
-	var files []*output.LogFile
-	var raised []output.WarningEntry
-	logFile := ""
-	local, warnings, err := output.OpenLogFile(output.ReadLogEnvironment(a.inv.Getenv), output.LogName{Started: a.started, Command: commandDeploy, Operation: operation}, a.inv.Now())
-	if err != nil {
-		return nil, nil, err
-	}
-	raised = append(raised, warnings...)
-	if local != nil {
-		files = append(files, local)
-		sinks = append(sinks, output.LogSink{Name: local.Path(), Writer: local})
-		logFile = local.Path()
-	}
-	if values := a.line.given[optionLogFile]; len(values) > 0 {
-		named, warnings := output.OpenNamedLogFile(values[0])
-		raised = append(raised, warnings...)
-		if named != nil {
-			files = append(files, named)
-			sinks = append(sinks, output.LogSink{Name: named.Path(), Writer: named})
-		}
-	}
-	setup := output.RunSetup{
-		Header: output.Header{
-			ToolVersion: a.inv.Build.Version,
-			Command:     commandDeploy,
-			Arguments:   slices.Clone(a.inv.Args),
-			Project:     r.config.Project,
-			Environment: r.environment,
-			Platform:    runtime.GOOS + "/" + runtime.GOARCH,
-			Operation:   operation,
-		},
-		Settings: a.settings,
-		Stderr:   a.inv.Stderr,
-		Logs:     sinks,
-		LogFile:  logFile,
-		Now:      a.inv.Now,
-		Started:  a.started,
-	}
-	if a.form != outputJSON {
-		setup.Stdout = a.inv.Stdout
-	}
-	presentation := output.NewRun(setup)
-	for _, warning := range raised {
-		presentation.Emit(output.Warned{Code: warning.Code, Message: warning.Message})
-	}
-	closeLogs := func() {
-		for _, file := range files {
-			// A log file that cannot be closed fails no command.
-			_ = file.Close()
-		}
-	}
-	return presentation, closeLogs, nil
-}
-
-// resolved gives an operation the secrets of the invocation.
-type resolved struct {
-	resolver *secret.Resolver
-	messages *output.Messages
-}
-
-// Resolve resolves the named secrets and returns the error of every
-// failure.
-func (s resolved) Resolve(ctx context.Context, names []string) []*exit.StructuredError {
-	report, err := s.resolver.Resolve(ctx, names...)
-	var failures []*exit.StructuredError
-	for _, failure := range report.Failures {
-		failures = append(failures, failure.Err)
-	}
-	for _, name := range report.Unfiltered {
-		// The warning names the secret, never its value (SCT-028).
-		_ = s.messages.Warning(fmt.Sprintf("the secret %s, or a line of it, is shorter than 6 bytes and is not replaced in relayed output", name))
-	}
-	if err != nil && len(failures) == 0 {
-		failures = append(failures, structured(err))
-	}
-	return failures
-}
-
-// Value returns the value of a secret that was resolved.
-func (s resolved) Value(name string) (engine.Secret, bool) {
-	value, found := s.resolver.Value(name)
-	if !found {
-		return nil, false
-	}
-	return value, true
-}
-
-// credentialsOf returns the credentials that the configuration declares
-// for the registry of the project image, resolved from their secrets
-// when a server first has to contact that registry
-// (docs/spec/03-build-and-images.md, IMG-002, IMG-031). Credentials that
-// are declared for one registry are never sent for another.
-func credentialsOf(effective *config.Effective, resolver *secret.Resolver) operations.Credentials {
-	registry := valueAt(effective.Document, "registry")
-	address := textAt(registry, "server")
-	if address == "" {
-		address = config.RegistryOf(textAt(effective.Document, "image"))
-	}
-	password := textAt(registry, "password", "secret")
-	username := valueAt(registry, "username")
-	return func(ctx context.Context, asked string) (engine.RegistryAuth, []*exit.StructuredError) {
-		if address == "" || password == "" || !strings.EqualFold(asked, address) {
-			return engine.RegistryAuth{}, nil
-		}
-		names := []string{password}
-		user := textAt(username, "secret")
-		if user != "" {
-			names = append(names, user)
-		}
-		report, err := resolver.Resolve(ctx, names...)
-		var failures []*exit.StructuredError
-		for _, failure := range report.Failures {
-			failures = append(failures, failure.Err)
-		}
-		if err != nil && len(failures) == 0 {
-			failures = append(failures, structured(err))
-		}
-		if len(failures) > 0 {
-			return engine.RegistryAuth{}, failures
-		}
-		auth := engine.RegistryAuth{Registry: address}
-		if value, found := resolver.Value(password); found {
-			auth.Password = value
-		}
-		switch {
-		case user != "":
-			if value, found := resolver.Value(user); found {
-				auth.Username = value
-			}
-		case username != nil && username.Kind == config.KindScalar:
-			// A user name that the configuration writes as a string is
-			// no secret; it travels in the type of one.
-			auth.Username = secret.New([]byte(username.Text))
-		}
-		return auth, nil
-	}
-}
-
-// redactor returns the function that replaces every known form of a
-// resolved secret in a text that came from a container
-// (docs/spec/12-secrets.md, SCT-028).
-func redactor(known *secret.Set) func(text string) string {
-	return func(text string) string {
-		var out bytes.Buffer
-		filter := secret.NewFilter(&out, known)
-		if _, err := filter.Write([]byte(text)); err != nil {
-			return "[output withheld: it could not be filtered]"
-		}
-		if err := filter.Close(); err != nil {
-			return "[output withheld: it could not be filtered]"
-		}
-		return out.String()
 	}
 }
 

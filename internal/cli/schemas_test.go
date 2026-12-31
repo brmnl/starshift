@@ -309,6 +309,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandReleases:       {"releases/v1"},
 		commandServerCheck:    {"server-check/v1"},
 		commandServerSetup:    {"server-setup/v1"},
+		commandRollback:       {"operation/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandVersion:        {"version/v1"},
 	}

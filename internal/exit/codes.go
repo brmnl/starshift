@@ -62,6 +62,7 @@ const (
 	RollbackImageUnavailable        Code = "rollback.image_unavailable"
 	RollbackLimitedToServices       Code = "rollback.limited_to_services"
 	RollbackNoPreviousRelease       Code = "rollback.no_previous_release"
+	RollbackNotBuilt                Code = "rollback.not_built"
 	RollbackPreviousReleasesDiffer  Code = "rollback.previous_releases_differ"
 	RollbackRecordMissing           Code = "rollback.record_missing"
 	RollbackRecordUnreadable        Code = "rollback.record_unreadable"
@@ -482,6 +483,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A rollback without a release identifier found no previous release on any targeted server. Nothing was changed",
 			Next:    "List the recorded releases with `starshift releases` and name one, as `starshift rollback <release>`",
+		},
+		{
+			Code:    RollbackNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line asks `rollback` for a part that this version of `starshift` does not hold yet: the dry run of a rollback, or an option of a later part. No server was contacted, and nothing was changed",
+			Next:    "Remove what the message names from the command line, or use a later version of `starshift`",
 		},
 		{
 			Code:    RollbackPreviousReleasesDiffer,

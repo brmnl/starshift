@@ -171,7 +171,7 @@ Secrets are resolved on the operator machine from their sources and delivered as
 
 Requirements: SCT-001 to SCT-006, SCT-009 to SCT-019, SCT-021 to SCT-023, SCT-025 to SCT-030, SCT-032, IMG-030, IMG-031, CLI-026.
 
-Before the first secret is delivered, the check of SCT-026 is built: a secret that a record names is resolved for a server only where the local configuration gives it to the same service on that server. The checks of a rollback hold the first half today, a secret that is not declared (`rollback.secret_not_declared`), and deliver nothing; the comparison with the service and the server is added to them and to `recover`, `service start` and `service restart` in this milestone, with the cases SCT-026-4 to SCT-026-6.
+Before the first secret is delivered, the check of SCT-026 is built: a secret that a record names is resolved for a server only where the local configuration gives it to the same service on that server. The checks of a rollback hold both halves: a secret that is not declared (`rollback.secret_not_declared`), and one that the configuration does not give to the same service on the same server (`secret.not_given`); a rollback then delivers the values of the time of the rollback. The comparison is added to `recover`, `service start` and `service restart` in this milestone, with the cases SCT-026-4 to SCT-026-6.
 
 ### M8. Stateful services, volumes and tasks
 
