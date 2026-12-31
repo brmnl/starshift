@@ -46,7 +46,7 @@ func TestRunEntry_Succeeds(t *testing.T) {
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "3 findings"},
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "to standard error"},
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "last"},
-		output.HookFinished{Place: place(), Point: "pre-build", Entry: "scan", State: output.StateDone, Exited: true},
+		output.HookFinished{Place: place(), Point: "pre-build", Entry: "scan", State: output.StateDone, Status: output.HookSucceeded, Exited: true},
 	}
 	if got := p.emitted(); !reflect.DeepEqual(got, want) {
 		t.Errorf("events:\n got %+v\nwant %+v", got, want)
@@ -94,7 +94,7 @@ func TestRunEntry_Fails(t *testing.T) {
 
 			events := p.emitted()
 			finished, ok := events[len(events)-1].(output.HookFinished)
-			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed, Exited: tt.signal == 0, ExitCode: tt.status}
+			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed, Status: output.HookFailed, Exited: tt.signal == 0, ExitCode: tt.status}
 			if !ok || finished != want {
 				t.Errorf("last event: got %+v, want %+v", events[len(events)-1], want)
 			}
@@ -338,7 +338,7 @@ func TestRunEntry_Refused(t *testing.T) {
 				t.Errorf("file that the entry writes: got one, want none, because the entry does not run")
 			}
 			checkFailure(t, result.Failure(exit.Failed), exit.HookFailed, exit.Failed, "migrate", "pre-build", "did not run", tt.cause)
-			want := []output.Event{output.HookFinished{Place: place(), Point: "pre-build", Entry: "migrate", State: output.StateFailed}}
+			want := []output.Event{output.HookFinished{Place: place(), Point: "pre-build", Entry: "migrate", State: output.StateFailed, Status: output.HookFailed}}
 			if got := p.emitted(); !reflect.DeepEqual(got, want) {
 				t.Errorf("events: got %+v, want %+v", got, want)
 			}
@@ -360,7 +360,7 @@ func TestRunEntry_NotStarted(t *testing.T) {
 	checkFailure(t, result.Failure(exit.Failed), exit.HookFailed, exit.Failed, "check", "pre-build", "could not be started")
 	want := []output.Event{
 		output.HookStarted{Place: place(), Point: "pre-build", Entry: "check"},
-		output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed},
+		output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed, Status: output.HookFailed},
 	}
 	if got := p.emitted(); !reflect.DeepEqual(got, want) {
 		t.Errorf("events: got %+v, want %+v", got, want)
@@ -402,7 +402,7 @@ func TestRunEntry_Timeout(t *testing.T) {
 			checkFailure(t, result.Failure(exit.Failed), exit.HookTimedOut, exit.Failed, "slow", "pre-build", "timed_out", "timeout of 5s", "after "+spanOf(result.Duration))
 
 			events := p.emitted()
-			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "slow", State: output.StateFailed}
+			want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "slow", State: output.StateFailed, Status: output.HookTimedOut}
 			if finished, ok := events[len(events)-1].(output.HookFinished); !ok || finished != want {
 				t.Errorf("last event: got %+v, want %+v", events[len(events)-1], want)
 			}
@@ -507,7 +507,7 @@ func TestRunEntry_HandlesTheTerminationSignal(t *testing.T) {
 		t.Errorf("Failure of a cancelled entry: got %v, want none: the command reports the interruption", failure)
 	}
 	events := p.emitted()
-	want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "tidy", State: output.StateFailed}
+	want := output.HookFinished{Place: place(), Point: "pre-build", Entry: "tidy", State: output.StateFailed, Status: output.HookCancelled}
 	if finished, ok := events[len(events)-1].(output.HookFinished); !ok || finished != want {
 		t.Errorf("last event: got %+v, want %+v", events[len(events)-1], want)
 	}

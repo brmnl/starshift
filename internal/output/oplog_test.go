@@ -88,7 +88,7 @@ func eventTypes(t *testing.T, text string) []string {
 func dataMembers() map[string][]string {
 	span := []string{"outcome", "duration_ms"}
 	step := []string{"outcome", "duration_ms", "detail"}
-	hook := []string{"hook_point", "entry", "exit_code", "duration_ms", "line"}
+	hook := []string{"hook_point", "entry", "status", "exit_code", "duration_ms", "line"}
 	return map[string][]string{
 		logHeader:            {"schema", "tool_version", "command", "arguments", "alias", "project", "environment", "platform"},
 		logOperationStarted:  {"servers", "services", "release", "version"},
@@ -265,7 +265,7 @@ func TestOperationLog_ScopeAndData(t *testing.T) {
 		2: scope + `,"elapsed_ms":0,"message":"waiting for readiness (limit 30s)","data":{"outcome":null,"duration_ms":null,"detail":"waiting for readiness (limit 30s)"}`,
 		3: `"type":"hook.started","level":"info","operation":"5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c","phase":"rollout","server":null,"service":null,` +
 			`"release":"20261229-101502-8b1f4e7a","step":null,"elapsed_ms":0,"message":"hook pre-switch migrate: started",` +
-			`"data":{"hook_point":"pre-switch","entry":"migrate","exit_code":null,"duration_ms":null,"line":null}`,
+			`"data":{"hook_point":"pre-switch","entry":"migrate","status":null,"exit_code":null,"duration_ms":null,"line":null}`,
 		4: `"type":"step.finished","level":"error","operation":"5c1e9a0b7d3f4e2a8b6c1d0e9f7a5b3c",` + scope +
 			`,"elapsed_ms":1500,"message":"wait_ready: failed (1.5s): GET /up returned 503","data":{"outcome":"failed","duration_ms":1500,"detail":"GET /up returned 503"}`,
 		5: `"type":"hook.finished","level":"error"`,
@@ -278,7 +278,7 @@ func TestOperationLog_ScopeAndData(t *testing.T) {
 		}
 	}
 	for i, want := range map[int]string{
-		5: `"data":{"hook_point":"pre-switch","entry":"migrate","exit_code":3,"duration_ms":1500,"line":null}`,
+		5: `"data":{"hook_point":"pre-switch","entry":"migrate","status":"failed","exit_code":3,"duration_ms":1500,"line":null}`,
 		6: `"data":{"question":"Remove the service cron?","answer":"preset"}`,
 		7: `"data":{"class":1,"code":"rollout.not_ready","message":"the new container of web did not become ready","scope":{"server":"web-2","service":"web",`,
 	} {
@@ -796,5 +796,64 @@ func TestOperationLog_NoDestination(t *testing.T) {
 	}
 	if want := "2026-12-29T10:15:02Z check: post-build[1]: checked\n"; stderr.String() != want {
 		t.Errorf("standard error: got %q, want %q", stderr.String(), want)
+	}
+}
+
+// The event of the end of a hook entry states the status of the entry in
+// the words of HKS-016, and its line shows an entry that timed out or was
+// cancelled as such and not as failed (case HKS-022-4). An event without
+// a status has the status that its state gives.
+//
+// Spec: CLI-025, HKS-022
+func TestOperationLog_StatusOfAHookEntry(t *testing.T) {
+	tests := []struct {
+		name       string
+		event      HookFinished
+		wantStatus string
+		wantText   string
+		wantLevel  string
+	}{
+		{name: "succeeded", event: HookFinished{State: StateDone, Status: HookSucceeded, Exited: true}, wantStatus: "succeeded", wantText: "hook pre-deploy check: done (2.0s, exit code 0)", wantLevel: levelInfo},
+		{name: "failed", event: HookFinished{State: StateFailed, Status: HookFailed, Exited: true, ExitCode: 3}, wantStatus: "failed", wantText: "hook pre-deploy check: failed (2.0s, exit code 3)", wantLevel: levelError},
+		{name: "timed_out", event: HookFinished{State: StateFailed, Status: HookTimedOut}, wantStatus: "timed_out", wantText: "hook pre-deploy check: timed out (2.0s)", wantLevel: levelError},
+		{name: "cancelled", event: HookFinished{State: StateFailed, Status: HookCancelled}, wantStatus: "cancelled", wantText: "hook pre-deploy check: cancelled (2.0s)", wantLevel: levelWarn},
+		{name: "not_run", event: HookFinished{State: StateFailed, Status: HookNotRun}, wantStatus: "not_run", wantText: "hook pre-deploy check: not run (2.0s)", wantLevel: levelWarn},
+		{name: "done_without_a_status", event: HookFinished{State: StateDone, Exited: true}, wantStatus: "succeeded", wantText: "hook pre-deploy check: done (2.0s, exit code 0)", wantLevel: levelInfo},
+		{name: "failed_without_a_status", event: HookFinished{State: StateFailed}, wantStatus: "failed", wantText: "hook pre-deploy check: failed (2.0s)", wantLevel: levelError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var log, stderr bytes.Buffer
+			clock := sampleStart()
+			run := NewRun(RunSetup{
+				Header: sampleHeader(), Stderr: &stderr, Logs: []LogSink{{Name: "log", Writer: &log}},
+				Now: func() time.Time { return clock },
+			})
+			place := Place{Phase: PhasePreflight}
+			run.Emit(HookStarted{Place: place, Point: "pre-deploy", Entry: "check"})
+			clock = clock.Add(2 * time.Second)
+			event := tt.event
+			event.Place, event.Point, event.Entry = place, "pre-deploy", "check"
+			run.Emit(event)
+
+			var finished *loggedEvent
+			for _, record := range decodeLog(t, log.String()) {
+				if record.Type == logHookFinished {
+					finished = &record
+				}
+			}
+			if finished == nil {
+				t.Fatalf("operation log: got no event of the type %s, want one", logHookFinished)
+			}
+			if got := finished.data(t)["status"]; got != tt.wantStatus {
+				t.Errorf("status of the event: got %v, want %q", got, tt.wantStatus)
+			}
+			if finished.Level != tt.wantLevel || finished.Message != tt.wantText {
+				t.Errorf("event: got the level %q and the message %q, want %q and %q", finished.Level, finished.Message, tt.wantLevel, tt.wantText)
+			}
+			if !strings.Contains(stderr.String(), tt.wantText) {
+				t.Errorf("standard error: got %q, want a line that holds %q", stderr.String(), tt.wantText)
+			}
+		})
 	}
 }

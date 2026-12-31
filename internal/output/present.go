@@ -361,19 +361,43 @@ func (r *Run) hookOutput(e HookOutput, at time.Time) []line {
 func (r *Run) hookFinished(e HookFinished, at time.Time) []line {
 	label := hookLabel(e.Point, e.Entry)
 	spent := r.end(workHook, e.Place, label, at)
-	word := e.State.word()
-	text := label + ": " + word.String() + " (" + spanText(spent)
+	status, word, level := hookEnd(e)
+	text := label + ": " + word + " (" + spanText(spent)
 	var code *int
 	if e.Exited {
 		text += ", exit code " + strconv.Itoa(e.ExitCode)
 		code = &e.ExitCode
 	}
 	text += ")"
-	ev := r.logEvent(at, logHookFinished, levelOf(e.State), e.Place, "", text)
+	ev := r.logEvent(at, logHookFinished, level, e.Place, "", text)
 	r.log.endOutput(hookSource(e.Place, e.Point, e.Entry), ev)
-	ev.Data = logHookData{HookPoint: e.Point, Entry: e.Entry, ExitCode: code, DurationMS: milliseconds(spent)}
+	named := string(status)
+	ev.Data = logHookData{HookPoint: e.Point, Entry: e.Entry, Status: &named, ExitCode: code, DurationMS: milliseconds(spent)}
 	r.log.add(kindNormal, ev)
 	return []line{{category: ProgressLines, place: e.Place, after: text}}
+}
+
+// hookEnd returns the status of a hook entry that has ended, the word
+// that its line shows and the level of its event. An entry that timed out
+// has failed and is shown as timed out. An entry that was cancelled, or
+// that was not started because the invocation had ended, did not fail by
+// itself: its event is a warning.
+func hookEnd(e HookFinished) (status HookStatus, word, level string) {
+	switch e.Status {
+	case HookTimedOut:
+		return e.Status, "timed out", levelError
+	case HookCancelled:
+		return e.Status, "cancelled", levelWarn
+	case HookNotRun:
+		return e.Status, "not run", levelWarn
+	case HookSucceeded, HookFailed:
+		return e.Status, e.State.word().String(), levelOf(e.State)
+	}
+	status = HookFailed
+	if e.State == StateDone {
+		status = HookSucceeded
+	}
+	return status, e.State.word().String(), levelOf(e.State)
 }
 
 func (r *Run) signalReceived(e SignalReceived, at time.Time) []line {

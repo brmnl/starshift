@@ -324,7 +324,7 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `phase.started`, `phase.finished` | Around each lifecycle phase | `outcome`, `duration_ms` |
 | `server.started`, `server.finished` | Around the work on each server | `outcome`, `duration_ms` |
 | `step.started`, `step.progress`, `step.finished` | Around each step on a server or on the operator machine | `outcome`, `duration_ms`, `detail` |
-| `hook.started`, `hook.output`, `hook.finished` | Around each hook entry | `hook_point`, `entry`, `exit_code`, `duration_ms`, `line` |
+| `hook.started`, `hook.output`, `hook.finished` | Around each hook entry | `hook_point`, `entry`, `status`, `exit_code`, `duration_ms`, `line`. `status` is set in `hook.finished` and is the status of the entry in the words of [13-hooks.md](13-hooks.md) (HKS-016): `succeeded`, `failed`, `timed_out`, `cancelled` or `not_run` |
 | `container.output` | Output captured from a failed container | `container`, `stream`, `line` |
 | `confirmation` | A confirmation was needed | `question`, `answer` (`yes`, `no`, `preset`, `absent`) |
 | `signal` | A signal was received | `signal`, `count` |

@@ -112,8 +112,11 @@ type (
 		Detail     *string `json:"detail"`
 	}
 	logHookData struct {
-		HookPoint  string  `json:"hook_point"`
-		Entry      string  `json:"entry"`
+		HookPoint string `json:"hook_point"`
+		Entry     string `json:"entry"`
+		// Status is the status of an entry that has ended, in the words
+		// of HKS-016, and null in the other events of an entry.
+		Status     *string `json:"status"`
 		ExitCode   *int    `json:"exit_code"`
 		DurationMS *int64  `json:"duration_ms"`
 		Line       *string `json:"line"`
