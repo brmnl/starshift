@@ -33,7 +33,7 @@ servers:
 
 ### HST-002 Keys of a server entry
 **Tier:** Core
-A server entry shall accept exactly the keys below. Another key, a value of another YAML type or a value outside the allowed values makes the configuration invalid (exit class 3); the message names the server, the key and the rule. An IPv6 address should be written in quotes.
+A server entry shall accept exactly the keys below. Another key, a value of another YAML type or a value outside the allowed values makes the configuration invalid (exit class 3); the message names the server, the key and the rule and never repeats the value. An IPv6 address should be written in quotes.
 
 | Key | Type | Default | Allowed values | Effect |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ A server entry shall accept exactly the keys below. Another key, a value of anot
 
 ### HST-003 Names of servers and groups
 **Tier:** Core
-A server name and a group name shall each be 1 to 63 characters long, consist of lower-case letters, digits and hyphens, and begin and end with a letter or a digit. The name `all` is reserved, and no name shall be used for both a server and a group. A group exists when a server lists it under `groups`; groups select servers (HST-006) and place services ([08-services.md](08-services.md), SVC-009). A reference to a server or group that the inventory of the selected environment does not contain makes the configuration invalid (exit class 3).
+A server name and a group name shall each be 1 to 63 characters long, consist of lower-case letters, digits and hyphens, and begin and end with a letter or a digit. The name `all` is reserved, and no name shall be used for both a server and a group. A group exists when a server lists it under `groups`, and groups are shown in the order in which the inventory first names them; groups select servers (HST-006) and place services ([08-services.md](08-services.md), SVC-009). A reference to a server or group that the inventory of the selected environment does not contain makes the configuration invalid (exit class 3).
 
 ### HST-004 Duplicate entries
 **Tier:** Core
@@ -62,7 +62,7 @@ Why: the same private address can exist in two networks that are reached through
 | Situation | Behaviour |
 |---|---|
 | `user` absent, operator profile | OpenSSH determines the account: from the SSH configuration of the operator, otherwise the local account name |
-| `user` absent, isolated profile | `config validate` warns. A command that needs to contact the server stops before it connects, with exit class 3, and names the server |
+| `user` absent, isolated profile | `config validate` warns. A command that needs to contact the server stops before it connects, with exit class 3 and `config.invalid`, and names the server |
 | The effective account of a hop is `root`, and the configuration does not name `root` as the `user` of that server or jump server | Refused before a connection to the hop is attempted: exit class 4, `ssh.implicit_root`, naming the server, the hop, where the account came from and the key `user` |
 | `user: root` | Used; `server check` warns (`ssh.root_account`) |
 | A command that contacts no server, such as the offline plan ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-042) | No `ssh` process is started; the account of the configuration is shown, or the statement that the SSH configuration will determine it |
@@ -92,27 +92,27 @@ Every command that contacts servers shall accept `--servers <selection>`, which 
 
 ### HST-007 Selection errors
 **Tier:** Core
-A selection that cannot be resolved without doubt shall be refused before any server is contacted, as a usage error (exit class 2). The rules apply to exclusions as well.
+A selection that cannot be resolved without doubt shall be refused before any server is contacted, as a usage error (exit class 2) with the code of the table. The rules apply to exclusions as well, with one difference: an exclusion that names existing servers and removes none of the selected ones is accepted. A term is malformed when it holds a character that neither a name nor a pattern can hold, or a `-` that is not its first character and not part of a name; the message for an empty or malformed term gives the number of the term and the position of the fault, and repeats the term only when every character of it is one that a term can hold.
 Why: a misspelt exclusion would otherwise widen the scope of a command without notice.
 
-| Case | The message contains |
-|---|---|
-| An operand names neither a server nor a group of the inventory | The operand, and the server and group names that exist |
-| A pattern matches no server | The pattern |
-| The selection holds only exclusions | That one term must select servers, and the form `all,-<term>` |
-| The result is empty after the exclusions, or operands joined with `+` leave no server | The term that produced no server |
-| A term is empty or malformed, such as `web,,db1` or `web+` | The position of the fault |
-| A command that acts on services is limited to servers on which none of them is placed | The selected servers and the servers that the services use |
+| Case | The message contains | Code |
+|---|---|---|
+| An operand names neither a server nor a group of the inventory | The operand, and the server and group names that exist | `usage.unknown_target` |
+| A pattern matches no server | The pattern | `usage.unknown_target` |
+| The selection holds only exclusions | That one term must select servers, and the form `all,-<term>` | `usage.empty_selection` |
+| The result is empty after the exclusions, or operands joined with `+` leave no server | The term that produced no server | `usage.empty_selection` |
+| A term is empty or malformed, such as `web,,db1` or `web+` | The position of the fault | `usage.invalid_value` |
+| A command that acts on services is limited to servers on which none of them is placed | The selected servers and the servers that the services use | `usage.empty_selection` |
 
 ### HST-008 Commands for one server, and the shown scope
 **Tier:** Core
-`server shell`, and `server exec` with `--interactive` or `--tty`, shall act on exactly one server: `--servers` may be omitted when the inventory holds one server, and a selection of several is refused (exit class 2, listing them). `server exec` without these options may act on several servers, but with more than one server in the inventory only with `--servers` (otherwise exit class 2, naming `--servers all`). Every command that changes a server shall print the servers it will act on, each with its effective account, before the first change; a confirmation names them ([15-cli-and-output.md](15-cli-and-output.md), CLI-014), and the JSON result lists them (CLI-023).
+`server shell`, and `server exec` with `--interactive` or `--tty`, shall act on exactly one server: `--servers` may be omitted when the inventory holds one server, and a selection of several is refused (exit class 2, `usage.invalid_value`, listing them). `server exec` without these options may act on several servers, but with more than one server in the inventory only with `--servers` (otherwise exit class 2, `usage.invalid_value`, naming `--servers all`). Every command that changes a server shall print the servers it will act on, each with its effective account, before the first change, in the form `web1 (deploy@203.0.113.10)`, or `tools (198.51.100.7, account from the SSH configuration)` for a server whose account is not resolved; a confirmation names them ([15-cli-and-output.md](15-cli-and-output.md), CLI-014), and the JSON result lists them (CLI-023).
 
 ## 3. The SSH connection
 
 ### HST-009 The OpenSSH client
 **Tier:** Core
-`starshift` shall reach servers only through the OpenSSH client `ssh` on the `PATH` of the operator machine, version 8.9 or later, and shall contain no SSH implementation. A command that will contact servers reads the client version after validation and before other work; a missing client (`ssh.client_missing`) or one that is not OpenSSH or is older (`ssh.client_unsupported`) ends it with exit class 4, stating the version found and the version needed. Static commands never start `ssh`. The client versions that are tested on each platform of the operator machine are stated in [17-distribution-and-compatibility.md](17-distribution-and-compatibility.md) (DST-021, DST-022); on macOS the client that the operating system ships is sufficient, and no other client needs to be installed.
+`starshift` shall reach servers only through the OpenSSH client `ssh` on the `PATH` of the operator machine, version 8.9 or later, and shall contain no SSH implementation. A command that will contact servers reads the client version after validation and before other work; a missing client (`ssh.client_missing`) or one that is not OpenSSH or is older (`ssh.client_unsupported`) ends it with exit class 4, stating the version found and the version needed. A client that cannot be started, or that does not state its version within `10s`, counts as unsupported, and the message says which of the two happened. Static commands never start `ssh`. The client versions that are tested on each platform of the operator machine are stated in [17-distribution-and-compatibility.md](17-distribution-and-compatibility.md) (DST-021, DST-022); on macOS the client that the operating system ships is sufficient, and no other client needs to be installed.
 
 ### HST-010 SSH profiles
 **Tier:** Core
@@ -128,14 +128,14 @@ Why: a misspelt exclusion would otherwise widen the scope of a command without n
 
 ### HST-011 Generated configuration and runtime directory
 **Tier:** Core
-For each invocation that contacts servers, `starshift` shall write one SSH configuration file into the runtime directory and pass it with `-F` to every `ssh` process that opens a connection, so that OpenSSH reads no other file by itself. Each part of the table takes precedence over the parts after it, because OpenSSH uses the first value it obtains; identity and certificate files accumulate instead (HST-020). On every `ssh` command line `--` precedes the destination. The runtime directory (mode 0700, file mode 0600) lies under `$XDG_RUNTIME_DIR` when that names a usable directory, otherwise under the directory that `TMPDIR` names when it is an absolute path, otherwise under `/tmp`; it is removed when the invocation ends, also after a failure or a signal, and never holds private key material.
+For each invocation that contacts servers, `starshift` shall write one SSH configuration file into the runtime directory and pass it with `-F` to every `ssh` process that opens a connection, so that OpenSSH reads no other file by itself. Each part of the table takes precedence over the parts after it, because OpenSSH uses the first value it obtains; identity and certificate files accumulate instead (HST-020). On every `ssh` command line `--` precedes the destination. The runtime directory (mode 0700, file mode 0600) lies under `$XDG_RUNTIME_DIR` when that names a usable directory, otherwise under the directory that `TMPDIR` names when it is an absolute path, otherwise under `/tmp`; it is removed when the invocation ends, also after a failure or a signal, and never holds private key material. `$XDG_RUNTIME_DIR` is usable when it is an absolute path of a directory that the account which runs `starshift` owns and that no other account can enter; what happens to a runtime directory that a killed invocation left behind is in [16-security.md](16-security.md) (SEC-026).
 Why: OpenSSH passes the `-F` file, and no `-o` option, to the processes it starts for jump servers.
 
 | Part | Content |
 |---|---|
 | 1 | A `Host *` section with the enforced options of HST-012 |
 | 2 | One section for each server and each jump server in use, with the values of the project configuration: `User`, `Port`, `ProxyJump`, the identity settings of HST-020 and, behind jump servers, `HostKeyAlias` (HST-024) |
-| 3 | With the operator profile only: the line `Match all`, an `Include` of `~/.ssh/config` when it exists, and an `Include` of the system-wide client configuration, so that both apply to every server and jump server |
+| 3 | With the operator profile only: the line `Match all`, an `Include` of `~/.ssh/config` when that file exists in the home directory of the account, which OpenSSH takes from the account database and not from `HOME`, and always an `Include` of the system-wide client configuration `/etc/ssh/ssh_config`, so that both apply to every server and jump server. An SSH configuration of the operator that exists and cannot be read ends the command before it connects, with `ssh.unclassified` |
 
 ### HST-012 Enforced options
 **Tier:** Core
@@ -161,11 +161,20 @@ The generated file shall set the options below for every hop, and no key, option
 | `ServerAliveInterval`, `ServerAliveCountMax` | `15`, `3` | Keep-alives (HST-038) | |
 | `ConnectTimeout` | `15`, or the value of `--connect-timeout` | Limit for the connection to each hop | |
 | `ConnectionAttempts` | `1` | Retries follow HST-040 | |
-| `ControlMaster`, `ControlPath`, `ControlPersist` | Set by `starshift` (HST-017) | Connection sharing uses only sockets in the runtime directory | |
+| `ControlMaster`, `ControlPath`, `ControlPersist` | `no`, `none`, `no` in the generated file. Only the command line of the shared connection names its socket and switches sharing on (HST-017) | Connection sharing uses only sockets in the runtime directory, and a process that the client starts for a jump server shares no connection | |
+| `NoHostAuthenticationForLocalhost` | `no` | The host key of a server on the operator machine or on a loopback address is verified like any other | yes |
+
+A session is carried by the shared connection of its server (HST-017). The OpenSSH client that starts a session would open a connection of its own when it cannot use the shared one, and no option of the client prevents that. The command line of a session therefore carries the options below in addition, so that such a connection ends before authentication and a command runs through the verified connection or not at all.
+
+| Option on the command line of a session | Value | Effect |
+|---|---|---|
+| `UserKnownHostsFile`, `GlobalKnownHostsFile`, `KnownHostsCommand` | `none` | A connection of its own finds no trusted host key and ends at the host key check |
+| `ConnectTimeout` | `1` | A connection of its own has one second |
+| `LogLevel` | `INFO` | The client writes its messages only, into a file of the runtime directory (HST-053) |
 
 ### HST-013 Environment of the client
 **Tier:** Core
-`starshift` shall start every `ssh` process with an environment that holds only `PATH`, `HOME`, `USER`, `LOGNAME`, `SSH_AUTH_SOCK` where an agent is used, and `TERM` where a terminal is allocated. No other variable of the environment of `starshift` reaches the client, locale variables included, so a `SendEnv` setting of the SSH configuration of the operator can send none of them to a server. The programs that this configuration starts while connecting (HST-012) inherit the same environment.
+`starshift` shall start every `ssh` process with an environment that holds only `PATH`, `HOME`, `USER`, `LOGNAME`, `SSH_AUTH_SOCK` where an agent is used, and `TERM` where a terminal is allocated. Of `PATH` the client receives the entries that are absolute paths, in their order; an empty or relative entry, which would name the current directory, is left out. No other variable of the environment of `starshift` reaches the client, locale variables included, so a `SendEnv` setting of the SSH configuration of the operator can send none of them to a server. The programs that this configuration starts while connecting (HST-012) inherit the same environment.
 Why: no option on the command line of the client switches the forwarding of environment variables off.
 
 ### HST-014 What the project configuration controls
@@ -174,7 +183,7 @@ The project configuration shall supply only these connection settings: address, 
 
 ### HST-015 Jump servers
 **Tier:** Release 1
-The key `jump` shall name the jump servers through which a server is reached, in the order they are traversed: one string or a list of 1 to 4 strings of the form `[user@]host[:port]`. Every rule of this document for a connection applies to every hop. `starshift` shall run no command on a jump server and forward no agent to one; the session with the server is encrypted end to end between the operator machine and the server. A jump server needs to permit TCP forwarding for the account, and needs neither Docker nor a state directory; one that refuses to relay is reported as `ssh.forwarding_denied`.
+The key `jump` shall name the jump servers through which a server is reached, in the order they are traversed: one string or a list of 1 to 4 strings of the form `[user@]host[:port]`. Every rule of this document for a connection applies to every hop. `starshift` shall run no command on a jump server and forward no agent to one; the session with the server is encrypted end to end between the operator machine and the server. A jump server needs to permit TCP forwarding for the account, and needs neither Docker nor a state directory; one that refuses to relay is reported as `ssh.forwarding_denied`. A version of `starshift` that does not support jump servers refuses a server with `jump` before it contacts anything: exit class 4, `ssh.jump_unsupported`, and the result `not_started` for that server.
 
 | Part | Rule |
 |---|---|
@@ -184,7 +193,7 @@ The key `jump` shall name the jump servers through which a server is reached, in
 
 ### HST-016 Forwarding
 **Tier:** Core
-Agent forwarding shall be off for every connection, hop and command, `server shell` included, and nothing turns it on; authentication through an SSH agent on the operator machine is unaffected. `starshift` shall establish no X11 forwarding, no tunnel device and no port forwarding, whatever the SSH configuration of the operator contains, with one exception: for delivery through the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-034) it adds one reverse forwarding to the shared connection of a server, from `127.0.0.1:<port>` of the server to `127.0.0.1:<port>` of the operator machine, where `<port>` is `registry.transfer.port`, and cancels it after the pull. The control commands below do this; they read no configuration file, and the connection was opened with all forwardings cleared. The forwarding carries no image data before its listener address on the server has been verified to be loopback, and is otherwise cancelled at once; IMG-034 states that sequence. Refusals are in IMG-036, the reach of the port and the needs of a restricted key in [16-security.md](16-security.md) (SEC-021, SEC-007).
+Agent forwarding shall be off for every connection, hop and command, `server shell` included, and nothing turns it on; authentication through an SSH agent on the operator machine is unaffected. `starshift` shall establish no X11 forwarding, no tunnel device and no port forwarding, whatever the SSH configuration of the operator contains, with one exception: for delivery through the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-034) it adds one reverse forwarding to the shared connection of a server, from `127.0.0.1:<port>` of the server to `127.0.0.1:<port>` of the operator machine, where `<port>` is `registry.transfer.port`, and cancels it after the pull. The control commands below do this; they read no configuration file, and the connection was opened with all forwardings cleared. The command that cancels can report success also where no forwarding existed, so `starshift` takes its success as no proof that a forwarding was in place. The forwarding carries no image data before its listener address on the server has been verified to be loopback, and is otherwise cancelled at once; IMG-034 states that sequence. Refusals are in IMG-036, the reach of the port and the needs of a restricted key in [16-security.md](16-security.md) (SEC-021, SEC-007).
 
 ```
 ssh -F none -S <control path> -O forward -R 127.0.0.1:<port>:127.0.0.1:<port> -- <destination>
@@ -211,7 +220,7 @@ A server shall be reachable over IPv4, over IPv6 or over both, also over IPv6 on
 
 | Key | Type | Default | Allowed values |
 |---|---|---|---|
-| `identity.file` | string | none | Path of a private key file on the operator machine: absolute or beginning with `~/`, without control characters. Spaces, path separators and `%` are taken literally |
+| `identity.file` | string | none | Path of a private key file on the operator machine: absolute or beginning with `~/`, valid UTF-8, without control characters and without the characters `${`, which OpenSSH would replace with the value of an environment variable. Spaces, path separators and `%` are taken literally |
 | `identity.secret` | string | none | Name of a secret declared under `secrets` whose value is a private key (HST-021) |
 | `identity.certificate_secret` | string | none | Name of a declared secret whose value is the OpenSSH user certificate of that key. Only together with `identity.secret` |
 | `identity.passphrase_secret` | string | none | Name of a declared secret whose value is the passphrase of the key of `identity.file` or of `identity.secret` (HST-054) |
@@ -220,7 +229,11 @@ A server shall be reachable over IPv4, over IPv6 or over both, also over IPv6 on
 |---|---|
 | Operator profile, and the effective configuration of a hop holds an identity file or a certificate file other than those of `identity` | The connection is refused before it is attempted: exit class 4, `ssh.identity_conflict`, naming the server, the hop and each additional entry, with the two remedies: remove the entry from the SSH configuration of the operator, or use the isolated profile |
 | The file of `identity.file` does not exist | A warning during validation, which does not read the file ([01-configuration.md](01-configuration.md), CFG-038). A command that connects to the server stops before connecting, with exit class 3, and names the server and the path |
-| The file exists and cannot be used: unreadable, no private key, a passphrase that cannot be asked for, or a passphrase that the value of `identity.passphrase_secret` does not open (HST-054) | The connection fails with `ssh.identity_unusable` |
+| The path of `identity.file` exists and is no regular file | The connection is refused before it is attempted, with `ssh.identity_unusable` |
+| The file exists and cannot be used: unreadable, access rights that OpenSSH refuses as too open, no private key, a passphrase that cannot be asked for, or a passphrase that the value of `identity.passphrase_secret` does not open (HST-054) | The connection fails with `ssh.identity_unusable` |
+| Operator profile, and the effective configuration of the hop cannot be read from the client | The connection is refused before it is attempted, with `ssh.unclassified`. With the isolated profile the effective configuration is not read for this check |
+
+The checks of this table guard a connection that authenticates. The reading of host keys by `server trust` offers no identity and makes none of them. For the first row, a file counts as an additional entry by its path after `~` was replaced, so the file of `identity` in another spelling is no conflict; the value `none` is no entry; and every certificate file of the effective configuration counts as additional, because a certificate file of `identity.file` is never named in a configuration.
 
 ### HST-021 Identity from a secret
 **Tier:** Release 1
@@ -264,11 +277,13 @@ Host keys shall be trusted from the sources of the first table. The project file
 |---|---|---|
 | The project file `.starshift/known_hosts`, in the folder of the configuration file | Yes | Yes |
 | The content of the variable `STARSHIFT_KNOWN_HOSTS` (HST-028) | Yes | Yes |
-| The known hosts files of the operator, as OpenSSH resolves them, and the system-wide file | Yes | No |
+| The known hosts files of the operator, as OpenSSH resolves them, and the two system-wide files `/etc/ssh/ssh_known_hosts` and `/etc/ssh/ssh_known_hosts2` | Yes | No |
+
+The OpenSSH client receives the project file and the content of the variable as global known hosts files, which it reads and never writes. A key is recorded for a hop by a line without a marker that names the hop: in the project file with one name in clear text, in the other sources also by a pattern or a hashed name, as OpenSSH matches them. A project file that is no regular file, that is reached through a symbolic link which leads out of the project, or that is larger than `8MiB` is refused before a connection is attempted (exit class 4, `trust.file`).
 
 | Writing the project file and `.starshift/engines` (HST-034) | Rule |
 |---|---|
-| Creation | The folder `.starshift` and the file are created when missing |
+| Creation | The folder `.starshift` and the file are created when missing, the folder with mode 0755 and the files with mode 0644, each limited by the umask of the operator: they hold public data and are meant to be committed. A file that exists keeps its mode when it is replaced |
 | Lines | One line per key: the lookup name or the route identifier (HST-024) in clear text, the key, and the server name as a comment |
 | Other content | Every line and comment that is not replaced is kept |
 | Replacement | The file is replaced in one step: an interrupted write leaves the previous content |
@@ -296,25 +311,25 @@ When a hop presents a host key that no trust source knows, and no trusted certif
 
 ### HST-026 Changed host key
 **Tier:** Core
-When a hop presents a host key that differs from every key a trust source holds for it, `starshift` shall end the connection before authentication; the failure is not retried, no option continues past it, and a command that has changed no server ends with exit class 4. The diagnostic `ssh.host_key_changed` states the server, the hop, the type and fingerprint of the presented key and of each recorded key with its file and line, the two possible causes (a replaced or reinstalled server, or an intercepted connection), and that the new fingerprint is to be obtained through a trusted channel. Only `server trust --replace` records a changed key, and only in the project file: a stale key in the files of the operator is removed by the operator.
+When a hop presents a host key that differs from every key a trust source holds for it, `starshift` shall end the connection before authentication; the failure is not retried, no option continues past it, and a command that has changed no server ends with exit class 4. The diagnostic `ssh.host_key_changed` states the server, the hop, the type and fingerprint of the presented key and of each recorded key with its file and line, the two possible causes (a replaced or reinstalled server, or an intercepted connection), and that the new fingerprint is to be obtained through a trusted channel. Only `server trust --replace` records a changed key, and only in the project file: a stale key in the files of the operator is removed by the operator. The recorded keys of a hop are the keys of every line without a marker that names it, in the project file, in the variable and, with the operator profile, in the known hosts files of the operator and of the system.
 
 | `server trust` for a hop whose recorded keys differ from the offered keys | Behaviour |
 |---|---|
 | Without `--replace`, whatever the other options | Nothing is recorded for the hop or for the hops and server behind it; exit class 4; the message names `--replace` |
-| With `--replace` | The recorded fingerprints with file and line and the offered fingerprints are shown; then the confirmation of HST-029 or the comparison of HST-030 applies. On success the previous key lines of that hop are removed from the project file and the confirmed keys are written; lines with markers and lines of other hops stay |
+| With `--replace` | The recorded fingerprints with file and line and the offered fingerprints are shown; then the confirmation of HST-029 or the comparison of HST-030 applies. On success the previous key lines of that hop are removed from the project file and the confirmed keys are written; lines with markers and lines of other hops stay. A previous key line is a line without a marker whose one name, in clear text, is the name of the hop: a line that names the hop by a pattern, by a hashed name or beside other names is written by a person and stays, with the key that it holds |
 | The recorded keys are those of another active trust source, because the project file does not yet trust the hop | The same two rows; with `--replace` the confirmed keys are written to the project file, and the other source is not changed |
 
 ### HST-027 Host certificates
 **Tier:** Release 1
-A hop that presents an OpenSSH host certificate shall be accepted when a trust source holds a `@cert-authority` line whose pattern matches the hop and whose key signed the certificate, and the certificate is valid for the name of the hop and the current time; for a hop behind jump servers the pattern and the name are those of its route identifier (HST-024). Servers can then be added and their keys replaced without a change of the project file. `@cert-authority` lines are written by a person: `server trust` never writes, changes or removes them, and for a hop trusted through an authority it reports that fact and records no key.
+A hop that presents an OpenSSH host certificate shall be accepted when a trust source holds a `@cert-authority` line whose pattern matches the hop and whose key signed the certificate, and the certificate is valid for the name of the hop and the current time; for a hop behind jump servers the pattern and the name are those of its route identifier (HST-024). Servers can then be added and their keys replaced without a change of the project file. `@cert-authority` lines are written by a person: `server trust` never writes, changes or removes them. It reads the host keys of a hop and no certificate: for a hop that such a line can cover and of which no trust source holds an offered key, it cannot tell whether the hop is trusted through the authority, records no key and ends for that hop with `trust.certificate_authority` (HST-029). A line with the marker `@cert-authority` or `@revoked` applies in every active trust source, with both profiles.
 
 ### HST-028 The variable `STARSHIFT_KNOWN_HOSTS`
 **Tier:** Core
-A CI job shall be able to verify servers without an interactive step and without weaker verification, through the project file of the repository, the variable `STARSHIFT_KNOWN_HOSTS`, or both. The value of the variable is the content of a known hosts file in OpenSSH format; it is a trust source with both profiles and public data, not a secret. A line that cannot be parsed stops the command before it connects, with exit class 2 and the number of the line. Documentation and messages of `starshift` shall not recommend filling a known hosts file with keys read over the network, for example with `ssh-keyscan`, without a comparison of fingerprints.
+A CI job shall be able to verify servers without an interactive step and without weaker verification, through the project file of the repository, the variable `STARSHIFT_KNOWN_HOSTS`, or both. The value of the variable is the content of a known hosts file in OpenSSH format; it is a trust source with both profiles and public data, not a secret. A line that cannot be parsed stops the command before it connects, with exit class 2 and `usage.invalid_environment_variable`; the message gives the number of the line and does not repeat the line. Documentation and messages of `starshift` shall not recommend filling a known hosts file with keys read over the network, for example with `ssh-keyscan`, without a comparison of fingerprints.
 
 ### HST-029 `server trust`
 **Tier:** Core
-`starshift server trust` shall record the host keys of servers in the project file after they were confirmed, and the engine identity (HST-034) of each server whose engine it can reach. For each selected server it processes the hops in route order and reaches a hop only through hops that are already trusted; it obtains the public host keys that a hop offers without authenticating to it and without sending a credential. A hop that the project file already trusts needs no confirmation and is reported as trusted. `--accept-new` and `--replace` grant trust and count only when typed on the command line ([13-hooks.md](13-hooks.md), HKS-025).
+`starshift server trust` shall record the host keys of servers in the project file after they were confirmed, and the engine identity (HST-034) of each server whose engine it can reach. For each selected server it processes the hops in route order and reaches a hop only through hops that are already trusted; it obtains the public host keys that a hop offers without authenticating to it and without sending a credential. A hop that the project file already trusts needs no confirmation and is reported as trusted, unless a trust source marks a key that it offers as revoked: the revocation wins, in whichever source it stands, and the hop is refused with `ssh.host_key_revoked` (HST-022). `--accept-new` and `--replace` grant trust and count only when typed on the command line ([13-hooks.md](13-hooks.md), HKS-025). The command accepts no `--yes`: its question is not a confirmation of [15-cli-and-output.md](15-cli-and-output.md) (CLI-014), and a host key is accepted only by a typed answer, by a given fingerprint or by `--accept-new`. The limit of `--timeout` (CLI-009) does not end a question that waits for its answer; an answer or a signal ends it.
 
 ```
 starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... [--accept-new] [--replace]
@@ -330,8 +345,20 @@ starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... 
 | A hop that the project file does not yet trust | Behaviour |
 |---|---|
 | Another active trust source of the profile holds keys for the hop, and none equals an offered key | A changed key: HST-026 applies, whatever the other options |
-| In a terminal, without `--fingerprint` and `--accept-new` | The server name, the address and port and, for each offered key, its type and fingerprint are printed, with the statement that the fingerprints are to be compared with values obtained through a trusted channel. The keys are recorded only on the answer `yes`; another answer records nothing for the hop and for the hops and server behind it |
-| Without a terminal, without `--fingerprint` and `--accept-new` | Nothing is recorded; exit class 4 |
+| In a terminal, without `--fingerprint` and `--accept-new` | The server name, the address and port and, for each offered key, its type and fingerprint are printed, with the statement that the fingerprints are to be compared with values obtained through a trusted channel. The keys are recorded only on the answer `yes`, written in full and in lower case, with white space before and after it ignored; another answer records nothing for the hop and for the hops and server behind it (`confirmation.declined`) |
+| Without a terminal, without `--fingerprint` and `--accept-new` | Nothing is recorded; exit class 4, `confirmation.required`. The message names `--fingerprint` as the way to enrol without a terminal, and never `--accept-new` |
+
+Where `server trust` cannot tell what the OpenSSH client would trust for a hop, it records nothing for that hop, whatever the options, and ends for it with exit class 4 and the code of the table. The rows are evaluated in this order, and the first that applies decides.
+
+| What the active trust sources show for the hop | Behaviour |
+|---|---|
+| A source marks an offered key as revoked | `ssh.host_key_revoked` |
+| A source holds an offered key | The hop is known from that source; the rows below do not apply |
+| Operator profile: a known hosts file that the client reads for the hop exists and cannot be read, or the effective configuration of the client does not let its list of known hosts files be told | `trust.source_unreadable`, naming each file or setting and the reason |
+| Operator profile: the effective configuration of the client holds a `KnownHostsCommand` for the hop | `trust.known_hosts_command`. The program is a trust source whose keys are not known, and `server trust` never starts it |
+| A line with the marker `@cert-authority` can cover the hop | `trust.certificate_authority` (HST-027) |
+
+A list of known hosts files cannot be told when an entry of it is no absolute path or when the entries can be read in two ways, because the client prints the list with spaces between the paths and without quotes. A known hosts file of the operator whose path holds a space, for example below a home directory with a space in its name, is such a case: `server trust` then refuses new hops with the operator profile, and the isolated profile, which reads no file of the operator, enrols them. `server trust` does not read the file that `RevokedHostKeys` of the SSH configuration of the operator names; a connection with the operator profile honours it, because the client reads it.
 
 | Outcome | Exit class |
 |---|---|
@@ -339,7 +366,17 @@ starshift server trust [--servers <selection>] [--fingerprint <fingerprint>]... 
 | A confirmation was declined or could not be asked; a fingerprint did not match; a recorded key or engine identity differs and `--replace` is absent; a hop could not be reached | 4 |
 | Invalid options or selection | 2 |
 
-When servers end with different outcomes, the exit class is 4 if it applies to any server.
+When servers end with different outcomes, the exit class is 4 if it applies to any server, otherwise the class of the first error in inventory order.
+
+With `--output json` the document has the kind `server-trust/v1` and, beside the common members of [15-cli-and-output.md](15-cli-and-output.md) (CLI-023), the members below. A key appears with its type and its SHA-256 fingerprint; the key itself is in the project file.
+
+| Member | Content |
+|---|---|
+| `ssh_profile` | `operator` or `isolated` |
+| `known_hosts_file` | The path of the project file, relative to the current directory |
+| `changed` | Whether the command changed the project file |
+| `servers` | One entry for each selected server, in inventory order: `name`; `outcome`, a result of HST-042; `trusted`, whether the project file trusts the server when the command ends; `engine_identity_deferred`, whether the record of the engine identity is left to the first command that reaches the engine; `hops` |
+| `servers[].hops` | One entry for each hop in route order, the server last: `host`; `lookup_name`, or `null` when the hop offered no key; `trusted`; `change`, one of `none`, `recorded` and `replaced`; `confirmed_by`, one of `none`, `answer`, `fingerprint`, `trust_source` and `not_verified`; `offered`, the keys that the hop offered; `known`, the keys that the active trust sources held, each with `source` and `line`; `recorded`, the keys that the command wrote |
 
 A server on which no Docker Engine is installed or running, or whose engine the account cannot reach, shall be enrolled by its host keys alone. The command reports for that server that the record of the engine identity is deferred to the first command that reaches the engine (HST-034); this is no failure and does not change the exit class. A recorded engine identity that differs from the one found is refused as the table states.
 
@@ -349,7 +386,7 @@ With `--fingerprint`, `server trust` shall ask no question. A value that is not 
 
 ### HST-031 `server trust --accept-new`
 **Tier:** Core
-With `--accept-new`, `server trust` shall record every key that a new hop offers, without comparison and without a question, and shall print the recorded fingerprints with a warning that they were not verified, at every verbosity. A hop is new only when no active trust source of the profile in use holds an entry for it. For any other hop the table applies. `--accept-new` together with `--replace` or `--fingerprint` is a usage error (exit class 2).
+With `--accept-new`, `server trust` shall record every key that a new hop offers, without comparison and without a question, and shall print the recorded fingerprints with a warning that they were not verified, at every verbosity; the warning has the code `trust.not_verified`. A hop is new only when no active trust source of the profile in use holds an entry for it. For any other hop the table applies. `--accept-new` together with `--replace` or `--fingerprint` is a usage error (exit class 2).
 Why: trust on first use is available as this explicit act only, never as a behaviour of connecting.
 
 | The hop is not new | Behaviour |
@@ -387,7 +424,7 @@ The engine of a server shall meet the requirements below. Every command that use
 | The engine version is 29.8.2 or later; no older version is accepted with a warning | `docker.version`, stating the version found and the version needed |
 | The engine does not run in rootless mode | `docker.mode`, naming rootless mode |
 | The server uses control groups version 2 | `docker.cgroup` |
-| The built-in seccomp support of the engine is active | `docker.security`, naming seccomp |
+| The built-in seccomp support of the engine is active: the engine lists the security option `name=seccomp,profile=builtin` | `docker.security`, naming seccomp |
 | Swarm mode is inactive | `docker.swarm` |
 | User namespace remapping | No requirement: such an engine is accepted with the warning `docker.userns` that the arrangement is not tested |
 
@@ -413,18 +450,18 @@ Everything that `starshift` does on a server outside the Engine API shall be don
 
 ### HST-037 What a server provides
 **Tier:** Core
-A server shall provide an SSH service that runs commands and permits 8 sessions per connection, Bash 4.0 or later as `bash`, `flock`, `env`, the core file utilities and a `sync` that accepts a file or a directory as its operand (GNU coreutils 8.24 or later, or the implementation of the core utilities that a Tier 1 distribution ships in its place, as Ubuntu 26.04 LTS does); it needs no SFTP service and no other program. It shall hold the state directory that `server setup` prepares for its engine ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-002, STA-003). `server check` verifies this (`ssh.sessions`, `platform.tools`, `state.directory`), and every command that changes the state directory verifies the last two items in its preflight phase: an unmet item ends it with exit class 4 before any change, naming what is missing and the version needed. The refusal for a state directory that was set up for another engine is in STA-002; `server setup` repairs it after a confirmation (HST-047, step 7).
+A server shall provide an SSH service that runs commands and permits 8 sessions per connection, Bash 4.0 or later as `bash`, the `flock` of util-linux with its options `-n`, `-s`, `-w` and `-E`, `env`, and the utilities `chmod`, `date`, `head`, `mkdir`, `mv`, `rm`, `sync`, `tail` and `wc`, of which `sync` accepts a file or a directory as its operand (GNU coreutils 8.24 or later, or the implementation of the core utilities that a Tier 1 distribution ships in its place, as Ubuntu 26.04 LTS does); it needs no SFTP service, and the fixed scripts start no other program. It shall hold the state directory that `server setup` prepares for its engine ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-002, STA-003). `server check` verifies this (`ssh.sessions`, `platform.tools`, `state.directory`), and every command that changes the state directory verifies the last two items in its preflight phase: an unmet item ends it with exit class 4 before any change, naming what is missing and the version needed. The refusal for a state directory that was set up for another engine is in STA-002; `server setup` repairs it after a confirmation (HST-047, step 7).
 
 ## 7. Limits, deadlines and lost connections
 
 ### HST-038 Deadlines and keep-alives
 **Tier:** Core
-Every request and every script that `starshift` itself sends to a server shall have a deadline; an expired deadline ends the step, and the failure names the server, the step and the deadline. A deadline belongs to its request: the time a hop takes to accept the connection does not count against the time for authenticating on it. Streaming requests, such as pulls, log streams and waits for a container, have the deadlines of their operations. An expired deadline of a changing request does not prove that the request had no effect (HST-041).
+Every request and every script that `starshift` itself sends to a server shall have a deadline; an expired deadline ends the step, and the failure names the server, the step and the deadline. A deadline belongs to its request: the time a hop takes to accept the connection does not count against the time for authenticating on it. Streaming requests, such as pulls, log streams and waits for a container, have the deadlines of their operations. An expired deadline of a changing request does not prove that the request had no effect (HST-041). Work on a server that the limit of `--timeout` ends is reported with `timeout.invocation`, which names the option, its value and the server ([15-cli-and-output.md](15-cli-and-output.md), CLI-009).
 
 | Deadline | Default | Changed by |
 |---|---|---|
-| Establishing the connection to one hop | `15s` | `--connect-timeout <duration>`, `1s` to `5m`, accepted by every command that contacts servers; a value outside the range is a usage error (exit class 2) |
-| Authentication on one hop without a terminal | `30s`, counted from the moment the transport connection to the hop is established | Not adjustable |
+| Establishing the connection to one hop | `15s` | `--connect-timeout <duration>`, `1s` to `5m`, accepted by every command that contacts servers; a value outside the range is a usage error (exit class 2). OpenSSH counts in whole seconds, so a part of a second counts as a whole one: `1500ms` is a limit of `2s` |
+| Authentication on one hop without a terminal | `30s`, counted from the moment the transport connection to the hop, which is its TCP connection, is established. A hop that does not complete authentication within the limit is reported with `ssh.timeout` and is not tried again (HST-040) | Not adjustable |
 | Authentication on one hop with a terminal, so that a passphrase can be typed or a hardware key touched | `120s`, counted in the same way | Not adjustable |
 | Keep-alive interval | `15s` | Not adjustable |
 | Unanswered keep-alives until the connection counts as lost | 3, which is `45s` | Not adjustable |
@@ -435,7 +472,7 @@ Every request and every script that `starshift` itself sends to a server shall h
 
 ### HST-039 Concurrency limits
 **Tier:** Core
-Remote work shall be bounded by the limits below. Work that would exceed a limit waits for a free place and does not fail, and the number of servers of an inventory is not limited. A server that refuses a session within the limit is reported with `ssh.session_limit`. How many servers a deployment changes at the same time is in [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-010).
+Remote work shall be bounded by the limits below. Work that would exceed a limit waits for a free place and does not fail, and the number of servers of an inventory is not limited. A server that refuses a session within the limit is reported with `ssh.session_limit`. A session whose client was ended while its command still runs on the server, for example at a deadline, keeps its place among the sessions that the SSH service permits on the connection until that command ends, and `starshift` cannot count such places from the operator machine: a server that permits 10 sessions, the default of OpenSSH, has two places for them beside the 8 that `starshift` uses, and `server check` warns where a server has fewer (HST-044, `ssh.sessions`). How many servers a deployment changes at the same time is in [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-010).
 
 | Limit | Value | Changed by |
 |---|---|---|
@@ -451,14 +488,14 @@ Why: a retry after a failure of authentication or host identity cannot succeed, 
 
 | Failure | Retried |
 |---|---|
-| Temporary failure of name resolution; connection refused; connection timed out; connection closed by the other side before the SSH identification exchange completed | Yes |
+| Temporary failure of name resolution; connection refused; connection timed out; connection closed by the other side before the SSH identification exchange completed. The messages of the client alone do not tell the last from a connection that was closed later: it counts only where the client names the exchange, or where its debug lines show that the connection was established and that no identification of the other side arrived | Yes |
 | The name does not exist; network or address family unreachable | No |
-| Unknown, changed or revoked host key; failed authentication; an identity that cannot be used | Never |
+| Unknown, changed or revoked host key; failed authentication; an identity that cannot be used; authentication that did not end within its limit (HST-038) | Never |
 | A failure that `starshift` cannot classify | No; reported as `ssh.unclassified` with the text that OpenSSH printed |
 
 ### HST-041 Lost connection
 **Tier:** Core
-A connection counts as lost when it ends or when keep-alives stay unanswered for `45s`. A changing request that was in progress then has an unknown outcome and may still take effect: `starshift` shall not send it again and shall make no further change on that server in the same invocation. The outcome of the server and the exit class are in [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-032): 4 while nothing was changed there, `unknown` and 5 afterwards. The message names the server, the last change attempted, `starshift status` and `starshift recover`; no waiting time follows, and the next changing command observes the server and continues ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-021). To read, a command may restore the connection under HST-040, with the same verification of host and engine identity, and repeat a request that only reads.
+A connection counts as lost when it ends or when keep-alives stay unanswered for `45s`. `starshift` notices the loss at once through a session that is in use, and otherwise at its next check of the connection, which it makes every `15s`. A changing request that was in progress then has an unknown outcome and may still take effect: `starshift` shall not send it again and shall make no further change on that server in the same invocation. The outcome of the server and the exit class are in [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-032): 4 while nothing was changed there, `unknown` and 5 afterwards. The message names the server, the last change attempted, `starshift status` and `starshift recover`; no waiting time follows, and the next changing command observes the server and continues ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-021). To read, a command may restore the connection under HST-040, with the same verification of host and engine identity, and repeat a request that only reads.
 
 ### HST-042 One result per server
 **Tier:** Core
@@ -503,12 +540,12 @@ starshift server check [--servers <selection>] [--strict]
 | `ssh.root_account` | The effective account on the server is not `root`. The message recommends a dedicated account ([16-security.md](16-security.md), SEC-006) | `warn` |
 | `ssh.host_key` | The host identity of every hop is trusted. Reports the key type, the fingerprint and the trust source | Required |
 | `ssh.authentication` | Authentication succeeds on every hop. Reports the method and, when the server entry sets `identity`, the type and fingerprint of that identity. Without `identity` the item says that the identity used is not reported | Required |
-| `ssh.sessions` | 8 sessions can be open at once, verified by opening them | Required |
+| `ssh.sessions` | 8 sessions can be open at once, verified by opening them. Reports how many of 10 sessions the server permitted | Required for 8; `warn` when the server permits fewer than 10, with the statement that a command which outlives its session keeps a place (HST-039) and with the setting `MaxSessions` of the SSH service as the remedy |
 | `ssh.output` | A session without a terminal produces no output of its own | Required |
 | `platform.os` | The operating system is Linux. Reports the distribution, the version and the platform tier ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-019) | Required for Linux; `warn` for a platform outside Tier 1 |
 | `platform.architecture` | The architecture is `x86_64` or `aarch64` | Required |
 | `platform.kernel` | Reports the kernel version. Whether the kernel provides the setting `net.ipv4.tcp_migrate_req`, which the ingress container needs, is checked under the heading of the ingress, as the finding `ing.kernel_setting_missing` that [06-ingress.md](06-ingress.md) (ING-008, ING-048) defines | `info` for the version; for the setting, the severity that ING-048 states |
-| `platform.tools` | `bash` 4.0 or later, `flock`, `env` and the core file utilities are present, `sync` accepts a file or a directory as its operand, and the constant command lines run under the login shell of the account | Required |
+| `platform.tools` | `bash` 4.0 or later, `flock`, `env` and every utility that HST-037 names are present, `flock` accepts the option `-E`, `sync` accepts a file or a directory as its operand, and the constant command lines run under the login shell of the account. The message names each program that is missing | Required |
 | `platform.resources` | Reports the number of CPUs, the memory and the free space on the file system of the data directory of Docker | `info`; `warn` when less than `2 GiB` is free |
 | `docker.engine` | The `docker` program is present, the engine runs and the account can reach it. Reports the version | Required |
 | `docker.local` | The engine that answers through the relay command is the engine of the server (HST-032) | Required |
@@ -528,7 +565,7 @@ starshift server check [--servers <selection>] [--strict]
 
 ### HST-045 `server setup`
 **Tier:** Core
-`starshift server setup` shall determine what a server lacks and provide the steps that supply it; without `--apply` it changes nothing. For each selected server it connects, evaluates the items of HST-044 and writes the pending steps of HST-047 to standard output as one POSIX shell script that a person can read and run as `root` on that server, with explanations as comments; every other message goes to standard error. The script is the one that `--apply` runs and is complete in itself: a person who runs the saved script gets the same checks and refusals.
+`starshift server setup` shall determine what a server lacks and provide the steps that supply it; without `--apply` it changes nothing. For each selected server it connects, evaluates the items of HST-044 and writes the pending steps of HST-047 to standard output as one POSIX shell script that a person can read and run as `root` on that server, as a saved file or on the standard input of `sh`, with explanations as comments; every other message goes to standard error. The script is the one that `--apply` runs and is complete in itself: a person who runs the saved script gets the same checks and refusals.
 
 ```
 starshift server setup [--servers <selection>] [--apply] [--yes] [--grant-docker-access] [--skip-hook <name>]...
@@ -572,17 +609,17 @@ When servers end with different outcomes, the exit class follows from the second
 
 ### HST-047 Steps of the setup script
 **Tier:** Core
-The script shall consist of the steps below, in this order, without the steps whose result is present when it is printed. Only the name of `starshift` and the known fingerprint of the signing key of Docker are written into it; the distribution, its release name and the architecture are determined on the server when the script runs. Every step tests the server again before it changes anything. A refusal is a line on standard error that begins with `refused:`, followed by a non-zero exit status, before anything of a later step has happened.
+The script shall consist of the steps below, in this order, without the steps whose result is present when it is printed. Only the name of `starshift` and the known fingerprint of the signing key of Docker are written into it; the distribution, its release name and the architecture are determined on the server when the script runs, and the script itself refuses a platform or an architecture for which it has no installation steps. Every step tests the server again before it changes anything. A refusal is a line on standard error that begins with `refused:`, followed by the exit status 82, before anything of a later step has happened; a failure that is no refusal, such as a package manager that ends with an error or an engine that does not answer, is a line that begins with `failed:`, followed by the exit status 84. A script that ends with the status 0 has completed every step that it holds.
 
 | Step | What it does | Refused by the script when |
 |---|---|---|
-| 1 | Refreshes the package lists and installs `ca-certificates` and `curl` | A package rule below is broken |
-| 2 | Downloads the key that signs the packages of Docker over HTTPS from `download.docker.com` into a private temporary directory, and stores it as `/etc/apt/keyrings/docker.asc`. With `gpg` present it prints the fingerprint of the downloaded key and compares it with the one that `starshift` knows. Without `gpg` it prints that the fingerprint was not checked and prints the expected fingerprint; the authenticity of the key then rests on the HTTPS connection | The fingerprints differ; the key is not stored |
+| 1 | Refreshes the package lists and installs `ca-certificates` and `curl`. Any error of the refresh, also for one source among several, is a failure, so that no installation works with old lists | A package rule below is broken |
+| 2 | Downloads the key that signs the packages of Docker over HTTPS from `download.docker.com` into a private temporary directory, and stores it as `/etc/apt/keyrings/docker.asc`. With `gpg` present it prints the fingerprint of the downloaded key and compares it with the one that `starshift` knows. Without `gpg` it prints that the fingerprint was not checked and prints the expected fingerprint; the authenticity of the key then rests on the HTTPS connection. A key that is stored already is compared in the same way and never rewritten | The fingerprints differ; the key is not stored |
 | 3 | Writes the package source `/etc/apt/sources.list.d/docker.sources` for the distribution, the release and the architecture of the server, bound to the key of step 2 with `Signed-By`. The step does nothing when a source for the repository of Docker exists at that moment; an existing source is never rewritten | |
-| 4 | Installs `docker-ce`, `docker-ce-cli` and `containerd.io` in the newest stable version of the repository, without a pinned version or a hold, and verifies the engine | A package rule is broken; the engine is older than 29.8.2, runs in rootless mode, lacks control groups version 2 or built-in seccomp, or has Swarm mode active; the engine that answers on `/var/run/docker.sock` is not the engine of the server (HST-032) |
-| 5, only with `--grant-docker-access` and never for the account `root` | Adds the account to the group of the Docker socket, as a step of its own whose comment states that this grants access equivalent to `root`. The account is the one that invoked `sudo` or, when a person runs the script directly as `root`, the first argument of the script | No account is given |
-| 6 | Creates the state directory `/var/lib/starshift` with the access rights of STA-003 | The path or `/var/lib` is a symbolic link, the path exists and is no directory, or the file system that holds it is a network file system or a file system in user space (STA-002) |
-| 7 | Completes the state directory for the engine of the server, as the last step; a server is prepared only then. A state directory that was set up for another engine is set up for the engine that answers; the comment of the step and the confirmation of `--apply` say so | |
+| 4 | Refreshes the package lists again, because step 3 can have added a source, installs `docker-ce`, `docker-ce-cli` and `containerd.io` in the newest stable version of the repository, without a pinned version or a hold, and verifies the engine. An engine that does not answer is a failure, not a refusal | A package rule is broken; the engine is older than 29.8.2, runs in rootless mode, lacks control groups version 2 or built-in seccomp, or has Swarm mode active; the engine that answers on `/var/run/docker.sock` is not the engine of the server (HST-032) |
+| 5, only with `--grant-docker-access` and never for the account `root` | Adds the account to the group of the Docker socket, as a step of its own whose comment states that this grants access equivalent to `root`. The account is the one that invoked `sudo`, which takes precedence, or, when a person runs the script directly as `root`, the first argument of the script | No account is given |
+| 6 | Creates the state directory `/var/lib/starshift` with the access rights of STA-003. For a state directory that exists, and for its folder of lock files, the owner, the group and the mode are corrected, and nothing below them is touched | The path or `/var/lib` is a symbolic link, the path exists and is no directory, or the file system that holds it is a network file system or a file system in user space (STA-002) |
+| 7 | Completes the state directory for the engine of the server, as the last step; a server is prepared only then. A state directory that was set up for another engine is set up for the engine that answers; the comment of the step and the confirmation of `--apply` say so. The file that names the engine is written only when it is missing or names another engine | |
 
 | Package rule | Detail |
 |---|---|
@@ -629,7 +666,7 @@ Whatever its options, `server setup` shall make only the changes of HST-047, and
 |---|---|
 | Writes the daemon configuration of Docker | Neither `/etc/docker/daemon.json` nor a service override |
 | Requests a change of an installed package | No step asks the package manager to remove, replace, upgrade, downgrade, pin or hold one, an installed Docker Engine included, and a previewed removal or upgrade is refused. The limit of the package rules (HST-047) applies: this is what the script requests and refuses, not a guarantee against another package operation that runs at the same time |
-| Requests the installation of anything else | No upgrade of the operating system, and no package other than those of HST-047 and their dependencies that are not yet installed, within the same limit |
+| Requests the installation of anything else | No upgrade of the operating system, and no package other than those of HST-047 and their dependencies that are not yet installed, within the same limit. This holds also for what a check only asks for: on a server without AppArmor, `server check` reports it (HST-044, `docker.security`), and the administrator of the server installs it |
 | Changes accounts | It creates, changes and removes no account, and changes a group membership only through step 5 |
 | Changes access or system settings | Not the configuration of the SSH service, the rules for `sudo`, a firewall rule, kernel settings, swap or time synchronisation |
 | Creates infrastructure | No server and nothing else outside the server |
@@ -681,7 +718,7 @@ starshift server shell [--servers <selection>]
 
 ### HST-052 Diagnostics for connection and engine failures
 **Tier:** Core
-Every failure to reach a server or its engine shall be reported with one of the diagnostics below. Each has exit class 4 when it stops a command that changes servers before it has changed any, and `ssh.connection_lost` has 5 under HST-041; commands that only read or check state their own class for such a server. Each diagnostic holds the parts of the second table, as separate fields of the structured error ([15-cli-and-output.md](15-cli-and-output.md), CLI-030). It never contains private key material, the value of a secret or a passphrase; fingerprints of public keys, addresses and account names are no secrets and are shown.
+Every failure to reach a server or its engine shall be reported with one of the diagnostics below. Each has exit class 4 when it stops a command that changes servers before it has changed any, and `ssh.connection_lost` has 5 under HST-041; commands that only read or check state their own class for such a server. Each diagnostic holds the parts of the second table in the members of the structured error ([15-cli-and-output.md](15-cli-and-output.md), CLI-030): the identifier is its code, the server is in its scope, the observation and the next action have members of their own, and the hop, the connection values, the profile and the causes are stated in the sentence of its cause. It never contains private key material, the value of a secret or a passphrase; fingerprints of public keys, addresses and account names are no secrets and are shown.
 
 | Identifier | Condition |
 |---|---|
@@ -691,8 +728,8 @@ Every failure to reach a server or its engine shall be reported with one of the 
 | `ssh.name_unresolved` | The name does not exist |
 | `ssh.name_temporary` | Name resolution failed temporarily on every attempt |
 | `ssh.refused` | The connection was refused on every attempt |
-| `ssh.timeout` | The connection timed out on every attempt |
-| `ssh.closed_early` | The other side closed the connection before identification on every attempt |
+| `ssh.timeout` | The connection timed out on every attempt, or authentication on a hop did not end within its limit (HST-038) |
+| `ssh.closed_early` | The other side closed the connection before identification on every attempt, as HST-040 tells it |
 | `ssh.unreachable` | No route, or the address family is not available on the operator machine |
 | `ssh.forwarding_denied` | A jump server refused to relay the connection |
 | `ssh.host_key_unknown` | HST-025 |

@@ -60,7 +60,7 @@ The options of the table shall have one meaning for every command that accepts t
 | `--output` | `text` or `json` | `STARSHIFT_OUTPUT`, otherwise `text` | Selects the form of the result (CLI-016, CLI-023) | Commands that produce a result document. Not accepted where standard output is a payload that the owning document defines, such as a completion script, a rendered configuration, or the output of `run` and `exec` with `--raw` or `--tty` ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-027) |
 | `--verbose`, `-v` | None; can be given twice | Off | More detail (CLI-021) | All commands |
 | `--quiet`, `-q` | None | Off | Less output (CLI-021) | All commands |
-| `--yes`, `-y` | None | Off | Answers confirmation questions with yes (CLI-014) | Commands that can ask for confirmation |
+| `--yes`, `-y` | None | Off | Answers confirmation questions with yes (CLI-014) | Commands that can ask for confirmation. Not `server trust`, whose question about a host key is no confirmation ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-029) |
 | `--no-color` | None | Off | Turns colour off (CLI-022) | All commands |
 | `--timeout` | Duration | None | Limit for the work of the invocation (CLI-009) | Commands that contact servers or build |
 | `--connect-timeout` | Duration from `1s` to `5m` | `15s` | Limit for establishing the connection to each hop on the way to a server ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-038) | Commands that contact servers |
@@ -78,7 +78,7 @@ The options of the table shall have one meaning for every command that accepts t
 |---|---|
 | A term selects nothing that is declared | Usage error, exit class 2, `usage.unknown_target`; the message lists the declared names, and no server is contacted |
 | The selection leaves nothing to act on, for example a service that runs on none of the selected servers | Usage error, exit class 2, `usage.empty_selection` |
-| `remove`, `status`, `logs`, `releases`, `volume remove`: a service name, written in full, that the configuration does not declare and that a release record or the record of a stateful service on a targeted server names | Accepted, after the targeted servers were read; the output or the plan states that the service is not in the configuration. `all` and patterns select declared services only. A name that neither the configuration nor those records know is the usage error of the first row |
+| `remove`, `status`, `logs`, `releases`, `volume remove`: a service name, written in full, that the configuration does not declare and that a release record or the record of a stateful service on a targeted server names | Accepted, after the targeted servers were read; the output or the plan states that the service is not in the configuration. For every command, `all` and patterns select the enabled services of the configuration only ([01-configuration.md](01-configuration.md), CFG-028); a disabled service and a service of the records are selected by a name written in full. A name that neither the configuration nor those records know is the usage error of the first row |
 | `rollback`: a service name, written in full, that the configuration does not declare and that the release record to be deployed names | Accepted in the same way ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-038) |
 | `audit`: any name | Accepted as a filter, declared or not ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-028) |
 
