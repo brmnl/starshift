@@ -130,8 +130,16 @@ type Control struct {
 	mu        sync.Mutex
 	ended     bool
 	sequence  int
-	processes map[int]*os.Process
+	processes map[int]child
 	functions map[int]func()
+}
+
+// child is a noted child process.
+type child struct {
+	process *os.Process
+	// group states that the process leads a process group of its own,
+	// which is ended as a whole.
+	group bool
 }
 
 // controlKey is the key of the Control in a context.
@@ -140,7 +148,7 @@ type controlKey struct{}
 // NewContext returns a context that carries a new Control, and the
 // Control.
 func NewContext(ctx context.Context) (context.Context, *Control) {
-	control := &Control{processes: map[int]*os.Process{}, functions: map[int]func(){}}
+	control := &Control{processes: map[int]child{}, functions: map[int]func(){}}
 	return context.WithValue(ctx, controlKey{}, control), control
 }
 
@@ -157,6 +165,25 @@ func controlOf(ctx context.Context) *Control {
 // ErrEnded. A context without a Control starts the process and notes
 // nothing.
 func Start(ctx context.Context, start func() (*os.Process, error)) (forget func(), err error) {
+	return note(ctx, start, false)
+}
+
+// StartGroup starts a child process of the invocation that leads a
+// process group of its own, as Start does, and notes the group: when the
+// invocation ends at once, every process of the group is ended with
+// SIGKILL, not its leader alone. A hook entry and a secret command run in
+// such a group (docs/spec/13-hooks.md, HKS-014; docs/spec/12-secrets.md,
+// SCT-004). The caller calls the returned function when the group is
+// gone or is left to itself: the group is known by the identifier of its
+// leader, which is free for another process once the leader was waited
+// for and the group has no member.
+func StartGroup(ctx context.Context, start func() (*os.Process, error)) (forget func(), err error) {
+	return note(ctx, start, true)
+}
+
+// note starts a child process through start and notes it, as a process
+// or as the leader of a process group.
+func note(ctx context.Context, start func() (*os.Process, error), group bool) (forget func(), err error) {
 	control := controlOf(ctx)
 	if control == nil {
 		_, err := start()
@@ -175,7 +202,7 @@ func Start(ctx context.Context, start func() (*os.Process, error)) (forget func(
 	}
 	control.sequence++
 	key := control.sequence
-	control.processes[key] = process
+	control.processes[key] = child{process: process, group: group}
 	return func() {
 		control.mu.Lock()
 		defer control.mu.Unlock()
@@ -230,10 +257,15 @@ func (c *Control) end() []func() {
 		return nil
 	}
 	c.ended = true
-	for _, process := range c.processes {
+	for _, noted := range c.processes {
 		// A process that has ended needs no signal, and the invocation
 		// ends whether or not the signal could be sent.
-		_ = process.Kill()
+		if noted.group {
+			// The processes that the leader started and that stayed in
+			// its group end with it.
+			_ = syscall.Kill(-noted.process.Pid, syscall.SIGKILL)
+		}
+		_ = noted.process.Kill()
 	}
 	var functions []func()
 	for key := 1; key <= c.sequence; key++ {
@@ -241,6 +273,6 @@ func (c *Control) end() []func() {
 			functions = append(functions, f)
 		}
 	}
-	c.processes, c.functions = map[int]*os.Process{}, map[int]func(){}
+	c.processes, c.functions = map[int]child{}, map[int]func(){}
 	return functions
 }
