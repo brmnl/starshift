@@ -42,6 +42,9 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/go.sum
+            caddy/go.sum
+      # Both Go modules: the command-line tool and, in the folder caddy, the
+      # switch module with the program of the ingress image.
       - name: Checks
         run: make check
       - name: The list of incomplete requirements only shrinks
@@ -124,6 +127,55 @@ jobs:
           ssh -V
       - name: Essential integration tests
         run: make integration-essential
+
+  # The image of the ingress: Caddy with the switch module of the folder
+  # caddy, built for the architecture of the runner. The job checks the image
+  # and runs the short form of the measurement of the traffic switch against
+  # it: 10 switches under load, in which no request may fail. Nothing is
+  # pushed or signed, and the job logs in to no registry. From outside the
+  # runner it downloads the Go toolchain and modules and the base images of
+  # the build. The job "required" does not need this job yet.
+  ingress-image:
+    name: ingress image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      STARSHIFT_SWITCHTEST_IMAGE: starshift-ingress:local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - name: Versions of Docker on the runner
+        run: |
+          docker version
+          docker buildx version
+      - name: Build the image
+        run: |
+          make ingress-image
+          docker image inspect --format 'image {{.Id}}, {{.Size}} bytes, {{.Os}}/{{.Architecture}}' "$STARSHIFT_SWITCHTEST_IMAGE"
+      - name: Checks of the image
+        run: go test -tags integration -count=1 -run '^TestIngressImage$' -v ./internal/ingress/switchtest
+      - name: Traffic switch, short form
+        env:
+          STARSHIFT_SWITCHTEST_FORM: short
+          STARSHIFT_SWITCHTEST_MECHANISM: module
+        run: go test -tags integration -count=1 -timeout 25m -run '^TestTrafficSwitch$' -v ./internal/ingress/switchtest
 
   required:
     name: required

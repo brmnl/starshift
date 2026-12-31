@@ -18,6 +18,16 @@ updates:
     groups:
       tools:
         patterns: ["*"]
+  # The Go module of the switch module. Its one requirement of its own is
+  # Caddy, whose release fixes the version of every other module of the
+  # program, so only Caddy is proposed. The rest of the automatic rebuild is
+  # step 8 of docs/plans/0003-switch-module-and-ingress-image.md.
+  - package-ecosystem: gomod
+    directory: /caddy
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: github.com/caddyserver/caddy/v2
   - package-ecosystem: github-actions
     directory: /
     schedule:
