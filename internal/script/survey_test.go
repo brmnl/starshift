@@ -221,6 +221,44 @@ func TestProbe(t *testing.T) {
 	}
 }
 
+// The answer of the probe under the command line of the shell as root
+// tells why the shell did not start: no sudo, a password that is needed,
+// or an account that no rule permits. The lines are those that sudo and
+// its implementation in Rust printed in the containers of
+// TestRootIntegration_TierOne (F-967 to F-969).
+//
+// Spec: HST-046, HST-048
+func TestRootRefusal(t *testing.T) {
+	tests := []struct {
+		name string
+		out  Output
+		want string
+	}{
+		{"no_sudo", Output{Status: 127, Stderr: []byte("bash: line 1: sudo: command not found\n")}, RootNotInstalled},
+		{"no_sudo_and_another_shell", Output{Status: 127, Stderr: []byte("sh: 1: sudo: not found\n")}, RootNotInstalled},
+		{"a_password_is_required", Output{Status: 1, Stderr: []byte("sudo: a password is required\n")}, RootPasswordNeeded},
+		{"interactive_authentication", Output{Status: 1, Stderr: []byte("sudo: interactive authentication is required\n")}, RootPasswordNeeded},
+		{"no_rule_for_the_account", Output{Status: 1, Stderr: []byte("sudo: I'm sorry deploy. I'm afraid I can't do that\n")}, RootNotPermitted},
+		{"another_line_of_sudo", Output{Status: 1, Stderr: []byte("sudo: unable to resolve host web1\n")}, RootOther},
+		{"a_line_before_the_line_of_sudo", Output{Status: 1, Stderr: []byte("Welcome\nsudo: a password is required\n")}, RootOther},
+		{"the_line_with_the_status_zero", Output{Status: 0, Stderr: []byte("sudo: a password is required\n")}, RootOther},
+		{"the_line_with_output", Output{Status: 1, Stdout: []byte("Welcome\n"), Stderr: []byte("sudo: a password is required\n")}, RootOther},
+		{"nothing", Output{Status: 1}, RootOther},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Probe(t.Context(), probeRunner{out: tt.out})
+			var output *OutputError
+			if !errors.As(err, &output) {
+				t.Fatalf("Probe: got %v, want an *OutputError", err)
+			}
+			if got := RootRefusal(output); got != tt.want {
+				t.Errorf("RootRefusal: got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // probeRunner answers every script with one output or one error.
 type probeRunner struct {
 	out Output
