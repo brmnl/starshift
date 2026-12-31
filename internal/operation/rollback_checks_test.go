@@ -153,7 +153,7 @@ func TestRollback_SecretThatIsNotDelivered(t *testing.T) {
 // does not hold and cannot pull refuses the rollback with exit class 4
 // before a service on any server is touched.
 //
-// Cases REL-039-1 and REL-039-2.
+// Cases REL-039-1, REL-039-2 and REL-039-5.
 //
 // Spec: REL-039, IMG-042, REL-029
 func TestRollback_ImageThatAServerDoesNotHold(t *testing.T) {

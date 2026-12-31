@@ -2,6 +2,7 @@ package operation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -418,13 +419,55 @@ func TestTask_SeveralServers(t *testing.T) {
 	})
 }
 
+// What refuses the run on one selected server before the lock is taken
+// refuses it on every one of them: with a server that cannot be reached,
+// no container is created on the other server either, and the command
+// ends with exit class 4.
+//
+// Case TSK-007-4.
+//
+// Spec: TSK-007, TSK-006, TSK-009
+func TestTask_ServerThatCannotBeReached(t *testing.T) {
+	t.Parallel()
+	w := taskWorld(t)
+	reach := w.direct()
+	reach.down[web2] = errors.New("ssh: connect to host 203.0.113.12 port 22: connection timed out")
+	var servers []inventory.Server
+	for _, name := range []string{web1, web2} {
+		server, _ := w.inventory.Server(name)
+		servers = append(servers, server)
+	}
+	events := &recorder{}
+	result := Task(t.Context(), TaskRequest{
+		Operation: operationOf(2), Run: taskRun, Effective: w.effective, Inventory: w.inventory, Servers: servers,
+		Service: web, Arguments: []string{"bin/succeed"}, Operator: operator, ToolVersion: toolVersion, Reach: reach, Events: events, Clock: w.clock,
+		Secrets: &vault{values: map[string]string{"token": taskToken}},
+	})
+	w.locksFree(t.Context())
+	if result.Class != exit.Refused || result.Outcome != output.OutcomeRefused || len(result.Errors) != 1 || result.Errors[0].Scope.Server != web2 {
+		t.Fatalf("result: got the class %d, the outcome %s and %q, want 4, refused and one error that names web2", result.Class, result.Outcome, taskCodes(result))
+	}
+	for _, run := range result.Runs {
+		if run.Outcome != "" || run.Container != "" {
+			t.Errorf("run of %s: got %+v, want no outcome and no container", run.Server, run)
+		}
+	}
+	if found := w.taskContainers(); len(found) != 0 || w.entries(web1, 2) != "" {
+		t.Errorf("web1: got the task containers %v and the audit entries %q, want no container and no entry", found, w.entries(web1, 2))
+	}
+}
+
 // What refuses a run is found before a container is created: a base
 // service that is not deployed on the server, a release that the server
 // does not keep, a secret that cannot be resolved, and a lock that
 // another operation holds. Each ends the command with exit class 4, and
-// no container of the run exists.
+// no container of the run exists. A run that is refused under the lock
+// has its two audit entries, and its end entry states that no container
+// could be started.
 //
-// Spec: TSK-008, TSK-009, TSK-012, SCT-013, STA-009
+// Case TSK-030-3 with an earlier run of the task that runs.
+//
+// Spec: TSK-008, TSK-009, TSK-012, TSK-019, TSK-030, SCT-013, STA-009
 func TestTask_Refused(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
