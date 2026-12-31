@@ -6,49 +6,13 @@ An entry is added when a question arises and removed when it is answered. The an
 
 ## How to answer
 
-Each entry has a number, the options and a recommendation. An answer names the number and the option, for example "D-003: a".
+Each entry has a number, the options and a recommendation. An answer names the number and the option, for example "D-293: a".
 
-Where the recommendation is the reading that the code already holds, a yes is enough. The answer "all as recommended" settles every entry at once.
+Where the recommendation is the reading that the code already holds, a yes is enough. An entry in a section of readings to confirm states a reading that the code or the documents hold: a yes confirms it, and another answer changes the code. An entry in a section of differences found in the documents names what a document lacks, or states otherwise than another document or the code, and changes no behaviour. The answer "all as recommended" settles every entry at once.
 
 ## Start here
 
-These entries are real choices and deserve attention first: D-013, D-014, D-038 to D-041, D-078, D-079, D-096 to D-102, D-114, D-117 to D-123, D-133 to D-135, D-137 to D-146, D-157 to D-161, D-163, D-165 to D-176, D-185 to D-193, D-200 to D-216, D-218 to D-233, D-244 to D-250, D-252 to D-266, D-274 to D-277, D-283, D-287, D-291 and D-293 to D-297. D-157 names two values that only the maintainer can give. D-186 fixes the form of a hash that release records will hold. D-200, D-201 and D-218 concern security. D-244 decides whether an interrupted release can be continued when its services need each other. D-274 and D-275 state what the `docker` program does when `doctor` asks it, against two sentences of OPR-023. D-283, D-287 and D-291 are the remaining decisions of proposal 0002 that are not answered: amendments of the specification wait for them. D-293 and D-294 are questions that the answers to the other remaining decisions met. D-295 to D-297 concern the client of the Engine API. D-300 to D-302 come from the passphrase of an SSH key that a secret supplies (HST-054). D-303 is a question that the run of the workflow on the hosted runners met. D-304 concerns the number of services that one server can hold. The entries under "Readings to confirm" need only a yes. [Proposal 0003](proposals/0003-traffic-switch-by-a-caddy-module.md), which carries out the answer to the former entry D-076, is accepted, and its remaining decisions R-1 to R-4 are answered and carried out in the documents. D-305 to D-307 are choices that these answers and the amendments met, and D-308 is a difference that the amendments left.
-
-## Questions on the specification
-
-| No. | Requirement | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Questions on the project
-
-| No. | Subject | Question | Options | Recommendation | Needed |
-|---|---|---|---|---|---|
-
-## Questions on security
-
-They come from section 8 of [design/threat-model.md](design/threat-model.md), which describes each finding in full.
-
-| No. | Finding | Question | Options | Recommendation | Needed |
-|---|---|---|---|---|---|
-
-## Differences found in the documents
-
-They were found while the decision records were written. Each needs a correction of wording by the maintainer; none changes behaviour.
-
-| No. | Difference |
-|---|---|
-
-## Further choices
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Readings to confirm
-
-The code holds each reading. A yes confirms it; another answer changes the code.
-
-| No. | Requirement | Question | Reading in the code |
-|---|---|---|---|
+These entries are real choices and deserve attention first: D-157, D-274 to D-277, D-293 to D-297, D-300 to D-307, D-334 to D-339, which resolve contradictions and gaps between the specification and the code, and D-340, which the answer on the local registry met. D-157 names two values that only the maintainer can give, D-305 decides what follows when the signature of the ingress image is not confirmed, and D-303 concerns remote access to a hosted runner. The entries in the sections of readings to confirm need only a yes, and the other entries record facts to add or work that is not built.
 
 ## Further differences found in the documents
 
@@ -57,33 +21,11 @@ The code holds each reading. A yes confirms it; another answer changes the code.
 | D-073 | `design/assumptions.md` holds no fact for what the generated SSH configuration relies on: the quoting of arguments, the expansion of `%%` and `${NAME}`, the matching of `Host`, the value `none`, and the text of `ssh -V`. They were observed on OpenSSH 10.2 only and need entries and a check on 8.9 |
 | D-074 | By DST-019 the test server is a Tier 2 server: its engine uses the `cgroupfs` driver and no AppArmor. The integration tests therefore see the Tier 2 warnings of `server check` |
 
-## The traffic switch
-
-The mechanism of the traffic switch, the former entry D-076, is answered: a module of the project in Caddy, in an image that the project publishes. [Proposal 0003](proposals/0003-traffic-switch-by-a-caddy-module.md) carries the answer out. It is accepted, and its amendments are made in the specification: the amendments that the entries D-017 and D-019 wait for are among them. The entries below are brought up to date; what R-3 a answered of D-078 and D-079 is stated in each.
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Further readings to confirm
-
-| No. | Subject | Readings in the code |
-|---|---|---|
-
 ## Differences found in the documents, continued
 
 | No. | Difference |
 |---|---|
 | D-095 | Facts to add or update in `design/assumptions.md`: F-401 does not record that the `sync` of one other implementation refuses an operand that is not valid UTF-8 and that its `mkdir -m` does not set the set-group-ID bit. F-630: in one run of the measurement, requests under the old configuration were not cut when the grace period expired. F-324 and F-631 were confirmed by the measurement |
-
-## Choices from the work on configuration, connection and locks
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Readings to confirm, continued
-
-| No. | Subject | Readings in the code |
-|---|---|---|
 
 ## Differences found in the documents, third part
 
@@ -91,42 +33,12 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 |---|---|
 | D-113 | Facts to add to `design/assumptions.md`: the behaviour of the OpenSSH client that the shared connection relies on (connection sharing and its persistence, the control commands and their output, the length of the socket path, the connection of its own that a session client opens, the counting of sessions on the server, and the texts of failures). They were observed on OpenSSH 10.2 and need a check on 8.9 |
 
-## Choices from the work over a real connection
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Choices from the work on host identity, the engine, the source rules and validation
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Readings to confirm, fourth part
-
-| No. | Subject | Readings in the code |
-|---|---|---|
-
 ## Differences found in the documents, fourth part
 
 | No. | Difference |
 |---|---|
-| D-129 | Facts to add to `design/assumptions.md` (widens D-113): ten behaviours of the OpenSSH client about host keys that the code relies on, among them the debug line of D-117, the silent refusal of an unknown key, the literal paths of `GlobalKnownHostsFile`, the lines that name the place of an accepted and of a differing key, and the form of hashed names. All were observed on version 10.2 only |
+| D-129 | Facts to add to `design/assumptions.md` (widens D-113): ten behaviours of the OpenSSH client about host keys that the code relies on, among them the debug line from which the code reads the public keys that a server offers, the silent refusal of an unknown key, the literal paths of `GlobalKnownHostsFile`, the lines that name the place of an accepted and of a differing key, and the form of hashed names. All were observed on version 10.2 only |
 | D-130 | Facts that the model server lacks about Docker Engine: a wait for a container in the state `restarting`; the start of a container in a state other than `created`, `running` and `exited`; what the restart manager does at a limit of restarts; the removal of a network to which a container that has run is attached; a pull of an image that a registry does not hold, and a pull by a tag; the answers of the classic image store. The model answers each with "not modelled". The other cases of this entry are settled: the contract tests of `internal/engine/stream` observed them at both engine versions, the facts are F-740 to F-748 and F-780 to F-794, and the model gives these answers. A path that an image of the model does not script stays "not modelled", while the engine answers 404 for a path that does not exist (F-782, F-783) |
-
-## Choices from the work on the audit log, the first commands, the inventory and secrets
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Readings to confirm, fifth part
-
-| No. | Subject | Readings in the code |
-|---|---|---|
-
-## Differences found in the documents, fifth part
-
-| No. | Difference |
-|---|---|
 
 ## Choices from the work on the setup script, the procedures, the output of a run and the defaults
 
@@ -134,13 +46,7 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 |---|---|---|---|---|---|
 | D-157 | `registry.transfer.image`, `ingress.acme.ca` | The specification says that each release fixes the image reference of the local registry and that the default of `ingress.acme.ca` is the production directory of Let's Encrypt. It states no value. `ingress.image` is no part of the question any more: with the amendments of proposal 0003 a release fixes no image of the ingress, and without the key the image is the newest of the supported line in the repository `ghcr.io/brmnl/starshift-ingress` (ING-002) | The maintainer names the reference of the image of the local registry, with its digest, and the address | | The two keys have no default. `ingress.image` has none either until the line is built in step 9 of [plan 0003](plans/0003-switch-module-and-ingress-image.md) |
 | D-168 | SVC-053, invariant 7 | Case SVC-053-2 keeps a service `stopped` when the new container of `service start` fails. The check of invariant 7 reports any creation while the record says `stopped` | The design states the order of the record write and the creation for `service start` | | `service start` is not built |
-| D-175 | Reading of a state file | No fixed script read a file, although the state package says that files are read through them. A script `state-read` is part of issue #80 | Nothing to decide | | In work |
 | D-176 | Parts of the procedures that are not built | The health check settings of a container, the files of a container (step 3 of the creation), `service start`, the repair of a missing record, and the orderly stop after a signal. The first is part of issue #79 | Nothing to decide | | Not built |
-
-## Readings to confirm, sixth part
-
-| No. | Subject | Readings in the code |
-|---|---|---|
 
 ## Differences found in the documents, sixth part
 
@@ -154,11 +60,6 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 |---|---|---|---|---|---|
 | D-190 | `restart: on-failure:<n>` | No fact states the field that carries the count, so the model server answers "not modelled", and such a service cannot run in the tests against the model | A fact is added | | Not modelled |
 
-## Readings to confirm, seventh part
-
-| No. | Subject | Readings in the code |
-|---|---|---|
-
 ## Differences found in the documents, seventh part
 
 | No. | Difference |
@@ -171,28 +72,13 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 |---|---|---|---|---|---|
 | D-222 | `design/design.md`, section 7.2, rule 5; IMG-043 | The retention of images cannot be built yet: the answer of the Engine for an image that the server does not hold is no fact, the rule needs the records of every project on the server, and the tag has no request | Facts are added and the design states the steps |  | Not built; the references that only deleted records name are returned |
 
-## Readings to confirm, eighth part
-
-| No. | Subject | Readings in the code |
-|---|---|---|
-
 ## Differences found in the documents, eighth part
 
 | No. | Difference |
 |---|---|
-| D-241 | Plan 0002, "Packages", has no row for `internal/handoff`, `internal/stop` and `internal/subprocess`. HST-042 says that the report states that a script may continue to run on a server and that the private agent is ended; neither exists for `server trust`. REL-042 and REL-013 are worded for a planner that sees more than a server reports. The comment on `state.unsupported_format` in the list of codes says that the first command which reads the state directory reaches it; by DST-027 a reading command warns and never reports it |
+| D-241 | REL-042 and REL-013 are worded for a planner that sees more than a server reports |
 | D-242 | Not built, each with the work that brings it: the exemption from the bound of `60s` for a service that is being completed and for the hooks after the operation, and the signal lines in the operation log (the deployment); `recover --abort` and the removal of a service that is no longer declared; the results of stateful services in a record; entries with `in: release`, the gate, `--skip-hook` and the effect of a failed entry on a deployment; the warning of DST-027; the effective account and `ssh.implicit_root` of HST-005; `identity.secret` |
 | D-243 | Facts to add to `design/assumptions.md` (widens D-199): seven behaviours of `ssh -G` about the lists of known hosts files, observed on OpenSSH 10.2 only. The second half of this entry is done: the invocation names the two system-wide known hosts files, so a test names files of its own, and no test reads below `/etc/ssh` |
-
-## Choices from the work on the run of a deployment, `doctor`, the run of a task and `releases`
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-
-## Readings to confirm, ninth part
-
-| No. | Subject | Readings in the code |
-|---|---|---|
 
 ## Differences found in the documents, ninth part
 
@@ -222,13 +108,6 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 |---|---|
 | D-279 | Facts to add to `design/assumptions.md`: the form of the output of `docker info --format '{{json .}}'` (`ClientInfo.Version`, `ClientInfo.Plugins` with `Name`, `Version`, `Path` and `Err`, `ServerVersion`, `Driver`; for an engine that does not answer an empty `ServerVersion`, the reason on standard error and the exit status 1) and of `docker buildx ls --format '{{json .}}'` (one object for each builder and the same object again for each node, with `Name`, `Driver`, `Current`, `Err` and `Nodes` with `Name`, `Status` and `Platforms`). Both were observed with Docker 29.1.3 and Buildx 0.30.1 only, which is below the minimum of IMG-046, and only for the default builder of the driver `docker`. The members of a node that does not run and the member `Err` of a node were not observed. F-580 covers the image store |
 | D-280 | The scope of rule 3 changed with the answer to D-042. These texts still word the rule as before: `design/threat-model.md`, C-9; decision record 0007, "Consequences"; proposal 0002, which lists D-042 as not touched |
-
-## Remaining decisions of proposal 0002
-
-[Proposal 0002](proposals/0002-platforms-distribution-and-testing.md) is accepted. Of its remaining decisions, R-3, R-7 and R-11 are not answered and are entered here. The others are answered and carried out, and the proposal lists the answers. An amendment of the proposal that depends on one of the three is not made. The last column states what the documents hold until the answer.
-
-| No. | Subject | Question | Options | Recommendation | Reading in the documents |
-|---|---|---|---|---|---|
 
 ## Choices from the answers to the remaining decisions of proposal 0002
 
@@ -294,3 +173,69 @@ Proposal 0003 is accepted and carried out in the specification, the cases and th
 | No. | Difference |
 |---|---|
 | D-308 | The amendments of proposal 0003 leave three texts that read on the earlier mechanism, and the proposal lists none of them. DST-038 names, for the return to the previous release by hand, "the change of the ingress configuration and its validation and reload with the commands of Caddy": with the switch module such a return is the replacement of the pointer file of the service and the request to the module to read it, or a restart of the ingress container. Case ING-017-1 says of two traffic switches that "the later configuration contains the result of the earlier one": two switches change no configuration any more, and the case holds for two first deployments. Plan 0002 does not yet name ING-049 in milestone M6, nor a milestone for DST-043 and DST-044 |
+
+## Readings to confirm from the work on configuration and the command line
+
+| No. | Subject | Readings in the code |
+|---|---|---|
+| D-309 | CLI-031; `reference/error-codes.md` | The published list holds the error codes only. About 51 diagnostic codes of the configuration and 8 warning codes are in no published list, although CLI-031 speaks of a complete list. The list is the register of the error codes, and CLI-031 gives the diagnostic codes the same stability. Extending the list is separate work |
+| D-310 | TSK-006, TSK-007: `run --servers` with a group | `all`, a group and a pattern select among the servers of the base service. Only a server named in full that lacks the service is an error |
+| D-311 | SVC-019: `stable_period` with a readiness timeout of `1s` | The default of `stable_period` is then `1s`, which is not shorter than the timeout, so such a service cannot become ready. The static validation does not refuse it |
+| D-312 | CFG-006 | The timing test of loading a configuration is not run on a slow machine. Case CFG-006-4, a file of 1 MiB with more than 100,000 values, is written as a case and has no test |
+| D-313 | CFG-043 | A default that is stated in words appears as a comment in the YAML form of `config show` only. The JSON document holds values only |
+
+## Readings to confirm from the work on servers and security
+
+| No. | Subject | Readings in the code |
+|---|---|---|
+| D-314 | HKS-010: the health command | An entry with `in: release` and a string of `health.command` run in a container as `/bin/sh -c <text>`, without `--` before the text. This stays as it is: the answer on `--` named the commands on the operator machine only |
+| D-315 | STA-025 | `server setup --apply` on a server without a state directory leaves an audit entry `end` without an entry `start`. This stays as it is |
+| D-316 | CLI-034 | `server trust` and `lock status` accept no `--log-file` yet. They will accept it once the operation log is written for them; the specification is unchanged |
+| D-317 | CLI-031 | The code `ssh.shared_address` was removed, although CLI-031 says that a code never changes. A removal before the first release is allowed, and `CHANGELOG.md` states it |
+| D-318 | SCT-026 | The check that a server receives only the secrets that the configuration gives it is not built for a rollback, `recover`, `service start` and `service restart`. It is planned in `internal/planner` with milestone M7 |
+| D-319 | HST-011 | The generated SSH configuration is named `ssh_config.<server name>`. The control socket has a name that is not derived from the server. This stays as it is |
+| D-320 | SCT-028 | The JSON escapes `\u0008` and `\u000c`, which a Docker built with a Go before 1.22 writes, are not among the known encodings of a secret. They are not covered |
+| D-321 | HKS-022 | `hook.finished` has the status `not_run` only for an entry that could not start because the invocation had ended. An entry that `--skip-hook` skips, or that follows an earlier failure, has no event; its status is in the result (HKS-016) |
+| D-322 | HST-039, HST-044 | The check `ssh.sessions` opens 10 sessions, above the working limit of 8. It requires 8 and warns below 10 |
+| D-323 | F-851 | That the cancellation of a forwarding which does not exist reports success is unverified. It is settled in milestone M10 |
+| D-324 | HST-037 | The version of util-linux from which `flock` has the option `-E` is not confirmed at the source. HST-037 names the option and no version |
+
+## Readings to confirm from the work on deployments and records
+
+| No. | Subject | Readings in the code |
+|---|---|---|
+| D-325 | CLI-009 | A pull of an image has no limit of its own: only `--timeout` and a signal end it. A limit on a pull without progress would be a new feature |
+| D-326 | REL-004: a clock that cannot be read | When the clock of a server cannot be read (`server.clock_unreadable`), the command ends with exit class 4, before the audit entry `start`. The alternative is exit class 1 |
+| D-327 | SVC-018 | `health.start_period: 0s` with a command check is sent to Docker as zero. Only SVC-018 states that `0s` is the same as leaving the key out |
+| D-328 | STA-025 to STA-028 | A shortened audit entry carries no mark. This stays as it is |
+| D-329 | STA-009 | `rollback <release>` knows its release before the lock is taken and could state it in the holder file. No command states one |
+| D-330 | TSK-011 | A task run holds no lock and reads no clock of a server, so the name of its kept log tail carries the time of the operator machine. This stays as it is; `run` is not built |
+| D-331 | OPR-024 | `local.shell` checks the path of the shell that `internal/hook` uses. `internal/secret` holds an equal constant of its own, and no test ties the two. This stays as it is, and a test should tie them |
+| D-332 | OPR-023 | A finding whose result is `pass` can carry a remediation, where its fact calls for an action. OPR-023 states the same |
+| D-333 | REL-003 | A release can be recorded a second time, with other content, below a newer record that succeeded. Every command takes the newest record |
+
+## Contradictions and gaps from the work on servers, state and records
+
+Each entry names what the specification states and what the code or another document does. The specification is the source of truth, so the recommendation is that the code or the other document follows it, unless the entry says otherwise.
+
+| No. | Subject | Question | Options | Recommendation | Reading in the code |
+|---|---|---|---|---|---|
+| D-334 | SCT-030, row "Core dumps" | SCT-030 says that `starshift` disables core dumps for its own process, and case SCT-030-5 tests that the limit of the size of a core file is 0. No code sets the limit | a: `starshift` sets the limit of the size of a core file of its own process to 0 when it starts, with the test of case SCT-030-5. b: SCT-030 drops the row | a | Not built |
+| D-335 | STA-002 | By STA-002 a changing command that finds no state directory is refused with exit class 4, and the message names `starshift server setup`. When a lock session finds no state directory, the code reports `lock.session_failed` and names `starshift server check` | a: the code follows STA-002: the lock session reports `state.directory_missing` and names `starshift server setup`. b: STA-002 names the code and the command of the lock session | a | `lock.session_failed`, naming `starshift server check` |
+| D-336 | SEC-018 | By SEC-018, where a component of a path inside the state directory that must be a directory is a symbolic link or no directory, `starshift` writes nothing and stops with exit class 4, naming the path. A path that is refused during a run is reported as `server.lost`, not as `state.directory_unusable` | a: the code follows SEC-018: such a refusal is `state.directory_unusable` with exit class 4 and names the path. b: SEC-018 names `server.lost` | a | `server.lost` |
+| D-337 | `design/design.md`, section 3.4; the script that reads the audit log | The design says that the scripts which read state files and the script that reads the locks tell a state directory that does not exist from one that is refused, and that a server without a state directory is never read as one on which nothing is recorded. The script that reads the audit log cannot tell the two apart | a: the script that reads the audit log tells them apart in the same way, with `state.directory_missing` and `state.directory_unusable`. b: the design names the audit log as an exception | a | The two are not told apart |
+| D-338 | `design/locking.md`, section 5; `design/design.md`, section 3.2 | Section 5 of the design of the locks lists three files that are changed without the check of every file change. The table of section 3.2 of the design lists six: the lock files, the holder file of a lock, `VERSION`, the eviction files, the audit log and the kept log tail of a run's own task container | a: section 5 refers to the table of section 3.2 and lists none itself, so that one document owns the list. b: section 5 lists all six | a | Not applicable: no code depends on the wording |
+
+## Contradiction in the acceptance test of the traffic switch
+
+| No. | Subject | Question | Options | Recommendation | Reading in the code |
+|---|---|---|---|---|---|
+| D-339 | ING-036; [proposal 0003](proposals/0003-traffic-switch-by-a-caddy-module.md); [plan 0003](plans/0003-switch-module-and-ingress-image.md) | ING-036 counts in a part of its own only the failed requests during the changes of the configuration that the client library wrote more than once, whose later attempt got a complete and correct 2xx response and whose first attempt no application recorded. The column `repeated` of the harness `internal/ingress/switchtest` counts every failed request that the client library wrote more than once, during the switches as well | a: the harness follows ING-036 and counts in that column only the requests that ING-036 names. b: ING-036 also states the wider count as a measured value | a | The harness is unchanged |
+
+## Question from the answer on the local registry
+
+The answer to the finding O-05 of [design/threat-model.md](design/threat-model.md) is carried out in IMG-033, SEC-002 and SEC-021: the local registry answers only requests with a random credential of the invocation. The form in which the registry is given the credential is a fact to establish in milestone M10.
+
+| No. | Subject | Question | Options | Recommendation | Reading in the documents |
+|---|---|---|---|---|---|
+| D-340 | SEC-026, IMG-033 | SEC-026 says that the only file to which `starshift` writes a secret value on the operator machine is the temporary Docker configuration directory of an action on a registry with declared credentials. The push of `starshift` to the local registry is made through the `docker` program of the operator machine, which takes the credential of a registry from a Docker configuration, and the registry may need the credential, or a value derived from it, in a file of its own | a: SEC-026 names the temporary Docker configuration directory of the push to the local registry, and the file of the registry where the fact of M10 needs one, with the modes of its table. b: the credential reaches neither program through a file, and a fact of M10 is sought for that form | a | SEC-026 is unchanged; nothing is built |

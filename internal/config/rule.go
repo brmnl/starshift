@@ -792,9 +792,25 @@ func snippetNames() *rule {
 // defines.
 const maxCaddyText = 16 << 10
 
-// caddyTexts is the rule of Caddyfile text that an operator defines.
+// caddyTexts is the rule of Caddyfile text that an operator defines: its
+// size and its braces (ING-013).
 func caddyTexts() *rule {
-	return &rule{accepted: "text of at most 16KiB", accepts: func(text string) bool { return len(text) <= maxCaddyText }}
+	return &rule{
+		accepted: "text of at most 16KiB whose braces balance",
+		accepts: func(text string) bool {
+			_, unbalanced := unbalancedBrace(text)
+			return len(text) <= maxCaddyText && !unbalanced
+		},
+		why: func(text string) string {
+			if len(text) > maxCaddyText {
+				return "the text is longer than 16KiB"
+			}
+			if fault, unbalanced := unbalancedBrace(text); unbalanced {
+				return fault.String()
+			}
+			return "the text is not accepted"
+		},
+	}
 }
 
 // generatedOptions returns the global options of the ingress that
@@ -822,13 +838,22 @@ func generatedOption(text string) string {
 // those of the ingress.
 func globalOptions() *rule {
 	return &rule{
-		accepted: "text of at most 16KiB in which no line starts with one of the options " + list(generatedOptions()),
-		accepts:  func(text string) bool { return len(text) <= maxCaddyText && generatedOption(text) == "" },
+		accepted: "text of at most 16KiB whose braces balance and in which no line starts with one of the options " + list(generatedOptions()),
+		accepts: func(text string) bool {
+			_, unbalanced := unbalancedBrace(text)
+			return len(text) <= maxCaddyText && generatedOption(text) == "" && !unbalanced
+		},
 		why: func(text string) string {
 			if option := generatedOption(text); option != "" {
 				return "the option " + option + " is set by starshift"
 			}
-			return "the text is longer than 16KiB"
+			if len(text) > maxCaddyText {
+				return "the text is longer than 16KiB"
+			}
+			if fault, unbalanced := unbalancedBrace(text); unbalanced {
+				return fault.String()
+			}
+			return "the text is not accepted"
 		},
 	}
 }
