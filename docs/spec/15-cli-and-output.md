@@ -516,7 +516,7 @@ Producing a completion script or completion candidates shall contact no server, 
 | State format | `state_formats` | The state format versions that this version reads and writes |
 | Schemas | `schemas` | The schema identifiers of the JSON documents that this version writes |
 | Docker Engine | `minimum_engine_version` | The minimum Docker Engine version supported on servers: 29.8.2 |
-| Ingress | `ingress` | The Caddy version and the image digest of the default ingress image |
+| Ingress | `ingress` | The repository of the ingress image, the lines that this version supports, and the minimum supported version of Caddy |
 
 ## 10. Index of commands
 

@@ -115,12 +115,12 @@ The documentation shall recommend one dedicated account per server with the prop
 
 ### SEC-009 Explicit updates only
 **Tier:** Core
-`starshift` shall update nothing as a side effect, as the table states. The release notes shall state every change of a pinned digest and the version of the component behind it ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-040).
+`starshift` shall update nothing as a side effect, as the table states. The release notes shall state every change of a pinned digest and the version of the component behind it, and every change of the supported lines of the ingress image ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-040).
 
 | Never updated as a side effect | Explicit way |
 |---|---|
 | Docker Engine and packages of the operating system | None in `starshift` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-049) |
-| A running ingress container, because a newer release of `starshift` pins a newer image | `ingress status` reports the difference, `ingress upgrade` applies it ([06-ingress.md](06-ingress.md), ING-040, ING-042) |
+| A running ingress container, because the project has published a newer image of its line or because another version of `starshift` is in use | The finding `ing.image_update_available` reports the newer image, `ingress upgrade` applies it ([06-ingress.md](06-ingress.md), ING-002, ING-042) |
 | A stateful service, during an ordinary deployment | `service update` or `deploy --update-stateful` ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-008, DAT-010, DAT-011) |
 | `starshift` itself | Installation of another version ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-015) |
 
@@ -220,7 +220,7 @@ The destination of a file that is copied into a container is checked as [12-secr
 
 ### SEC-019 Images of managed components
 **Tier:** Core
-A managed component is a third-party component that `starshift` starts for its own purposes: the ingress and the local registry. `starshift` shall pull and start the images of managed components by digest and never by a tag alone. The digests are constants of each release of `starshift`, listed in its release notes and compatibility matrix ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-022, DST-040); the keys that name another image accept only a reference with a digest ([06-ingress.md](06-ingress.md), ING-002, ING-003; [03-build-and-images.md](03-build-and-images.md), IMG-033).
+A managed component is a component that `starshift` starts for its own purposes: the ingress, whose image the project builds from Caddy and its switch module ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-043), and the local registry, whose image is that of a third party. `starshift` shall pull and start the images of managed components by digest and never by a tag alone. The digest of the image of the local registry is a constant of each release of `starshift`, listed in its release notes and compatibility matrix (DST-022, DST-040). The digest of the ingress image is no constant of a release: it is established on each server when its ingress is created or upgraded and is recorded there ([06-ingress.md](06-ingress.md), ING-002). The keys that name another image accept only the references that their requirements state ([06-ingress.md](06-ingress.md), ING-003; [03-build-and-images.md](03-build-and-images.md), IMG-033).
 
 ### SEC-020 Network connections
 **Tier:** Core
@@ -229,7 +229,7 @@ A managed component is a third-party component that `starshift` starts for its o
 | Connection | Made by |
 |---|---|
 | SSH to the servers and jump servers of the inventory | `ssh`, started by `starshift` |
-| To the registries that the configuration names, to the registries of the images of managed components (SEC-019), and to the token and storage services to which such a registry directs its client | Docker and the other clients of [03-build-and-images.md](03-build-and-images.md) (IMG-004, IMG-030) on the operator machine, and the Docker daemon of each server, each with its own trust settings. `starshift` contains no registry client |
+| To the registries that the configuration names, to the registries of the images of managed components (SEC-019), and to the token and storage services to which such a registry directs its client. Among them is the question of the Docker daemon of a server to the registry of the ingress image, which digest a tag names ([06-ingress.md](06-ingress.md), ING-002); `starshift` itself asks no registry. Where `cosign` verifies the signature of an ingress image on the operator machine (ING-002), it connects to that registry and to the signing service, as it does for the verification of [03-build-and-images.md](03-build-and-images.md) (IMG-041) | Docker and the other clients of [03-build-and-images.md](03-build-and-images.md) (IMG-004, IMG-030) on the operator machine, and the Docker daemon of each server, each with its own trust settings. `starshift` contains no registry client |
 | To the local registry, on loopback addresses and through the forwarding of SEC-021 | `starshift` and Docker on the operator machine; the Docker daemon of each server |
 | From a server to the package sources of its distribution and to `download.docker.com` | The script of `server setup`, in its steps 1 to 4 only ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-047) |
 | From the ingress to the certificate authority and, with DNS validation, to the service of the DNS provider, to obtain and renew certificates | The ingress container ([07-tls-and-request-handling.md](07-tls-and-request-handling.md), TLS-003, TLS-004, TLS-008) |
@@ -303,7 +303,7 @@ Each property of the table shall be covered by automated tests that run for ever
 | Path validation (SEC-018; [01-configuration.md](01-configuration.md), CFG-038) | Relative, non-normalised and linked paths; each protected path, a path inside each and a path that contains one; a destination in a container that an image redirects through a symbolic link into a mount |
 | Safety settings ([08-services.md](08-services.md), SVC-038, SVC-042) | The generated container definition of each kind of service against stored expected definitions; refusal of each blocked setting without its named exception |
 | Refused engine configurations ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-033) | Recorded responses of Docker Engine for each |
-| The administration endpoint of the ingress ([06-ingress.md](06-ingress.md), ING-009) | Connection attempts from application containers and from outside the server |
+| The administration endpoint of the ingress ([06-ingress.md](06-ingress.md), ING-009) | Connection attempts from application containers and from outside the server; requests for the paths of the switch module on the HTTP and HTTPS ports |
 | Reserved labels and ownership (SEC-022 to SEC-024) | An image with forged labels; an ingress object with a label of a project; an image that no release record names; name collisions, among them two pairs of project and environment with the same name |
 | File modes and absence of secrets in files (SEC-025, SEC-026) | Listing of modes; search for marker secret values and their digests in all files, process arguments, records, logs, diagnostic snapshots and names of delivered files; a secret command that prints a marker value on standard error and fails |
 | Pinned digests (SEC-019) | Inspection of the containers of managed components; a moved tag does not change what runs |
@@ -331,11 +331,11 @@ The project shall meet the targets of the table. It makes no promise that `stars
 | Disclosure | Coordinated with the reporter; no later than 90 days after the report, unless the reporter and the project agree on another date |
 | Versions that receive security fixes | The latest minor release; a fix is published as a patch release |
 | Advisory | One for each fixed vulnerability, naming the affected versions, the fixed version, the severity and what users need to do |
-| Vulnerability in a managed component that affects deployments made with the pinned version | A release of `starshift` with a new pin follows, and the advisory names the command that applies it |
+| Vulnerability in a managed component that affects deployments | For the ingress, the project publishes an image with the corrected version ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-044); no release of `starshift` is needed, and the advisory names the precise tag of the image and `starshift ingress upgrade`. For the local registry, a release of `starshift` with a new pin follows, and the advisory names it |
 
 ### SEC-030 Dependency policy
 **Tier:** Core
-`starshift` shall have at most 8 direct runtime dependencies, and a dependency shall be added only if every condition of the table holds. The build shall fail when the binary would contain a module that is not on the recorded list of accepted modules. Dependencies used only for tests and tooling are not part of the binary and do not count towards the limit.
+`starshift` shall have at most 8 direct runtime dependencies, and a dependency shall be added only if every condition of the table holds. The build shall fail when the binary would contain a module that is not on the recorded list of accepted modules. Dependencies used only for tests and tooling are not part of the binary and do not count towards the limit. The switch module of the ingress ([06-ingress.md](06-ingress.md), ING-049) is a Go module of its own and no part of the binary of `starshift`: it does not count towards the limit. It shall add no Go module to the program of the ingress but itself, and the build of the ingress image shall fail when the modules of the built program differ from those of the Caddy version in anything else ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-043).
 
 | Condition for a dependency |
 |---|
@@ -352,8 +352,8 @@ The project shall run the checks of the table. A reachable vulnerability found i
 
 | Check | When |
 |---|---|
-| Verification of all dependencies against their recorded checksums and against the public checksum database of the language ecosystem | For every change |
-| A vulnerability check that reports known vulnerabilities in code that `starshift` can reach | For every change, and daily against the latest release |
+| Verification of all dependencies of `starshift` and of the switch module against their recorded checksums and against the public checksum database of the language ecosystem | For every change |
+| A vulnerability check that reports known vulnerabilities in code that `starshift` or the program of the ingress image can reach | For every change, and daily against the latest release and against the image that the tag of each supported line names |
 | The security tests of SEC-027 | For every change |
 | Third-party steps of the build and release pipelines are referenced by an immutable identifier, not by a tag that can move | Always |
 | Jobs of the pipelines run with the minimum permissions they need; only the release job can sign and publish | Always |

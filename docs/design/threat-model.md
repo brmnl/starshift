@@ -30,7 +30,7 @@ The column "Test" of section 5 and section 7 uses these keys. P1 to P12 are the 
 
 ## 2. Assets
 
-A1 to A8 are the assets of SEC-001. A9 and A11 are named because threats of section 5 concern them. A10 was the record of the confirmation of declared commands, which is withdrawn; the number is not used again.
+A1 to A8 are the assets of SEC-001. A9, A11 and A12 are named because threats of section 5 concern them. A10 was the record of the confirmation of declared commands, which is withdrawn; the number is not used again.
 
 | No. | Asset | Where it is | Owner |
 |---|---|---|---|
@@ -40,10 +40,11 @@ A1 to A8 are the assets of SEC-001. A9 and A11 are named because threats of sect
 | A4 | TLS private keys, account keys of certificate authorities, credentials of a DNS provider, password hashes of routes | The data volume of the ingress on each server | SEC-001, TLS-011, ING-006 |
 | A5 | Application data | Docker volumes and declared paths on servers | SEC-001, DAT-021 |
 | A6 | Release records, records of services, the audit log | The state directory on each server | SEC-001, STA-001; [design.md](design.md), section 3 |
-| A7 | Routing configuration | The ingress configuration on each server | SEC-001; [ingress.md](ingress.md), section 2 |
+| A7 | Routing configuration | The ingress configuration and the pointer files on each server, which name the container that each service with a route forwards to | SEC-001, ING-014; [ingress.md](ingress.md), section 2 |
 | A8 | Images | The registry and the image store of each server | SEC-001, IMG-008 |
 | A9 | Host key records and engine identities | `.starshift/known_hosts` and `.starshift/engines` in the project; the variable `STARSHIFT_KNOWN_HOSTS`. Public data that decides which machine is accepted as a server | HST-023, HST-028, HST-034 |
-| A11 | Release artefacts of `starshift`, with the fixed scripts and the pinned digests they contain | The releases of the repository | DST-001, DST-002, SEC-019 |
+| A11 | Release artefacts of `starshift`, with the fixed scripts, the pinned digest of the image of the local registry and the supported lines of the ingress image they contain | The releases of the repository | DST-001, DST-002, SEC-019 |
+| A12 | The images of the ingress that the project publishes, and the line tags that name the newest image of each line | The repository `ghcr.io/brmnl/starshift-ingress` | DST-043, DST-044 |
 
 ## 3. Actors and trust
 
@@ -72,12 +73,13 @@ The eight actors of SEC-002, each with its attack paths and with the mitigations
 | Jump server | Relaying encrypted traffic | Reading or changing it; no command runs on it and no agent is forwarded to it | SEC-001, HST-015 |
 | Server account | Everything | Nothing is withheld | SEC-005; [design.md](design.md), section 1 |
 | Docker daemon of a server | The cited behaviour | Durability across a power failure; a time bound for an unanswered request | [design.md](design.md), section 1 |
-| Ingress container | Loading a configuration as a whole or not at all | Refusing a late reload | [design.md](design.md), section 1 |
+| Ingress container | Loading a configuration as a whole or not at all; through the switch module, admitting every request to one container and counting it until it has ended | Refusing a late reload; remembering the counts across a restart | [design.md](design.md), section 1; [ingress.md](ingress.md), section 3.1 |
 | Service, task and hook containers | Nothing | Access to the state directory or the Docker socket | [design.md](design.md), section 1 |
 | State directory | The only memory outside Docker | Proof of anything (limit 8); content written without the check of [locking.md](locking.md), section 5 | [design.md](design.md), section 1 |
-| Registry | The image that a tag names at the moment a release is created (IMG-005, IMG-028) | The content behind a tag afterwards: servers pull and run by digest (IMG-008) | SEC-001, IMG-004 |
+| Registry | The image that a tag names at the moment a release is created (IMG-005, IMG-028). For the image of the ingress: the digest that a line tag or a fixed precise tag names at the moment an ingress is created or upgraded, where the operator machine has no `cosign` to verify its signature (ING-002) | The content behind a tag afterwards: servers pull and run by digest (IMG-008), and the ingress runs from the digest that the server records (ING-002) | SEC-001, IMG-004 |
 | Certificate authority, DNS provider | Certificates for the host names of routes (TLS-003, TLS-008) | Anything else: the ingress connects to them only to obtain and renew certificates (SEC-020) | SEC-020 |
 | Release pipeline | Being the only producer of release artefacts (DST-009) | Being believed without verification of a download (DST-008) | DST-004, DST-009 |
+| Image pipeline | Being the only producer of images of the ingress and the only mover of a line tag; publishing an image only after its tests have passed (DST-044) | Finding every fault of an update that is merged without a person: the tests are the only gate | DST-043, DST-044 |
 
 ## 4. Trust boundaries and data flows
 
@@ -130,6 +132,7 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 | B10 | Local registry and its forwarding | Image data | SEC-021 |
 | B11 | Ingress to certificate authority and DNS provider | Certificate requests; the credentials of a DNS provider | Connections for this purpose only (SEC-020; TLS-003, TLS-008); the material rests in the data volume (TLS-011) |
 | B12 | Release pipeline to operator machine | The binary, its checksums and their signature | DST-003, DST-004, DST-008, DST-009; SEC-031 |
+| B13 | Image pipeline and the registry of the ingress image to a server | The digest that a line tag names; manifests and layers of the image of the ingress | The digest is asked once, when an ingress is created or upgraded, and recorded on the server (ING-002). Its signature is verified against the identity of the image workflow where `cosign` is installed on the operator machine (ING-002, DST-043). Base images by digest, dependencies by recorded checksum, no module beyond Caddy and the switch module, and only the publishing job writes to the registry (DST-043, DST-044, SEC-030, SEC-031) |
 
 | No. | Flow | How the data travels | Owner |
 |---|---|---|---|
@@ -139,14 +142,16 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 | D4 | `starshift` to the SSH server | One of a fixed set of constant remote commands; every value on standard input | HST-036; [design.md](design.md), section 2, item 4 |
 | D5 | `starshift` to the Docker daemon | Engine API requests over the engine stream; secrets as the environment of a container or as uploaded files; registry credentials with each request | HST-032, SCT-016, SCT-018, IMG-031 |
 | D6 | Fixed scripts to the state directory | Durable replacement after the check of the lock | [design.md](design.md), section 3.2; [locking.md](locking.md), section 5 |
-| D7 | `starshift` to the ingress container | Exec and archive upload through the Engine API, by identifier | [ingress.md](ingress.md), sections 3 and 6 |
+| D7 | `starshift` to the ingress container | Exec and archive upload through the Engine API, by identifier. The requests to the switch module are made by exec, at the loopback address of the container | [ingress.md](ingress.md), sections 3 and 6 |
 | D8 | Operator machine to registry | Push and tag lookup by Docker, verification by cosign, with declared credentials in a temporary directory | IMG-025, IMG-030, SCT-022 |
 | D9 | Docker daemon of a server to registry | Pull by digest | IMG-008, IMG-042 |
 | D10 | Docker daemon of a server to the local registry | One reverse forwarding inside the SSH connection, loopback at both ends | IMG-034, HST-016 |
-| D11 | Internet to service containers | Through the ingress, to the upstream alias of one container on the ingress network of its project | ING-005, NET-012; [ingress.md](ingress.md), section 2 |
+| D11 | Internet to service containers | Through the ingress, to the upstream alias of one container on the ingress network of its project, which the pointer file of the service names | ING-005, ING-049, NET-012; [ingress.md](ingress.md), section 2 |
 | D12 | Ingress to certificate authority | Opened by the ingress container | SEC-020, TLS-003 |
 | D13 | Server to `starshift` | Parsed as data, never executed; control characters replaced in messages | SEC-017, SCT-015 |
 | D14 | Release pipeline to operator machine | A download that the user verifies | DST-008 |
+| D15 | Docker daemon of a server to the registry of the ingress image | The question which digest a tag names, which pulls nothing, and the pull by that digest | ING-002, SEC-020; [ingress.md](ingress.md), section 7.6 |
+| D16 | Operator machine to the registry of the ingress image | The verification of the signature of a digest by `cosign`, where it is installed | ING-002, DST-043 |
 
 ## 5. Threats
 
@@ -208,6 +213,7 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 | T-34 | Two operations, or an earlier holder of a lock, change the same objects | Two invocations, or a lost lock session | STA-008, STA-013; [locking.md](locking.md), sections 5 and 10; [design.md](design.md), section 10, invariant 1 | Fault injection ([plan 0002](../plans/0002-implementation-and-tests.md)) | Limit 9; the locks are advisory ([locking.md](locking.md), section 9) |
 | T-35 | The setup script installs Docker from a forged source or runs downloaded code | The network path between the server and a package source | The fingerprint of the signing key, `Signed-By`, and no downloaded script (HST-047) | P11; cases of HST-047 | Without `gpg` the key rests on the HTTPS connection; the preview and the installation are separate runs (HST-047) |
 | T-36 | The audit log or a record is changed, deleted or written with a false operator | Access to the state directory | None: no tamper resistance is claimed (STA-027) | None | Limit 8 |
+| T-57 | A pointer file is changed, so that the routes of a service forward to another container | Write access to the state directory of the server | The files are written only by the account that writes the ingress configuration, under the locks, and the ingress container mounts their directory read-only (ING-006). The module forms the path of a file itself, from two names without a path separator, and accepts as content only one host name: a file can name a container on an ingress network of the server and nothing else, and the port comes from the configuration ([ingress.md](ingress.md), section 2) | Cases of ING-006, ING-019 and ING-049 | Limits 1 and 8: an account with access to the state directory controls the routing of the server, as it controls the ingress configuration |
 
 ### 5.5 Containers (B6, B7)
 
@@ -215,7 +221,8 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 |---|---|---|---|---|---|
 | T-37 | A compromised container escapes to the server | Code execution in a container | SVC-038, SVC-042, HST-033; for the ingress container ING-006 and ING-008 | P5, P6 | Limits 5 and 13 |
 | T-38 | A compromised container reaches containers of other services or projects | The same | NET-008, NET-009, NET-016, NET-032 | Cases of NET-008 and NET-016 | The limits of NET-010; limit 1 |
-| T-39 | A compromised container reaches the administration endpoint of the ingress, or changes routes | The same, in a service with a route | ING-009; no generation has an `admin` section ([ingress.md](ingress.md), section 2; F-329, F-330) | P7 | None stated |
+| T-39 | A compromised container reaches the administration endpoint of the ingress, the requests of the switch module among them, or changes routes | The same, in a service with a route | ING-009; no generation has an `admin` section ([ingress.md](ingress.md), section 2; F-329, F-330). The requests of the module are served on that endpoint only: a request for one of their paths on the HTTP or HTTPS port is an ordinary request to a route | P7 | None stated |
+| T-58 | The requests of the switch module are used to move traffic or to read the state of other projects | Access to the administration endpoint, which needs the Docker Engine of the server | None beyond ING-009: whoever reaches the endpoint can already replace the whole configuration of the ingress, and has full control of the server (SEC-005). "load" makes the ingress read a file that the caller cannot write through it; "idle" and "state" read. The requests add no power ([ingress.md](ingress.md), section 3.1) | P7 | Limit 1 |
 | T-40 | A compromised container exhausts processes, memory or processor time | The same | The process limit (SVC-038); `mem_limit` and `cpus` (SVC-036) | P5 for the process limit | Limit 5: memory and CPU are unlimited unless a service sets limits |
 | T-41 | An image leads a delivered secret or a provisioned file through a link into a volume | An image that the project deploys | SCT-019, DAT-033; [design.md](design.md), section 4.3, R3, step 3 (F-074, F-076, F-077) | P4 | None stated |
 | T-42 | A hook entry with `in: release`, or a task, acts on the server outside a container | A declared command | SEC-011, HKS-010; [design.md](design.md), section 1 | Cases of SEC-011 | The entry has the environment, secrets and networks of its base service (HKS-010) |
@@ -231,22 +238,24 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 | T-47 | Passwords of basic authentication are guessed | Network access to a route | Only hashes are accepted and delivered (TLS-019) | Cases of TLS-019 | Failed attempts are not limited (TLS-019) |
 | T-48 | `starshift`, or a component on its behalf, connects to a destination outside the stated purposes | An error in `starshift`, or a hostile component | SEC-020, CLI-038, DST-015 | P11 | The connections of declared commands, builds and applications are outside SEC-020 |
 
-### 5.7 Registries and images (B9, B10)
+### 5.7 Registries and images (B9, B10, B13)
 
 | No. | Threat | The attacker needs | Mitigation | Test | Residual risk |
 |---|---|---|---|---|---|
 | T-49 | A registry or a network attacker offers another image behind a tag | Control of a registry, or of the path to it | IMG-007, IMG-008, IMG-025, IMG-026, IMG-029; a signature policy where declared (IMG-040, IMG-041) | P10 for managed components; cases of IMG-008 | Limit 7. A tag is trusted once, when a release is created (IMG-005, IMG-028). The policy covers neither external images nor images that the run built (IMG-040). Two publishers at the same moment are not excluded (IMG-025) |
 | T-50 | Registry traffic without TLS, or without verification of the certificate | The network path to a registry | No key or option allows it, and an Engine that lists the registry as insecure is refused (IMG-004) | Cases of IMG-004 | Each client keeps its own trust settings (IMG-004) |
 | T-51 | Registry credentials are stored on a server, or sent to another registry | Docker access on a server; a second registry | IMG-030, IMG-031, SCT-022; separate pull credentials (IMG-003) | P9 | Without `pull`, servers receive the main credentials with each request (IMG-003) |
-| T-52 | The image of a managed component is replaced behind its tag | Control of its registry | SEC-019, ING-002, ING-003, IMG-032 | P10 | Limit 13. A fix arrives with a new pin and an explicit command (SEC-009, SEC-029) |
+| T-52 | The image of a managed component is replaced behind its tag | Control of its registry | SEC-019, ING-002, ING-003, IMG-032: the image of the local registry runs from the digest of the release, and an ingress from the digest that its server records, so a moved tag changes nothing that runs | P10 | Limit 13. A fix of the local registry arrives with a new pin, a fix of the ingress with a new image, each applied by an explicit command (SEC-009, SEC-029). For the moment at which an ingress is created or upgraded: T-59 |
+| T-59 | The tag of a line is moved to another image, so that new servers and upgraded servers run it | Control of the registry of the ingress image, of the account that owns the package, or of the publishing job | Only the image pipeline moves a line tag (DST-044). The digest is asked once and recorded (ING-002). Where `cosign` is installed on the operator machine, the signature of the digest is verified against the identity of the image workflow, the plan and the output state the result, and an image whose signature is not confirmed is refused (ING-002, DST-043) | Cases of ING-002 and DST-043 | Without `cosign` the image is installed and stated as not verified: the registry is then trusted for the digest behind the tag, and it offers no tags that cannot be moved (F-285). An operator who wants the check installs `cosign`, or fixes an image by digest after verifying it (ING-003). A signature proves that the image workflow built the image, not that the image is free of faults: T-60 |
 | T-53 | Content is pushed to the local registry, or changed in it, while servers can reach it | A local user of a server or of the operator machine | The registry is read-only before the first forwarding (IMG-033, F-607); servers pull by digest (IMG-034) | P11 | [known-issues.md](../known-issues.md), entry 5: O-08. Before that moment the registry accepts a push from the loopback interface of the operator machine: O-05 |
 
-### 5.8 Release pipeline (B12)
+### 5.8 Release pipeline and image pipeline (B12, B13)
 
 | No. | Threat | The attacker needs | Mitigation | Test | Residual risk |
 |---|---|---|---|---|---|
 | T-54 | A forged or replaced release artefact is installed | Control of the download path | DST-003, DST-004, DST-008, DST-009; in Release 1 also DST-006 and DST-007 | Cases of DST-003 to DST-009 | The verification is a documented step of the user (DST-008) |
-| T-55 | The pipeline or a dependency is compromised | A change to a workflow, to a third-party step or to a module | SEC-030, SEC-031; no long-lived signing key (DST-004); [CONTRIBUTING.md](../../CONTRIBUTING.md), "Security" | Cases of SEC-030 and SEC-031 | No promise that `starshift` is free of vulnerabilities (SEC-029) |
+| T-55 | A pipeline or a dependency is compromised | A change to a workflow, to a third-party step or to a module | SEC-030, SEC-031; no long-lived signing key (DST-004), and the image pipeline signs with the token of its own run under the identity of its workflow on the main branch (DST-043); [CONTRIBUTING.md](../../CONTRIBUTING.md), "Security" | Cases of SEC-030 and SEC-031 | No promise that `starshift` is free of vulnerabilities (SEC-029) |
+| T-60 | An update of Caddy, of a base image or of the toolchain that is faulty or hostile is merged, built and published without a person | A release of an upstream project, or control of one | The tests of DST-044 pass on the image before it is published, compared by digest. The build fails when the program holds a Go module beyond those of the Caddy version and the switch module (SEC-030, DST-043). Dependencies are checked against recorded checksums, and base images are pinned by digest (SEC-031). A faulty image is withdrawn by a change of the repository (DST-044). No server changes by itself: a published image reaches a running server only by `ingress upgrade` (SEC-009) | Cases of DST-043, DST-044 and SEC-030 | The tests are the only gate, and no waiting period applies to these updates. A fault that the tests do not find reaches new servers, and operators who upgrade, until the image is withdrawn. Limit 13 |
 
 ## 6. What is not protected
 
@@ -314,10 +323,10 @@ Where each property is enforced. The packages are those of [plan 0002](../plans/
 | 11 | Safety settings (SVC-038, SVC-042) | `internal/config`, `internal/planner` | A blocked setting without its exception is invalid. The planner produces the definition of a container without input or output (rule 5), and the plan shows weaker settings (SVC-043) | P5. Level 1: stored expected definitions. M5 |
 | 12 | Refused engine configurations (HST-033) | `internal/engine` | Read from the engine in the preflight phase, before the first change on any server | P6. Level 2 with recorded responses; level 3. M3 |
 | 13 | Reserved labels and ownership (SEC-022 to SEC-024) | `internal/config`, `internal/deploy`, `internal/ingress`, `internal/engine` | A reserved label in the configuration is invalid. Every reserved label that applies is set explicitly. An object is selected by label and changed by identifier, under the lock of its class | P8. Levels 2 and 4. M5 |
-| 14 | The administration endpoint (ING-009) | `internal/ingress` | No generation has an `admin` section, no binding refers to port 2019, and the endpoint is reached only by exec through `internal/engine` ([ingress.md](ingress.md), sections 2 and 3) | P7. Level 4. M6 |
+| 14 | The administration endpoint (ING-009) | `internal/ingress` | No generation has an `admin` section, no binding refers to port 2019, and the endpoint is reached only by exec through `internal/engine`. The switch module serves its requests on that endpoint only ([ingress.md](ingress.md), sections 2 and 3) | P7. Level 4. M6 |
 | 15 | Values in the ingress configuration (SEC-017) | `internal/ingress` | Each value is written in the encoding of the Caddy configuration; no generated file holds an environment placeholder | Z4. Level 1. M6 |
 | 16 | Files and their modes (SEC-025, SEC-026) | `internal/state`, `internal/script`; on the operator machine `internal/output`, `internal/transport` | State files are data without an execute bit, and no script is stored on a server. One private directory per invocation, with the modes `0700` and `0600` | P9. Levels 2 and 4. M3, M4 |
-| 17 | Pinned digests (SEC-019) | `internal/ingress`, `internal/build` | The digests of managed components are constants of the release | P10. Level 4. M6 |
+| 17 | Pinned digests (SEC-019) | `internal/ingress`, `internal/build` | The digest of the image of the local registry is a constant of the release. The digest of the ingress image is the one that `settings.json` records: it is established when the ingress is created or upgraded, and every creation and replacement of the ingress container uses it ([ingress.md](ingress.md), section 7.6) | P10. Level 4. M6 |
 | 18 | Network connections (SEC-020) | `internal/transport`, `internal/build` | The binary contains no registry client and no SSH implementation (SEC-020, HST-009): connections are opened by `ssh`, by Docker and by the components on servers | P11. Level 4. M3 |
 | 19 | Trust cannot come from the repository (SEC-011) | `internal/cli`, `internal/hook` | Options that count only when typed (CLI-005), alias values without them (HKS-025), refusal of nested changing commands (HKS-021) | P12. Levels 1 and 2. M9 |
 | 20 | Secret sources come from the local configuration only (SCT-015) | `internal/secret`, `internal/state` | A record supplies the names of secrets and the form of delivery, never a command, a path or a variable | Cases of SCT-015. Level 2. M7 |
@@ -332,7 +341,7 @@ Findings for the maintainer. None is resolved here. The most important is O-04. 
 | No. | Finding | Concerns |
 |---|---|---|
 | O-02 | The repository carries the host key records and the engine identities, and both SSH profiles trust the project file. A change that alters `servers` and these files together directs a deployment, with its secrets and registry credentials, to another machine. No requirement asks for a confirmation of a changed address or trust record | HST-010, HST-023, HST-034; T-13 |
-| O-03 | Operator-defined Caddyfile text is passed to Caddy as written, into the ingress that all projects of a server share. ING-013 refuses listed global options by their first word. No requirement limits what a snippet does inside a handler, and the row of SEC-017 for the ingress configuration and the fuzz target Z4 concern generated values only | ING-013, SEC-017, SEC-032; T-05 |
+| O-03 | Operator-defined Caddyfile text is passed to Caddy as written, into the ingress that all projects of a server share. ING-013 refuses listed global options by their first word. No requirement limits what a snippet does inside a handler, and the row of SEC-017 for the ingress configuration and the fuzz target Z4 concern generated values only. Operator-defined text may not use the directive of the switch module or give it an order (ING-013); it can still forward to any container on the ingress networks of the server, as before | ING-013, SEC-017, SEC-032; T-05 |
 | O-04 | A release record, and the record of a stateful service, name the secrets of each container ([design.md](design.md), section 3.3). For `rollback`, `recover`, `service start` and `service restart` the only check is that each named secret is declared locally. A record changed on one server can therefore obtain a secret that the configuration gives only to other services or servers, or uses only on the operator machine, such as registry credentials or an SSH identity (SCT-009) | SCT-009, SCT-010, SCT-015, SCT-026, REL-039; T-24, T-28 |
 | O-05 | Another local user of the operator machine is no actor of SEC-002. The local registry listens on a loopback address of the operator machine without authentication and accepts pushes until it is read-only, and limit 11 names the server only | SEC-002, SEC-021, IMG-033; T-18, T-53 |
 

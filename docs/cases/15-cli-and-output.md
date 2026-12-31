@@ -163,4 +163,5 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-041-2 | CLI-041 | `starshift version --short`: standard output holds the version number and a line feed, and nothing else. |
 | CLI-041-3 | CLI-041 | `starshift version --output json` lists `status/v1` in `schemas`. |
 | CLI-041-4 | CLI-041 | `starshift version` states `29.8.2` as the minimum Docker Engine version, in the text form and in `minimum_engine_version`. |
+| CLI-041-5 | CLI-041 | `starshift version --output json` names the repository `ghcr.io/brmnl/starshift-ingress` and the line 1 in `ingress`, and no digest. |
 | CLI-042-1 | CLI-042 | Every command of the index prints its help with exit class 0, and `starshift plan` is an unknown command with exit class 2. |
