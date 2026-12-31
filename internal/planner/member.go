@@ -55,22 +55,108 @@ type Member struct {
 	Routes json.RawMessage
 }
 
-// Stateful is one stateful service that is placed on a server, as the
-// release record of a run names it.
+// Stateful is one stateful service that is placed on a server: what a
+// plan states for it (REL-013, REL-023), and what the run of that server
+// takes for it.
 type Stateful struct {
 	// Name is the name of the service.
 	Name string
-	// Action is what the run does with the service. It is none: stateful
-	// services are not planned yet.
+	// Action is what the run does with the service: create for a first
+	// creation from the configuration, create_from_record for a container
+	// that is created again from the record of the service, stop for a
+	// recorded stop that is completed, none for a service that is left as
+	// it is, and unknown where the server was not read. A draft states
+	// none: the action follows from the comparison of the service.
 	Action string
 	// Left states that the run leaves the service as it is although it is
-	// not ready, so that the services that need it are held back.
+	// not ready, so that the services that need it are held back: an
+	// update of it was interrupted or has failed.
 	Left bool
+	// Why is the code of the reason of the action, and Reason the reason
+	// in one sentence. A draft states neither.
+	Why    string
+	Reason string
+	// Compared states that the service was compared with what its server
+	// holds, so that the plan states what the run does for it. A service
+	// that was not compared is left as it is by the run.
+	Compared bool
+	// Differs names what differs between the configuration and the record
+	// of the service and is not applied: definition and image.
+	Differs []string
+	// Volumes holds, for a creation, the volumes of the service.
+	Volumes []Volume
+	// Leftovers is the number of leftovers of the service, which a run
+	// removes first.
+	Leftovers int
+	// Needs names the stateful services that the service needs.
+	Needs []string
+	// Container is the complete definition of the container of the
+	// service on the server, as the configuration renders it, or nil for a
+	// service that the run does not handle: one whose image the command
+	// did not give, and one that the operation does not select.
+	Container *definition.Container
+	// Platform is the platform of the image on the server, and Rendered
+	// the rendered definition as the record of the service holds it. Both
+	// are empty without a Container.
+	Platform string
+	Rendered json.RawMessage
 }
 
-// statefulNone is the action of a stateful service that a run does not
-// touch.
-const statefulNone = "none"
+// Volume is one volume of a stateful service that a plan creates.
+type Volume struct {
+	// Name is the name of the volume on the server.
+	Name string
+	// External is true for a volume that starshift does not manage.
+	External bool
+	// Exists states that the volume exists and is reused. A managed
+	// volume that does not exist is created new and empty.
+	Exists bool
+}
+
+// The actions of a stateful service in a plan.
+const (
+	// statefulNone is the action of a stateful service that a run leaves
+	// as it is.
+	statefulNone = "none"
+	// statefulCreate creates the service from the configuration.
+	statefulCreate = "create"
+	// statefulFromRecord creates the container of the service again from
+	// its record.
+	statefulFromRecord = "create_from_record"
+	// statefulStop completes a stop that the record of the service
+	// states.
+	statefulStop = "stop"
+	// statefulUnknown is the action of a service whose server was not
+	// read.
+	statefulUnknown = "unknown"
+)
+
+// The states that the comparison of a stateful service names
+// (docs/spec/14-operations.md, OPR-003).
+const (
+	foundNotDeployed = "not_deployed"
+	foundNoContainer = "no_container"
+	foundRunning     = "running"
+	foundDown        = "down"
+	foundStopped     = "stopped"
+	foundUpdate      = "update_interrupted"
+	foundNoRecord    = "record_missing"
+	foundRemoval     = "removal_interrupted"
+)
+
+// The codes of the reasons of the action of a stateful service.
+const (
+	whyFirstCreation = "first_creation"
+	whyNoContainer   = "no_container"
+	whyStop          = "stop_completed"
+	whyRuns          = "container_runs"
+	whyDown          = "container_does_not_run"
+	whyStopped       = "stopped_on_purpose"
+	whyUpdate        = "update_interrupted"
+	whyNoRecord      = "record_missing"
+	whyRemoval       = "removal_interrupted"
+	whyNoImage       = "image_not_given"
+)
 
 // Unplanned is one application service on a server that the planner
 // cannot plan yet, because it uses a feature of a later milestone.
@@ -238,7 +324,14 @@ func sites(r Request) ([]*site, error) {
 				continue
 			}
 			if service.Stateful {
-				s.stateful = append(s.stateful, Stateful{Name: service.Name, Action: statefulNone, Left: slices.Contains(s.obs.Left, service.Name)})
+				entry, skipped, err := stateful(r, s, service.Name, !r.Options.LimitedToServices || selected[service.Name])
+				switch {
+				case err != nil:
+					return nil, err
+				case skipped != nil:
+					s.unplanned = append(s.unplanned, *skipped)
+				}
+				s.stateful = append(s.stateful, entry)
 				continue
 			}
 			s.placed = append(s.placed, service.Name)
@@ -327,6 +420,49 @@ func wanted(r Request, s *site, service string) (Member, *Unplanned, error) {
 		}
 	}
 	return member, nil, nil
+}
+
+// stateful returns a stateful service of a server as a draft holds it,
+// with the definition of its container where the run handles the service:
+// the operation selects it, and the command gave its image by its digest
+// (DAT-003). A service that uses a feature which is not planned yet has no
+// definition, and the reason is returned with it.
+func stateful(r Request, s *site, service string, selected bool) (Stateful, *Unplanned, error) {
+	entry := Stateful{
+		Name:   service,
+		Action: statefulNone,
+		Left:   slices.Contains(s.obs.Left, service),
+		Needs:  needsOf(r.Effective.Document, service),
+	}
+	image, known := r.Release.Images[service]
+	if !selected || !known || image.Reference == "" {
+		return entry, nil, nil
+	}
+	container, err := definition.Build(definition.Request{
+		Effective: r.Effective,
+		Inventory: r.Inventory,
+		Service:   service,
+		Server:    s.server.Name,
+		Image:     image,
+	})
+	var unsupported *definition.UnsupportedError
+	switch {
+	case errors.As(err, &unsupported):
+		feature, milestone := featureOf(unsupported.Key)
+		return entry, &Unplanned{Service: service, Key: unsupported.Key, Feature: feature, Milestone: milestone}, nil
+	case err != nil:
+		return Stateful{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
+	}
+	if secrets := container.Definition.Secrets(); len(secrets) > 0 {
+		feature, milestone := featureOf("secrets")
+		return entry, &Unplanned{Service: service, Key: "environment", Feature: feature, Milestone: milestone}, nil
+	}
+	rendered, err := container.Definition.Encode()
+	if err != nil {
+		return Stateful{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
+	}
+	entry.Container, entry.Platform, entry.Rendered = &container, s.server.Platform, rendered
+	return entry, nil, nil
 }
 
 // describing returns the entry of the records of a server that describes

@@ -41,8 +41,12 @@ func unbuilt() []Unbuilt {
 			Detail: "no secret is resolved or delivered; a service that refers to a secret is not planned",
 		},
 		{
-			Feature: "stateful services", Milestone: "M8",
-			Detail: "the stateful services of a server are listed and left as they are; none is created or updated, and no warning is given for a volume path that an image declares",
+			Feature: "stateful services", Milestone: "Release 1",
+			Detail: "a stateful service that a server lacks is created where the command gave its image by its digest, and every other one is left as it is; no update is planned, and no other server of the inventory is checked for a second instance of a service that is created",
+		},
+		{
+			Feature: "warnings about volume paths of images", Milestone: "M8",
+			Detail: "no warning is given for a volume path that an image declares and that no volume covers",
 		},
 		{
 			Feature: "hooks", Milestone: "M9",
@@ -125,6 +129,9 @@ func (d *Draft) remarks(plan *Plan) {
 		}
 	}
 	plan.NotPlanned = unbuilt()
+	for _, server := range plan.Servers {
+		plan.Notes = append(plan.Notes, emptyVolumes(server.Name, server.Stateful)...)
+	}
 
 	// The notices and the safety exceptions of each selected service, from
 	// its definition on the first server that holds it.

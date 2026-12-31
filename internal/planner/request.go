@@ -56,7 +56,10 @@ type Release struct {
 	ManifestHash string
 	// Images holds the image of every application service by the name of
 	// the service, each by its digest. An offline plan shows the image of
-	// a service without an entry as unresolved.
+	// a service without an entry as unresolved. The image of a stateful
+	// service is the digest that its reference resolves to now (DAT-003):
+	// a run handles a stateful service only with it, and lists the service
+	// and leaves it as it is without it.
 	Images map[string]definition.Image
 	// Operator is the identity that the operator machine declares, and
 	// ToolVersion the version of starshift. Both go into the release
@@ -141,8 +144,8 @@ type Observation struct {
 	// Left names the stateful services of the server that a run leaves as
 	// they are although they are not ready: an update of them was
 	// interrupted or has failed (REL-023). The services that need one are
-	// held back. Nothing observes a stateful service yet, so a command
-	// leaves it empty until then.
+	// held back. A command that compares its stateful services leaves it
+	// empty: the comparison of a service states the same.
 	Left []string
 }
 
@@ -157,6 +160,28 @@ type Compared struct {
 	// Leftovers is the number of leftovers of the service, which a run
 	// removes first.
 	Leftovers int
+	// Stateful holds what the comparison of a stateful service states
+	// beside its action, which is create, create_from_record, stop or
+	// none. It is nil for an application service.
+	Stateful *Found
+}
+
+// Found is what the comparison of a stateful service on its server
+// states beside the action: the plain form of what that comparison
+// returns.
+type Found struct {
+	// State is the state that the service was found in, by its name in
+	// docs/spec/14-operations.md, OPR-003, with underscores.
+	State string
+	// Left states that an update of the service was interrupted or has
+	// failed: the service is left as it is, and the services that need it
+	// are held back.
+	Left bool
+	// Differs names what differs between the configuration and the record
+	// of the service: definition and image.
+	Differs []string
+	// Volumes holds, for a creation, the volumes of the service.
+	Volumes []Volume
 }
 
 // The actions of a comparison.

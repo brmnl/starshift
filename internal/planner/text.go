@@ -230,10 +230,8 @@ func (p *Plan) stepsText(line func(format string, values ...any), server Server)
 		line("     stages of the parallel replacement: %s", strings.Join(stages, ", then "))
 	}
 	for _, stateful := range server.Stateful {
-		state := "left as it is; stateful services are not planned yet"
-		if stateful.Left {
-			state = "left as it is after an update that was interrupted or has failed; the services that need it are held back"
+		for _, text := range stateful.lines() {
+			line("     %s", text)
 		}
-		line("     stateful service %s: %s", stateful.Name, state)
 	}
 }

@@ -182,8 +182,8 @@ type Server struct {
 	// stages of a parallel replacement (REL-018), or is empty.
 	Order  []string
 	Stages [][]string
-	// Stateful holds the stateful services that are placed on the server.
-	// None is planned yet.
+	// Stateful holds the stateful services that are placed on the server,
+	// each with what the run does for it.
 	Stateful []Stateful
 }
 
@@ -560,6 +560,20 @@ func (d *Draft) Plan(compared map[string]map[string]Compared) (*Plan, error) {
 	if d.Decision.Taken {
 		return nil, &InputError{Field: "decision", Problem: "the identifier of the new release is taken; prepare again one second later"}
 	}
+	// What the run does for each stateful service follows from its
+	// comparison, and with it the services that are held back.
+	for _, s := range d.sites {
+		if err := d.found(s, compared[s.server.Name]); err != nil {
+			return nil, err
+		}
+		needs := map[string][]string{}
+		for _, member := range s.members {
+			if !member.NotSelected {
+				needs[member.Name] = member.Needs
+			}
+		}
+		d.held[s.server.Name] = heldBack(s.stateful, d.orders[s.server.Name], needs)
+	}
 	plan := d.frame()
 	plan.Decision, plan.runs = d.Decision, map[string]Run{}
 	changed := work{services: map[string][]string{}, needs: map[string][]string{}, ready: map[string]bool{}}
@@ -592,6 +606,11 @@ func (d *Draft) Plan(compared map[string]map[string]Compared) (*Plan, error) {
 		settled := true
 		for _, name := range d.orders[s.server.Name] {
 			settled = settled && compared[s.server.Name][name].settled()
+		}
+		// A run that creates a stateful service, or completes its stop, is
+		// not unchanged (DAT-010).
+		for _, stateful := range s.stateful {
+			settled = settled && !stateful.changes()
 		}
 		switch {
 		case len(s.unplanned) > 0:
@@ -861,6 +880,11 @@ func Offline(r Request) (*Plan, error) {
 	stamp(all, Decision{})
 	if err := d.arrange(); err != nil {
 		return nil, err
+	}
+	for _, s := range all {
+		if err := d.found(s, nil); err != nil {
+			return nil, err
+		}
 	}
 	plan := d.frame()
 	size, err := d.pace.size(len(all))
