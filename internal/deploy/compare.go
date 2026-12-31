@@ -20,6 +20,11 @@ type Comparison struct {
 	Leftovers int
 	// Current is the current container of the service, or nil.
 	Current *state.Container
+	// Stopped states that the service is stopped on purpose: its record
+	// wants it stopped. A plan shows such a service as stopped also where
+	// Action is ActionUnchanged, because nothing is left to do for it
+	// (REL-013).
+	Stopped bool
 }
 
 // Settled reports whether a deployment would change nothing for the
@@ -57,6 +62,7 @@ func (s *Server) Compare(ctx context.Context, service Service) (Comparison, erro
 	case obs.record != nil && obs.record.Wanted == state.WantedStopped:
 		// The cases of the procedure for a service that is stopped on
 		// purpose (design, section 5.6).
+		c.Stopped = true
 		kept := obs.current
 		switch {
 		case kept == nil && obs.record.Release == definition.Release && obs.record.Container == nil:

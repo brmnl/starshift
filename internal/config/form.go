@@ -84,6 +84,9 @@ type form struct {
 	span span
 	// wholeSeconds is true for a duration that takes whole seconds only.
 	wholeSeconds bool
+	// inQuotes is true for a string that is written in quotes or as a
+	// block scalar and never as a plain scalar: a file mode (CFG-007).
+	inQuotes bool
 	// members holds the keys of a map that the index lists, in the order
 	// of the index.
 	members []member
@@ -134,6 +137,15 @@ func str(rules ...*rule) form {
 // word returns the form of a string with a closed set of values.
 func word(values ...string) form {
 	return form{kind: formString, words: values}
+}
+
+// inQuotes returns the form of a string that is not accepted as a plain
+// scalar. A file mode is one: without quotes, other readers of YAML take
+// 0400 as a number, and not all of them as the same one, so that a file
+// that passed through such a reader would state other permissions.
+func inQuotes(f form) form {
+	f.inQuotes = true
+	return f
 }
 
 // boolean returns the form of a boolean.

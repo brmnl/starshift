@@ -50,8 +50,10 @@ const (
 	// session.
 	HeartbeatInterval = 10 * time.Second
 	// AnswerLimit is the time within which a heartbeat must be answered,
-	// and the greatest age of the last answer at which a changing request
-	// is sent.
+	// and the greatest age of the last answered heartbeat, counted from
+	// its sending, at which a changing request is sent. It is shorter than
+	// Lifetime by 10 seconds, the time that a request has to arrive while
+	// the lock is held.
 	AnswerLimit = 20 * time.Second
 	// Lifetime is the time without a heartbeat after which a lock session
 	// ends itself.
@@ -165,7 +167,9 @@ type Request struct {
 	// TakeServerWide does not use it.
 	Namespace state.Namespace
 	// Kind is the command, for example "deploy". Release is the release
-	// identifier, where the command has one. Operator names the person and
+	// identifier, where the operation knows it before it takes the lock;
+	// an operation that decides its release under the lock, as a
+	// deployment does, leaves it empty. Operator names the person and
 	// the operator machine, Started is the start of the operation, and
 	// ToolVersion the version of starshift. The holder file states them,
 	// so that everyone who is refused learns who holds the lock.

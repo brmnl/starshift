@@ -18,7 +18,7 @@
 //     and ExplicitServers the servers of a command that takes several
 //     only when the option names them.
 //   - SelectServices gives the services of a command, and
-//     UndeclaredServices the names for which a command reads the records
+//     RecordedServices the names for which a command reads the records
 //     of the servers first.
 //   - Scope and ScopeOf give the servers and the services of a command
 //     that acts on services: the servers that are both selected and used

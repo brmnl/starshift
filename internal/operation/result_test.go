@@ -7,6 +7,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/stop"
 )
 
@@ -342,5 +343,29 @@ func TestSettle(t *testing.T) {
 				t.Errorf("settle: got mixed %t with\n%s\nwant mixed %t with\n%s", mixed, strings.Join(commands, "\n"), tt.mixed, strings.Join(tt.want, "\n"))
 			}
 		})
+	}
+}
+
+// The outcome of a service follows from its result in the release
+// record. A service without a result was being handled when its server
+// was lost: its outcome is unknown, not failed.
+//
+// Spec: CLI-023, REL-035
+func TestServiceOutcome(t *testing.T) {
+	tests := []struct {
+		result string
+		want   output.ServiceOutcome
+	}{
+		{result: state.ResultDone, want: output.ServiceDone},
+		{result: state.ResultStopped, want: output.ServiceStopped},
+		{result: state.ResultNotStarted, want: output.ServiceNotStarted},
+		{result: state.ResultFailed, want: output.ServiceFailed},
+		// Case CLI-023-8.
+		{result: "", want: output.ServiceUnknown},
+	}
+	for _, tt := range tests {
+		if got := serviceOutcome(tt.result); got != tt.want {
+			t.Errorf("serviceOutcome(%q): got %s, want %s", tt.result, got, tt.want)
+		}
 	}
 }

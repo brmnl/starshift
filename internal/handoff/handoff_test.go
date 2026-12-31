@@ -336,7 +336,7 @@ func TestConfirmationAndNotice(t *testing.T) {
 	if notice.Phase != output.PhasePreflight || notice.Text != plan.Text() || !strings.Contains(notice.Text, "create") {
 		t.Errorf("Notice: got the phase %q and the text %q, want the text of the plan in the preflight phase", notice.Phase, notice.Text)
 	}
-	if got := Compared(deploy.Comparison{Action: deploy.ActionStop, Leftovers: 2, Current: &state.Container{ID: "c1", Name: "shop-default-web"}}); got != (planner.Compared{Action: "stop", Leftovers: 2}) {
+	if got := Compared(deploy.Comparison{Action: deploy.ActionStop, Leftovers: 2, Stopped: true, Current: &state.Container{ID: "c1", Name: "shop-default-web"}}); got != (planner.Compared{Action: "stop", Leftovers: 2, Stopped: true}) {
 		t.Errorf("Compared: got %+v, want the action and the leftovers", got)
 	}
 }

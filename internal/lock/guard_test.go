@@ -495,6 +495,8 @@ type memory struct {
 	// time it is answered. With false the heartbeat is not answered, and
 	// with a line the session writes that line and ends.
 	answer func(number int) (delay time.Duration, answered bool, last string)
+	// acquire is the time that the session takes to report its lock.
+	acquire time.Duration
 
 	mu    sync.Mutex
 	beats []time.Time
@@ -524,6 +526,7 @@ func (m *memory) serve(in *io.PipeReader, out *io.PipeWriter) {
 		_ = out.Close()                  // a pipe in memory
 		_ = in.Close()                   // a pipe in memory
 	}()
+	time.Sleep(m.acquire)
 	if _, err := io.WriteString(out, "starshift acquired\n"); err != nil {
 		return
 	}

@@ -113,7 +113,7 @@ func (d *Draft) remarks(plan *Plan) {
 		for _, service := range s.disabled {
 			plan.Warnings = append(plan.Warnings, Warning{
 				Condition: warnDisabledKept, Server: name, Service: service,
-				Message: service + " is disabled in the environment, and the records of " + name + " name it; a deployment leaves it as it is",
+				Message: service + " is disabled in the environment, and the records of " + name + " name it; a deployment leaves it as it is, and starshift remove --services " + service + " removes it",
 			})
 		}
 	}

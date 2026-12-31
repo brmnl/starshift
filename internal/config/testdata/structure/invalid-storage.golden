@@ -20,6 +20,7 @@ file
   [value.invalid] invalid-storage.yaml:32:17: error: services.web.secrets[0].target: the value is not accepted; required is a file name without /, or an absolute path that does not end with /; no component is . or ..
   [value.invalid] invalid-storage.yaml:33:15: error: services.web.secrets[0].mode: the value is not accepted; required is one of 0400, 0440, 0444 and 0404
   [key.unknown] invalid-storage.yaml:34:9: error: services.web.secrets[0].uid: unknown key
+  [value.type] invalid-storage.yaml:36:15: error: services.web.secrets[1].mode: quote this value: without quotes, readers of YAML take 0400 as a number, and not all as the same one; required is one of 0400, 0440, 0444 and 0404 (write "0400")
   [value.type] invalid-storage.yaml:39:15: error: services.web.tmpfs[0].size: the value is no size: "big" has no number before it; required is a size such as 512MiB
   [key.unknown] invalid-storage.yaml:40:9: error: services.web.tmpfs[0].mode: unknown key
 environment default

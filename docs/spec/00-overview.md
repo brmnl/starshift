@@ -235,7 +235,7 @@ When an application service with a route is replaced with overlap (REL-014, ING-
 - a route points only to a container that has passed its readiness check;
 - requests in progress on the old container may finish, up to the drain timeout;
 - every request is served entirely by the old release or entirely by the new one;
-- the ingress accepts new requests throughout;
+- the ingress listens throughout and accepts new requests; only a change of the ingress configuration, which a traffic switch is not, can fail a request that the ingress accepted and has not yet admitted to a container (section 6.2; ING-035, limit 2);
 - if the new container does not become ready, the old container keeps serving untouched, and the new container is removed and its log tail kept.
 
 The guarantee covers a request from the moment at which the ingress admits it to a container (ING-049). A traffic switch reloads nothing, so every request is admitted to the old or to the new container.
@@ -294,10 +294,12 @@ After `starshift` is killed or the connection is lost, the lock is normally free
 7. Processes started by `exec`, and tasks whose `run` lost its connection, keep running on the server (TSK-026, TSK-018).
 8. The deletion of an interrupted `volume remove`, which ends with exit class 5, can be carried out late; it then deletes a volume created meanwhile under the same name that no container uses (DAT-040).
 9. An acknowledged change is not durable across a power failure of the server: afterwards a removed container can exist again or a new one be missing, and `status` shows it until a run corrects it.
-10. The check for another writer to a volume is made within one project: two projects that declare the same external volume and are deployed at the same moment are not excluded from each other (DAT-028).
+10. The check for another writer to a volume looks at the containers of every project on the server, and it is made under the lock of one project: two projects that declare the same external volume and are deployed at the same moment are not excluded from each other (DAT-028).
 11. `prune` and retention delete images only on a server with the containerd image store (IMG-044, OPR-036).
 12. An image for several platforms at once, or with an attestation, needs the containerd image store on the operator machine (IMG-019).
 13. Delivery through the local registry needs remote forwarding on the SSH server, a Docker Engine on both sides that accepts a registry on `127.0.0.1`, and a connection that lasts for the whole pull; during the pull the forwarded port is open to every local user of the server (IMG-034, IMG-036, IMG-039).
+
+The numbers of this list are permanent, and a reference to one of them names this section. The design keeps a list of its own, with numbers of its own, for the limits that follow from its mechanisms ([design.md](../design/design.md), section 11); that list names for each of its limits the number here.
 
 ## 7. Exit classes
 
@@ -332,6 +334,7 @@ Outcome names, the same in every output; "not known" is always `unknown`:
 | `failed` | The action failed |
 | `not_started` | The run ended before the service was handled |
 | `stopped` | The service is stopped on purpose; no container was created |
+| `unknown` | The connection or the lock was lost while the service was handled. Only the output of a command states it; a release record holds no such result |
 
 A task has the outcomes `exited`, `timed_out`, `cancelled`, `failed_to_start` and `unknown` (TSK-010). The states and roles that `status` shows are defined in OPR-002, OPR-003 and OPR-014.
 
@@ -417,7 +420,7 @@ Command names are normative. [15-cli-and-output.md](15-cli-and-output.md) define
 | `rollback` | Return to a release that succeeded earlier | [04](04-deployment-and-releases.md), REL-038 |
 | `releases` | List releases | [04](04-deployment-and-releases.md), REL-041 |
 | `recover` | Report what an interrupted run left; continue it (`--resume`), return to the current release (`--abort`), settle hook entries with unknown outcome (`--hooks completed`, `--hooks rerun`) | [05](05-state-locking-and-recovery.md), STA-022 to STA-024 |
-| `lock status`, `lock freeze`, `lock unfreeze`, `lock evict` | Show the locks; set and lift a freeze; make a holder give up a lock. `--server-wide` selects the server-wide lock | [05](05-state-locking-and-recovery.md), STA-016, STA-017, STA-018, STA-019 |
+| `lock status`, `lock freeze`, `lock unfreeze`, `lock evict` | Show the locks; set and lift a freeze; make a holder give up a lock. `lock status` always shows both locks of a server; for the other three, `--server-wide` selects the server-wide lock | [05](05-state-locking-and-recovery.md), STA-016, STA-017, STA-018, STA-019 |
 | `audit` | Show the audit log | [05](05-state-locking-and-recovery.md), STA-028 |
 | `ingress status`, `ingress setup`, `ingress upgrade`, `ingress logs`, `ingress remove` | Inspect the shared ingress; create or repair it and apply its settings; replace its image; read its log; remove an unused ingress, keeping its volumes | [06](06-ingress.md), ING-040, ING-041, ING-042, ING-045, ING-046 |
 | `maintenance on`, `maintenance off` | Make the routes of a service answer 503 with a message, and end that | [06](06-ingress.md), ING-037, ING-038 |

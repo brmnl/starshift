@@ -1408,3 +1408,58 @@ func releasesDocuments(t *testing.T) []written {
 	}
 	return all
 }
+
+// The releases are ordered by the time at which the newest record of each
+// was created, the newest first, whatever the sequence numbers on the
+// servers are, and releases of one time by their identifiers, the later
+// identifier first.
+//
+// Spec: REL-041
+func TestSummarise_OrderOfReleases(t *testing.T) {
+	early := time.Date(2026, 12, 29, 14, 30, 20, 0, time.UTC)
+	late := early.Add(time.Hour)
+	record := func(release string, seq uint64, created time.Time) state.Release {
+		return state.Release{Release: release, Seq: seq, Status: state.StatusSucceeded, Created: created}
+	}
+	server := func(name string, records ...state.Release) *serverRecords {
+		s := &serverRecords{contact: &contact{}, read: true}
+		s.server.Name = name
+		s.history.Records = records
+		return s
+	}
+	tests := []struct {
+		name    string
+		servers []*serverRecords
+		want    []string
+	}{
+		{
+			// The sequence numbers of web2 are far above those of web1.
+			name: "by_the_time_of_the_newest_record",
+			servers: []*serverRecords{
+				server("web1", record(releaseP, 2, late), record(releaseQ, 1, early)),
+				server("web2", record(releaseQ, 40, early)),
+			},
+			want: []string{releaseP, releaseQ},
+		},
+		{
+			name: "releases_of_one_time_by_their_identifiers",
+			servers: []*serverRecords{
+				server("web1", record(releaseP, 1, early)),
+				server("web2", record(releaseR, 1, early)),
+				server("web3", record(releaseQ, 1, early)),
+			},
+			want: []string{releaseR, releaseQ, releaseP},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, summary := range summarise(tt.servers) {
+				got = append(got, summary.release)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("order of the releases: got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

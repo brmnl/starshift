@@ -292,6 +292,24 @@ func (d *deployment) startNotAppended(server string, err error) *exit.Structured
 	}
 }
 
+// clockNotRead returns the error of a server whose clock could not be
+// read in the lock phase. The times of its release record come from that
+// clock (REL-004), so the operation ends before its first change.
+func (d *deployment) clockNotRead(server string, err error) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.ServerClockUnreadable,
+		Message:  "the clock of " + server + " could not be read",
+		Scope:    exit.Scope{Server: server, Operation: d.request.Operation, Phase: string(output.PhaseLock)},
+		Cause:    err.Error(),
+		Observed: nothingChanged + "; the locks of the operation are released",
+		Next: []exit.Action{
+			{Action: "check the server", Command: "starshift server check --servers " + server},
+			{Action: "then run the command again", Command: d.command()},
+		},
+	}
+}
+
 // notOpened returns the error of a server whose pending release record
 // could not be written, and whether the server may have been changed.
 func (d *deployment) notOpened(server string, err error) (failure *exit.StructuredError, changed bool) {
@@ -479,8 +497,9 @@ func stateOf(err error) output.State {
 }
 
 // serviceOutcome returns the outcome of a service for its result in the
-// release record. A service whose procedure stopped without a result has
-// failed: its action was not carried out to its end.
+// release record. A service whose procedure stopped without a result was
+// being handled when its server was lost: what became of its action is
+// not known, and the outcome says so (CLI-023).
 func serviceOutcome(result string) output.ServiceOutcome {
 	switch result {
 	case state.ResultDone:
@@ -489,6 +508,8 @@ func serviceOutcome(result string) output.ServiceOutcome {
 		return output.ServiceStopped
 	case state.ResultNotStarted:
 		return output.ServiceNotStarted
+	case "":
+		return output.ServiceUnknown
 	default:
 		return output.ServiceFailed
 	}

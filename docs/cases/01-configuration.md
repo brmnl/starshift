@@ -32,6 +32,7 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-007-4 | CFG-007 | A string field with the plain value `1.10`: `config show` gives the string `1.10`. |
 | CFG-007-5 | CFG-007 | `web:` without a value under `services` in the base configuration: an error at that line suggests `web: {}`. |
 | CFG-007-6 | CFG-007 | A boolean field with the value `"true"` in quotes and an integer field with `"5"`: both are accepted. A string field with the plain value `Null`: the error is that of a null value, not "quote this value". |
+| CFG-007-7 | CFG-007 | `mode: 0400` without quotes on a secret of a service: an error at that line says to quote the value and shows `"0400"`. |
 | CFG-008-1 | CFG-008 | A duration field with the value `30`: an error says that a unit is missing and gives `30s` as an example. |
 | CFG-008-2 | CFG-008 | A duration field with the value `30s1m`: an error says that units must be in descending order. |
 | CFG-008-3 | CFG-008 | A size field with the value `512m`: `config show` gives `512MiB`. |
@@ -110,6 +111,7 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-028-1 | CFG-028 | `demo` with `enabled: false` in the base and `enabled: true` in the entry of `staging`: `config show --environment production` gives `services.demo.enabled` as `false`, and `--environment staging` as `true`. |
 | CFG-028-2 | CFG-028 | A task that refers to the service `demo`, disabled in the selected environment `production`: an error names the task and the disabled service. |
 | CFG-028-3 | CFG-028 | An enabled service whose servers are all removed in the selected environment: an error says that the service has no server. |
+| CFG-028-4 | CFG-028 | `demo` was deployed and is then disabled for the environment: `starshift status` shows its container as that of a disabled service, and `starshift remove --services demo` removes it. |
 | CFG-029-1 | CFG-029 | A setting with a built-in default, a value in the base and another in the selected environment: `config show --provenance` shows the value of the environment with the environment entry as its origin. |
 | CFG-029-2 | CFG-029 | A setting that also has a command-line option: a command run with the option uses its value for that invocation, and the file is not changed. |
 | CFG-029-3 | CFG-029 | A project-level `image` in an environment entry and a service-level `image` in the base: with that environment selected, the service uses its service-level value. |

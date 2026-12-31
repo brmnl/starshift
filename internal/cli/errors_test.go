@@ -789,6 +789,7 @@ func notYetReachable() map[exit.Code]string {
 		exit.LockLost:              "#98",
 		exit.LockReleaseFailed:     "#98",
 		exit.PlanNotBuilt:          "#98",
+		exit.ServerClockUnreadable: "#98",
 		exit.ServerLost:            "#98",
 		exit.ServerUnreachable:     "#98",
 		exit.StateRecordMissing:    "#98",

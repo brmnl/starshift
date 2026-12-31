@@ -839,3 +839,50 @@ func TestRules(t *testing.T) {
 		})
 	}
 }
+
+// A file mode is written in quotes or as a block scalar. Without quotes
+// it is an error that shows the quoted form: other readers of YAML take
+// such a value as a number, and not all as the same one, so that a file
+// which passed through one of them would state other permissions.
+//
+// Spec: CFG-007, SCT-017, DAT-031
+func TestStructure_FileModeInQuotes(t *testing.T) {
+	const source = "secrets:\n  api_key: {environment: API_KEY}\n"
+	unquoted := func(path, text string) []expected {
+		return []expected{{severity: SeverityError, code: codeValueType, path: path, line: 10, contains: []string{"quote this value", text}, hint: `"` + text + `"`}}
+	}
+	tests := []struct {
+		name string
+		text string
+		want []expected
+	}{
+		{name: "mode_of_a_secret_file_in_double_quotes", text: service("image: nginx", "secrets:", `  - {source: api_key, mode: "0440"}`) + source},
+		{name: "mode_of_a_secret_file_in_single_quotes", text: service("image: nginx", "secrets:", "  - {source: api_key, mode: '0440'}") + source},
+		{
+			// Case CFG-007-7.
+			name: "mode_of_a_secret_file_without_quotes",
+			text: service("image: nginx", "secrets:", "  - {source: api_key, mode: 0400}") + source,
+			want: unquoted("services.web.secrets[0].mode", "0400"),
+		},
+		{
+			// The value is refused for how it is written before its
+			// content is looked at: a number that a reader of YAML made
+			// of a mode is reported in the same way.
+			name: "number_without_quotes_that_is_no_mode",
+			text: service("image: nginx", "secrets:", "  - {source: api_key, mode: 256}") + source,
+			want: unquoted("services.web.secrets[0].mode", "256"),
+		},
+		{name: "mode_of_a_provisioned_file_in_quotes", text: service("image: nginx", "files:", `  - {content: hello, target: /etc/motd, mode: "0644"}`)},
+		{
+			name: "mode_of_a_provisioned_file_without_quotes",
+			text: service("image: nginx", "files:", "  - {content: hello, target: /etc/motd, mode: 0644}"),
+			want: unquoted("services.web.files[0].mode", "0644"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, diags := decodeText(t, tt.text, "1.4.0")
+			compare(t, diags, tt.want)
+		})
+	}
+}

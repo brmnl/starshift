@@ -23,6 +23,9 @@ Local checks:
   skipped  local.secret_sources
       observed:     the check was not made: it depends on local.config_valid, which did not pass
       expected:     every file source exists and is readable, and every environment source names a variable that is set
+  skipped  local.shell
+      observed:     the check was not made: it depends on local.config_valid, which did not pass
+      expected:     the shell /bin/sh as an executable file, where a hook entry runs on the operator machine or a secret has a command source
   pass     ssh.client_missing
       observed:     the program <client>/ssh
   pass     ssh.client_unsupported
@@ -43,7 +46,7 @@ Local checks:
       observed:     the directory <home>/state/starshift/logs does not exist and can be created
   pass     local.environment_variables
       observed:     no such variable is set
-Results: 5 pass, 0 warn, 1 fail, 9 skipped, 0 unknown.
+Results: 5 pass, 0 warn, 1 fail, 10 skipped, 0 unknown.
 --- standard error ---
 Error: the checks found 1 blocking finding (findings.blocking)
   Cause:     these checks failed, or their result could not be established: local.config_valid

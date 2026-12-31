@@ -211,7 +211,7 @@ func index() []key {
 		{path: "services.<name>.secrets[]", owner: "SCT-017", tier: core, is: either(secretName, mapping())},
 		{path: "services.<name>.secrets[].source", owner: "SCT-017", tier: core, is: secretName},
 		{path: "services.<name>.secrets[].target", owner: "SCT-017", tier: core, is: str(secretTargets())},
-		{path: "services.<name>.secrets[].mode", owner: "SCT-017", tier: core, is: word("0400", "0440", "0444", "0404")},
+		{path: "services.<name>.secrets[].mode", owner: "SCT-017", tier: core, is: inQuotes(word("0400", "0440", "0444", "0404"))},
 		{path: "services.<name>.port", owner: "SVC-008", tier: core, is: port},
 		{path: "services.<name>.servers", owner: "SVC-009", tier: core, is: listOf(str(serverNames()))},
 		{path: "services.<name>.hostname", owner: "SVC-013", tier: core, is: str(hostLabels())},
@@ -331,7 +331,7 @@ func index() []key {
 		{path: "services.<name>.files[].source", owner: "DAT-031", tier: release1, is: str(relativePaths())},
 		{path: "services.<name>.files[].content", owner: "DAT-031", tier: release1, is: str()},
 		{path: "services.<name>.files[].target", owner: "DAT-031", tier: release1, is: str(fileTargets())},
-		{path: "services.<name>.files[].mode", owner: "DAT-031", tier: release1, is: str(fileModes())},
+		{path: "services.<name>.files[].mode", owner: "DAT-031", tier: release1, is: inQuotes(str(fileModes()))},
 
 		// Networking: 11-networking.md.
 		{path: "services.<name>.publish", owner: "NET-017", tier: release1, is: listed().count(0, 32)},

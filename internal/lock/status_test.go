@@ -310,7 +310,7 @@ func TestReadStatus_NoStateDirectory(t *testing.T) {
 	server.Root += "/missing"
 	_, _, err := ReadStatus(within(t), server, shop(t))
 	var missing *script.NoStateDirError
-	if !errors.As(err, &missing) || missing.Root != server.Root || !errors.Is(err, fs.ErrNotExist) {
+	if !errors.As(err, &missing) || missing.Root != server.Root || errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("ReadStatus: got %v, want a NoStateDirError for %s", err, server.Root)
 	}
 }

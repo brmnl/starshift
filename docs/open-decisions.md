@@ -37,10 +37,6 @@ They were found while the decision records were written. Each needs a correction
 
 | No. | Difference |
 |---|---|
-| D-016 | The check for another writer to a volume: `spec/00-overview.md`, section 6.5, limit 10, and `spec/18-deferred-and-excluded.md` say it is made "within one project". DAT-028 and `design/design.md`, section 5.3, check containers of any project. The design, section 11, limit 11, has the precise form: under the lock of one project |
-| D-017 | `spec/00-overview.md`, section 6.1, says that the ingress accepts new requests throughout. ING-035, limit 2, allows a request on a new connection to fail at a switch. Section 6.2 covers it, but 6.1 reads stronger than the limit. The amendments of proposal 0003 end the difference: a traffic switch reloads nothing, and limit 2 then concerns changes of the configuration only. The entry is removed when they are made |
-| D-018 | The accepted limits are numbered differently in `spec/00-overview.md`, section 6.5 (13 items), and `design/design.md`, section 11 (11 items). Section 6 of the design writes "limit 7" for a subject that is limit 6 in the overview |
-| D-019 | ING-002 names Caddy 2.11.9 as the tested version, while the acceptance test of ING-036 has not run yet. With the amendments of proposal 0003, ING-002 names no tested version: an image of the ingress is published only after the test has passed with it. The entry is removed when they are made |
 
 ## Further choices
 
@@ -58,7 +54,6 @@ The code holds each reading. A yes confirms it; another answer changes the code.
 
 | No. | Difference |
 |---|---|
-| D-072 | `design/design.md`, section 2, lists five options that are enforced on the command line; HST-012 marks eight. The same section lists `SSH_AUTH_SOCK` and `TERM` without the conditions of HST-013. The code follows the specification |
 | D-073 | `design/assumptions.md` holds no fact for what the generated SSH configuration relies on: the quoting of arguments, the expansion of `%%` and `${NAME}`, the matching of `Host`, the value `none`, and the text of `ssh -V`. They were observed on OpenSSH 10.2 only and need entries and a check on 8.9 |
 | D-074 | By DST-019 the test server is a Tier 2 server: its engine uses the `cgroupfs` driver and no AppArmor. The integration tests therefore see the Tier 2 warnings of `server check` |
 
@@ -68,54 +63,38 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
-| D-077 | `design/ingress.md`, section 3; ING-009 | The design sent its requests to the administration endpoint at `http://localhost:2019`. In the official image this fails: `localhost` also resolves to the IPv6 loopback address, where nothing listens. With the address `127.0.0.1` it works. With the amendments of proposal 0003 the design names `127.0.0.1:2019` for the requests to the switch module, and the request for the list of upstreams is gone. ING-009 still names the listener as `localhost:2019` | a: ING-009 stays, because it names the listener and not the address of a request. b: ING-009 names `127.0.0.1:2019` as well | a | The design names `127.0.0.1`; ING-009 is unchanged |
-| D-078 | ING-036, ING-035 | In the acceptance test, a reconnection of a WebSocket connection of the other application that fails at a change of the ingress configuration is an "other failure", which fails the test. It is also a request on a new connection at the moment of a change, which limit 2 of ING-035 leaves unprotected. For the traffic switch the question is answered by R-3 a of proposal 0003: a switch closes no such connection, and a connection that is closed during the switches fails the test (case ING-036-7). The question stays for the 20 changes of the configuration that the test makes after its switches | a: it counts with the requests that failed before their admission. b: it fails the test | a | b, as ING-036 is written |
-| D-079 | ING-036 | "Clients do not retry." Common clients send a request again, without telling their caller, when the server provably did not process it: when HTTP/2 refuses it, or when a kept connection was closed before the request was read. Does such a request count as failed? For the traffic switch the question is answered by R-3 a of proposal 0003: no request may fail at a switch, of whatever kind, and a request that a common client would send again fails the test as any other (case ING-036-8). The question stays for the measured value at the changes of the configuration, which decides nothing about an image. More than half of the failed requests of the measurement of the reload are of this kind | a: counted separately in the measured value. b: counted with the others | a | b; the result lists them in a column of their own |
 
 ## Further readings to confirm
 
 | No. | Subject | Readings in the code |
 |---|---|---|
-| D-084 | Files of the state directory (`design/design.md`, section 3) | `<seq>` in the name of a release record is not padded. An audit line carries no `format`. `scope` is the text `all` or a list of names. `error` is kept as written. State files are indented by two spaces, with the members in the order of the design and unknown members after them. In a file of format 1, a value outside a closed set makes the file unreadable |
-| D-085 | Fixed scripts (HST-036, `design/locking.md`, section 5) | The constant command is `bash --noprofile --norc -s`, and the script and its values arrive on standard input. A step lock that is not obtained within `5s` changes nothing and is reported to the caller, which decides. A directory component that is missing is refused like one that is no directory. The mode of an existing directory is not corrected |
-| D-086 | Errors of the state directory (STA-005, STA-012, SEC-018) | No code is defined for an unreadable state file, a lost lock or a refused path. They are typed errors until a command reports them; only `state.unsupported_format` is a code |
 
 ## Differences found in the documents, continued
 
 | No. | Difference |
 |---|---|
-| D-091 | `design/design.md`, section 3.3, lists the fields of an audit line without `hooks`; STA-025 has it. The same section says that every JSON file carries `format`, and no list of the fields of the audit line has it |
-| D-092 | `design/design.md`, section 3.2, says that every file except lock files, the audit log and the log tail of a task is changed after the check of `design/locking.md`, section 5. The holder file cannot be, and `VERSION` is written by `server setup` without a lock. Neither is in the list of exceptions |
-| D-093 | `design/design.md`, section 3.4, names the repair of a service record as `deploy`, `rollback` or `recover`; STA-005 names `recover --resume` or `recover --abort` |
 | D-095 | Facts to add or update in `design/assumptions.md`: F-401 does not record that the `sync` of one other implementation refuses an operand that is not valid UTF-8 and that its `mkdir -m` does not set the set-group-ID bit. F-630: in one run of the measurement, requests under the old configuration were not cut when the grace period expired. F-324 and F-631 were confirmed by the measurement |
 
 ## Choices from the work on configuration, connection and locks
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
-| D-100 | `design/locking.md`, section 4 | The rule "no changing request unless a heartbeat was answered at most `20s` ago" counts from the arrival of the answer. The lifetime of the session counts from the arrival of the heartbeat. With a slow answer a request is permitted up to about `39s` after the session last heard a heartbeat, which is after it may have ended | a: the rule counts from the time the answered heartbeat was sent. b: as written | a | b, as the table is written |
-| D-102 | CFG-007, SCT-017, DAT-031 | The requirements say that a file mode is written in quotes. Is `mode: 0400` without quotes an error? | a: an error, as the text says. b: accepted | a | b |
 
 ## Readings to confirm, continued
 
 | No. | Subject | Readings in the code |
 |---|---|---|
-| D-107 | Locks (STA-009 to STA-013, `design/locking.md`) | Every server is tried once, then all locks are released, and the error names every server that refused. The session creates the directory and the files of its lock; without `locks/` it refuses. A freeze file applies when its name exists. Only a held lock is tried again. An eviction file names an operation when its first 4096 bytes hold `"operation"` and the identifier in quotes. A lost server has its sessions ended at once. A held server-wide lock in a deployment is reported by the deployment as a failed traffic switch |
 
 ## Differences found in the documents, third part
 
 | No. | Difference |
 |---|---|
-| D-112 | `design/locking.md`, section 3, says that no child keeps the descriptor of the lock file; the program that places the lock must inherit it for that one call. "A command waits up to `30s`" follows the wall clock of the server, because the shell of the minimum version has no other clock. The holder file is written "durably (section 3.2)", while section 3.2 requires a check that a session cannot make (widens D-092). HST-037 names neither the options of `flock` nor the utilities `mkdir`, `chmod`, `mv` and `rm` that the session needs (widens D-094) |
 | D-113 | Facts to add to `design/assumptions.md`: the behaviour of the OpenSSH client that the shared connection relies on (connection sharing and its persistence, the control commands and their output, the length of the socket path, the connection of its own that a session client opens, the counting of sessions on the server, and the texts of failures). They were observed on OpenSSH 10.2 and need a check on 8.9 |
 
 ## Choices from the work over a real connection
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
-| D-114 | `internal/lock` | After a fixed script reports a lost connection, the lock of that server still counts as held until its next heartbeat fails, measured `9.8s`. No change can be sent in that time, but the state shown is wrong for that long | a: the server counts as lost at once. b: keep | a | b |
-| D-115 | `design/locking.md`, section 3 | Over SSH a session cannot be killed "at once": it ends, and the shell on the server reads the end of its input, so the holder file ends empty. A killed local session leaves it stale. The design describes only the second | a: the design states both. b: keep | a | Both happen, each with its runner |
-| D-116 | D-100, measured | On a path that stops passing data, the lock was free after `27.8s` to `28.0s`, and the operation knew of the loss after `27.8s` to `28.0s`: no margin between the two | It supports option a of D-100 | See D-100 | See D-100 |
 
 ## Choices from the work on host identity, the engine, the source rules and validation
 
@@ -138,15 +117,11 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
-| D-134 | `design/locking.md`, section 6, item 5, against HST-038 | The wait for the audit lock is "at most `30s`", and the deadline of a fixed script is `30s`, so the wait can never end in time | a: the design states a wait of `25s`. b: keep | a | a |
-| D-135 | STA-028, `design/locking.md`, invariant 8 | A reader of the audit log "takes no lock". Without one, a move of the full file between the opening of the two files hides entries | a: the reader takes the audit lock in shared mode for the moment in which it opens both files. b: no lock, and the gap is accepted | a | a |
-| D-141 | CFG-028 against REL-022 | A disabled service that a release record still names: CFG-028 refuses the selection, REL-022 treats its containers as those of a service that is no longer defined | a: refused. b: treated as no longer defined, so that `remove` can clean up | b for `remove` and `status`, a for the others | a |
 
 ## Readings to confirm, fifth part
 
 | No. | Subject | Readings in the code |
 |---|---|---|
-| D-148 | Audit log (STA-025 to STA-027) | An append is flushed for the file and for the state directory, and a failed flush is an error. An entry above 4096 bytes loses the last name of its longest list until it fits, without a mark. `error` holds the error code, never a message. `exit_class` of `run` and `exec` is the exit status of the command, 0 to 255. `operator` and `account` are 1 to 128 bytes of visible characters without white space. "Had succeeded" includes the outcome `unchanged`. A reader takes the first `2MiB` of each file. Every command of `design/design.md`, section 6, has a kind; whether `server setup` and `lock evict` write entries is open. The scripts were run on Bash 5.3 only, not on Bash 4.0 |
 
 ## Differences found in the documents, fifth part
 
@@ -158,7 +133,6 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
 | D-157 | `registry.transfer.image`, `ingress.acme.ca` | The specification says that each release fixes the image reference of the local registry and that the default of `ingress.acme.ca` is the production directory of Let's Encrypt. It states no value. `ingress.image` is no part of the question any more: with the amendments of proposal 0003 a release fixes no image of the ingress, and without the key the image is the newest of the supported line in the repository `ghcr.io/brmnl/starshift-ingress` (ING-002) | The maintainer names the reference of the image of the local registry, with its digest, and the address | | The two keys have no default. `ingress.image` has none either until the line is built in step 9 of [plan 0003](plans/0003-switch-module-and-ingress-image.md) |
-| D-167 | `design/design.md`, section 3.1 | The name of a kept log tail holds the time. A leftover whose removal is never confirmed gets a new tail from every run that clears it, and with the limit of 20 tails it pushes out the others | a: the name holds the identifier of the container in place of the time. b: keep | a | b; a test documents it |
 | D-168 | SVC-053, invariant 7 | Case SVC-053-2 keeps a service `stopped` when the new container of `service start` fails. The check of invariant 7 reports any creation while the record says `stopped` | The design states the order of the record write and the creation for `service start` | | `service start` is not built |
 | D-175 | Reading of a state file | No fixed script read a file, although the state package says that files are read through them. A script `state-read` is part of issue #80 | Nothing to decide | | In work |
 | D-176 | Parts of the procedures that are not built | The health check settings of a container, the files of a container (step 3 of the creation), `service start`, the repair of a missing record, and the orderly stop after a signal. The first is part of issue #79 | Nothing to decide | | Not built |
@@ -167,7 +141,6 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 
 | No. | Subject | Readings in the code |
 |---|---|---|
-| D-178 | Procedures of a service (`design/design.md`, sections 4 and 5; plan 0002) | The kept log tails of the second run are not compared with those of the run without an interruption: there may be more, never fewer, and each must belong to a service that the run knows. A failed write of the current container ends the procedure with no further change. The fallback of stop-first to the previous release applies only in the run that set the mark. An empty log gives no tail. A pull has no deadline of its own. A storage conflict inside a procedure has exit class 1; a failed retirement in a removal has exit class 5 |
 
 ## Differences found in the documents, sixth part
 
@@ -179,16 +152,12 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
-| D-186 | REL-002 | The requirement names a canonical serialisation of a definition and does not define it. The code holds scheme 1: the JSON form in UTF-8 without white space; members ordered by the bytes of their names; only `"`, `\` and characters below U+0020 escaped; integers only; durations as texts such as `1m30s`; lists whose order decides nothing sorted. The hash is written `1:` and the SHA-256 digest in 64 lower-case hexadecimal characters. Once a release record holds such a hash, the form changes only with a new scheme | a: REL-002 states this form. b: another form, before the first release | a | a |
-| D-187 | REL-002 against SVC-013 | The table of REL-002 leaves "the host name" out of the hash, as a value composed from the server name or the release identifier. By SVC-013 the host name is the service name or the key `hostname`, composed from neither | a: the host name is in the hash, so a changed `hostname` replaces the container, and the row is reworded. b: it stays out | a | a |
-| D-188 | REL-002 | Keys that the table does not name: `working_dir`, `init` and `exceptions` are in the hash; `replacement`, `needs` and `port` are not. The hash covers the health settings as configured, not the check that follows from the image, so it needs no look at the image | a: confirm, and the table names them. b: other | a | a |
 | D-190 | `restart: on-failure:<n>` | No fact states the field that carries the count, so the model server answers "not modelled", and such a service cannot run in the tests against the model | A fact is added | | Not modelled |
 
 ## Readings to confirm, seventh part
 
 | No. | Subject | Readings in the code |
 |---|---|---|
-| D-195 | Container definition (SVC-004, SVC-017, SVC-018, SVC-036, DAT-021) | A duration of zero for a health setting is the same as no key. The start interval of `1s` applies only where the service sets none. `pids_limit: unlimited` is 0 in the request. `logging.driver: engine-default` gives no logging configuration in the request. A managed volume is named `<project>-<environment>-<name>`. Of an image reference only the digest after the last `@` is read. A command written as a string is split by the rules of the package; a quote that is not closed ends with the text. A command of white space only passes validation and is refused when the definition is built |
 
 ## Differences found in the documents, seventh part
 
@@ -200,27 +169,12 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
-| D-218 | REL-004 | The times of a release record "come from the clock of the server". The writing script writes the content as it is given, and the code uses the clock of the operator machine | a: the script stamps the time on the server. b: the requirement names the clock of the operator machine | a | b |
-| D-219 | `design/design.md`, section 3.1 | No document says who creates `releases/`, `services/` and `logs/` in the state directory | a: the first run creates them. b: `server setup` creates them | a | a |
-| D-221 | REL-008, `design/design.md`, section 3.3 | Read literally, REL-008 keeps every failed record of the current release beyond the kept number. The design says "a record that a service record names" where REL-008 says "recorded for a service without a container" | a: every record of a release that a container label or a service record names is kept. b: other | a | a |
 | D-222 | `design/design.md`, section 7.2, rule 5; IMG-043 | The retention of images cannot be built yet: the answer of the Engine for an image that the server does not hold is no fact, the rule needs the records of every project on the server, and the tag has no request | Facts are added and the design states the steps |  | Not built; the references that only deleted records name are returned |
-| D-223 | REL-027, first rule | "A server that runs a service which another service needs comes no later than the first server that runs a service needing it." Read for every such server, two services on all servers, one needing the other, would be invalid with batches of one | a: one such server suffices, as the gate of SVC-032 needs, and the rule is reworded. b: every such server | a | a |
-| D-224 | REL-027 | "A batch is never smaller than the largest group in the rollout" against "a group larger than a batch is a configuration error", for a batch size given as a percentage | The requirement says which applies |  | The error is checked on all targeted servers; for the servers in the rollout the size is raised to the largest group |
-| D-225 | REL-013 | The plan shows `record` for every service that is stopped on purpose. The comparison on a server returns `unchanged` for one that is settled | a: the comparison states that a service is stopped on purpose. b: `unchanged` is correct | a | An interrupted stop is `record`; a settled stopped service is `unchanged` |
-| D-226 | REL-013 | The plan uses the actions `held` and `unknown`, which the table of actions does not name, and `not_planned` for what a later milestone brings | a: the table gains `held` and `unknown`. b: other names | a | a |
-| D-227 | REL-016 | The former definition for the fallback of stop-first carries the release of the record. The procedure uses it only when that release is the label of the retired container, so a container of an older release gets no fallback | a: the comparison returns that label. b: keep | a | b |
-| D-228 | REL-003, second exception | Only the record of the current release is seen. A `succeeded` record of the release that lies below a newer `succeeded` record is not | a: confirm. b: the run lists more records | a | a |
-| D-229 | REL-042 | The offline plan lists "the result of the validation"; the planner receives only a configuration that passed | a: the command adds the warnings of the validation. b: keep | a | Not built |
-| D-230 | STA-016, `design/locking.md` | "Without taking a lock": the design states no way for a reader to test a lock, and its invariants do not mention readers | a: the reader takes the shared step lock, tries a shared lock on the lock file without waiting and closes it at once; the design states it. b: the reader reads the holder file only and cannot tell a stale holder | a | a |
-| D-231 | `spec/00-overview.md`, section 9, against STA-016 | The overview lists `--server-wide` for the `lock` commands as a group. STA-016 gives `lock status` no such option | a: `lock status` always shows both locks and has no such option; the overview is corrected. b: the option selects the lock | a | a |
-| D-232 | STA-016, CLI-029 | A server without a state directory, and the class of a command of which some servers could not be read | a: such a server is not read (`state.directory_missing`), and the command ends with exit class 1 while each error keeps its own class. b: "no lock" with exit class 0 | a | a |
 
 ## Readings to confirm, eighth part
 
 | No. | Subject | Readings in the code |
 |---|---|---|
-| D-237 | Run of a release on one server (REL-003 to REL-008, REL-017) | A `pending` record of the same release is taken over under its number when it is the newest record; otherwise it is closed as superseded. A superseded record keeps null results. A needed service that is declared later moves directly before the service that needs it. `partial` means that a service was made current in this run or that the failing error has class 5. The error in a failed record holds the phase, the service, the class, the code and one sentence of at most 512 bytes. A failed retention has class 6. The reading script writes a line before the content and one after it; a missing directory on the way counts as missing |
-| D-238 | Planner (REL-001, REL-003, REL-013, REL-019 to REL-027, REL-042) | A deployment with a server that could not be observed gets no plan (`plan.not_observed`); a dry run gets a plan that marks the server and the release decision. An image without a resolved digest is shown as `image unresolved`. A disabled service that a record names is not removed, and a warning says so. A service that is not selected and that no record describes is left out of the run, with a warning. Only `--recreate`, `--servers` and `--services` change a plan today. The plan is the member `plan` of the document of the kind `operation`; no kind of its own is declared |
 
 ## Differences found in the documents, eighth part
 
@@ -234,30 +188,11 @@ The mechanism of the traffic switch, the former entry D-076, is answered: a modu
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
 |---|---|---|---|---|---|
-| D-244 | SVC-032, REL-027 against REL-037 | SVC-032 lets a service start only after one new container of every service it needs became ready "in the same operation", and REL-027 fixes the order in the validate phase. A continued release (REL-037) can find the needed service already at the release on the servers of the first batch, so that no new container of it is created. After a run that died at that point, the same command was refused | a: a needed service whose container already runs the release satisfies the gate, and SVC-032 says so. b: other | a | a |
-| D-245 | `design/locking.md`, STA-009, STA-025 against REL-003 | The design and STA-009 show a release in the holder file of a lock. REL-003 decides the release under the lock, so it is not known when the holder file and the `start` entry of the audit log are written | a: the holder file and the `start` entry carry no release, the `end` entry carries it, and the documents say so. b: the holder file is written again when the release is known | a | a |
-| D-246 | REL-032 against STA-025 | A connection that is lost in the lock phase gives exit class 4 (REL-032). A `start` entry that cannot be appended gives exit class 1 (STA-025). Neither says which applies when the loss hits the append | a: class 1, and the requirements name the case. b: class 4 | a | a |
-| D-247 | STA-025 against REL-031 | STA-025 names "a warning" for an `end` entry that cannot be appended. REL-031 lists the closing of the audit entry and the release of a lock as later steps, whose failure is an error | a: after a success, an `end` entry or a release of a lock that fails is an error of exit class 6; after a failure it is a warning. b: a warning in both cases | a | a |
-| D-248 | REL-013, CLI-014 | Without `--yes` the servers are read once before the lock is taken, because only the release records show whether the plan needs a confirmation. With `--yes` they are read under the lock only | a: confirm. b: other | a | a |
-| D-249 | CLI-023 against REL-035 | The document of an operation holds the members `batch`, `before`, `detail`, `mixed` and `next`, which come from REL-035 and are not in the table of CLI-023. A service whose procedure ended on a lost server has the outcome `failed`, because the table has no other value | a: the table gains the members, and the outcome `unknown` for such a service. b: keep | a | The members are written; such a service is `failed` |
-| D-252 | CLI-028 against OPR-023 | CLI-028 gives exit class 3 to a configuration file that cannot be found, and names `config validate` as the one checking command. OPR-023 gives `doctor` exit class 7 for a `blocking` finding, which an invalid configuration is, and says nothing about a missing file | a: class 7 for both, and CLI-028 names `doctor`. b: class 3 for a missing file | a | a |
-| D-253 | OPR-023 against CLI-034 | OPR-023 says that `doctor` changes nothing on the operator machine "apart from its own log output". By CLI-034 a command that neither contacts a server nor builds writes no log file | a: no log file, and OPR-023 is corrected. b: `doctor` writes a log file | a | a |
-| D-254 | DST-017, OPR-024 | DST-017 lists `/bin/sh` as a prerequisite of hook entries and secret commands on the operator machine. OPR-024 has no check for it | a: a check `local.shell` is added. b: keep | a | No such check |
-| D-255 | OPR-023, OPR-025, OPR-026 | OPR-023, of the tier Core, names the options `--remote`, `--reachability` and `--snapshot`. Their behaviour is of the tier Release 1 | a: the options arrive with Release 1, and OPR-023 says so. b: they are accepted in Core | a | Not accepted yet |
-| D-256 | OPR-023, CLI-031 | No code is named for the end of a checking command with a `blocking` finding | a: `findings.blocking`, exit class 7, which `server check` can share. b: another code | a | a |
-| D-258 | `design/design.md`, sections 3.2 and 3.3 | The design says that a run writes the kept log tail of its own task container without the lock. Every fixed script that writes checks a lock, so no script can write that file | a: a fixed script that writes one file below `logs/` without the check of a lock. b: the tail is written under the lock | a; the text of a script changes, which needs an issue | The run takes a store that checks no lock; no fixed script provides one |
-| D-263 | CLI-007 against REL-041 | The table of CLI-007 lists `releases` among the commands that accept a service name. The option table of REL-041 has no `--services` | a: CLI-007 is corrected, and `releases` has no such option. b: REL-041 gains `--services` | a | a: `--services` is refused with `usage.option_not_applicable` |
-| D-264 | REL-006 | REL-006 does not say what the state of an environment is when some servers have a current release and others have none | a: `mixed`. b: other | a | a |
-| D-265 | REL-041 | "Newest first" across servers: the sequence numbers of different servers do not compare | a: by the creation time of the newest record of a release, then by the identifier. b: other | a | a |
-| D-266 | `design/design.md`, section 3.4, and the reading scripts | Through the scripts `state-read` and `state-list`, a state directory that is missing cannot be told from one that is a link. Only the script of `lock status` tells them apart, so `releases` runs it after that failure | a: the reading scripts answer the two cases apart, which changes the text of a script. b: keep | a | b |
 
 ## Readings to confirm, ninth part
 
 | No. | Subject | Readings in the code |
 |---|---|---|
-| D-267 | Run of a deployment across servers (REL-013, REL-031, REL-032, CLI-014, CLI-029) | A signal after which nothing was left undone gives the exit class of the outcomes; a signal that only made the retention be skipped gives 130. A server whose `pending` record was certainly not written is `not_started`, not `unknown`. A configuration error that is found when the plan is computed gives exit class 3 when nothing was changed. A confirmation that waits for its answer is ended neither by a signal nor by the limit of `--timeout` |
-| D-268 | `doctor` (OPR-023, OPR-024) | `remediation` is null for a finding that passed or was skipped. The severity of `pass` and `skipped` is `info`. A problem of the severity `info` is a `pass` with the fact in `observed`. `ssh.client_missing` and `ssh.client_unsupported` are two findings. `doctor` acts on one environment, which is selected as for every command. `local.known_servers` counts only the project file and takes the lookup name from the inventory. `local.hook_files` looks only at local entries whose `run` is one word with a `/`. `local.secret_sources` also reports a file that the resolution would refuse. Conflicts of routes are recognised by `name.duplicate` at a path below `hosts`. `doctor` never starts Git, and it starts the `docker` program only for `local.docker_client` and `local.builder`, where the configuration builds an image or delivers one through the local registry. A signal ends `doctor` at once |
-| D-270 | `releases` (REL-006, REL-041) | `--definition` without a release and `--limit` with one are accepted with no effect and a notice. A release argument that is no full identifier is `usage.invalid_value` before any server is contacted. The summary counts the selected servers. "Limited to services" means that no record of the release on the servers that were read has the scope `all`. A record of a later format is listed among the unreadable records, with a warning that names the minimum version. The services of a record are listed by name. The exit class is 1 when a server was not read or when the release is on no server that was read |
 
 ## Differences found in the documents, ninth part
 

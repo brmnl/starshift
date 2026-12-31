@@ -152,6 +152,10 @@ const (
 	ServiceNotStarted ServiceOutcome = "not_started"
 	// ServiceStopped: the service is stopped on purpose.
 	ServiceStopped ServiceOutcome = "stopped"
+	// ServiceUnknown: the connection or the lock was lost while the
+	// service was handled, so its state is not known. A release record
+	// holds no such result.
+	ServiceUnknown ServiceOutcome = Unknown
 )
 
 // StateAfter states what is being served after a command, compared with

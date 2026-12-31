@@ -270,13 +270,22 @@ func (r *run) stopFirst(ctx context.Context, obs *observation, service Service) 
 
 // restore handles a new container that failed after the point of no
 // return (design, section 5.3, step 5). Where the retired container was
-// of another release whose definition the caller gave, a container of
-// that release is created in the same way and made current: the service
-// has failed, and what served before serves again (exit class 1).
-// Otherwise the mark stays and the service has no container.
+// of another release than the wanted one, and the caller gave the
+// definition that the records hold for it, a container of that definition
+// is created in the same way and made current: the service has failed,
+// and what served before serves again (exit class 1). Otherwise the mark
+// stays and the service has no container.
+//
+// The definition is that of the retired container where the release of
+// its record created the container, or where the container carries its
+// definition hash and its image: later releases that left the service
+// unchanged record the definition of a container that an earlier release
+// created (REL-007, REL-016). The new container carries the release of
+// the record.
 func (r *run) restore(ctx context.Context, obs *observation, service Service, failed *failure, class exit.Class) error {
 	old, previous := obs.current, service.Former
-	if old == nil || previous == nil || previous.Release == service.Definition.Release || previous.Release != old.Labels[LabelRelease] {
+	if old == nil || previous == nil || previous.Release == service.Definition.Release || old.Labels[LabelRelease] == service.Definition.Release ||
+		(previous.Release != old.Labels[LabelRelease] && !previous.matches(*old)) {
 		return r.failed(failed, class, failed.note+"; "+noContainer, r.withoutContainer())
 	}
 	container, err := r.create(ctx, *previous, "")

@@ -14,7 +14,8 @@
 //   - Without the option --yes it reads the targeted servers without a
 //     lock and computes the plan. A plan that needs a confirmation is
 //     shown, and the question is asked, before a lock is taken (REL-013,
-//     docs/spec/15-cli-and-output.md, CLI-014).
+//     docs/spec/15-cli-and-output.md, CLI-014). A question that waits
+//     for its answer ends when the work of the invocation ends.
 //   - lock: it reaches every targeted server, takes the lock of the
 //     project and environment on all of them or on none
 //     (docs/spec/05-state-locking-and-recovery.md, STA-009), and appends
@@ -141,8 +142,9 @@ type Reporter interface {
 	// Emit takes an event.
 	Emit(e output.Event)
 	// Confirm prints the impact of a confirmation and obtains the answer.
-	// The operation proceeds exactly when the error is nil.
-	Confirm(c output.Confirmation, stdin io.Reader) (output.Answer, error)
+	// The operation proceeds exactly when the error is nil. A question
+	// that waits for its answer ends when ctx ends, with an error.
+	Confirm(ctx context.Context, c output.Confirmation, stdin io.Reader) (output.Answer, error)
 }
 
 // Request is what a deployment is run from.
@@ -285,8 +287,8 @@ type silent struct{}
 
 func (silent) Emit(output.Event) {}
 
-func (silent) Confirm(c output.Confirmation, _ io.Reader) (output.Answer, error) {
-	return output.Ask(c, false, nil, io.Discard)
+func (silent) Confirm(ctx context.Context, c output.Confirmation, _ io.Reader) (output.Answer, error) {
+	return output.AskContext(ctx, c, false, nil, io.Discard)
 }
 
 // Deploy runs the deployment of the request on its targeted servers and
@@ -491,8 +493,15 @@ func (d *deployment) run(ctx context.Context) {
 			return
 		}
 		if needed {
-			answer, err := d.request.Events.Confirm(handoff.Confirmation(impact, false), d.request.Answers)
+			answer, err := d.request.Events.Confirm(ctx, handoff.Confirmation(impact, false), d.request.Answers)
 			if err != nil {
+				if d.stopped(ctx) {
+					// A signal or the limit of --timeout ended the
+					// question before it was answered: nothing was
+					// confirmed, no lock is taken and nothing is changed
+					// (REL-033, CLI-032).
+					return
+				}
 				d.declined = answer == output.AnswerNo
 				d.fail(d.refusal(err))
 				return
@@ -1008,6 +1017,20 @@ func (d *deployment) lock(ctx context.Context) bool {
 		return d.ends(false)
 	}
 
+	// The times of the records of a server come from the clock of that
+	// server (REL-004). It is read once, under the lock and before the
+	// first change.
+	read := true
+	for index, err := range each(d.sites, func(s *site) error { return d.readClock(ctx, s) }) {
+		if err != nil {
+			read = false
+			d.fail(d.clockNotRead(d.sites[index].server.Name, err))
+		}
+	}
+	if !read {
+		return d.ends(false)
+	}
+
 	// The start entry is appended before the first change (STA-025). An
 	// append that has begun is finished whatever becomes of ctx.
 	work := context.WithoutCancel(ctx)
@@ -1024,6 +1047,38 @@ func (d *deployment) lock(ctx context.Context) bool {
 		s.audited = true
 	}
 	return d.ends(appended)
+}
+
+// readClock ties the clock of the procedures of a server to the clock of
+// that server, so that every time which the run writes into the state
+// directory is a time of the server. A link with a clock of its own is a
+// model server of the tests of this package: that clock is the clock of
+// the server, and nothing is read.
+func (d *deployment) readClock(ctx context.Context, s *site) error {
+	if s.link.clock != nil {
+		return nil
+	}
+	epoch, err := serverEpoch(ctx, s.link.Runner, s.reached.Clock)
+	if err != nil {
+		return err
+	}
+	s.reached.Epoch = epoch
+	return nil
+}
+
+// serverEpoch reads the clock of a server through its fixed script and
+// returns that moment on both clocks. The script states whole seconds and
+// ran between the two readings of the clock of the procedures, so the
+// middle is taken on each side: the times that follow are those of the
+// server to within a second and the time that the script took.
+func serverEpoch(ctx context.Context, runner script.Runner, clock deploy.Clock) (deploy.Epoch, error) {
+	sent := clock.Now()
+	at, err := script.ServerTime(ctx, runner)
+	if err != nil {
+		return deploy.Epoch{}, err
+	}
+	answered := clock.Now()
+	return deploy.Epoch{Server: at.Add(500 * time.Millisecond), Local: sent.Add(answered.Sub(sent) / 2)}, nil
 }
 
 // take takes the lock of the project and environment on every targeted
@@ -1139,7 +1194,7 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	case d.request.Yes && (impact.Needed || d.request.Confirm):
 		// The impact is printed and carried out without a question
 		// (CLI-014).
-		if _, err := d.request.Events.Confirm(handoff.Confirmation(impact, true), d.request.Answers); err != nil {
+		if _, err := d.request.Events.Confirm(ctx, handoff.Confirmation(impact, true), d.request.Answers); err != nil {
 			d.fail(d.refusal(err))
 			return d.ends(false)
 		}

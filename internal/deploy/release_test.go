@@ -796,7 +796,7 @@ func TestRecords(t *testing.T) {
 
 // Compare states what Deploy would do, and changes nothing.
 //
-// Spec: REL-019, STA-001
+// Spec: REL-013, REL-019, STA-001
 func TestCompare(t *testing.T) {
 	requireTools(t)
 	t.Parallel()
@@ -806,6 +806,8 @@ func TestCompare(t *testing.T) {
 		service   func(w *world) Service
 		action    Action
 		leftovers int
+		// stopped states that the service is stopped on purpose.
+		stopped bool
 	}{
 		{name: "no_container", setup: func(*world) {}, action: ActionCreate},
 		{name: "container_of_another_definition", setup: serving, action: ActionReplace},
@@ -818,10 +820,12 @@ func TestCompare(t *testing.T) {
 		{name: "leftovers_beside_the_current_container", setup: diedBeforeCurrent, action: ActionReplace, leftovers: 2},
 		{name: "former_container_beside_the_current_one", setup: diedAfterCurrent, action: ActionUnchanged, leftovers: 1},
 		{name: "being_replaced", setup: diedAfterMark, action: ActionCreate, leftovers: 2},
-		{name: "stop_that_was_interrupted", setup: stopInterrupted, action: ActionStop},
-		{name: "stopped_with_another_definition", setup: keptStopped, action: ActionRecord},
+		{name: "stop_that_was_interrupted", setup: stopInterrupted, action: ActionStop, stopped: true},
+		{name: "stopped_with_another_definition", setup: keptStopped, action: ActionRecord, stopped: true},
 		{
-			name: "stopped_with_the_definition", setup: keptStopped, action: ActionUnchanged,
+			// REL-013-4: the comparison says that the service is stopped
+			// on purpose, so that the plan does not show it as unchanged.
+			name: "stopped_with_the_definition", setup: keptStopped, action: ActionUnchanged, stopped: true,
 			service: func(w *world) Service {
 				return Service{Target: w.target(), Mode: StartFirst, Definition: oldDefinition()}
 			},
@@ -843,6 +847,9 @@ func TestCompare(t *testing.T) {
 			}
 			if got.Action != tt.action || got.Leftovers != tt.leftovers || got.Settled() != (tt.action == ActionUnchanged && tt.leftovers == 0) {
 				t.Errorf("got %+v, want the action %s and %d leftovers", got, tt.action, tt.leftovers)
+			}
+			if got.Stopped != tt.stopped {
+				t.Errorf("stopped on purpose: got %t, want %t", got.Stopped, tt.stopped)
 			}
 			after := w.containers()
 			if len(after) != len(before) || (record == nil) != (w.record() == nil) {
@@ -1006,5 +1013,47 @@ func TestUnknownError_OfARun(t *testing.T) {
 	err := &UnknownError{Server: serverName, Step: stepRecord, Changed: true, Cause: errors.New("the lock is lost")}
 	if got, want := err.Error(), "the work on jobs1 stopped at the step write_record, and no further change is made; the server was changed before: the lock is lost"; got != want {
 		t.Errorf("message:\n got %q\nwant %q", got, want)
+	}
+}
+
+// The times of a release record come from the clock of the server, not
+// from the clock of the operator machine. The operation reads the clock
+// of the server once, and the times follow it by what has passed since
+// (case REL-004-4).
+//
+// Spec: REL-004
+func TestRollout_TimesOfTheClockOfTheServer(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	w := newBareWorld(t)
+	plan := w.plan()
+
+	// The clock of the server is 90 minutes ahead of the clock of the
+	// procedures, as for an operator machine whose clock is wrong.
+	read := w.clock.Now()
+	ahead := 90 * time.Minute
+	w.clock.Advance(7 * time.Second)
+	server := w.direct(1)
+	server.Epoch = Epoch{Server: read.Add(ahead), Local: read}
+	opened := w.clock.Now().Add(ahead).UTC().Truncate(time.Second)
+
+	records, err := server.Records(t.Context(), plan.Namespace)
+	if err != nil {
+		t.Fatalf("Records: got %v, want no error", err)
+	}
+	rollout, err := server.Open(t.Context(), plan, records)
+	if err != nil {
+		t.Fatalf("Open: got %v, want no error", err)
+	}
+	if got := w.release(1); !got.Created.Equal(opened) || got.Finished != nil {
+		t.Errorf("pending record: got the creation time %s, want %s on the clock of the server", got.Created, opened)
+	}
+	if _, err := rollout.Run(t.Context()); err != nil {
+		t.Fatalf("Run: got %v, want no error", err)
+	}
+	closed := w.clock.Now().Add(ahead).UTC().Truncate(time.Second)
+	record := w.release(1)
+	if !record.Created.Equal(opened) || record.Finished == nil || record.Finished.Before(opened) || record.Finished.After(closed) {
+		t.Errorf("closed record: got the times %s and %v, want %s and a closing time up to %s, both on the clock of the server", record.Created, record.Finished, opened, closed)
 	}
 }

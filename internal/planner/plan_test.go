@@ -66,6 +66,10 @@ func TestPlan_ActionOfAService(t *testing.T) {
 		{name: "stopped_on_purpose", compared: Compared{Action: comparedRecord}, action: ActionRecord, code: reasonStopped},
 		// REL-013-8.
 		{name: "stopped_on_purpose_and_running", compared: Compared{Action: comparedStop}, action: ActionRecord, code: reasonStop},
+		// REL-013-4, second run: the stop is complete, and the plan still
+		// tells the service from one that runs.
+		{name: "stopped_on_purpose_and_settled", compared: Compared{Action: comparedUnchanged, Stopped: true}, action: ActionRecord, code: reasonStoppedKept},
+		{name: "stopped_on_purpose_and_settled_with_a_leftover", compared: Compared{Action: comparedUnchanged, Stopped: true, Leftovers: 1}, action: ActionRecord, code: reasonStoppedKept},
 		{name: "matches", compared: Compared{Action: comparedUnchanged}, action: ActionUnchanged, code: reasonMatches},
 		{name: "matches_with_a_leftover", compared: Compared{Action: comparedUnchanged, Leftovers: 2}, action: ActionUnchanged, code: reasonLeftovers},
 		{name: "action_that_the_planner_does_not_know", compared: Compared{Action: "rename"}, action: ActionUnknown, code: reasonUnobserved},
@@ -93,6 +97,16 @@ func TestPlan_UnchangedServer(t *testing.T) {
 		recordOnly bool
 	}{
 		{name: "everything_matches", change: func(*Observation, map[string]Compared) {}, status: StatusUnchanged},
+		{
+			// REL-013-4: a service that is stopped on purpose
+			// and has reached the stopped state leaves the server
+			// unchanged, although its action is record.
+			name: "stopped_service_that_is_settled",
+			change: func(_ *Observation, compared map[string]Compared) {
+				compared["worker"] = Compared{Action: comparedUnchanged, Stopped: true}
+			},
+			status: StatusUnchanged,
+		},
 		{
 			// REL-019-9.
 			name: "leftover",
@@ -177,6 +191,13 @@ func TestPlan_UnchangedServer(t *testing.T) {
 			}
 			if plan.Unchanged() != (tt.status == StatusUnchanged) {
 				t.Errorf("Unchanged: got %t, want it exactly when every server is unchanged", plan.Unchanged())
+			}
+			if tt.name == "stopped_service_that_is_settled" {
+				for _, step := range server.Steps {
+					if want := map[string]Action{"web": ActionUnchanged, "worker": ActionRecord}[step.Service]; step.Action != want {
+						t.Errorf("%s: got the action %s, want %s", step.Service, step.Action, want)
+					}
+				}
 			}
 		})
 	}
@@ -274,6 +295,47 @@ func TestPlan_ServiceThatIsNotPlanned(t *testing.T) {
 		if !slices.Contains(features, want) {
 			t.Errorf("not planned: got %q, want %q among them", features, want)
 		}
+	}
+}
+
+// A service that is disabled for the environment and that a record of a
+// server still names is not removed by a deployment: its container is
+// left as it is, and a warning names the command that removes it.
+//
+// Spec: REL-022, CFG-028
+func TestPlan_DisabledServiceIsKept(t *testing.T) {
+	// Case REL-022-3.
+	const shopReportsDisabled = shopReports + "    enabled: false\n"
+	before := history(t, shopReports)
+	disabled := later(t, before, shopReportsDisabled, nil, nil)
+	disabled.Release.ManifestHash = manifestTwo
+	draft, computed := planned(t, disabled)
+
+	for _, server := range computed.Servers {
+		for _, step := range server.Steps {
+			if step.Service == "reports" {
+				t.Errorf("step of reports on %s: got %+v, want none: the service is neither deployed nor removed", server.Name, step)
+			}
+		}
+	}
+	if run := draft.Runs[0]; len(run.Removals) != 0 {
+		t.Errorf("run of web1: got the removals %+v, want none", run.Removals)
+	}
+	if impact := computed.Impact(); impact.Needed {
+		t.Errorf("impact: got a needed confirmation, want none: nothing is removed")
+	}
+	warned := false
+	for _, warning := range computed.Warnings {
+		if warning.Condition != warnDisabledKept {
+			continue
+		}
+		warned = true
+		if warning.Server != "web1" || warning.Service != "reports" || !strings.Contains(warning.Message, "starshift remove --services reports") {
+			t.Errorf("warning: got %+v, want reports on web1 and the command that removes it", warning)
+		}
+	}
+	if !warned {
+		t.Errorf("warnings: got %+v, want one with the condition %s", computed.Warnings, warnDisabledKept)
 	}
 }
 

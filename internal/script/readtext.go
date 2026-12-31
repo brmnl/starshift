@@ -12,8 +12,11 @@ package script
 // state directory is replaced as a whole, so that a reader finds the
 // former content or the new one (docs/design/design.md, section 3.2).
 // They make the checks of a path that the scripts which change a file
-// make, with one difference: a directory on the way that does not exist
-// is no refusal. The file or the directory is then missing.
+// make, with two differences. A directory on the way that does not exist
+// is no refusal: the file or the directory is then missing. And a state
+// directory that does not exist is told apart from one that is not what
+// it must be: the server was not set up, which no script that changes a
+// file needs to tell, because it finds no lock there.
 //
 // The result lines of the two scripts, besides those of the other
 // scripts:
@@ -21,10 +24,25 @@ package script
 //	piece SIZE DIGEST         0   only the script that reads a file: the size and the digest of the file; the piece follows, and the line "starshift end" follows the piece
 //	names COUNT SIZE          0   only the script that lists: the number of names and the size of what follows
 //	missing                  91   the file or the directory does not exist
+//	no-root                  93   the state directory does not exist
 //	too-large                92   the file exceeds 16777216 bytes, or the names of the directory exceed 61440 bytes
 
 // readChecks is the common part of the two scripts that read.
 const readChecks = `
+# enter_state makes the state directory $1 the working directory, as
+# enter_root does. A state directory that does not exist, and that is no
+# symbolic link either, ends the script with the line no-root.
+enter_state() {
+	case "$1" in
+	/ | */) finish 'refused root' 82 ;;
+	/*) ;;
+	*) finish 'refused root' 82 ;;
+	esac
+	if [[ ! -e $1 && ! -L $1 ]]; then
+		finish no-root 93
+	fi
+	enter_root "$1"
+}
 # check_read_path refuses the path $1 as the scripts that change a file
 # refuse it: a path that could leave the state directory, and a path below
 # locks.
@@ -104,7 +122,7 @@ main() {
 		finish malformed 83
 	fi
 	check_read_path "$path"
-	enter_root "$root"
+	enter_state "$root"
 	find_way "$path"
 	target=./$path
 	if [[ -L $target ]]; then
@@ -166,7 +184,7 @@ main() {
 	read_value path
 	exec </dev/null
 	check_read_path "$path"
-	enter_root "$root"
+	enter_state "$root"
 	find_way "$path/."
 	directory=./$path
 	if [[ ! -r $directory || ! -x $directory ]]; then

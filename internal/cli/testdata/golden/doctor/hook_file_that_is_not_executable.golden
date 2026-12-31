@@ -18,6 +18,8 @@ Local checks:
       remediation:  create each file and make it executable, or correct run of the entry
   pass     local.secret_sources
       observed:     no secret is declared
+  pass     local.shell
+      observed:     the program <client>/shell/sh; the configuration declares 1 hook entry that runs on the operator machine, which this shell runs
   pass     ssh.client_missing
       observed:     the program <client>/ssh
   pass     ssh.client_unsupported
@@ -34,7 +36,7 @@ Local checks:
       observed:     the directory <home>/state/starshift/logs does not exist and can be created
   pass     local.environment_variables
       observed:     no such variable is set
-Results: 14 pass, 1 warn, 0 fail, 0 skipped, 0 unknown.
+Results: 15 pass, 1 warn, 0 fail, 0 skipped, 0 unknown.
 --- standard error ---
 --- .starshift/known_hosts ---
 192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

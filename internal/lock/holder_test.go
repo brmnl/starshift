@@ -267,7 +267,7 @@ func TestTakeError_Refusal(t *testing.T) {
 			code:    exit.LockHeld,
 			message: "the lock of shop/production is held on web2 and web3",
 			cause: "web2: held by operation " + otherOperation + ", command deploy, release 20261229-143015-3f9a1c2b, operator ana@laptop, since 2026-12-29T14:30:20Z; " +
-				"web3: held by operation " + otherOperation + ", command unknown, release unknown, operator unknown, since unknown",
+				"web3: held by operation " + otherOperation + ", command unknown, operator unknown, since unknown",
 		},
 		{
 			name: "held_with_a_holder_file_that_cannot_be_read",

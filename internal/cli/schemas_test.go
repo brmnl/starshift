@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 	case programDocker:
 		standInDocker()
 		return
-	case programGit:
+	case programGit, programShell:
 		standInStarted(name)
 		return
 	}

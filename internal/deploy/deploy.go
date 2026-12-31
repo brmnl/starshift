@@ -182,6 +182,10 @@ type Server struct {
 	Reader Reader
 	// Clock is the time of the procedures.
 	Clock Clock
+	// Epoch ties Clock to the clock of the server. Every time that a
+	// procedure writes into the state directory is a time of the clock of
+	// the server (REL-004). The zero value means that Clock is that clock.
+	Epoch Epoch
 	// Operation is the operation identifier. Every container and every
 	// record that a procedure writes carries it.
 	Operation string
@@ -194,6 +198,18 @@ type Server struct {
 	// the random source of the system. Only the tests of this package set
 	// it.
 	random io.Reader
+}
+
+// Epoch is one moment on two clocks: the time that the clock of a server
+// showed, and the time that the clock of the procedures showed then. A
+// later time of the server follows from it by the time that has passed
+// on the clock of the procedures since.
+type Epoch struct {
+	// Server is the time on the clock of the server.
+	Server time.Time
+	// Local is the time of Server.Clock at that moment. The zero time
+	// means that no moment was read.
+	Local time.Time
 }
 
 // Progress is what a procedure tells while it works: the begin or the

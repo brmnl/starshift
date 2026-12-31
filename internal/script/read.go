@@ -37,6 +37,7 @@ const readAttempts = 3
 const (
 	statusMissing  = 91
 	statusTooLarge = 92
+	statusNoRoot   = 93
 )
 
 // StateRead returns the script that prints one file of the state
@@ -144,13 +145,14 @@ type Reader struct {
 // read again from its start, at most readAttempts times in all.
 //
 // A *MissingError, which wraps fs.ErrNotExist, means that the file or a
-// directory on the way to it does not exist, a *TooLargeError that the
-// file has more than MaxFile bytes, a *RefusedError that the state
-// directory or the path is not what it must be, a *ChangedError that the
-// file was replaced during every attempt, a *DigestError that what was
-// read is not the file that the script stated, and a *FailedError that
-// the script failed or that its answer was not understood. Every other
-// error means that the script did not run to its end.
+// directory on the way to it does not exist, a *NoStateDirError that the
+// state directory itself does not exist, a *TooLargeError that the file
+// has more than MaxFile bytes, a *RefusedError that the state directory
+// or the path is not what it must be, a *ChangedError that the file was
+// replaced during every attempt, a *DigestError that what was read is
+// not the file that the script stated, and a *FailedError that the
+// script failed or that its answer was not understood. Every other error
+// means that the script did not run to its end.
 func (r Reader) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	for range readAttempts {
 		content, err := r.readPieces(ctx, path)
@@ -381,6 +383,8 @@ func (r Reader) failure(s Script, path string, out Output) error {
 	switch {
 	case out.Status == statusMissing && line == "missing":
 		return &MissingError{Path: path}
+	case out.Status == statusNoRoot && line == "no-root":
+		return &NoStateDirError{Root: r.Root}
 	case out.Status == statusTooLarge && line == "too-large" && s.name == StateRead().name:
 		return &TooLargeError{Path: path, Limit: MaxFile}
 	case out.Status == statusTooLarge && line == "too-large":

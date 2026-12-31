@@ -146,16 +146,29 @@ func (inv *Inventory) unknownService(name string, recorded bool) *exit.Structure
 }
 
 // disabled reports a service that a selection names and that is disabled
-// in the environment.
-func (inv *Inventory) disabled(name string) *exit.StructuredError {
+// in the environment. read states that the records of the targeted
+// servers were read for a command that accepts a disabled service which
+// a record names, and that none names this one.
+func (inv *Inventory) disabled(name string, read bool) *exit.StructuredError {
+	cause := "the effective configuration of the environment holds enabled: false for the service, and this command does not act on a disabled service"
+	next := []exit.Action{
+		{Action: "select another service, or enable the service in the environment"},
+		{Action: "see what an earlier deployment left of the service on the servers", Command: "starshift status --services " + name},
+		{Action: "remove what an earlier deployment left of the service", Command: "starshift remove --services " + name},
+	}
+	observed := untouched
+	if read {
+		cause = "the effective configuration of the environment holds enabled: false for the service, and no record of the targeted servers names it: nothing of it is deployed there"
+		next, observed = next[:1], "nothing was changed"
+	}
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.ServiceDisabled,
 		Message:  fmt.Sprintf("the service %s is disabled in the environment %s", name, inv.Environment),
 		Scope:    exit.Scope{Service: name},
-		Cause:    "the effective configuration of the environment holds enabled: false for the service, and no command acts on a disabled service",
-		Observed: untouched,
-		Next:     []exit.Action{{Action: "select another service, or enable the service in the environment"}},
+		Cause:    cause,
+		Observed: observed,
+		Next:     next,
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"slices"
 	"strconv"
@@ -329,7 +330,7 @@ func (w *world) testHostileNames(t *testing.T) {
 // A script that changes nothing says why in its result line and with its
 // exit status, and both arrive over the connection.
 //
-// Spec: HST-036, SEC-018
+// Spec: HST-036, SEC-018, REL-004, TSK-011
 func (w *world) testResultLines(t *testing.T) {
 	t.Parallel()
 	ctx := within(t, 3*time.Minute)
@@ -418,10 +419,62 @@ func (w *world) testResultLines(t *testing.T) {
 		}
 	})
 
+	t.Run("reading_without_a_state_directory", func(t *testing.T) {
+		// The scripts that read tell a state directory that does not
+		// exist from one that is refused, and the server is never taken
+		// for one on which a file is missing.
+		reader := script.Reader{Runner: p.runner, Root: elsewhere.Root}
+		_, fileErr := reader.ReadFile(ctx, services+"/web.json")
+		_, dirErr := reader.ReadDir(ctx, services)
+		for name, err := range map[string]error{"ReadFile": fileErr, "ReadDir": dirErr} {
+			var missing *script.NoStateDirError
+			if !errors.As(err, &missing) || missing.Root != elsewhere.Root || errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s: got %v, want the error of a state directory that does not exist", name, err)
+			}
+		}
+	})
+
+	t.Run("kept_log_tail_outside_the_directory_of_logs", func(t *testing.T) {
+		// The script that writes without the check of a lock writes a
+		// kept log tail and nothing else.
+		err := script.Tails{Runner: p.runner, Root: p.root}.WriteFile(ctx, services+"/web.json", []byte("content"))
+		var refused *script.RefusedError
+		if !errors.As(err, &refused) || refused.Reason != script.RefusedPath || refused.Path != services+"/web.json" {
+			t.Errorf("WriteFile: got %v, want the path refused", err)
+		}
+	})
+
 	p.unchanged(ctx, before)
 	if got := guard.State(); got != lock.Locked {
 		t.Errorf("state of the server after the refusals: got %s, want locked", got)
 	}
+
+	t.Run("kept_log_tail_while_the_lock_is_held", func(t *testing.T) {
+		// A run of a task keeps the log tail of its container while
+		// another operation, here the one of this test, holds the lock.
+		logs := namespace.LogsDir()
+		if err := guard.MakeDir(ctx, logs); err != nil {
+			t.Fatalf("MakeDir %s: got %v, want no error", logs, err)
+		}
+		file := logs + "/20261229T143015Z-web-4f1c2b3a5d6e.log"
+		if err := (script.Tails{Runner: p.runner, Root: p.root}).WriteFile(ctx, file, []byte("the last lines\n")); err != nil {
+			t.Fatalf("WriteFile: got %v, want no error", err)
+		}
+		if got, exists := p.read(ctx, file); !exists || got != "the last lines\n" {
+			t.Errorf("kept log tail: got %q (exists: %t), want the content that was given", got, exists)
+		}
+		if got := guard.State(); got != lock.Locked {
+			t.Errorf("state of the server after the write: got %s, want locked", got)
+		}
+	})
+
+	t.Run("clock_of_the_server", func(t *testing.T) {
+		// The server of the test shares the clock of this machine.
+		got, err := script.ServerTime(ctx, p.runner)
+		if now := time.Now(); err != nil || got.Before(now.Add(-time.Minute)) || got.After(now.Add(time.Minute)) {
+			t.Errorf("ServerTime: got %s and %v, want the time of the server, which is %s", got, err, now.UTC())
+		}
+	})
 }
 
 // writeScript returns the fixed script that writes a file.

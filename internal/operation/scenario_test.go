@@ -127,6 +127,19 @@ func survived(interruption fault.Interruption, err error) error {
 			return fmt.Errorf("%s is unknown although the interruption was on %s: %w", server.Name, interruption.Server, end)
 		}
 	}
+	// A service that was being handled when its server was lost is
+	// unknown, never failed: what became of its action is not known
+	// (CLI-023).
+	for _, server := range result.Servers {
+		if server.Outcome != output.ServerUnknown {
+			continue
+		}
+		for _, service := range server.Services {
+			if service.Outcome == output.ServiceFailed {
+				return fmt.Errorf("the service %s of %s, which is unknown, has the outcome failed: %w", service.Name, server.Name, end)
+			}
+		}
+	}
 	allowed := func(classes ...exit.Class) error {
 		for _, class := range classes {
 			if result.Class == class {

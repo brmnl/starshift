@@ -13,12 +13,15 @@ import (
 
 // What reaches a server for a run in the product: the fixed scripts read
 // and change the state directory, and the guard of a lock is the lock and
-// changes the state directory after its own check.
+// changes the state directory after its own check. A run of a task, which
+// holds no lock when it stops its container, keeps the log tail through
+// the one script that writes without that check.
 var (
 	_ Reader    = script.Reader{}
 	_ Directory = script.Directory{}
 	_ Directory = (*lock.Guard)(nil)
 	_ Lock      = (*lock.Guard)(nil)
+	_ TailStore = script.Tails{}
 )
 
 // Records is what the release records of a project and environment state

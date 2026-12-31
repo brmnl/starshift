@@ -79,6 +79,11 @@ type Invocation struct {
 	// operator machine has for its answer. Zero stands for the default of
 	// the package that starts the program; a test sets a shorter time.
 	queryLimit time.Duration
+	// shell is the path of the program that runs hook entries and secret
+	// commands on the operator machine, which doctor looks at and never
+	// starts. The empty string stands for the path that the requirements
+	// name; a test names a file of its own.
+	shell string
 }
 
 // app holds the state of one run.

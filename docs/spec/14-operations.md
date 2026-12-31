@@ -351,7 +351,7 @@ The checks of `doctor`, of `server check` and of the preflight phase shall repor
 
 | Result | Meaning |
 |---|---|
-| `pass` | The check found what it needs. It may carry facts, which have the severity `info`. |
+| `pass` | The check found what it needs. It may carry facts, which have the severity `info`: a problem of the severity `info` is a `pass` with the fact in `observed`. |
 | `warn`, `fail` | The check found a problem of the severity `warning`, or `blocking`. |
 | `skipped` | A check it depends on did not pass; that check is named. |
 | `unknown` | No result could be established; counted as a `blocking` finding. |
@@ -360,10 +360,10 @@ The checks of `doctor`, of `server check` and of the preflight phase shall repor
 |---|---|---|
 | `id` | String | Identifier of the check, for example `ssh.client_missing`, `docker.version` or `local.config_valid`. |
 | `result` | `pass`, `warn`, `fail`, `skipped`, `unknown` | Result of the check. |
-| `severity` | `info`, `warning`, `blocking` | Severity when the result is not `pass`. |
+| `severity` | `info`, `warning`, `blocking` | `info` for the results `pass` and `skipped`, `warning` for `warn`, `blocking` for `fail` and `unknown`. |
 | `scope` | `server`, `service`, each a string or `null` | What the finding concerns. |
 | `observed`, `expected` | Strings | What was found, and what the check needs. |
-| `remediation` | String | What to do, with a concrete command where one exists. |
+| `remediation` | String or `null` | What to do, with a concrete command where one exists. `null` where nothing is to be done: for every `skipped` finding, and for a `pass` unless the fact that it carries calls for an action. |
 
 | Area of the identifier | Owning document |
 |---|---|
@@ -377,7 +377,7 @@ The checks of `doctor`, of `server check` and of the preflight phase shall repor
 
 `name.collision`, of the severity `blocking`, is the one finding for a name that is taken: a container, network or volume has a name that the command needs and does not carry the labels of the project and environment or, for a shared ingress object, the label `dev.starshift.component`. Every check that meets such an object shall report it under this identifier: the preflight phase, which ends with exit class 4, `server check` and `doctor --remote`; a collision that appears only when the object is created fails the service with the same finding. The finding names the object and, where the object carries the labels of another project and environment, that pair and the pair of the invocation. The object is never taken over, changed, relabelled, renamed or removed.
 
-`starshift doctor` shall run a fixed set of checks and report each as a finding. It changes nothing on any server and nothing on the operator machine apart from its own log output. Without `--remote` and `--reachability` it contacts no server and no other network service, resolves no secret, runs no hook and no command from the configuration; with either option it reads from the targeted servers, takes no lock, runs no hook and resolves no secret other than those that supply the SSH identities of the targeted servers ([12-secrets.md](12-secrets.md), SCT-012). The text form groups the findings into local checks and one group per server and ends with a count per result; the JSON form has the schema identifier `doctor/v1` and the member `findings`.
+`starshift doctor` shall run a fixed set of checks and report each as a finding. It acts on one environment, which is selected as for every command ([01-configuration.md](01-configuration.md), CFG-024). It changes nothing on any server, and on the operator machine it writes only what an option names: the snapshot of `--snapshot` and, where it contacts servers, the file of `--log-file`. It never writes a log file to the directory of the local log files ([15-cli-and-output.md](15-cli-and-output.md), CLI-034). Without `--remote` and `--reachability` it contacts no server and no other network service, resolves no secret, runs no hook and no command from the configuration, and a signal ends it at once ([15-cli-and-output.md](15-cli-and-output.md), CLI-032); with either option it reads from the targeted servers, takes no lock, runs no hook and resolves no secret other than those that supply the SSH identities of the targeted servers ([12-secrets.md](12-secrets.md), SCT-012). The text form groups the findings into local checks and one group per server and ends with a count per result; the JSON form has the schema identifier `doctor/v1` and the member `findings`.
 
 ```
 starshift doctor [--remote [--servers <selection>]] [--reachability] [--snapshot <path>]
@@ -390,16 +390,21 @@ starshift doctor [--remote [--servers <selection>]] [--reachability] [--snapshot
 | `--reachability` | None | Off | Also reads the port bindings of the targeted servers and tests from the operator machine whether published ports can be reached, also without `--remote` ([11-networking.md](11-networking.md), NET-038). |
 | `--snapshot` | File path | None | Writes a diagnostic snapshot (OPR-026). |
 
+The options `--remote`, `--reachability` and `--snapshot` are of the tier Release 1, as the behaviour that they select is (OPR-025, OPR-026; [11-networking.md](11-networking.md), NET-038), and `--servers` is accepted only with `--remote`. Before Release 1, `doctor` accepts none of them: each of the three is a usage error as an unknown option, and `--servers` as an option that does not apply ([15-cli-and-output.md](15-cli-and-output.md), CLI-008).
+
 | Outcome | Exit class |
 |---|---|
 | No `blocking` finding | 0 |
 | At least one `blocking` finding, an unreachable server included | 7 |
+| The configuration file cannot be found or is ambiguous: `local.config_found` is a `blocking` finding, the checks that need the configuration are `skipped`, and the other checks still run | 7 |
 | The configuration is invalid: `local.config_valid` is a `blocking` finding, and the checks that need no valid configuration still run | 7 |
-| An option is invalid | 2 |
+| An option is invalid, or the selection of the environment gives none (CFG-024) | 2 |
+
+A configuration that is missing or invalid is a finding of `doctor`, not the error of exit class 3 that it is for every other command: the command exists to report such a problem beside the state of the other prerequisites. A checking command that ends with exit class 7 reports one error with the code `findings.blocking`, which names the checks with a `blocking` finding; `doctor` and `server check` share the code.
 
 ### OPR-024 Checks that need no server
 **Tier:** Core
-`doctor` shall run these checks on every invocation. A prerequisite is checked only for the operations that the configuration needs; one that is missing for an operation the configuration does not use is reported with the severity `info`.
+`doctor` shall run these checks on every invocation and report one finding for each identifier, in the order of the table. A prerequisite is checked only for the operations that the configuration needs; one that is missing for an operation the configuration does not use is reported with the severity `info`. A check that needs the configuration is `skipped` where `local.config_found` or `local.config_valid` did not pass.
 
 | Identifier | Checks that | Severity on failure |
 |---|---|---|
@@ -407,14 +412,15 @@ starshift doctor [--remote [--servers <selection>]] [--reachability] [--snapshot
 | `local.config_valid` | The configuration parses, renders and validates, by the rules of `config validate` ([01-configuration.md](01-configuration.md), CFG-041); a failure is reported with file, line and column. | `blocking` |
 | `local.config_references` | Every reference to a server, service, task, secret or volume names something declared. | `blocking` |
 | `local.tool_version` | The running version of `starshift` satisfies `minimum_tool_version` ([01-configuration.md](01-configuration.md), CFG-012). | `blocking` |
-| `local.route_conflicts` | No two routes of the configuration claim the same host name and path prefix. | `blocking` |
-| `local.hook_files` | Where the `run` of a hook entry is one word that contains `/`, it names an existing, executable file. Other command text is not inspected. A missing file has the result `warn` in `doctor` only: validation checks no part of `run` as a path, and the entry fails when it is run ([13-hooks.md](13-hooks.md), HKS-002; [01-configuration.md](01-configuration.md), CFG-038). | `warning` |
-| `local.secret_sources` | Every secret declaration is well formed; each `file` source exists and is readable; each `environment` source names a variable that is set. No value is read and no `command` source is run. | `warning` |
-| `ssh.client_missing`, `ssh.client_unsupported` | The OpenSSH client is installed and its version is supported ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-009). | `blocking` |
-| `local.known_servers` | A host key is recorded for every server of the inventory. | `warning` |
+| `local.route_conflicts` | No two routes of the configuration claim the same host name and path prefix. The conflicts are those that the validation reports for the host names of routes. | `blocking` |
+| `local.hook_files` | Where the `run` of a hook entry that runs on the operator machine is one word that contains `/`, it names an existing, executable file. Other command text is not inspected. A missing file has the result `warn` in `doctor` only: validation checks no part of `run` as a path, and the entry fails when it is run ([13-hooks.md](13-hooks.md), HKS-002; [01-configuration.md](01-configuration.md), CFG-038). | `warning` |
+| `local.secret_sources` | Every secret declaration is well formed; each `file` source exists, is readable and is a file that the resolution accepts, by its path, its kind, its permission bits and its size ([12-secrets.md](12-secrets.md), SCT-003); each `environment` source names a variable that is set. No value is read and no `command` source is run. | `warning` |
+| `local.shell` | `/bin/sh` exists and is an executable file, where a hook entry runs on the operator machine or a secret has a `command` source ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-017). The file is looked at and never started. | `blocking` where needed, otherwise `info` |
+| `ssh.client_missing`, `ssh.client_unsupported` | The OpenSSH client is installed and its version is supported ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-009). They are two findings: where the client is missing, `ssh.client_unsupported` is `skipped`. | `blocking` |
+| `local.known_servers` | The file `.starshift/known_hosts` of the project records a host key for every server of the inventory, under the name by which the OpenSSH client looks the server up: its address, or `[address]:port` for a port other than 22. The other trust sources are not counted ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-023). | `warning` |
 | `local.docker_client` | Docker with Buildx is installed, where the configuration builds an image or delivers through the local registry. | `blocking` where needed, otherwise `info` |
 | `local.builder` | A builder that the configuration names exists; a build for several platforms at once has the image store that [03-build-and-images.md](03-build-and-images.md) (IMG-019) requires, which a named builder does not replace. | `blocking` |
-| `local.git` | Git is installed and the project is a Git working tree, where the source of a build or the version is taken from Git. | `blocking` where needed, otherwise `info` |
+| `local.git` | Git is installed and the project is a Git working tree, where the source of a build or the version is taken from Git. Git is looked for and never started: a working tree is recognised by the entry `.git` in the project root or in a directory above it. | `blocking` where needed, otherwise `info` |
 | `local.log_directory` | The directory for local log files can be written to. | `warning` |
 | `local.environment_variables` | No variable with the prefix `STARSHIFT_` is set that `starshift` does not recognise. | `info` |
 
@@ -489,7 +495,7 @@ When a container that an operation started does not become ready within the read
 | Readiness | The results of the most recent readiness checks that the Docker Engine still holds, at most 5, each with its time, its result and the start of its output. |
 | Timing | The readiness timeout that applied and the time that had passed. |
 
-A kept log tail shall be stored on the server before its container is removed, for a failed container and for a leftover alike, as a file of the state directory ([design.md](../design/design.md), section 3.3) that holds the lines as the container wrote them, without redaction. It can therefore hold a secret value that the container printed and is one of the places that [12-secrets.md](12-secrets.md) (SCT-023) lists. At most 20 are kept per project and environment on a server; older ones are deleted in the finalise phase of a deployment and by `prune` (OPR-036). `status` lists them (OPR-002). The failure output of the command that kept a tail shows it with the secret values known to that run redacted; `starshift logs <service> --kept` prints the newest tail of a service as it was stored (OPR-016).
+A kept log tail shall be stored on the server before its container is removed, for a failed container and for a leftover alike, as a file of the state directory ([design.md](../design/design.md), section 3.3) that holds the lines as the container wrote them, without redaction. It can therefore hold a secret value that the container printed and is one of the places that [12-secrets.md](12-secrets.md) (SCT-023) lists. At most 20 are kept per project and environment on a server; older ones are deleted in the finalise phase of a deployment and by `prune` (OPR-036). Of the tails of one container only the newest counts and is kept, so that a container which cannot be removed, and of which every run keeps a tail, does not push out the tails of other containers. `status` lists them (OPR-002). The failure output of the command that kept a tail shows it with the secret values known to that run redacted; `starshift logs <service> --kept` prints the newest tail of a service as it was stored (OPR-016).
 
 ### OPR-029 Failures on several servers
 **Tier:** Core
@@ -499,7 +505,7 @@ When an operation fails on more than one server, `starshift` shall report one er
 
 ### OPR-030 Remove command and scope
 **Tier:** Core
-`starshift remove` shall remove what `starshift` deployed for the selected project and environment, in one of the two scopes below. It shall delete no volume, shall remove a stateful service only when the command names it, and shall never delete an image in a registry, change another project or environment, or change anything on the operator machine apart from its own log output. It is refused with exit class 4 while a hook entry of the project and environment has an unknown outcome ([13-hooks.md](13-hooks.md), HKS-015). A name given with `--services` or `--stateful` can be that of a service that is no longer declared and that a record on a targeted server names; the plan marks it as "not in the configuration", and a name that neither knows is a usage error, reported after the servers have been read.
+`starshift remove` shall remove what `starshift` deployed for the selected project and environment, in one of the two scopes below. It shall delete no volume, shall remove a stateful service only when the command names it, and shall never delete an image in a registry, change another project or environment, or change anything on the operator machine apart from its own log output. It is refused with exit class 4 while a hook entry of the project and environment has an unknown outcome ([13-hooks.md](13-hooks.md), HKS-015). A name given with `--services` or `--stateful` can be that of a service that is no longer declared and that a record on a targeted server names; the plan marks it as "not in the configuration", and a name that neither knows is a usage error, reported after the servers have been read. The name of a service that is disabled for the environment and that such a record names is accepted in the same way, and the plan marks it as "disabled in the configuration" ([15-cli-and-output.md](15-cli-and-output.md), CLI-007).
 
 ```
 starshift remove [--servers <selection>] [--services <selection>] [--stateful <names>]

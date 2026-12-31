@@ -6,9 +6,10 @@ Usage:
 Lists the releases that the selected servers record for the project and
 environment. The output begins with the state of the environment:
 uniform when every server has the same current release, mixed when the
-current releases differ, none when no server has one, and unknown when
-a server could not be read or its current release is not known. One
-line per release follows, newest first: the identifier, the version,
+current releases differ or only some servers have one, none when no
+server has one, and unknown when a server could not be read or its
+current release is not known. One line per release follows, newest
+first by the time of its newest record: the identifier, the version,
 the kind and the time of its newest record, the operator, and on how
 many servers the release is current, pending, failed or succeeded
 earlier. One line per server states its current release and marks a

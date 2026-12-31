@@ -40,6 +40,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-007-4 | CLI-007 | `db` was deleted from the configuration and a record on `web-1` still names it: `starshift remove --services db --dry-run` lists `db` as not in the configuration, exit class 0; `starshift remove --services nosuch --dry-run` ends with exit class 2. |
 | CLI-007-5 | CLI-007 | `worker` was deleted from the configuration and the release record to be deployed names it: `rollback` with `--services worker` is accepted, and its plan states that `worker` is not in the configuration. |
 | CLI-007-6 | CLI-007 | A configuration with the services `web` and `db`: `starshift logs --services dbb` lists `web` and `db` and ends with exit class 2. |
+| CLI-007-7 | CLI-007 | `demo` is disabled for the environment and a release record on `web-1` names it: `starshift remove --services demo` is accepted and its plan marks `demo` as disabled in the configuration, and `starshift deploy --services demo` ends with exit class 4, `service.disabled`. |
 | CLI-008-1 | CLI-008 | `starshift version --servers web-1`: the message says that `--servers` does not apply to `version`; exit class 2. |
 | CLI-008-2 | CLI-008 | `starshift status --yes`: no server is contacted; exit class 2. |
 | CLI-008-3 | CLI-008 | `starshift deploy --quiet --verbose`: nothing is built or deployed; exit class 2. |
@@ -111,6 +112,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-023-5 | CLI-023 | A service has a secret: no JSON document of any command contains the value. |
 | CLI-023-6 | CLI-023 | In every JSON document of `starshift`, `exit_class` equals the exit status of the process. |
 | CLI-023-7 | CLI-023 | Two candidate configuration files in the current directory: `starshift config validate --output json` writes a document with `"schema": "error/v1"`, `"outcome": "invalid_configuration"` and `"exit_class": 3`, not a validation result. |
+| CLI-023-8 | CLI-023 | The connection to `web-2` is lost while its service `web` is replaced: in the JSON document the service `web` of `web-2` has the outcome `unknown`, not `failed`, and the entry of `web-1` holds `batch`, `before` and `detail`. |
 | CLI-024-1 | CLI-024 | Every JSON document that `starshift` can write is valid against the published JSON Schema file of its `schema` value. |
 | CLI-024-2 | CLI-024 | From the second release on, the release pipeline compares each schema file of the source tree with the file of the same name at the tag of the previous release of the same major version: every member of the older file exists in the newer one with the same type, and no value was added to a closed enumeration; otherwise the pipeline fails. |
 | CLI-024-3 | CLI-024 | `starshift run --list --output json` writes a document whose `schema` is `runs/v1`. |
@@ -163,6 +165,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-032-6 | CLI-032 | The same signal, and the new container of `worker` does not become ready within the rest of its readiness timeout: the service fails as without a signal, a container of the previous release is created and serves; exit class 130. |
 | CLI-032-7 | CLI-032 | SIGINT while `starshift config show` or `starshift version` writes its result: the command ends at once with exit class 130, and standard error holds no line about stopping. |
 | CLI-032-8 | CLI-032 | SIGINT while `server trust` reads the host keys of five servers: one error with the code `interrupted.signal` names the servers whose work was ended and those that were not started, and the report still holds one result for every server. |
+| CLI-032-9 | CLI-032 | SIGINT while `deploy` waits for the answer to the confirmation of its plan: the question ends, no lock is taken, nothing is changed; exit class 130. |
 | CLI-033-1 | CLI-033 | A deployment that is stopping after a first SIGINT and waits for a hook receives a second SIGINT: the process ends within `2s`, the hook process is killed, one line on standard error names the operation identifier, `status` and `recover`; exit class 130. |
 | CLI-033-2 | CLI-033 | A command that is stopping after a first SIGINT receives SIGHUP: it ends at once with exit class 130, the class of the first signal, and its runtime directory is removed. |
 | CLI-033-3 | CLI-033 | A command that changes no server, such as `releases`, receives a second SIGINT while it stops: the one line on standard error says that the command changes no server and names running it again, and it names neither `status` nor `recover`. |

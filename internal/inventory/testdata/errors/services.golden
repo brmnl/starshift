@@ -75,16 +75,24 @@ class:    4
 code:     service.disabled
 message:  the service demo is disabled in the environment default
 scope:    service demo
-cause:    the effective configuration of the environment holds enabled: false for the service, and no command acts on a disabled service
+cause:    the effective configuration of the environment holds enabled: false for the service, and this command does not act on a disabled service
 observed: no server was contacted and nothing was changed
 next:     select another service, or enable the service in the environment
+next:     see what an earlier deployment left of the service on the servers
+command:  starshift status --services demo
+next:     remove what an earlier deployment left of the service
+command:  starshift remove --services demo
 
 == disabled_service_among_others: --services web,demo,db
 class:    4
 code:     service.disabled
 message:  the service demo is disabled in the environment default
 scope:    service demo
-cause:    the effective configuration of the environment holds enabled: false for the service, and no command acts on a disabled service
+cause:    the effective configuration of the environment holds enabled: false for the service, and this command does not act on a disabled service
 observed: no server was contacted and nothing was changed
 next:     select another service, or enable the service in the environment
+next:     see what an earlier deployment left of the service on the servers
+command:  starshift status --services demo
+next:     remove what an earlier deployment left of the service
+command:  starshift remove --services demo
 

@@ -3,7 +3,7 @@ exit class: 0
 --- standard output ---
 web1:
   lock of myapp, environment default: held
-    holder: operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, command dep?[31mloy, release unknown, operator ana?online, account unknown, since unknown
+    holder: operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, command dep?[31mloy, operator ana?online, account unknown, since unknown
     freeze: set by ana@laptop, account deploy, at 2026-12-29T09:00:00Z: first?[2Jsecond?third
   server-wide lock: free
 Locks read on 1 of 1 selected server.

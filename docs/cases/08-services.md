@@ -19,6 +19,8 @@ The test cases of [08-services.md](../spec/08-services.md), one row per case.
 | SVC-004-2 | SVC-004 | `command: "bin/worker --queue 'a b'"`: `config show` displays the three arguments `bin/worker`, `--queue` and `a b`. |
 | SVC-004-3 | SVC-004 | `command: "migrate && serve"`: `config validate` ends with exit class 0 and warns that no shell interprets `&&`. |
 | SVC-004-4 | SVC-004 | An image with the command `serve` and a service that sets only `entrypoint: [/bin/wrapper]`: the container runs `/bin/wrapper` without arguments. |
+| SVC-004-5 | SVC-004 | `command: "   "`, a string of spaces only: `config validate` ends with exit class 3 and says to write the command as a list. |
+| SVC-004-6 | SVC-004 | `command: sh -c 'echo hello`, with a quote that is never closed: `config validate` ends with exit class 3 and names the quote. |
 | SVC-005-1 | SVC-005 | `environment` with `WEB_CONCURRENCY: 4` and `PRICE_FORMAT: "$%.2f"`: the container has `WEB_CONCURRENCY=4` and `PRICE_FORMAT=$%.2f`. |
 | SVC-005-2 | SVC-005 | A server whose login environment defines `REGION=eu`, and a service that does not set `REGION`: the container has no variable `REGION`. |
 | SVC-005-3 | SVC-005 | `environment: { DEBUG: true }`: `config validate` ends with exit class 3 and asks for the value to be quoted. |
@@ -70,6 +72,7 @@ The test cases of [08-services.md](../spec/08-services.md), one row per case.
 | SVC-018-1 | SVC-018 | A service without routes and without `health`, whose image declares the health check `redis-cli ping` without timing values: the container has that command, a start period of `30s`, a start interval of `1s` and the interval of the image. |
 | SVC-018-2 | SVC-018 | The same service with `health: { start_period: 90s }`: the command is unchanged and the start period is `90s`. |
 | SVC-018-3 | SVC-018 | The same service with `health: { disable: true }`: the container has no health check, and the running-period check determines readiness. |
+| SVC-018-4 | SVC-018 | An image whose health check has no start period, and `health.start_interval: 5s`: the container gets a start period equal to its readiness timeout and the start interval `5s`. |
 | SVC-019-1 | SVC-019 | A worker without `health` whose process exits `3s` after each start, restart policy `unless-stopped`: the readiness check fails, the old container keeps running, and the deployment ends with exit class 1. |
 | SVC-019-2 | SVC-019 | A worker without `health` whose process keeps running: it is ready `10s` after its start. |
 | SVC-019-3 | SVC-019 | `health: { stable_period: 45s }` with the default readiness timeout: `config validate` ends with exit class 3 and states that the period must be shorter than the readiness timeout. |
@@ -118,10 +121,12 @@ The test cases of [08-services.md](../spec/08-services.md), one row per case.
 | SVC-031-1 | SVC-031 | Services `worker`, `web` and `api` declared in that order, `worker` needs `web`: the plan shows the order `web`, `worker`, `api` on a server that runs all three. |
 | SVC-031-2 | SVC-031 | The same services, and a release whose `web` container fails its readiness check: no new container of `worker` was created, the old containers of `web` and `worker` run, and the command ends with exit class 1. |
 | SVC-031-3 | SVC-031 | `web` and `worker` on one server: in a deployment the new container of the first service in the order is ready, and its old container has stopped, before the new container of the second is created. |
+| SVC-031-4 | SVC-031 | Services declared in the order `a`, `worker`, `web`, `b`, and `worker` needs `web`: the order on a server that runs all four is `a`, `web`, `worker`, `b`. |
 | SVC-032-1 | SVC-032 | `web` on `app-1` and `app-2`, `worker` on `jobs-1`, `worker` needs `web`: the new container of `worker` is started only after one new container of `web` is ready. |
 | SVC-032-2 | SVC-032 | Batches of one server, `a` on `s1` needs `b` on `s2`, `c` on `s2` needs `d` on `s1`: `config validate` ends with exit class 3 and names the four services and the two servers. |
 | SVC-032-3 | SVC-032 | `web` on `app-1` and `app-2`, `worker` on `jobs-1` needs `web`, and a release whose `web` container fails its readiness check on the first server: no new container of `worker` exists on `jobs-1`, the old one runs, and the output states that `worker` was held back because `web` did not become ready. |
 | SVC-032-4 | SVC-032 | Services declared in the order `a`, `c`, `b`, `d`; `a` and `d` on `s1`, `c` and `b` on `s2`; `a` needs `b`, `c` needs `d`; both servers in one batch: `config validate` ends with exit class 3 and names the services and the servers. |
+| SVC-032-5 | SVC-032 | `web` on `app-1` and `app-2`, `worker` on `jobs-1` needs `web`; a run died after `web` was made current on `app-1`, and the same deployment runs again: the release is continued, `web` on `app-1` is `unchanged`, and the new container of `worker` is started. |
 | SVC-033-1 | SVC-033 | `web` needs the stateful service `db`, which runs and is ready: after a deployment the container of `db` has the same start time and image as before, and `web` is replaced. |
 | SVC-033-2 | SVC-033 | The same services, `db` stopped with `service stop db`: `deploy` ends with exit class 4 in the preflight phase, names `db`, `web` and `service start`, and no container was created or stopped. |
 | SVC-033-3 | SVC-033 | The same services, and a `db` container that runs and reports `unhealthy` throughout: `deploy` ends with exit class 4 in the preflight phase, `db` is not restarted, no container was created, and the old `web` container keeps serving. |

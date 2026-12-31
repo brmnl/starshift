@@ -692,6 +692,9 @@ type invocation struct {
 	// queryLimit is the time that a query of the docker program has for
 	// its answer. Without it a query has the default.
 	queryLimit time.Duration
+	// shell is the path of the shell that doctor looks at. Without it the
+	// path is the one that the requirements name.
+	shell string
 }
 
 // run runs one invocation on the site, with a fixed clock and build. The
@@ -787,6 +790,7 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			ended: func() { close(ended) },
 		},
 		queryLimit: in.queryLimit,
+		shell:      in.shell,
 	}
 	if in.limitReached {
 		inv.hooks.after = func(time.Duration) <-chan time.Time { return limit }

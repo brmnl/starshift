@@ -296,7 +296,7 @@ func TestRun_Confirm(t *testing.T) {
 			run.Emit(PhaseStarted{Phase: PhasePreflight})
 			c := sampleConfirmation()
 			c.Preset = tt.preset
-			answer, err := run.Confirm(c, strings.NewReader(tt.input))
+			answer, err := run.Confirm(t.Context(), c, strings.NewReader(tt.input))
 			if answer != tt.want {
 				t.Errorf("answer: got %q, want %q", answer, tt.want)
 			}
@@ -331,7 +331,7 @@ func TestRun_Confirm(t *testing.T) {
 		run := NewRun(RunSetup{Header: sampleHeader(), Settings: Settings{Progress: PlainLines}, Stderr: failingWriter{broken}, Now: sampleStart})
 		c := sampleConfirmation()
 		c.Preset = true
-		if answer, err := run.Confirm(c, unreadable{t}); answer != AnswerPreset || err != nil {
+		if answer, err := run.Confirm(t.Context(), c, unreadable{t}); answer != AnswerPreset || err != nil {
 			t.Errorf("Confirm: got the answer %q and the error %v, want %q and none: the command proceeds", answer, err, AnswerPreset)
 		}
 		if _, err := run.Finish(Final{Class: exit.Success}); !errors.Is(err, broken) {

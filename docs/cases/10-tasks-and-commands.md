@@ -59,6 +59,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-011-1 | TSK-011 | `run web --timeout 5s -- sleep 60`: after 5 seconds the container receives its stop signal, the final line says `timed out`, the container no longer exists, the message names the file that holds the last 200 lines of its log, and the exit class is 1. |
 | TSK-011-2 | TSK-011 | Task `console` with `timeout: 0s` that runs for two hours: `starshift` does not stop it. |
 | TSK-011-3 | TSK-011 | `run -it web -- sh` without `--timeout`, a session of 30 minutes: `starshift` does not stop it. |
+| TSK-011-4 | TSK-011 | `run web --timeout 5s -- sleep 60` while a deployment of the same project and environment holds the lock on the server: the run ends as `timed out`, the message names the file of the kept log tail, and the file holds the last lines of the log. |
 | TSK-012-1 | TSK-012 | `run web -- sh -c 'exit 3'`: the exit status is 3, and the final line says `exited with status 3`. |
 | TSK-012-2 | TSK-012 | `run migrate` with a migration that succeeds: the exit status is 0. |
 | TSK-012-3 | TSK-012 | `run web -- sh -c 'exit 5'` with JSON output: `outcome` is `exited` and `exit_status` is 5. |

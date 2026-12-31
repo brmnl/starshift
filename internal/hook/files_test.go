@@ -79,3 +79,16 @@ func TestInspectFiles(t *testing.T) {
 		t.Errorf("InspectFiles without entries: got %+v, want none", got)
 	}
 }
+
+// The path that a check of the shell looks at is the one by which an
+// entry is started, which the requirement names.
+//
+// Spec: HKS-005, OPR-024
+func TestShell(t *testing.T) {
+	if got, want := Shell(), "/bin/sh"; got != want {
+		t.Errorf("Shell: got %q, want %q", got, want)
+	}
+	if got := command(t.Context(), "true", t.TempDir(), nil).Path; got != Shell() {
+		t.Errorf("program of an entry: got %q, want the path of Shell, %q", got, Shell())
+	}
+}

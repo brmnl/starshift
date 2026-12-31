@@ -268,10 +268,12 @@ func TestHistory_ServersWithoutRecords(t *testing.T) {
 		t.Parallel()
 		w := newBareWorld(t)
 		reader := script.Reader{Runner: w.server.Runner(), Root: filepath.Join(t.TempDir(), "missing")}
-		_, err := (&Server{Name: serverName, Reader: reader}).History(t.Context(), w.namespace)
-		var refused *script.RefusedError
-		if !errors.As(err, &refused) || refused.Reason != script.RefusedRoot {
-			t.Errorf("History: got %v, want the refusal of the state directory", err)
+		history, err := (&Server{Name: serverName, Reader: reader}).History(t.Context(), w.namespace)
+		// A server that was not set up is no server on which nothing was
+		// deployed: the read fails, and no empty history is returned.
+		var missing *script.NoStateDirError
+		if !errors.As(err, &missing) || missing.Root != reader.Root || history.Missing {
+			t.Errorf("History: got %+v and %v, want the error of a state directory that does not exist", history, err)
 		}
 	})
 
