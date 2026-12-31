@@ -45,7 +45,8 @@ The threat model shall cover at least the actors of the table, and `starshift` s
 | Another project on the same server | The shared Docker Engine, ingress, disk and published ports | Separate names and networks; exclusive host names ([06-ingress.md](06-ingress.md), ING-025); SEC-023, SEC-024 |
 | Network attacker | Impersonation of a server; published ports and the ingress; registry traffic | Host keys are never accepted automatically ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-025, HST-026); nothing is published by default ([11-networking.md](11-networking.md), NET-016); registry transport ([03-build-and-images.md](03-build-and-images.md), IMG-004) |
 | Hostile registry or image | Another image behind a tag; hostile content; labels that imitate ownership | Images run by digest ([03-build-and-images.md](03-build-and-images.md), IMG-008); SEC-022; safety settings |
-| Unprivileged local user of a server | Files of `starshift`; ports on the loopback interface | Access rights of the state directory ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-003); no administration port published; SEC-021 |
+| Unprivileged local user of a server | Files of `starshift`; ports on the loopback interface | Access rights of the state directory ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-003); no administration port published; SEC-021; the credential of the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-033) |
+| Another local user of the operator machine | The port of the local registry on the loopback interface; sockets, temporary files and logs of `starshift` | The local registry answers only requests with the credential of the invocation ([03-build-and-images.md](03-build-and-images.md), IMG-033); SEC-026 |
 
 ### SEC-003 What is not protected
 **Tier:** Core
@@ -66,10 +67,11 @@ The documentation shall state each limit of the table in plain words, as a limit
 | 11 | During delivery through the local registry, the forwarded port is open to every local user of the server (SEC-021) |
 | 12 | Handling of keys is a recommendation that `starshift` cannot verify: one key per operator and pipeline, restriction, expiry, storage in an agent or on a hardware key |
 | 13 | Vulnerabilities in Docker Engine, Caddy, the kernel and the applications are outside the control of `starshift` |
+| 14 | Caddyfile text that the configuration adds to the ingress, global options and snippets ([06-ingress.md](06-ingress.md), ING-013), is as trusted as the whole ingress of the server: it acts on the requests of every project on the server, and `starshift` does not confine it to the route that imports it. Whoever may deploy to a server is trusted with its ingress (SEC-004) |
 
 ### SEC-004 One server is one trust zone
 **Tier:** Core
-The documentation shall recommend separate servers or virtual machines for parties that do not trust each other and shall describe sharing a server as suitable only for projects under one administration. `starshift` shall provide no feature that is described as separating such parties on one server. The names of the projects and environments on a server are not confidential among the accounts that can deploy to it, and `starshift` shall not present the fact that it shows only the selected project and environment as a protection.
+The documentation shall recommend separate servers or virtual machines for parties that do not trust each other and shall describe sharing a server as suitable only for projects under one administration. `starshift` shall provide no feature that is described as separating such parties on one server. The names of the projects and environments on a server are not confidential among the accounts that can deploy to it, and `starshift` shall not present the fact that it shows only the selected project and environment as a protection. Whoever may deploy to a server is trusted with its ingress, and the documentation of the keys `ingress.global_options` and `ingress.snippets` shall warn that their text is as trusted as the whole ingress of the server (SEC-003, limit 14).
 
 ## 2. Privileges
 
@@ -237,7 +239,7 @@ A managed component is a component that `starshift` starts for its own purposes:
 
 ### SEC-021 Reach of the local registry
 **Tier:** Core
-During delivery through the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-032 to IMG-034), the registry shall listen on a loopback address of the operator machine only, and the forwarding shall listen on `127.0.0.1` of the server only and exist only for the duration of the pull ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-016). The registry serves no image data through a forwarding before the listener on the server has been verified to be bound to a loopback address; otherwise the forwarding is cancelled and the deployment is refused, as IMG-034 states. While it exists, every local user and every process of the server can connect to the forwarded port and read the images that the registry holds; nothing can be pushed or changed through it, because the registry accepts no push by then and the server pulls by digest. `starshift` shall create no other forwarding, in any command.
+During delivery through the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-032 to IMG-034), the registry shall listen on a loopback address of the operator machine only, and the forwarding shall listen on `127.0.0.1` of the server only and exist only for the duration of the pull ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-016). The registry serves no image data through a forwarding before the listener on the server has been verified to be bound to a loopback address; otherwise the forwarding is cancelled and the deployment is refused, as IMG-034 states. While it exists, every local user and every process of the server can connect to the forwarded port; the registry answers only a request that carries the credential of the invocation ([03-build-and-images.md](03-build-and-images.md), IMG-033), and nothing can be pushed or changed through it, because the registry accepts no push by then and the server pulls by digest. `starshift` shall create no other forwarding, in any command.
 Why: a listener on a loopback address has no access control.
 
 ## 6. Ownership of objects on a server

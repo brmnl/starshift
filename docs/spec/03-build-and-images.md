@@ -417,15 +417,15 @@ Every versioned image whose repository has no registry address (IMG-001) shall b
 
 ### IMG-033 The local registry on the operator machine
 **Tier:** Core
-`starshift` shall run the local registry as one container in the Docker Engine of the operator machine, as the table states, and shall address it as `127.0.0.1:<port>` on the operator machine and on servers, never as `localhost`. Before the first forwarding is requested, the registry shall be read-only: it serves reads and refuses every upload, every change of a tag and every deletion.
-Why: `localhost` can resolve to an address on which the registry does not listen, and a registry that servers can reach must not accept content.
+`starshift` shall run the local registry as one container in the Docker Engine of the operator machine, as the table states, and shall address it as `127.0.0.1:<port>` on the operator machine and on servers, never as `localhost`. Before the first forwarding is requested, the registry shall be read-only: it serves reads and refuses every upload, every change of a tag and every deletion. The registry shall answer a request only when it carries a random credential that `starshift` creates for the one invocation and holds as a secret value; `starshift` sends the credential with its own push and with each pull request to the Docker Engine of a server, where it is stored nowhere ([12-secrets.md](12-secrets.md), SCT-022).
+Why: `localhost` can resolve to an address on which the registry does not listen, a registry that servers can reach must not accept content, and another local user of the operator machine or of a server can reach the port of the registry.
 
 | Subject | Rule |
 |---|---|
 | Container | Created from `registry.transfer.image` in the publish phase; name `starshift-transfer-<operation>`, label `dev.starshift.operation` |
 | Listener | `127.0.0.1:<registry.transfer.port>` of the operator machine and no other address |
 | Storage | Inside the container; removed with it |
-| Access | Plain HTTP without authentication, from the loopback interface of the operator machine and, during a pull, of the targeted servers |
+| Access | Plain HTTP from the loopback interface of the operator machine and, during a pull, of the targeted servers, with the credential of the invocation. A request without it is refused, whoever sends it |
 | Start | A registry that is not ready within `30s` ends the command with exit class 1; the container is removed |
 | Push | The Docker Engine of the operator machine pushes each image under `<image>:<version>`, and IMG-026 applies. A failed push ends the command with exit class 1; the message states that delivery without a registry needs a Docker Engine on the operator machine that reaches a port published on `127.0.0.1` |
 | Read-only mode | Set after the last push through the configuration file of the registry, which `starshift` supplies, followed by a restart of the registry. `starshift` sets no option of the registry through its environment |
