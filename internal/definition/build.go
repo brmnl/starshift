@@ -141,25 +141,7 @@ func build(request Request, base bool) (Container, error) {
 	}
 
 	names := names{project: project, environment: applied.Environment, service: request.Service}
-	d := Definition{
-		ImageDigest: digest,
-		Entrypoint:  r.command(service, "entrypoint", true),
-		Command:     r.command(service, "command", false),
-		WorkingDir:  r.word(service, "working_dir"),
-		Environment: r.environment(service),
-		User:        r.word(service, "user"),
-		Hostname:    r.required(service, "hostname"),
-		Labels:      r.strings(service, "labels"),
-		Init:        r.flag(service, "init"),
-		Health:      r.health(service),
-		Restart:     r.restart(service),
-		Stop:        Stop{Signal: r.word(service, "stop_signal"), Timeout: r.period(service, "stop_timeout", true)},
-		Resources:   r.resources(service),
-		Safety:      r.safety(service),
-		Logging:     r.logging(service),
-		Networks:    r.networks(service, names),
-		Mounts:      r.mounts(service, names),
-	}
+	d := r.render(service, names, digest)
 	mode := state.ModeStopFirst
 	if !placed.Stateful {
 		switch r.required(service, "replacement") {
@@ -191,6 +173,43 @@ func build(request Request, base bool) (Container, error) {
 	}
 	c.Readiness, c.HealthCheck = d.Check(request.Image)
 	return c, nil
+}
+
+// render reads the definition of the container of a service from the map
+// of the service. The map is that of the service as it applies to one
+// server, or, for the manifest of a release, as the configuration states
+// it for every server.
+func (r *reader) render(service *config.Node, names names, digest string) Definition {
+	return Definition{
+		ImageDigest: digest,
+		Entrypoint:  r.command(service, "entrypoint", true),
+		Command:     r.command(service, "command", false),
+		WorkingDir:  r.word(service, "working_dir"),
+		Environment: r.environment(service),
+		User:        r.word(service, "user"),
+		Hostname:    r.required(service, "hostname"),
+		Labels:      r.strings(service, "labels"),
+		Init:        r.flag(service, "init"),
+		Health:      r.health(service),
+		Restart:     r.restart(service),
+		Stop:        Stop{Signal: r.word(service, "stop_signal"), Timeout: r.period(service, "stop_timeout", true)},
+		Resources:   r.resources(service),
+		Safety:      r.safety(service),
+		Logging:     r.logging(service),
+		Networks:    r.networks(service, names),
+		Mounts:      r.mounts(service, names),
+	}
+}
+
+// refused returns the error of a service that uses a key whose part of
+// the definition is not built yet, or nil.
+func refused(name string, service *config.Node) error {
+	for _, key := range unsupported() {
+		if held := child(service, key[0]); held != nil && (len(held.Items) > 0 || len(held.Entries) > 0 || held.Kind == config.KindScalar) {
+			return &UnsupportedError{Service: name, Key: key[0], Requirement: key[1]}
+		}
+	}
+	return nil
 }
 
 // digestPrefix begins the digest of an image.
