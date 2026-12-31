@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/moby/moby/api/types/container"
@@ -47,7 +48,12 @@ func labelFilters(labels map[string]string) client.Filters {
 	return filters
 }
 
-// Info returns the identifier and the version of the engine.
+// Info returns the identifier and the version of the engine, and what
+// the checks of a server read: the host name, the kernel release, the
+// version of the control groups, the security options as the daemon
+// lists them (F-950) and the state of the swarm. The insecure registries
+// are the registries that the daemon lists with their addresses as not
+// secure, and the address ranges that it lists, in one list (F-951).
 func (e *Engine) Info(ctx context.Context) (engine.Info, error) {
 	ctx, c, err := e.begin(ctx, "Info")
 	if err != nil {
@@ -58,11 +64,30 @@ func (e *Engine) Info(ctx context.Context) (engine.Info, error) {
 	if err != nil {
 		return engine.Info{}, c.fail(ctx, err)
 	}
-	info := engine.Info{ID: result.Info.ID, Version: result.Info.ServerVersion}
+	info := engine.Info{
+		ID:              result.Info.ID,
+		Version:         result.Info.ServerVersion,
+		Name:            result.Info.Name,
+		Kernel:          result.Info.KernelVersion,
+		CgroupVersion:   result.Info.CgroupVersion,
+		SecurityOptions: slices.Clone(result.Info.SecurityOptions),
+		Swarm:           string(result.Info.Swarm.LocalNodeState),
+	}
 	for _, pair := range result.Info.DriverStatus {
 		if pair[0] == driverType && pair[1] == snapshotter {
 			info.ContainerdImageStore = true
 		}
+	}
+	if registries := result.Info.RegistryConfig; registries != nil {
+		for _, index := range registries.IndexConfigs {
+			if index != nil && !index.Secure {
+				info.InsecureRegistries = append(info.InsecureRegistries, index.Name)
+			}
+		}
+		for _, prefix := range registries.InsecureRegistryCIDRs {
+			info.InsecureRegistries = append(info.InsecureRegistries, prefix.String())
+		}
+		slices.Sort(info.InsecureRegistries)
 	}
 	return info, nil
 }

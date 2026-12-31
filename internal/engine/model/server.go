@@ -45,7 +45,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -87,6 +89,24 @@ type Options struct {
 	// UnreadableLogs makes a daemon whose logging driver cannot be read
 	// (F-674).
 	UnreadableLogs bool
+	// Engine changes what the daemon reports about itself and its server,
+	// which is otherwise what a server that passes its checks reports: the
+	// host name and the kernel release of the machine of the test, on
+	// which the fixed scripts of the model run, control groups version 2,
+	// the built-in seccomp profile, no swarm and no insecure registry but
+	// the loopback ranges (F-950, F-951).
+	Engine func(info *engine.Info)
+}
+
+// Request is one request to a registry that the server was asked to
+// make, with the credentials that the request carried.
+type Request struct {
+	// Op is ImagePull or ImageResolve.
+	Op string
+	// Reference is the reference of the image.
+	Reference string
+	// Auth holds the credentials of the request.
+	Auth engine.RegistryAuth
 }
 
 // Server is the model of one server. It implements engine.Engine and is
@@ -104,8 +124,10 @@ type Server struct {
 	volumes    map[string]*volume
 	images     map[string]*image
 	registry   map[string]*image
+	refused    map[string]bool
 	execs      map[string]*exec
 	bound      []engine.Port
+	requests   []Request
 }
 
 var _ engine.Engine = (*Server)(nil)
@@ -165,17 +187,68 @@ func (s *Server) BindPort(port engine.Port) {
 }
 
 // Info returns the identifier of the daemon (F-112), its version and
-// whether it reports the containerd image store (F-580).
+// whether it reports the containerd image store (F-580). The security
+// options are those of a daemon with its default settings (F-950), which
+// lists no registry as insecure but the loopback ranges (F-951).
 func (s *Server) Info(ctx context.Context) (engine.Info, error) {
 	if err := s.enter(ctx, "Info"); err != nil {
 		return engine.Info{}, err
 	}
 	defer s.mu.Unlock()
-	return engine.Info{
+	info := engine.Info{
 		ID:                   s.id,
 		Version:              s.options.Version,
 		ContainerdImageStore: !s.options.ClassicImageStore,
-	}, nil
+		Name:                 machineName(),
+		Kernel:               kernelRelease(),
+		CgroupVersion:        "2",
+		SecurityOptions:      []string{engine.SecuritySeccompBuiltin, "name=cgroupns"},
+		Swarm:                engine.SwarmInactive,
+		InsecureRegistries:   []string{"127.0.0.0/8", "::1/128"},
+	}
+	if s.options.Engine != nil {
+		s.options.Engine(&info)
+	}
+	return info, nil
+}
+
+// The directory and the file that hold the release of the kernel of a
+// Linux machine.
+const (
+	kernelDir  = "/proc/sys/kernel"
+	kernelFile = "osrelease"
+)
+
+// machineName returns the host name of the machine of the test, or the
+// empty text where it cannot be read.
+func machineName() string {
+	name, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
+// kernelRelease returns the release of the kernel of the machine of the
+// test, or the empty text where it cannot be read.
+func kernelRelease() string {
+	root, err := os.OpenRoot(kernelDir)
+	if err != nil {
+		return ""
+	}
+	content, err := root.ReadFile(kernelFile)
+	if closeErr := root.Close(); err != nil || closeErr != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(content))
+}
+
+// Requests returns the requests to a registry that the server was asked
+// to make, in their order.
+func (s *Server) Requests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
 }
 
 // enter begins a request: it fails when the context of the request has

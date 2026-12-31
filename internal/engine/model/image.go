@@ -12,6 +12,9 @@ import (
 type image struct {
 	id         string
 	definition Image
+	// index states that the registry holds the image as an image index,
+	// which names the platform of the image.
+	index bool
 }
 
 // AddImage puts an image into the image store of the server, under each
@@ -25,19 +28,50 @@ func (s *Server) AddImage(definition Image, references ...string) {
 	}
 }
 
-// Publish puts an image into the registry of the model, under each of the
-// given references, so that the server can pull it.
+// Publish puts an image into the registry of the model as a single image
+// manifest, under each of the given references, so that the server can
+// pull it. A reference that names a digest states the digest of the
+// image.
 func (s *Server) Publish(definition Image, references ...string) {
+	s.publish(definition, false, references)
+}
+
+// PublishIndex puts an image into the registry of the model as an image
+// index that names the platform of the image, as the registry holds an
+// image for several platforms or with attestations.
+func (s *Server) PublishIndex(definition Image, references ...string) {
+	s.publish(definition, true, references)
+}
+
+func (s *Server) publish(definition Image, index bool, references []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	img := &image{id: "sha256:" + s.newID("image"), definition: definition}
+	img := &image{id: "sha256:" + s.newID("image"), definition: definition, index: index}
 	for _, reference := range references {
 		s.registry[reference] = img
 	}
 }
 
+// RefuseRegistry makes the registry at an address one that refuses every
+// connection of the server, as a registry that cannot be reached does.
+func (s *Server) RefuseRegistry(address string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refused == nil {
+		s.refused = map[string]bool{}
+	}
+	s.refused[address] = true
+}
+
+// registryOf returns the registry address of a reference: what stands
+// before its first slash.
+func registryOf(reference string) string {
+	address, _, _ := strings.Cut(reference, "/")
+	return address
+}
+
 // ImagePull pulls an image by a reference that names a digest.
-func (s *Server) ImagePull(ctx context.Context, reference string) error {
+func (s *Server) ImagePull(ctx context.Context, reference string, auth engine.RegistryAuth) error {
 	const request = "ImagePull"
 	if err := s.enter(ctx, request); err != nil {
 		return err
@@ -46,14 +80,57 @@ func (s *Server) ImagePull(ctx context.Context, reference string) error {
 	if !strings.Contains(reference, "@sha256:") {
 		return &NotModelledError{Request: request, Case: "a reference without a digest"}
 	}
+	s.requests = append(s.requests, Request{Op: request, Reference: reference, Auth: auth})
+	if address := registryOf(reference); s.refused[address] {
+		// A registry that refuses the connection answers 500 (F-952).
+		return &engine.ResponseError{Status: 500, Message: "failed to resolve reference \"" + reference + "\": failed to do request: dial tcp " + address + ": connect: connection refused"}
+	}
 	img, ok := s.registry[reference]
 	if !ok {
-		return &NotModelledError{Request: request, Case: "no registry of the model holds the image"}
+		// A digest that the registry does not hold answers 404, before
+		// the stream of the pull begins (F-952).
+		return &engine.ResponseError{Status: 404, Message: "failed to resolve reference \"" + reference + "\": " + reference + ": not found"}
 	}
 	// An image that is pulled by digest is stored under the reference
-	// that was pulled (F-549, F-550).
+	// that was pulled (F-549, F-550), and a second pull changes nothing
+	// (F-952).
 	s.images[reference] = img
 	return nil
+}
+
+// ImageResolve asks the registry of the model which image a reference
+// names. The digest of an image is the one of the reference with a digest
+// under which the image was published.
+func (s *Server) ImageResolve(ctx context.Context, reference string, auth engine.RegistryAuth) (engine.Descriptor, error) {
+	const request = "ImageResolve"
+	if err := s.enter(ctx, request); err != nil {
+		return engine.Descriptor{}, err
+	}
+	defer s.mu.Unlock()
+	s.requests = append(s.requests, Request{Op: request, Reference: reference, Auth: auth})
+	if address := registryOf(reference); s.refused[address] {
+		// A registry that refuses the connection answers 500 (F-953).
+		return engine.Descriptor{}, &engine.ResponseError{Status: 500, Message: "Get \"https://" + address + "/v2/\": dial tcp " + address + ": connect: connection refused"}
+	}
+	img, ok := s.registry[reference]
+	if !ok {
+		// A tag, a digest and a repository that the registry does not
+		// hold answer 404 with the same message (F-953).
+		return engine.Descriptor{}, &engine.ResponseError{Status: 404, Message: "manifest unknown: manifest unknown"}
+	}
+	for other, held := range s.registry {
+		if _, digest, named := strings.Cut(other, "@"); held == img && named {
+			descriptor := engine.Descriptor{Digest: digest}
+			// The answer lists platforms for an image index only: for a
+			// single image manifest it lists none (F-953).
+			if img.index {
+				system, architecture := img.definition.platform()
+				descriptor.Platforms = []string{system + "/" + architecture}
+			}
+			return descriptor, nil
+		}
+	}
+	return engine.Descriptor{}, &NotModelledError{Request: request, Case: "an image that was published without a reference that names its digest"}
 }
 
 // ImageInspect returns an image that the server holds.
@@ -69,6 +146,12 @@ func (s *Server) ImageInspect(ctx context.Context, reference string) (engine.Ima
 		return engine.Image{}, &engine.NoSuchImageError{Reference: reference}
 	}
 	inspected := engine.Image{ID: img.id, Volumes: slices.Clone(img.definition.Volumes)}
+	inspected.OS, inspected.Architecture = img.definition.platform()
+	// An image declares a health check when its process scripts one. An
+	// image whose health check is switched off declares none (F-954).
+	if img.definition.Process.Health != "" {
+		inspected.HealthCheck, inspected.StartPeriod = true, img.definition.StartPeriod
+	}
 	for other, held := range s.images {
 		if held == img {
 			inspected.References = append(inspected.References, other)

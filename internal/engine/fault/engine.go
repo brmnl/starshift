@@ -223,9 +223,15 @@ func (w *wrapped) VolumeRemove(ctx context.Context, name string) error {
 	})
 }
 
-func (w *wrapped) ImagePull(ctx context.Context, reference string) error {
+func (w *wrapped) ImagePull(ctx context.Context, reference string, auth engine.RegistryAuth) error {
 	return sendOnly(ctx, w, w.request("ImagePull", changes, Call{Image: reference}), func(ctx context.Context) error {
-		return w.inner.ImagePull(ctx, reference)
+		return w.inner.ImagePull(ctx, reference, auth)
+	})
+}
+
+func (w *wrapped) ImageResolve(ctx context.Context, reference string, auth engine.RegistryAuth) (engine.Descriptor, error) {
+	return send(ctx, w, w.request("ImageResolve", reads, Call{Image: reference}), func(ctx context.Context) (engine.Descriptor, error) {
+		return w.inner.ImageResolve(ctx, reference, auth)
 	})
 }
 

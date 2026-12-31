@@ -302,12 +302,18 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 // runs, its host name, its health check, its resources, its security
 // settings and its logging configuration. The copy shares nothing with
 // the definition given.
+//
+// The engine knows no secret: the request that creates a container carries
+// every variable as its name and its plain value, the configuration of
+// the container holds that value, and an inspection returns it (F-147,
+// F-956). So the copy holds a variable that receives a secret with the
+// value of the secret as its value, as the engine holds it.
 func kept(spec engine.ContainerSpec) engine.ContainerSpec {
 	copied := engine.ContainerSpec{
 		Entrypoint:  slices.Clone(spec.Entrypoint),
 		Command:     slices.Clone(spec.Command),
 		WorkingDir:  spec.WorkingDir,
-		Environment: slices.Clone(spec.Environment),
+		Environment: plain(spec.Environment),
 		User:        spec.User,
 		Hostname:    spec.Hostname,
 		Init:        spec.Init,
@@ -321,6 +327,22 @@ func kept(spec engine.ContainerSpec) engine.ContainerSpec {
 	copied.Security.CapAdd = slices.Clone(spec.Security.CapAdd)
 	copied.Logging.Options = maps.Clone(spec.Logging.Options)
 	return copied
+}
+
+// plain returns the variables as the configuration of a container holds
+// them: each with its name and its value, and none with a secret.
+func plain(variables []engine.Variable) []engine.Variable {
+	if variables == nil {
+		return nil
+	}
+	held := make([]engine.Variable, len(variables))
+	for i, variable := range variables {
+		held[i] = engine.Variable{Name: variable.Name, Value: variable.Value}
+		if variable.IsSecret() {
+			held[i].Value = string(variable.Secret.Reveal())
+		}
+	}
+	return held
 }
 
 // anonymousVolume creates an anonymous volume and returns its name.

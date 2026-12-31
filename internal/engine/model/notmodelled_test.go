@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -86,7 +87,11 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 		},
 		"VolumeList":   func(ctx context.Context) error { _, err := s.VolumeList(ctx, nil); return err },
 		"VolumeRemove": func(ctx context.Context) error { return s.VolumeRemove(ctx, "shop-production-data") },
-		"ImagePull":    func(ctx context.Context) error { return s.ImagePull(ctx, otherImage) },
+		"ImagePull":    func(ctx context.Context) error { return s.ImagePull(ctx, otherImage, engine.RegistryAuth{}) },
+		"ImageResolve": func(ctx context.Context) error {
+			_, err := s.ImageResolve(ctx, otherImage, engine.RegistryAuth{})
+			return err
+		},
 		"ImageInspect": func(ctx context.Context) error { _, err := s.ImageInspect(ctx, webImage); return err },
 		"ImageRemove":  func(ctx context.Context) error { return s.ImageRemove(ctx, otherImage) },
 	}
@@ -97,10 +102,19 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 func TestRequests_EndedContext(t *testing.T) {
 	s := newServer(t)
 	all := requests(t, s)
-	if len(all) != 27 {
-		t.Fatalf("requests of the test: got %d, want the 27 of the interface", len(all))
+	// Every request of the interface is among them, so that a new request
+	// is not forgotten here.
+	methods := reflect.TypeFor[engine.Engine]()
+	for i := range methods.NumMethod() {
+		if _, tested := all[methods.Method(i).Name]; !tested {
+			t.Errorf("requests of the test: got none for the request %s of the interface, want one", methods.Method(i).Name)
+		}
+	}
+	if len(all) != methods.NumMethod() {
+		t.Fatalf("requests of the test: got %d, want the %d of the interface", len(all), methods.NumMethod())
 	}
 	before := snapshot(t, s)
+	asked := len(s.Requests())
 	ended, cancel := s.Clock().WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	s.Clock().Advance(time.Second)
@@ -119,6 +133,9 @@ func TestRequests_EndedContext(t *testing.T) {
 	}
 	if after := snapshot(t, s); after != before {
 		t.Errorf("server after the requests: got %q, want %q as before", after, before)
+	}
+	if got := len(s.Requests()); got != asked {
+		t.Errorf("requests to a registry after the requests: got %d, want %d as before", got, asked)
 	}
 }
 
@@ -252,11 +269,12 @@ func TestNotModelled(t *testing.T) {
 			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, RestartPolicy: engine.RestartOnFailure, RestartRetries: 3})
 			return err
 		}},
-		{"pull_of_an_image_that_no_registry_holds", func(ctx context.Context, s *Server, _, _ string) error {
-			return s.ImagePull(ctx, otherImage)
+		{"network_with_a_subnet_of_another_size", func(ctx context.Context, s *Server, _, _ string) error {
+			_, err := s.NetworkCreate(ctx, engine.NetworkSpec{Name: "shop-production-other", IPv4Prefix: 20})
+			return err
 		}},
 		{"pull_by_a_tag", func(ctx context.Context, s *Server, _, _ string) error {
-			return s.ImagePull(ctx, "registry.example.com/shop/web:1.4.0")
+			return s.ImagePull(ctx, "registry.example.com/shop/web:1.4.0", engine.RegistryAuth{})
 		}},
 		{"exec_without_a_script", func(ctx context.Context, s *Server, container, _ string) error {
 			id, err := s.ExecCreate(ctx, container, engine.ExecSpec{Command: []string{"true"}})

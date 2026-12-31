@@ -588,7 +588,7 @@ type pullRefused struct {
 	engine.Engine
 }
 
-func (p *pullRefused) ImagePull(context.Context, string) error {
+func (p *pullRefused) ImagePull(context.Context, string, engine.RegistryAuth) error {
 	return &engine.ResponseError{Status: 404, Message: "the pull is refused in this test"}
 }
 

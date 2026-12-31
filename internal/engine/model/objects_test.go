@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -20,6 +21,18 @@ func TestInfo(t *testing.T) {
 		{"default", Options{}, engine.Info{Version: "29.8.2", ContainerdImageStore: true}},
 		{"other_version", Options{Version: "29.10.2"}, engine.Info{Version: "29.10.2", ContainerdImageStore: true}},
 		{"classic_image_store", Options{ClassicImageStore: true}, engine.Info{Version: "29.8.2"}},
+		{"changed_by_the_test", Options{Engine: func(info *engine.Info) { info.Swarm = "active" }}, engine.Info{Version: "29.8.2", ContainerdImageStore: true, Swarm: "active"}},
+	}
+	// What a server that passes its checks reports (HST-033): the security
+	// options of a daemon with its default settings (F-950), which lists
+	// the loopback ranges as insecure registries and nothing else (F-951).
+	for i := range tests {
+		tests[i].want.CgroupVersion = "2"
+		tests[i].want.SecurityOptions = []string{engine.SecuritySeccompBuiltin, "name=cgroupns"}
+		tests[i].want.InsecureRegistries = []string{"127.0.0.0/8", "::1/128"}
+		if tests[i].want.Swarm == "" {
+			tests[i].want.Swarm = engine.SwarmInactive
+		}
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -35,8 +48,13 @@ func TestInfo(t *testing.T) {
 			if first.ID == "" || first.ID != second.ID {
 				t.Errorf("identifier: got %q and %q, want one identifier that stays", first.ID, second.ID)
 			}
-			first.ID = ""
-			if first != test.want {
+			// The host name and the kernel release are those of the machine
+			// of the test, on which the fixed scripts of the model run.
+			if first.Name == "" || first.Kernel == "" {
+				t.Errorf("Info: got the host name %q and the kernel release %q, want both", first.Name, first.Kernel)
+			}
+			first.ID, first.Name, first.Kernel = "", "", ""
+			if !reflect.DeepEqual(first, test.want) {
 				t.Errorf("Info: got %+v, want %+v", first, test.want)
 			}
 			if other, err := newServer(t).Info(ctx); err != nil || other.ID == second.ID {
@@ -144,7 +162,7 @@ func TestNetworkAttachment(t *testing.T) {
 	if got, want := attached(stopped), []string{"shop-production-ingress"}; !slices.Equal(got, want) {
 		t.Errorf("networks of the container after the removal of its network: got %v, want %v", got, want)
 	}
-	expect(t, "ContainerStart with a network that was removed", s.ContainerStart(ctx, stopped), wantOtherFailure)
+	expect(t, "ContainerStart with a network that was removed", s.ContainerStart(ctx, stopped), wantResponse404)
 	if got := stateOf(ctx, t, s, stopped); got != engine.StateCreated {
 		t.Errorf("state after the failed start: got %q, want %q", got, engine.StateCreated)
 	}
@@ -206,8 +224,8 @@ func TestImagePull(t *testing.T) {
 	s.Publish(Image{Volumes: []string{"/var/lib/data"}}, webImage)
 	_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-a", Image: webImage})
 	expect(t, "ContainerCreate before the pull", err, wantNoSuchImage)
-	expect(t, "ImagePull", s.ImagePull(ctx, webImage), wantOK)
-	expect(t, "ImagePull a second time", s.ImagePull(ctx, webImage), wantOK)
+	expect(t, "ImagePull", s.ImagePull(ctx, webImage, engine.RegistryAuth{}), wantOK)
+	expect(t, "ImagePull a second time", s.ImagePull(ctx, webImage, engine.RegistryAuth{}), wantOK)
 	inspected, err := s.ImageInspect(ctx, webImage)
 	if err != nil || !slices.Equal(inspected.References, []string{webImage}) || !slices.Equal(inspected.Volumes, []string{"/var/lib/data"}) {
 		t.Errorf("ImageInspect: got %+v and %v, want the reference and the volume path", inspected, err)

@@ -61,7 +61,13 @@ func createOptions(spec engine.ContainerSpec) (client.ContainerCreateOptions, er
 		Healthcheck: healthConfig(spec.HealthCheck),
 	}
 	for _, variable := range spec.Environment {
-		config.Env = append(config.Env, variable.Name+variableSeparator+variable.Value)
+		value := variable.Value
+		if variable.IsSecret() {
+			// The value of a secret leaves its type here: the request
+			// that creates the container is its consumer (SCT-016).
+			value = string(variable.Secret.Reveal())
+		}
+		config.Env = append(config.Env, variable.Name+variableSeparator+value)
 	}
 	if spec.StopTimeout != 0 {
 		seconds := int(spec.StopTimeout / time.Second)

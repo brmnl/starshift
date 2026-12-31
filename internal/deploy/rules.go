@@ -479,7 +479,7 @@ func (r *run) pull(ctx context.Context, reference string) error {
 		return err
 	}
 	done := r.step(stepPull, 0)
-	err := r.server.Engine.ImagePull(ctx, reference)
+	err := r.server.Engine.ImagePull(ctx, reference, engine.RegistryAuth{})
 	reason := halted(ctx)
 	if reason == nil && lostServer(err) {
 		done(r.unknown(stepPull, err))
