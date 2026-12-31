@@ -43,6 +43,7 @@ Test cases for the requirements of [04-deployment-and-releases.md](../spec/04-de
 | REL-006-5 | REL-006 | The same server: `deploy` is not refused, and after it succeeded `releases` shows its release as the current release of the server. |
 | REL-006-6 | REL-006 | Records 41 (`succeeded`, release P) and 42 exist on a server and record 42 cannot be parsed: `releases` shows the current release of the server as `unknown`, lists P as recorded and reports record 42 with its file name. |
 | REL-006-7 | REL-006 | Record 40 cannot be parsed and records 41 and 42 are readable: `releases` derives the current release from records 41 and 42 and reports the unreadable record. |
+| REL-006-8 | REL-006 | Two servers, one with the current release Q and one that was set up and has no release record: `releases` reports the environment as `mixed`. |
 | REL-007-1 | REL-007 | Release Q changed only `worker` after release P: `exec web` runs in the container that P created for `web`, and `status` reports no difference for `web`. |
 | REL-007-2 | REL-007 | Release Q left `web` unchanged after release P: in the container of `web`, `STARSHIFT_RELEASE` and the label `dev.starshift.release` are the identifier of P. |
 | REL-007-3 | REL-007 | A service is replaced by a new release: while both containers run, their names differ in the release identifier, and neither container was renamed. |
@@ -190,6 +191,13 @@ Test cases for the requirements of [04-deployment-and-releases.md](../spec/04-de
 | REL-041-1 | REL-041 | Releases P and Q were deployed in this order to two servers: `releases` lists Q first as current on 2 of 2 servers, lists P as succeeded earlier, and reports the environment as `uniform`. |
 | REL-041-2 | REL-041 | A release whose containers have all been removed, and `releases <release> --definition`: the image digests and the definitions of its services are printed. |
 | REL-041-3 | REL-041 | A failed deployment of release R: `releases` lists R with the status `failed` and shows it as current on no server. |
+| REL-041-4 | REL-041 | Release P was deployed, then Q, then `rollback` returned every server to P: `releases` lists P first, because its newest record is the newest, and Q as succeeded earlier. |
+| REL-041-5 | REL-041 | `releases 9b8c7d6e`, an abbreviated identifier: the exit class is 2 with `usage.invalid_value`, the message states the form of a release identifier, and no server is contacted. |
+| REL-041-6 | REL-041 | `releases --services web`: the exit class is 2 with `usage.option_not_applicable`, and no server is contacted. |
+| REL-041-7 | REL-041 | `releases --definition` without a release, and `releases <release> --limit 3`: each prints a notice that the option has no effect, and the exit class is 0. |
+| REL-041-8 | REL-041 | Release R was deployed to three servers with `--services web` only, and one of the three servers cannot be read: the line of R ends with "limited to services", its summary counts 3 servers, and the exit class is 1. |
+| REL-041-9 | REL-041 | A server holds a release record of a later format, and its state directory names the minimum version that reads it: `releases` lists the record among the unreadable records and warns with that version. |
+| REL-041-10 | REL-041 | `releases <release>` for a release that no targeted server records: the exit class is 1 with `release.not_recorded`. |
 | REL-042-1 | REL-042 | An operator machine without a network connection and a valid configuration: `deploy --dry-run --offline` prints the servers, batches, services and hook points and ends with exit class 0. |
 | REL-042-2 | REL-042 | A configuration with a secret whose source is a command: the offline plan does not execute that command. |
 | REL-042-3 | REL-042 | A valid configuration with one warning of the validation: the offline plan lists the warning, and the exit class is 0. |

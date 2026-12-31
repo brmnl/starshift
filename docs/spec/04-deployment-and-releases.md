@@ -93,7 +93,7 @@ A record shall have one of the three statuses of the first table. Every other st
 |---|---|
 | Current release of a server | The release of the newest `succeeded` record. `unknown` when a newer record cannot be read: an older release is never taken in its place |
 | Previous release of a server | The release of the newest `succeeded` record below the current one that names another release. `unknown` when the current release is |
-| State of an environment | `uniform`: every server that was read has the same current release. `mixed`: they differ. `none`: no server has one. `unknown`: a server cannot be read, or its current release is `unknown`. Only current releases are compared, never the releases that created containers (REL-007) |
+| State of an environment | `uniform`: every server that was read has the same current release. `mixed`: they differ, which includes that some servers have a current release and others have none. `none`: no server has one. `unknown`: a server cannot be read, or its current release is `unknown`. Only current releases are compared, never the releases that created containers (REL-007) |
 
 ### REL-007 Release of a container
 **Tier:** Core
@@ -461,26 +461,27 @@ A rollback shall restore, on each targeted server, what the record holds for the
 
 ### REL-041 The `releases` command
 **Tier:** Core
-`starshift releases [<release>] [<options>]` shall list the releases recorded on the targeted servers of the selected environment; it reads all of them at the same time, takes no lock and changes nothing. Without `<release>` the output begins with the state of the environment (REL-006) and holds the content of the second table. Which containers run and whether they match is reported by `status` ([14-operations.md](14-operations.md), OPR-001). The exit classes are those of the third table.
+`starshift releases [<release>] [<options>]` shall list the releases recorded on the targeted servers of the selected environment; it reads all of them at the same time, takes no lock and changes nothing. Without `<release>` the output begins with the state of the environment (REL-006) and holds the content of the second table. Which containers run and whether they match is reported by `status` ([14-operations.md](14-operations.md), OPR-001). The command lists whole releases and accepts no `--services`. The exit classes are those of the third table.
 
 | Argument or option | Value | Default | Effect |
 |---|---|---|---|
-| `<release>` | A release identifier | none | Show one release in detail: per server its records with sequence number, kind, status, reason and times; per service the image digest, the definition hash, the replacement mode and the result; and the recorded state of each `pre-switch` entry of the release |
-| `--definition` | none | off | With `<release>`: also print the stored definitions of the services |
+| `<release>` | A release identifier, written in full ([00-overview.md](00-overview.md), section 4.3) | none | Show one release in detail: per server its records with sequence number, kind, status, reason and times; per service, in the order of the service names, the image digest, the definition hash, the replacement mode and the result; and the recorded state of each `pre-switch` entry of the release. A value that has not the form of a release identifier, an abbreviated identifier included, is a usage error with exit class 2 and `usage.invalid_value`, before any server is contacted |
+| `--definition` | none | off | With `<release>`: also print the stored definitions of the services. Without `<release>` it has no effect, which a notice states |
 | `--servers` | A selection of servers | All servers | Read these servers only |
-| `--limit` | A number | 20 | Number of releases to list, newest first |
+| `--limit` | A whole number of 1 or more | 20 | Number of releases to list, newest first. With `<release>` it has no effect, which a notice states |
 
 | Part of the list | Content |
 |---|---|
-| One line per release | Release identifier, version, kind and time of its newest record, operator, and a summary per status, for example "current on 3 of 3 servers", "current on 1 of 3, failed on 2", "succeeded earlier" or "limited to services" |
+| One line per release | Release identifier, version, kind and time of its newest record, operator, and a summary per status, for example "current on 3 of 3 servers", "current on 1 of 3, failed on 2", "succeeded earlier" or "limited to services". The second number of the summary is the number of selected servers, those that could not be read included. "Limited to services" states that no record of the release on the servers that were read covers all services |
+| Order of the releases | Newest first, by the time at which the newest record of each release was created (REL-004), because the sequence numbers of different servers do not compare. Releases with the same time are ordered by their identifiers, the later identifier first |
 | One line per server | Its current release; a `pending` record is marked as a run that is open or was interrupted |
-| Unreadable records | Each with its file name; the current release of the server is `unknown` where REL-006 says so |
+| Unreadable records | Each with its file name; the current release of the server is `unknown` where REL-006 says so. A record of a later format than the running version supports is listed among them, with a warning that names the minimum version of `starshift` that reads it, where the server states one ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-027) |
 
 | Outcome | Exit class |
 |---|---|
 | All targeted servers were read | 0 |
-| A targeted server could not be read; the others are listed and that server is shown as `unknown` | 1 |
-| `<release>` is recorded on no targeted server | 1 |
+| A targeted server could not be read, whatever the exit class of its error on its own; the others are listed and that server is shown as `unknown` | 1 |
+| `<release>` is recorded on no targeted server that was read: `release.not_recorded` | 1 |
 
 ## 7. Plans without a deployment
 
