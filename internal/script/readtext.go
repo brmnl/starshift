@@ -73,10 +73,10 @@ find_way() {
 // The file is opened once, on descriptor 5, which is never read. The
 // size, the digest and the piece are each read through /dev/fd/5, which
 // opens the file of that descriptor once more and from its start
-// (docs/design/assumptions.md, F-805). All three therefore belong to one
+// (docs/design/assumptions.md, F-913). All three therefore belong to one
 // file, also when the file is replaced at that moment. wc takes the file
 // as its operand, so that it answers from the size of the file and reads
-// nothing of it (F-806). A file of more than 16777216 bytes is not read:
+// nothing of it (F-914). A file of more than 16777216 bytes is not read:
 // no digest is computed and nothing of it is printed.
 //
 // The result line "piece SIZE DIGEST" is followed by the piece: the bytes

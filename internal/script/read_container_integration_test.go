@@ -16,8 +16,8 @@ import (
 // of this file runs it on the distributions of Tier 1 (DST-019), in the
 // containers of the tests of the setup script: with GNU coreutils on
 // Debian 13 and Ubuntu 24.04, and with the core utilities that Ubuntu
-// 26.04 ships in their place (docs/design/assumptions.md, F-757, F-805
-// and F-806).
+// 26.04 ships in their place (docs/design/assumptions.md, F-757, F-913
+// and F-914).
 
 // readTestRoot is the state directory of the test in a container.
 const readTestRoot = setupTestDir + "/state"
@@ -145,7 +145,7 @@ func TestReadIntegration_TierOne(t *testing.T) {
 				t.Errorf("file of 64 GiB: got the status %d and %.100q (%q), want %d and the line too-large", out.Status, out.Stdout, out.Stderr, statusTooLarge)
 			}
 
-			// F-805: the size, the digest and the piece of one run belong
+			// F-913: the size, the digest and the piece of one run belong
 			// to the file that the script opened, also when the file is
 			// replaced by a rename before each of the three is read. The
 			// stand-in of a utility replaces the file and runs the real
