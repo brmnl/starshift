@@ -195,9 +195,10 @@ Test cases for the requirements of [04-deployment-and-releases.md](../spec/04-de
 | REL-041-5 | REL-041 | `releases 9b8c7d6e`, an abbreviated identifier: the exit class is 2 with `usage.invalid_value`, the message states the form of a release identifier, and no server is contacted. |
 | REL-041-6 | REL-041 | `releases --services web`: the exit class is 2 with `usage.option_not_applicable`, and no server is contacted. |
 | REL-041-7 | REL-041 | `releases --definition` without a release, and `releases <release> --limit 3`: each prints a notice that the option has no effect, and the exit class is 0. |
-| REL-041-8 | REL-041 | Release R was deployed to three servers with `--services web` only, and one of the three servers cannot be read: the line of R ends with "limited to services", its summary counts 3 servers, and the exit class is 1. |
+| REL-041-8 | REL-041 | Release Q replaced only the service `worker` on two servers, and no record of Q covers all services: the line of Q reads "current on 2 of 2 servers, limited to services". |
 | REL-041-9 | REL-041 | A server holds a release record of a later format, and its state directory names the minimum version that reads it: `releases` lists the record among the unreadable records and warns with that version. |
 | REL-041-10 | REL-041 | `releases <release>` for a release that no targeted server records: the exit class is 1 with `release.not_recorded`. |
+| REL-041-11 | REL-041 | Three servers are selected, two have the current release Q and the third cannot be read: the line of Q reads "current on 2 of 3 servers", the third server is shown as `unknown`, and the exit class is 1. |
 | REL-042-1 | REL-042 | An operator machine without a network connection and a valid configuration: `deploy --dry-run --offline` prints the servers, batches, services and hook points and ends with exit class 0. |
 | REL-042-2 | REL-042 | A configuration with a secret whose source is a command: the offline plan does not execute that command. |
 | REL-042-3 | REL-042 | A valid configuration with one warning of the validation: the offline plan lists the warning, and the exit class is 0. |
