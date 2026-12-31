@@ -145,6 +145,7 @@ func FuzzParseHostKey(f *testing.F) {
 		{"ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5"},
 		{"", ""},
 		{"ssh-ed25519", "AAAA!"},
+		{"ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5\nAAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g"},
 		{"ssh ed25519", "\x00\xff"},
 	} {
 		f.Add(seed.keyType, seed.encoded)

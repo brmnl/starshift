@@ -325,6 +325,8 @@ func TestParseHostKey(t *testing.T) {
 		{name: "empty_type", keyType: "", encoded: ed25519},
 		{name: "type_with_a_space", keyType: "ssh ed25519", encoded: ed25519},
 		{name: "not_base64", keyType: "ssh-ed25519", encoded: "not-base64!"},
+		{name: "line_feed_in_the_key", keyType: "ssh-ed25519", encoded: ed25519[:20] + "\n" + ed25519[20:]},
+		{name: "carriage_return_after_the_key", keyType: "ssh-ed25519", encoded: ed25519 + "\r"},
 		{name: "base64_without_padding", keyType: "ssh-ed25519", encoded: strings.TrimRight(keyData("ssh-ed25519", pattern(1, 31)), "=")},
 		{name: "key_cut_short", keyType: "ssh-ed25519", encoded: ed25519[:40]},
 		{name: "field_longer_than_the_data", keyType: "ssh-ed25519", encoded: base64.StdEncoding.EncodeToString(append([]byte{0, 0, 0, 11}, []byte("ssh-ed25519\x00\x00\x00\x40short")...))},

@@ -56,6 +56,11 @@ func ParseHostKey(keyType, encoded string) (HostKey, error) {
 	if encoded == "" || len(encoded) > maxEncodedKeyLength {
 		return HostKey{}, errors.New("the key is empty or too long")
 	}
+	// The decoder skips line breaks, also in its strict form. A key is
+	// one field of one line, so a text with a line break is refused.
+	if strings.ContainsAny(encoded, "\r\n") {
+		return HostKey{}, errors.New("the key is not base64 with its padding")
+	}
 	blob, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil {
 		return HostKey{}, errors.New("the key is not base64 with its padding")
