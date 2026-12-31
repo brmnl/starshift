@@ -79,11 +79,22 @@ A server stores nothing else outside Docker. There is no record of steps.
 
 ### 3.2 Durable change
 
-Every file except lock files, the audit log and the kept log tail of a run's own task container is changed by a fixed script, after the check of [locking.md](locking.md), section 5:
+Every file is changed by a fixed script, after the check of [locking.md](locking.md), section 5, in these steps:
 
 1. Write a temporary file in the same directory and `sync` it (F-398, F-399).
 2. Rename it over the final name, always a regular file; the rename replaces atomically (F-408).
 3. `sync` the directory, which makes the entry durable (F-396, F-400).
+
+The files of the table are the exceptions: each is changed without that check, because the check cannot apply to it. Apart from the lock files and the audit log, each of them is written in the steps 1 to 3.
+
+| File | Changed by |
+|---|---|
+| Lock files | The lock session, which creates them empty. They are never written, renamed or removed ([locking.md](locking.md), section 2) |
+| Holder file of a lock | The lock session, under the exclusive step lock. The check reads this file, so its writer cannot pass the check ([locking.md](locking.md), section 3) |
+| `VERSION` | `server setup`, which holds no lock of a project and environment (section 9.5) |
+| Eviction files | `lock evict`, which acts while another operation holds the lock ([locking.md](locking.md), section 8) |
+| Audit log | Every command that writes an entry: one line is appended and flushed under the audit lock only (section 3.3) |
+| Kept log tail of a run's own task container | The run, which holds no lock of the project and environment (section 3.3) |
 
 A new directory is followed by a flush of its parent (F-396) before anything refers to it. A deletion is `rm` and a flush of the directory (F-698). The state directory is on a local file system (F-404). A change that was renamed into place but not flushed is flushed by the next holder of the lock before it observes ([locking.md](locking.md), section 3).
 
@@ -159,7 +170,7 @@ A file that cannot be parsed is never repaired silently.
 |---|---|---|
 | `VERSION`, also missing or with another `engine_id` | Every changing command is refused | `server setup`, after a confirmation |
 | Release record | Not counted. If newer than the newest `succeeded` record: current release `unknown`; `rollback` without a named release is refused | A new `deploy`; `prune` deletes the file after a confirmation |
-| Service record, also missing while containers of the service exist | `record missing`: the containers are not cleared; a run that handles the service is refused | `deploy`, `rollback` or `recover`, after a confirmation that names the interruption: the record is written new with the mark; a service without a route then continues as section 5.7, row 3 |
+| Service record, also missing while containers of the service exist | `record missing`: the containers are not cleared; a run that handles the service is refused | `deploy`, `rollback`, `recover --resume` or `recover --abort`, after a confirmation that names the interruption: the record is written new with the mark; a service without a route then continues as section 5.7, row 3 |
 | Record of a stateful service, also missing while its container exists | No command creates, replaces or removes the container | `service update <service>`, after a confirmation, writes `current` from the configuration and proceeds as above; `previous` is lost |
 | Gate | Every entry counts as `started` with unknown outcome | `recover --hooks completed` or `--hooks rerun` |
 | Lock files, files below `ingress/` | [locking.md](locking.md), section 9; [ingress.md](ingress.md), section 10 | The same sections |
