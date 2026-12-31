@@ -28,7 +28,7 @@ Read the relevant file before changing that area.
 
 ## Rules of the project
 
-The tests of `internal/rules` check the first four rules on the source code, as far as the syntax shows them. They stay a subject of review, and no tool checks the last two.
+The tests of `internal/rules` check the first four rules on the source code, as far as the syntax shows them, and the rules stay a subject of review. No tool checks the fifth rule. For the sixth, `internal/tools/speccheck` (`make check`) checks only that every `// Spec:` comment names a requirement and that every Core requirement has a test or is listed as not complete; whether each test of a requirement carries the comment is checked in review.
 
 - No value is interpolated into a shell command line. Start programs with `exec.CommandContext` and an argument slice.
 - Docker Engine on a server is reached only through the interface in `internal/engine`. The `docker` program on the operator machine is started only by `internal/localdocker`. Test fixtures are the one other place that starts `docker`.

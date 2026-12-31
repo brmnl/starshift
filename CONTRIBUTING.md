@@ -102,7 +102,7 @@ A maintainer reviews and merges. Nothing is pushed directly to the main branch.
 7. **Commands that only read or check** contact no server, resolve no secret and run no hook. Their code lies in `internal/cli/static`, a package of its own, so that a test can follow its imports: neither the package nor a package that it reaches starts a program or opens a connection.
 8. **Results go to standard output, diagnostics to standard error.** A command ends through the error type that carries the exit class; nothing else calls `os.Exit`.
 
-The tests of the package `internal/rules` check these rules, and the rules of "Go" that can be read from the source, on the code of the module. They read the syntax only: the comment of the package states what each test sees and what it cannot see, and each exception stands in a table of its test with its reason. A rule that passes there is still a subject of review.
+The tests of the package `internal/rules` check these rules, and the rules of "Go" that can be read from the source, on the code of the module. They read the syntax only: the comment of the package states what each test sees and what it cannot see, and each exception stands in a table of its test with its reason. Some parts of a rule cannot be seen there: of rule 1, whether a deadline is set and whether `--` precedes the operands; of rule 8, the call of `os.Exit`, which the linter forbids instead. A rule that passes there is still a subject of review.
 
 ### Dependencies
 
