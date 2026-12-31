@@ -58,6 +58,23 @@ build:
 integration:
 	go test -race -tags integration ./...
 
+# The packages whose integration tests take long. "make integration" runs
+# them, "make integration-essential" does not.
+INTEGRATION_LONG := ./internal/script
+
+# The integration tests of every package that holds a test file with the
+# build tag "integration", except the packages of INTEGRATION_LONG. No result
+# is taken from the test cache. CI runs this target on every pull request.
+# Needs Docker.
+.PHONY: integration-essential
+integration-essential:
+	@set -e; \
+	packages=$$(grep -rl --include='*_test.go' '^//go:build .*integration' cmd internal \
+		| xargs -n 1 dirname | sort -u | sed 's|^|./|' \
+		| grep -vxF $(addprefix -e ,$(INTEGRATION_LONG))); \
+	echo "go test -race -tags integration -count=1" $$packages; \
+	go test -race -tags integration -count=1 $$packages
+
 # Runs every fuzz test for FUZZTIME.
 .PHONY: fuzz
 fuzz:

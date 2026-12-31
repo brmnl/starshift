@@ -1,6 +1,7 @@
-# Runs the checks of "make check" on every pull request and on the main branch.
-# No job has a write permission. The job "required" is the one status check
-# that the rules of the main branch need to name.
+# Runs the checks of "make check" and the essential integration tests on every
+# pull request and on the main branch. No job has a write permission. The job
+# "required" is the one status check that the rules of the main branch need
+# to name.
 name: ci
 
 on:
@@ -90,6 +91,39 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
+  # The essential integration tests: those of every package except the suite
+  # of the setup script, which takes long. The tests start test servers as
+  # privileged containers on the Docker Engine of the runner and reach them
+  # on its loopback address only. From outside the runner the job downloads
+  # what the build and the tests need: the Go toolchain and modules, and the
+  # base image and the packages of the image of the test server. The job uses
+  # no secret, and the measurement of the traffic switch does not run in it.
+  # The job "required" does not need this job yet.
+  integration:
+    name: integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same cache as the job "check" on amd64.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - name: Versions of Docker and OpenSSH on the runner
+        run: |
+          docker version
+          docker buildx version
+          ssh -V
+      - name: Essential integration tests
+        run: make integration-essential
 
   required:
     name: required
