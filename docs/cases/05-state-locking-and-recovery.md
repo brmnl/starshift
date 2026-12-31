@@ -28,12 +28,15 @@ Test cases for the requirements of [05-state-locking-and-recovery.md](../spec/05
 | STA-008-2 | STA-008 | The same running deployment: `status` reports the state and that the lock is held. |
 | STA-008-3 | STA-008 | A task started with `run` reaches its time limit while a deployment holds the lock: the task container is stopped by its run without waiting for the lock, and no other container is touched. |
 | STA-009-1 | STA-009 | A deployment of `shop` is in its rollout on a server: a second `deploy` of `shop` for the same environment and server ends with exit class 4 and names the first as the holder. |
-| STA-009-2 | STA-009 | An operation holds the lock on `web2`: a deployment to `web1`, `web2` and `web3` ends with exit class 4, shows operation identifier, command, release, operator and start time of the holder on `web2`, and the locks on `web1` and `web3` are free afterwards. |
+| STA-009-2 | STA-009 | An operation holds the lock on `web2`: a deployment to `web1`, `web2` and `web3` ends with exit class 4, shows operation identifier, command, operator and start time of the holder on `web2`, and the locks on `web1` and `web3` are free afterwards. |
 | STA-009-3 | STA-009 | Two deployments start at the same moment, one to `web1` and `web2`, one to `web2` and `web3`: at most one of them changed any server, and neither is still waiting. |
 | STA-009-4 | STA-009 | `web2` cannot be reached: `deploy` to `web1` and `web2` ends with exit class 4, names `web2`, has changed nothing, and the lock on `web1` is free. |
+| STA-009-5 | STA-009 | Two operations hold the lock, one on `web1` and one on `web3`: a deployment to `web1`, `web2` and `web3` ends with exit class 4, names both servers with their holders, and the lock on `web2` is free afterwards. |
+| STA-009-6 | STA-009 | A deployment holds the lock on a server: a second `deploy` is refused with a message that names the operation identifier, the command, the operator and the start time of the holder and no release. |
 | STA-010-1 | STA-010 | A deployment holds the lock for another 40 seconds: a second deployment with `--lock-wait 5m` shows the holder, proceeds after the first has ended and ends with exit class 0. |
 | STA-010-2 | STA-010 | A lock stays held: a deployment with `--lock-wait 20s` ends with exit class 4 after about 20 seconds and has changed nothing. |
 | STA-010-3 | STA-010 | A freeze is set: a deployment with `--lock-wait 5m` ends with exit class 4 at once. |
+| STA-010-4 | STA-010 | The lock is held on `web1`, and `web2` cannot be reached: a deployment to both with `--lock-wait 5m` ends with exit class 4 at once and names both servers. |
 | STA-011-1 | STA-011 | A deployment fails because a new container does not become ready: after the command has ended, `lock status` reports the lock as `free` and shows no holder. |
 | STA-011-2 | STA-011 | A server is restarted during a deployment: when it is up again, the lock is free. |
 | STA-011-3 | STA-011 | The `starshift` process of a deployment in its rollout is killed with an uncatchable signal: the lock is free within about 35 seconds. |
@@ -57,6 +60,8 @@ Test cases for the requirements of [05-state-locking-and-recovery.md](../spec/05
 | STA-016-4 | STA-016 | A deployment is in its traffic switch on a server: `lock status` shows the server-wide lock as `held` by the deployment; after the switch it shows it as `free`. |
 | STA-016-5 | STA-016 | `web2` of two targeted servers cannot be read: `lock status` shows `web1` and ends with exit class 1. |
 | STA-016-6 | STA-016 | `lock evict` waits for a holder that does not answer: `lock status` run during the wait shows the eviction as requested. |
+| STA-016-7 | STA-016 | `web2` of two targeted servers has no state directory: `lock status` shows the locks of `web1`, reports `web2` with `state.directory_missing` and `starshift server setup`, not as `free`, and ends with exit class 1. |
+| STA-016-8 | STA-016 | A deployment holds the lock: `lock status` shows its holder with operation identifier, command, operator, account and start time and without a release, and the deployment keeps its lock and proceeds. |
 | STA-017-1 | STA-017 | After `lock freeze --reason "database maintenance until 18:00"`, another operator runs `deploy`: it ends with exit class 4 in the lock phase and prints the reason, the operator and the time of the freeze. |
 | STA-017-2 | STA-017 | A freeze is set and the server is restarted: `lock status` still shows the freeze. |
 | STA-017-3 | STA-017 | A server is frozen with `--server-wide`: a deployment of any project to that server, and `ingress upgrade`, end with exit class 4. |
@@ -118,6 +123,9 @@ Test cases for the requirements of [05-state-locking-and-recovery.md](../spec/05
 | STA-025-3 | STA-025 | The audit log of a server cannot be written: `deploy` ends with exit class 1 and has changed nothing. |
 | STA-025-4 | STA-025 | `server exec` runs a command on a server: the audit log holds a `start` and an `end` entry of the kind `server exec`, and no lock was taken. |
 | STA-025-5 | STA-025 | `deploy --skip-hook notify` succeeds, and `run migrate` exits with status 0: the `end` entry of the deployment lists `notify` in `skipped_hooks`, and the `end` entry of the run holds the task `migrate`, its run identifier, the outcome `exited` and the exit status 0; a run that reached its time limit has the outcome `timed_out`. |
+| STA-025-6 | STA-025 | A succeeded deployment: its `start` entry holds no release, and its `end` entry holds the release that the deployment decided. |
+| STA-025-7 | STA-025 | An operation targets so many servers that its entry would have more than 4096 bytes: the line in the audit log has at most 4096 bytes, is one JSON object, and its list of servers lacks names from its end. |
+| STA-025-8 | STA-025 | A deployment fails on a server because a new container does not become ready: the `end` entry holds the error code of the failure in `error` and no part of its message. |
 | STA-026-1 | STA-026 | `audit.jsonl` has 1.1 MiB and an operation appends its `start` entry: `audit.jsonl.1` holds the earlier content, and `audit.jsonl` holds the new entry only. |
 | STA-026-2 | STA-026 | `audit.jsonl` is just above 1 MiB and 20 operations of different projects append an entry at the same moment: the file changed exactly once, `audit.jsonl` holds all 20 entries as complete lines, `audit.jsonl.1` holds the earlier content and none of the 20, and no entry is lost. |
 | STA-026-3 | STA-026 | After 100,000 operations on a server, the sum of the sizes of both audit files is below 2.1 MiB. |
@@ -127,3 +135,4 @@ Test cases for the requirements of [05-state-locking-and-recovery.md](../spec/05
 | STA-028-3 | STA-028 | A deployment was killed and not run again: `audit` shows it as `interrupted`. |
 | STA-028-4 | STA-028 | The service `reports` was deleted from the configuration after several deployments: `audit --services reports` shows the operations that selected `reports` and ends with exit class 0. |
 | STA-028-5 | STA-028 | `web2` of two targeted servers cannot be read: `audit` shows the entries of `web1` and ends with exit class 1; `audit --limit many` ends with exit class 2. |
+| STA-028-6 | STA-028 | An operation appends the entry that moves the full audit log to the earlier generation while `audit` reads the server: every entry that was appended before the read began is shown exactly once. |

@@ -413,7 +413,7 @@ Command names are normative. [15-cli-and-output.md](15-cli-and-output.md) define
 | `rollback` | Return to a release that succeeded earlier | [04](04-deployment-and-releases.md), REL-038 |
 | `releases` | List releases | [04](04-deployment-and-releases.md), REL-041 |
 | `recover` | Report what an interrupted run left; continue it (`--resume`), return to the current release (`--abort`), settle hook entries with unknown outcome (`--hooks completed`, `--hooks rerun`) | [05](05-state-locking-and-recovery.md), STA-022 to STA-024 |
-| `lock status`, `lock freeze`, `lock unfreeze`, `lock evict` | Show the locks; set and lift a freeze; make a holder give up a lock. `--server-wide` selects the server-wide lock | [05](05-state-locking-and-recovery.md), STA-016, STA-017, STA-018, STA-019 |
+| `lock status`, `lock freeze`, `lock unfreeze`, `lock evict` | Show the locks; set and lift a freeze; make a holder give up a lock. `lock status` always shows both locks of a server; for the other three, `--server-wide` selects the server-wide lock | [05](05-state-locking-and-recovery.md), STA-016, STA-017, STA-018, STA-019 |
 | `audit` | Show the audit log | [05](05-state-locking-and-recovery.md), STA-028 |
 | `ingress status`, `ingress setup`, `ingress upgrade`, `ingress logs`, `ingress remove` | Inspect the shared ingress; create or repair it and apply its settings; replace its image; read its log; remove an unused ingress, keeping its volumes | [06](06-ingress.md), ING-040, ING-041, ING-042, ING-045, ING-046 |
 | `maintenance on`, `maintenance off` | Make the routes of a service answer 503 with a message, and end that | [06](06-ingress.md), ING-037, ING-038 |

@@ -67,11 +67,11 @@ A command that creates, replaces, starts, stops or removes containers, networks 
 
 ### STA-009 A lock that cannot be taken
 **Tier:** Core
-An operation shall take the lock on all targeted servers, in the order of the inventory and without waiting, before it changes anything on any of them. If it cannot take one, it shall release those it took and end before any change:
+An operation shall take the lock on all targeted servers, in the order of the inventory and without waiting, before it changes anything on any of them. If it cannot take one, it shall still try every other targeted server once, then release those it took and end before any change; the message names every server that refused, each with its condition:
 
 | Condition | Message names | Exit class |
 |---|---|---|
-| The lock is held on a targeted server | For each such server the holder: operation identifier, command, release, operator and start time | 4 |
+| The lock is held on a targeted server | For each such server the holder: operation identifier, command, operator and start time, and the release only where the holder knew it before it took the lock. A deployment, a rollback and `recover` decide their release under the lock ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-003), so their holders name none | 4 |
 | A freeze applies (STA-017) | Who set the freeze, when and why | 4 |
 | A targeted server cannot be reached | The server | 4 |
 | A file change of an earlier operation is still in progress on a server after `60s` | The server and the cause | 4 |
@@ -80,7 +80,7 @@ Why: no attempt waits while another lock is held, so operations with overlapping
 
 ### STA-010 `--lock-wait`
 **Tier:** Core
-Every command that takes a lock shall accept `--lock-wait <duration>`; without it a held lock refuses at once. With it, an operation that finds a lock held shall release the locks it took, wait 1 to 5 seconds, chosen at random, and try the complete set of servers again, until all locks are taken or the duration has passed, which ends the command with exit class 4. While it waits, it shows the holder once and the remaining time at intervals. It does not wait for a freeze.
+Every command that takes a lock shall accept `--lock-wait <duration>`; without it a held lock refuses at once. With it, an operation that finds a lock held shall release the locks it took, wait 1 to 5 seconds, chosen at random, and try the complete set of servers again, until all locks are taken or the duration has passed, which ends the command with exit class 4. While it waits, it shows the holder once and the remaining time at intervals. It waits for a held lock only: a freeze, a server that cannot be reached and a file change that is still in progress (STA-009) end the command at once, also when another server refused with a held lock.
 
 ### STA-011 Release of the lock
 **Tier:** Core
@@ -110,11 +110,11 @@ The locks shall bind invocations of `starshift` only, and the documentation shal
 
 ### STA-016 `lock status`
 **Tier:** Core
-`starshift lock status` shall show the locks of every targeted server without taking a lock and without changing anything; it accepts `--servers`. Whether a lock is held is determined from the lock itself, never from the record of its holder or from a time.
+`starshift lock status` shall show the locks of every targeted server without taking a lock and without changing anything; it accepts `--servers`. Whether a lock is held is determined from the lock itself, never from the record of its holder or from a time. A server counts as not read when it cannot be reached, when it has no state directory (`state.directory_missing`, which names `starshift server setup`; such a server is not reported as `free`), when its state directory or a lock file is not what it must be (`state.directory_unusable`), and when a lock was being taken or given up there for longer than `5s` (`lock.status_busy`).
 
 | Shown per server | Content |
 |---|---|
-| Lock of the project and environment | `free` or `held`; if held, the holder: operation identifier, command, release, operator, account and start time |
+| Lock of the project and environment | `free` or `held`; if held, the holder: operation identifier, command, operator, account and start time, and the release where the record of the holder states one (STA-009) |
 | Server-wide lock | The same |
 | Stale holder | The record of a holder whose lock is free, after a killed process or a restart of the server, marked as stale |
 | Requested eviction | For either lock, while `lock evict` waits for the holder |
@@ -123,7 +123,7 @@ The locks shall bind invocations of `starshift` only, and the documentation shal
 | Outcome | Exit class |
 |---|---|
 | Every targeted server was read, whatever the state of its locks | 0 |
-| One or more targeted servers could not be read; the others are shown | 1 |
+| One or more targeted servers could not be read; the others are shown, and each server that was not read is reported with its own error, which keeps its code and its exit class | 1 |
 
 ### STA-017 `lock freeze`
 **Tier:** Release 1
@@ -234,7 +234,7 @@ A `pre-switch` or `pre_update` entry that was started and whose outcome cannot b
 
 ### STA-025 Audit entries
 **Tier:** Core
-Every operation shall append two entries to the audit log of each server it targets: `start` when it has taken the lock and before its first change, and `end` when it ends on that server. `exec`, `run`, `server exec` and `server shell` append the same two entries whether or not they take a lock ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-030; [02-servers-and-ssh.md](02-servers-and-ssh.md), HST-050); commands that only read append none, and an operation that is killed leaves a `start` entry without an `end` entry. An entry is one line with one JSON object and shall hold no secret value, no command text, no argument of a command, no environment value and no output; an entry longer than 4 KiB is shortened by truncating its lists. If the `start` entry cannot be appended, the operation ends with exit class 1 before it changes anything, except `server exec` and `server shell`, which run with a warning (HST-050); if the `end` entry cannot be appended, a warning is reported, and a deployment or rollback that had succeeded ends with exit class 6.
+Every operation shall append two entries to the audit log of each server it targets: `start` when it has taken the lock and before its first change, and `end` when it ends on that server. `exec`, `run`, `server exec` and `server shell` append the same two entries whether or not they take a lock ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-030; [02-servers-and-ssh.md](02-servers-and-ssh.md), HST-050); commands that only read append none, and an operation that is killed leaves a `start` entry without an `end` entry. An entry is one line with one JSON object and shall hold no secret value, no command text, no argument of a command, no environment value and no output; an entry that would be longer than 4096 bytes, its line ending included, is shortened: the last name of its longest list is dropped until the entry fits, and nothing in the entry marks the shortening. If the `start` entry cannot be appended, the operation ends with exit class 1 before it changes anything, except `server exec` and `server shell`, which run with a warning (HST-050); if the `end` entry cannot be appended, a warning is reported, and a deployment or rollback that had succeeded, also one that found nothing to change, ends with exit class 6.
 
 | Field | Content |
 |---|---|
@@ -243,13 +243,13 @@ Every operation shall append two entries to the audit log of each server it targ
 | `operation` | Operation identifier |
 | `kind` | The command, for example `deploy`, `rollback`, `recover`, `lock freeze` |
 | `project`, `environment` | Names; absent for an operation on the server as a whole |
-| `release` | Release identifier, where one applies |
+| `release` | Release identifier, where one applies. A `start` entry holds it only where the operation knew its release before it took the lock: a deployment, a rollback and `recover` decide theirs under the lock ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-003), so only their `end` entries hold it |
 | `servers`, `services` | Targeted servers and selected services of the operation |
-| `account` | Account on the server, as the server reports it |
-| `operator` | Identity declared by the operator machine, by default the local user name and the name of the machine |
+| `account` | Account on the server, as the server reports it: 1 to 128 bytes of visible characters without white space |
+| `operator` | Identity declared by the operator machine, by default the local user name and the name of the machine: 1 to 128 bytes of visible characters without white space |
 | `tool_version` | Version of `starshift` |
 | `outcome` | In `end` entries: `succeeded`, `unchanged`, `failed`, `partial`, `not_started` or `unknown`. For `run`: the outcome of the task ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-010), or `started` for a detached run |
-| `exit_class`, `duration_ms`, `error` | In `end` entries: exit class, duration on this server and, after a failure, the error class |
+| `exit_class`, `duration_ms`, `error` | In `end` entries: exit class, duration on this server and, after a failure, the error code ([15-cli-and-output.md](15-cli-and-output.md), CLI-031), never a message. For `run` and `exec`, which end with the exit status of their command ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-012, TSK-021), `exit_class` holds that status, 0 to 255 |
 | `task`, `run` | For `run`: the task name, or `-` for an ad hoc command, and the run identifier |
 | `exit_status` | In `end` entries of `run` and `exec`: exit status of the command, where it was observed |
 | `skipped_hooks` | In `end` entries: names of hook entries skipped with `--skip-hook` ([13-hooks.md](13-hooks.md), HKS-019) |
@@ -258,7 +258,7 @@ Every operation shall append two entries to the audit log of each server it targ
 
 ### STA-026 Size of the audit log
 **Tier:** Core
-The audit log of a server shall be the file `audit.jsonl` in the state directory and one earlier generation, `audit.jsonl.1`: when `audit.jsonl` is larger than 1 MiB, the next entry starts a new file and the previous file replaces the earlier generation. Both together never exceed about 2 MiB, and the bound is not configurable. Entries of operations that write at the same moment shall be complete lines in the current file, and none is lost when the file changes. Keeping entries longer is the task of an external system that collects the files.
+The audit log of a server shall be the file `audit.jsonl` in the state directory and one earlier generation, `audit.jsonl.1`: when `audit.jsonl` is larger than 1 MiB, the next entry starts a new file and the previous file replaces the earlier generation. Both together never exceed about 2 MiB, and the bound is not configurable. Entries of operations that write at the same moment shall be complete lines in the current file, and none is lost when the file changes. An entry counts as appended only when it is durable on the server: an append that cannot be made durable has failed (STA-025). Keeping entries longer is the task of an external system that collects the files.
 
 ### STA-027 Limits of the audit log
 **Tier:** Core
@@ -272,7 +272,7 @@ The documentation and `starshift audit --help` shall state these limits, and `st
 
 ### STA-028 `audit`
 **Tier:** Release 1
-`starshift audit` shall show the audit entries of the selected project and environment from both audit files of every targeted server, filtered and merged on the operator machine, without taking a lock or changing anything. The `start` and `end` entries of one operation on one server are one line: start time, server, shortened operation identifier, command, release, operator and account, outcome and duration; an operation without an `end` entry is shown as `running` while it holds its lock and as `interrupted` otherwise. Lines are ordered by time, newest first, and the output states that times come from the clocks of the servers. The machine-readable output holds the entries unchanged, with the server added ([15-cli-and-output.md](15-cli-and-output.md), CLI-023).
+`starshift audit` shall show the audit entries of the selected project and environment from both audit files of every targeted server, filtered and merged on the operator machine, without taking a lock or changing anything. The two files of a server are read as they are at one moment, so that a change of file at that moment (STA-026) neither hides an entry nor shows one twice; of a file that was made larger than 2 MiB by other means, the first 2 MiB are read. The `start` and `end` entries of one operation on one server are one line: start time, server, shortened operation identifier, command, release, operator and account, outcome and duration; an operation without an `end` entry is shown as `running` while it holds its lock and as `interrupted` otherwise. Lines are ordered by time, newest first, and the output states that times come from the clocks of the servers. The machine-readable output holds the entries unchanged, with the server added ([15-cli-and-output.md](15-cli-and-output.md), CLI-023).
 
 | Option | Value | Default | Effect |
 |---|---|---|---|
