@@ -1,16 +1,15 @@
 # 18. Deferred and excluded
 
-This document lists what is deliberately not part of Release 1 of `starshift`. A deferred subject may come in a later release; listing it is no commitment to a release or a date. An excluded subject is outside the scope of the product. Nothing here is a requirement. Rows are grouped by owning document, in document order; the last column names the requirement that states what applies. The first two rows of the deferred subjects stand apart from that order: they are the first work planned after Release 1. Guarantees and limits are in [00-overview.md](00-overview.md), section 6.
+This document lists what is deliberately not part of Release 1 of `starshift`. A deferred subject may come in a later release; listing it is no commitment to a release or a date. An excluded subject is outside the scope of the product. Nothing here is a requirement. Rows are grouped by owning document, in document order; the last column names the requirement that states what applies. The first row of the deferred subjects stands apart from that order; it has no date. Guarantees and limits are in [00-overview.md](00-overview.md), section 6.
 
 ## 1. Deferred
 
 | Subject | In Release 1 | See |
 |---|---|---|
-| macOS as a platform of the operator machine, with installation through Homebrew | No macOS binary is published. The operator machine is a Linux machine. | [17](17-distribution-and-compatibility.md) (DST-020) |
-| Windows as a platform of the operator machine | No Windows binary is published. | [17](17-distribution-and-compatibility.md) (DST-020) |
+| Native Windows as a platform of the operator machine, on amd64 and arm64 | No Windows binary is published. The Linux binary is used in WSL2, which is no build target and has no tests of its own. | [17](17-distribution-and-compatibility.md) (DST-020) |
 | Rootless Docker on a server | A rootless engine is detected and refused. Docker Engine runs in its standard mode, with a dedicated account. | [02](02-servers-and-ssh.md) (HST-033), [17](17-distribution-and-compatibility.md) (DST-019) |
 | User namespace remapping as a tested configuration | Such an engine is accepted with a warning that it is not tested. | [02](02-servers-and-ssh.md) (HST-033) |
-| Installation of Docker Engine by `server setup` on RPM-based distributions | On a platform outside Tier 1, Docker Engine is installed by the means of the platform. | [02](02-servers-and-ssh.md) (HST-045) |
+| Installation of Docker Engine by `server setup` on RPM-based distributions, and servers with SELinux as a tested configuration | On a platform outside Tier 1, Docker Engine is installed by the means of the platform. A server that meets the prerequisites is not refused. | [02](02-servers-and-ssh.md) (HST-045), [17](17-distribution-and-compatibility.md) (DST-019) |
 | A builder created or managed by `starshift`, also on a remote machine or on a server of the inventory | The user creates a builder with Buildx and names it in `build.builder`. | [03](03-build-and-images.md) (IMG-016) |
 | Building for one platform locally and for another on a remote machine in one build | A Buildx builder with several machines can be named. | [03](03-build-and-images.md) (IMG-016) |
 | Builds without a build file, through buildpacks | The image is built with other tooling and deployed with `deploy --version`. | [03](03-build-and-images.md) (IMG-028) |
@@ -74,7 +73,9 @@ This document lists what is deliberately not part of Release 1 of `starshift`. A
 | Completion of `pre-switch` entries known to a run that targets only other servers | The completion is recorded on the targeted servers. The plan of such a run warns that entries may run a second time. | [13](13-hooks.md) (HKS-015) |
 | A snapshot of the resources of a server in `status`: processor load, memory use and free disk space | `status` reports no resource figures. `server check` reports the number of CPUs, the memory and the free disk space of a server, and `doctor --remote` checks the free disk space. | [14](14-operations.md) (OPR-002, OPR-025), [02](02-servers-and-ssh.md) (HST-044) |
 | OpenTelemetry export of the traces of operations | The operation log in JSON lines is shipped with a collector, or a `finally` hook sends data. | [15](15-cli-and-output.md) (CLI-038) |
-| A package repository for Debian and Ubuntu | The `.deb` packages published with every release are installed. | [17](17-distribution-and-compatibility.md) (DST-013) |
+| Container images of `starshift` itself, for several architectures | No image of the tool is published. A CI job installs the binary by a method of DST-010. | [17](17-distribution-and-compatibility.md) (DST-010) |
+| WinGet and further package managers | The methods of DST-010 are the only ones. | [17](17-distribution-and-compatibility.md) (DST-010) |
+| Signed APT and RPM repositories of the project | The `.deb` and `.rpm` packages published with every release are installed. | [17](17-distribution-and-compatibility.md) (DST-013, DST-042) |
 | Conversion from and to Docker Compose files | The migration guide is followed. A release record holds the complete definition of every service. | [17](17-distribution-and-compatibility.md) (DST-030) |
 
 ## 2. Excluded

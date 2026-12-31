@@ -436,13 +436,13 @@ The static commands `init`, `config validate`, `config render`, `config show`, `
 
 | Where | Requirement | Rule |
 |---|---|---|
-| Operator machine | Linux | DST-020 |
+| Operator machine | Linux on amd64 or arm64, or macOS on arm64 in its newest major version | DST-020 |
 | Operator machine | OpenSSH client 8.9 or later, for every command that contacts a server | HST-009, DST-017 |
 | Operator machine | Docker with Buildx, only for building images and for delivery through the local registry | DST-017, IMG-046 |
 | Operator machine | Git, only where the source or the version is taken from Git | DST-017, IMG-010 |
 | Server | Linux on amd64 or arm64, with an SSH server that permits 8 sessions per connection | DST-019, HST-037 |
 | Server | Docker Engine 29.8.2 or later, from any package source, not in rootless mode; an older engine is refused | HST-033, DST-021 |
-| Server | Bash 4.0 or later, `flock` of util-linux, `sync` of GNU coreutils 8.24 or later | HST-037 |
+| Server | Bash 4.0 or later, `flock` of util-linux, `sync` of GNU coreutils 8.24 or later or of the core utilities that a Tier 1 distribution ships in their place | HST-037 |
 | Server | The state directory on a local file system | STA-002 |
 | Server | The account is a member of the group of the Docker socket, which gives it root-level privileges on the server | HST-005, SEC-005 |
 

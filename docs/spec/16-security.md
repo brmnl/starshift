@@ -180,7 +180,7 @@ The configuration format shall offer no way to supply anything of the table. A c
 
 ### SEC-014 Programs started by `starshift`
 **Tier:** Core
-`starshift` shall find the programs it starts for its own purposes (`ssh`, `docker`, `git`, `sh`) through the `PATH` of the user, shall ignore relative and empty entries of `PATH`, and shall never start a program because it lies in the current directory. A program that is found through no other entry ends the command with exit class 4, and the message names the program. `git` shall run only in commands that build or that determine a version.
+`starshift` shall find the programs it starts for its own purposes (`ssh`, `docker`, `git`) through the `PATH` of the user, on Linux and on macOS alike, shall ignore relative and empty entries of `PATH`, and shall never start a program because it lies in the current directory. The shell of hook entries and of secret commands is the fixed path `/bin/sh` ([13-hooks.md](13-hooks.md), HKS-005; [12-secrets.md](12-secrets.md), SCT-004) and is not searched for. A program that is found through no other entry ends the command with exit class 4, and the message names the program. `git` shall run only in commands that build or that determine a version.
 
 ## 4. Commands, values and paths
 
@@ -299,19 +299,19 @@ Why: names stay readable, so two valid pairs of project and environment can prod
 | Folder ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-016) | Content | Mode |
 |---|---|---|
 | `$XDG_STATE_HOME/starshift/` | Operation logs with secret values redacted ([15-cli-and-output.md](15-cli-and-output.md), CLI-034); acceptances of declared commands (SEC-012) | Folders `0700`, files `0600` |
-| A private directory for each invocation, with an unpredictable name, under `$XDG_RUNTIME_DIR/starshift/` or, where that variable names no usable directory, under the temporary directory of the system | Control sockets and the generated configuration of the SSH connections (HST-011); temporary files, each created exclusively | Folder `0700`, files `0600` |
+| A private directory for each invocation, with an unpredictable name, under `$XDG_RUNTIME_DIR/starshift/` or, where that variable names no usable directory, as on macOS by default, under the directory that `TMPDIR` names, otherwise under `/tmp` | Control sockets and the generated configuration of the SSH connections (HST-011); temporary files, each created exclusively | Folder `0700`, files `0600` |
 | `$XDG_CACHE_HOME/starshift/` | Data that can be recreated; no secret value | Folders `0700`, files `0600` |
 
 ## 8. Security process of the project
 
 ### SEC-027 Tested security properties
 **Tier:** Core
-Each property of the table shall be covered by automated tests that run for every change to `starshift`. A release shall not be published while one of these tests fails.
+Each property of the table shall be covered by automated tests that run for every change to `starshift`, on Linux on amd64 and on arm64; a test that needs real components runs with the integration tests of every change and, in its complete form, in the suites of DST-019 before every release. The tests of the properties that concern the operator machine alone shall also run on macOS before every release. A release shall not be published while one of these tests fails.
 
 | Property | Test |
 |---|---|
-| Static commands execute nothing (SEC-010) | Hostile configurations and templates under a trace of processes, files and sockets; a structural check that the code of static commands cannot reach the code that starts programs or opens connections |
-| No privilege elevation, no daemon configuration (SEC-008) | Recording of elevation programs and a checksum of the daemon configuration across the acceptance suite |
+| Static commands execute nothing (SEC-010) | Hostile configurations and templates under a trace of processes, files and sockets, which runs on Linux; a structural check, valid for every platform because it examines the source, that the code of static commands cannot reach the code that starts programs or opens connections |
+| No privilege elevation, no daemon configuration (SEC-008) | Recording of elevation programs and a checksum of the daemon configuration across the container suite and the host suite (DST-019) |
 | No value in a shell command line (SEC-015 to SEC-017) | Values with shell syntax in every string key and sent to the fixed scripts; recording of the remote commands of the SSH sessions; comparison of the fixed scripts with those of the release; fuzzing (SEC-032). Validated names in the arguments of utilities are permitted |
 | Path validation (SEC-018; [01-configuration.md](01-configuration.md), CFG-038) | Relative, non-normalised and linked paths; each protected path, a path inside each and a path that contains one; a destination in a container that an image redirects through a symbolic link into a mount |
 | Safety settings ([08-services.md](08-services.md), SVC-038, SVC-042) | The generated container definition of each kind of service against stored expected definitions; refusal of each blocked setting without its named exception |
@@ -374,7 +374,7 @@ The project shall run the checks of the table. A reachable vulnerability found i
 
 ### SEC-032 Fuzzing
 **Tier:** Core
-The project shall maintain fuzz tests for the code that parses input from outside or produces input for another interpreter, with at least the targets of the table. Before each release the configuration loader shall be fuzzed for at least 1 hour of processor time without a failure, within the limits on size and time that [01-configuration.md](01-configuration.md) (CFG-006, CFG-021) sets for loading and rendering. Every input that once caused a failure shall be kept as a regression test.
+The project shall maintain fuzz tests for the code that parses input from outside or produces input for another interpreter, with at least the targets of the table. Before each release the configuration loader shall be fuzzed for at least 1 hour of processor time without a failure, within the limits on size and time that [01-configuration.md](01-configuration.md) (CFG-006, CFG-021) sets for loading and rendering. Every input that once caused a failure shall be kept as a regression test, which runs on every platform of DST-001; the fuzzing itself runs on Linux.
 
 | Target | Property checked |
 |---|---|
