@@ -28,6 +28,13 @@ const (
 	// ModeOffline is the plan of deploy --dry-run --offline (REL-042). No
 	// server was read, so it cannot show what will change.
 	ModeOffline
+	// ModeRollback is the plan of a rollback (REL-038), which
+	// PrepareRollback computes. It needs the observation of every targeted
+	// server.
+	ModeRollback
+	// ModeRollbackDryRun is the plan of rollback --dry-run (REL-043): the
+	// checks and the plan that a rollback would compute at that moment.
+	ModeRollbackDryRun
 )
 
 // word returns the mode as a document writes it.
@@ -39,6 +46,10 @@ func (m Mode) word() string {
 		return "dry_run"
 	case ModeOffline:
 		return "offline"
+	case ModeRollback:
+		return "rollback"
+	case ModeRollbackDryRun:
+		return "rollback_dry_run"
 	default:
 		return ""
 	}

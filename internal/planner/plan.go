@@ -137,11 +137,14 @@ const (
 	// StatusOffline: no server was read. The server has its place in the
 	// order and in a batch, and the plan cannot state what will change.
 	StatusOffline Status = "offline"
+	// StatusRefused: a check of a rollback failed on the server (REL-039),
+	// so no run exists for it. Only the plan of a rollback holds it.
+	StatusRefused Status = "refused"
 )
 
 // Statuses returns every state of a server in a plan.
 func Statuses() []Status {
-	return []Status{StatusRollout, StatusUnchanged, StatusUnobserved, StatusNotPlanned, StatusOffline}
+	return []Status{StatusRollout, StatusUnchanged, StatusUnobserved, StatusNotPlanned, StatusOffline, StatusRefused}
 }
 
 // Server is what a plan states for one targeted server.
@@ -171,7 +174,9 @@ type Server struct {
 	Interrupted bool
 	// Unreadable are the files of the records that cannot be parsed.
 	Unreadable []string
-	// Cause states why the server could not be observed.
+	// Cause states why the server could not be observed. In the plan of a
+	// rollback it also states why the server is refused, and why the
+	// selection restores nothing on a server that is unchanged.
 	Cause string
 	// Steps holds the application services that are placed on the server
 	// in the order of the configuration, followed by the services that
@@ -335,11 +340,13 @@ type Run struct {
 	// Project and Environment name the namespace.
 	Project     string
 	Environment string
-	// Release, ManifestHash and Version identify the release. Rollback is
-	// never set by a deployment.
+	// Release, ManifestHash and Version identify the release. Rollback
+	// states that the run is that of a rollback: its record has the kind
+	// rollback. A deployment never sets it.
 	Release      string
 	ManifestHash string
 	Version      string
+	Rollback     bool
 	// Operator and ToolVersion go into the release record.
 	Operator    string
 	ToolVersion string
@@ -613,6 +620,9 @@ func (d *Draft) Plan(compared map[string]map[string]Compared) (*Plan, error) {
 			settled = settled && !stateful.changes()
 		}
 		switch {
+		case s.fixed != "":
+			// A rollback states what the plan holds for the server.
+			server.Status, server.Cause = s.fixed, s.cause
 		case len(s.unplanned) > 0:
 			server.Status = StatusNotPlanned
 		case settled && len(s.removals) == 0 && !server.Interrupted && !server.CurrentUnknown && server.Current == d.Decision.Release:
