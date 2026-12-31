@@ -4,7 +4,7 @@
 
 The first public release of `starshift`: the Core tier and then the Release 1 tier of the specification are implemented and tested, and a release is published as [docs/spec/17-distribution-and-compatibility.md](../spec/17-distribution-and-compatibility.md) defines it.
 
-Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md) lists. Step 7 names the order in which the deferred subjects are taken up afterwards.
+Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md) lists. Step 7 names what is taken up afterwards.
 
 ## Steps
 
@@ -12,9 +12,9 @@ Not part of this plan: what [docs/spec/18-deferred-and-excluded.md](../spec/18-d
 - [x] 2. The implementation and test plan: the order in which the Core requirements are built, the test levels, how fault-injection tests interrupt an operation at every step boundary, milestones and issues. It is [plan 0002](0002-implementation-and-tests.md).
 - [x] 3. The threat model and the security design.
 - [x] 4. Decision records for the decisions that the design already contains.
-- [ ] 5. Implementation of the Core tier, then of the Release 1 tier.
-- [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1. The description of the repository is checked against the result.
-- [ ] 7. After the first release, in this order: macOS as a platform of the operator machine; Windows as a platform of the operator machine; the other rows of [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md), section 1.
+- [ ] 5. Implementation of the Core tier, then of the Release 1 tier. It includes the port to macOS on arm64 and the distribution of [proposal 0002](../proposals/0002-platforms-distribution-and-testing.md); the work packages are in [plan 0002](0002-implementation-and-tests.md), "Work packages of proposal 0002".
+- [ ] 6. Gate before the first public release: the acceptance test of the traffic switch (ING-036) is run, and the number of requests that failed before they reached an upstream is looked at. If it is not close to zero, the traffic switch gets another mechanism behind its internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) before the release. See [docs/known-issues.md](../known-issues.md), entry 1. The description of the repository is checked against the result. Beside this gate, the complete matrix of proposal 0002 is the gate of this and of every later release: the container suite and the host suite of DST-019, the tests of the operator machine of DST-020, the tests of the packages and the verification of the release artefacts ([plan 0002](0002-implementation-and-tests.md), "Acceptance suite on the Tier 1 platforms").
+- [ ] 7. After the first release: the rows of [docs/spec/18-deferred-and-excluded.md](../spec/18-deferred-and-excluded.md), section 1. Native Windows as a platform of the operator machine is one of them and has no date.
 
 ## State after step 1
 
@@ -43,7 +43,7 @@ Questions that the work meets are collected in [docs/open-decisions.md](../open-
 
 ### Project
 
-- **Name.** Before the first release, the name "StarShift" is checked in the package managers through which the tool is distributed (DST-010) and in trade mark registers.
+- **Name.** Before the first release, the name "StarShift" is checked in the package managers through which the tool is distributed (DST-010) and in trade mark registers. The check also covers Homebrew and the RPM-based distributions.
 - **Notices.** [NOTICE](../../NOTICE) holds the notice of the project. The licence texts and notices of the modules that a binary contains are added with the release artefacts (DST-002, DST-005).
 - **Scorecard badge.** The README gets the badge of the OpenSSF Scorecard after the workflow `scorecard.yml` has published its first result.
 - **Closing pull requests automatically.** No workflow closes a pull request that does not meet the contribution rules. The check `policy` fails on it, and the maintainer closes it. A workflow for this is added only if such pull requests become frequent.
@@ -74,6 +74,13 @@ Set on 30 December 2026:
 - [x] Private vulnerability reporting is on. [SECURITY.md](../../SECURITY.md) points to it.
 - [x] The default setup of code scanning is off: the workflow `codeql.yml` does the scanning.
 - [x] The labels exist.
+
+To set before the release workflow of [proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is added:
+
+- [ ] An account and a key for the Arch User Repository (DST-012).
+- [ ] An environment for the publishing credentials of the release workflow, with access for tags `v*` only.
+- [ ] The actions of the release workflow are added to the allowed actions.
+- [ ] A repository for the Homebrew tap, with its credential in that environment. This waits for open decision D-285 (R-5 of proposal 0002), which decides whether a tap exists.
 
 When a second maintainer joins, the ruleset `main` requires one approval.
 
@@ -115,3 +122,5 @@ When a second maintainer joins, the ruleset `main` requires one approval.
 The numbers 0002 and 0003 belong to the records of the YAML library and the terminal library.
 
 **30 December 2026.** Step 3 is complete: [docs/design/threat-model.md](../design/threat-model.md) holds the threat model that SEC-033 asks for and the security design. Its section 8 lists open points for the maintainer to settle.
+
+**31 December 2026.** [Proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is accepted. Steps 5 to 7, the check of the name and the repository settings that the release workflow needs follow it. Its remaining decisions are open decisions D-281 to D-292 in [docs/open-decisions.md](../open-decisions.md).

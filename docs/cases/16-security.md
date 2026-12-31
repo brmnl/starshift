@@ -37,6 +37,7 @@ Test cases for the requirements of [../spec/16-security.md](../spec/16-security.
 | SEC-013-2 | SEC-013 | A service with a key that carries raw Docker options: `config validate` ends with exit class 3 and names the unknown key. |
 | SEC-014-1 | SEC-014 | A project folder that contains an executable file named `ssh`, and a `PATH` with the entry `.` before the system directories: `status`, run from the project folder, uses the `ssh` of the system directory and does not execute the file. |
 | SEC-014-2 | SEC-014 | The same project folder and a `PATH` that consists of the entry `.` only: `status` ends with exit class 4, names `ssh` as not found, and does not execute the file. |
+| SEC-014-3 | SEC-014 | An executable file named `sh` in a folder that is first on the `PATH`, and a hook entry on the operator machine: the entry runs under `/bin/sh`, and the file is not executed. |
 | SEC-015-1 | SEC-015 | A service with an environment variable whose value is ``$(touch /tmp/marker); `id` "x" 'y'``, a line break and further text: after the deployment the variable in the container holds exactly that value, and no file `/tmp/marker` exists on the server, in the container or on the operator machine. |
 | SEC-015-2 | SEC-015 | A deployment with the remote commands of all SSH sessions of `starshift` recorded on the server: every recorded command is one of the fixed set, none contains a project name, a service name, an image reference or another value of the configuration, and every fixed script equals a script of the release byte for byte. |
 | SEC-015-3 | SEC-015 | The same deployment with secrets that have marker values, and the arguments of all processes on the server sampled throughout: no argument contains a marker value, while an argument of a utility that a fixed script started may contain a validated name such as the path of the project directory. |
@@ -83,12 +84,13 @@ Test cases for the requirements of [../spec/16-security.md](../spec/16-security.
 | SEC-025-3 | SEC-025 | A server without Docker on which the download of the signing key fails during `server setup --apply`: after the script has ended, its temporary directory no longer exists. |
 | SEC-026-1 | SEC-026 | A deployment that resolves secrets with distinctive values and declares no registry credentials: no file that `starshift` creates on the operator machine during the deployment contains a secret value, and after the command its private directory no longer exists. |
 | SEC-026-2 | SEC-026 | A deployment that is interrupted with SIGINT during the rollout phase: after the command has ended, its private directory on the operator machine no longer exists. |
-| SEC-026-3 | SEC-026 | An invocation that was killed with SIGKILL: `version`, run by the same user afterwards, leaves the directory in place, and `status` removes it. |
-| SEC-026-4 | SEC-026 | A first run of `deploy` on an operator machine: each folder that `starshift` created has mode `0700`, and each file in them has mode `0600`. |
+| SEC-026-3 | SEC-026 | An invocation that was killed with SIGKILL, on Linux and on macOS: `version`, run by the same user afterwards, leaves the directory in place, and `status` removes it. |
+| SEC-026-4 | SEC-026 | A first run of `deploy` on an operator machine, on Linux and on macOS: each folder that `starshift` created has mode `0700`, and each file in them has mode `0600`. |
 | SEC-026-5 | SEC-026 | A folder `$XDG_STATE_HOME/starshift` with mode `0755`: `deploy` ends with exit class 4 and names the folder and the expected mode. |
 | SEC-026-6 | SEC-026 | A `build` that pushes with registry credentials declared in the configuration, whose password is a marker value: every file on the operator machine that contains the marker lies in the temporary Docker configuration directory, the Docker configuration of the user is unchanged, and after the command no file contains the marker. |
 | SEC-027-1 | SEC-027 | A change to `starshift` that makes `config validate` start a program: the structural check and the trace test fail. |
 | SEC-027-2 | SEC-027 | A release candidate: the release pipeline publishes nothing unless every test of SEC-027 has passed. |
+| SEC-027-3 | SEC-027 | The structural check on the code of static commands is run on every platform of DST-001: it passes on each, and with the change of SEC-027-1 it fails on each. |
 | SEC-028-1 | SEC-028 | The public repository: its root folder contains `SECURITY.md`, which names a private reporting channel that accepts a report. |
 | SEC-029-1 | SEC-029 | A published security advisory: it names the affected versions, the fixed version, the severity and the action for users. |
 | SEC-029-2 | SEC-029 | A vulnerability in the pinned Caddy version that affects the generated ingress configuration: the release notes of the fixed release of `starshift` name the new digest and `ingress upgrade` as the command that applies it. |
@@ -97,4 +99,5 @@ Test cases for the requirements of [../spec/16-security.md](../spec/16-security.
 | SEC-031-1 | SEC-031 | A dependency whose content differs from its recorded checksum: the checks of a change fail. |
 | SEC-031-2 | SEC-031 | A newly published vulnerability in a function that `starshift` calls: the daily check against the latest release fails and names the vulnerability. |
 | SEC-032-1 | SEC-032 | Arbitrary bytes as configuration file: `config validate` ends with exit class 0 or 3 and never with a crash. |
+| SEC-032-2 | SEC-032 | The inputs that were kept as regression tests are run on macOS: each ends without a failure. |
 | SEC-033-1 | SEC-033 | The first release that is described as ready for production use: its documentation refers to a completed independent assessment and lists every finding of high severity that was accepted as a limit. |

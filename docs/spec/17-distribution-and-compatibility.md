@@ -4,29 +4,31 @@ This document defines the release artefacts of `starshift` and their verificatio
 
 ## 1. Release artefacts
 
-The public source repository is `github.com/brmnl/starshift`. `<version>` stands for a version of `starshift` such as `1.4.2`, `<os>` for `linux`, `<arch>` for `amd64` or `arm64`. A release is tagged `v<version>`.
+The public source repository is `github.com/brmnl/starshift`. `<version>` stands for a version of `starshift` such as `1.4.2`, `<os>` for `linux` or `darwin`, `<arch>` for `amd64` or `arm64`. A release is tagged `v<version>`.
 
 ### DST-001 Self-contained binaries
 **Tier:** Core
-`starshift` shall be released as one executable file per platform of the table. A binary needs no language runtime and no further file of its own at run time: the configuration schema and the fixed scripts for servers are contained in it. The binaries shall be statically linked. The release pipeline shall fail when an uncompressed binary exceeds 32 MiB, when `starshift version` takes longer than 50 ms, or when a binary is linked against any other library.
+`starshift` shall be released as one executable file per platform of the table. A binary needs no language runtime and no further file of its own at run time: the configuration schema and the fixed scripts for servers are contained in it. The Linux binaries shall be statically linked; the macOS binary, which cannot be, shall be built without cgo and linked only against the system libraries that the Go toolchain links into such a build. The release pipeline shall fail when an uncompressed binary exceeds 32 MiB, when `starshift version` takes longer than 50 ms, or when a binary is linked against a library that this requirement does not allow.
 
 | Operating system | Architectures | Minimum |
 |---|---|---|
 | Linux | amd64, arm64 | Kernel 3.2 |
+| macOS | arm64 | The newest major version at the time of the release (DST-020) |
 
 ### DST-002 Artefacts of a release
 **Tier:** Core
-Every release shall consist of the artefacts of the table for the tier reached, published as assets of the release `v<version>` of the repository `brmnl/starshift`.
+Every release shall consist of the artefacts of the table, published as assets of the release `v<version>` of the repository `brmnl/starshift`.
 
-| Artefact | Content | Tier |
-|---|---|---|
-| `starshift_<version>_linux_amd64.tar.gz`, `starshift_<version>_linux_arm64.tar.gz` | The Linux binary, the licence text and the notices file | Core |
-| `checksums.txt` | SHA-256 checksums (DST-003) | Core |
-| `checksums.txt.sigstore.json` | Signature bundle of `checksums.txt` (DST-004) | Core |
-| `starshift_<version>_amd64.deb`, `starshift_<version>_arm64.deb` | Debian and Ubuntu packages (DST-013) | Release 1 |
-| One `<artefact>.spdx.json` per archive and package | Software bill of materials (DST-005) | Release 1 |
-| Build provenance per archive and package | Attestation (DST-006) | Release 1 |
-| The schema of each supported configuration format version | JSON Schema (DST-036) | Release 1 |
+| Artefact | Content |
+|---|---|
+| `starshift_<version>_linux_amd64.tar.gz`, `starshift_<version>_linux_arm64.tar.gz`, `starshift_<version>_darwin_arm64.tar.gz` | The binary of the platform, the licence text and the notices file |
+| `checksums.txt` | SHA-256 checksums (DST-003) |
+| `checksums.txt.sigstore.json` | Signature bundle of `checksums.txt` (DST-004) |
+| `starshift_<version>_amd64.deb`, `starshift_<version>_arm64.deb` | Debian and Ubuntu packages (DST-013) |
+| `starshift-<version>-1.x86_64.rpm`, `starshift-<version>-1.aarch64.rpm` | RPM packages (DST-042) |
+| One `<artefact>.spdx.json` per archive and package | Software bill of materials (DST-005) |
+| Build provenance per archive and package | Attestation (DST-006) |
+| The schema of each supported configuration format version | JSON Schema (DST-036) |
 
 ### DST-003 Checksums
 **Tier:** Core
@@ -55,12 +57,12 @@ The content of a binary shall depend only on the source at the tag and on the ve
 
 ### DST-008 Verification of a download
 **Tier:** Core
-The documentation shall present the steps of the table, in this order, as the standard way to install from a release archive. From the tier at which build provenance exists (DST-006), it may offer the alternative to steps 2 and 3, always with `--signer-workflow` and `--source-ref`, whose values each release publishes (DST-040). It shall present no way to install that downloads a script and passes it to a shell.
+The documentation shall present the steps of the table, in this order, as the standard way to install from a release archive on every platform of DST-001, with the download made by a command-line program. It may offer the alternative to steps 2 and 3, always with `--signer-workflow` and `--source-ref`, whose values each release publishes (DST-040). It shall present no way to install that downloads a script and passes it to a shell, and no step that switches off, weakens or bypasses a security mechanism of the operating system.
 Why: a check against the repository alone accepts an archive of any other release under the expected file name.
 
 | Step | Action | Command |
 |---|---|---|
-| 1 | Download the archive for the platform, `checksums.txt` and `checksums.txt.sigstore.json` from the release `v<version>` | |
+| 1 | Download the archive for the platform, `checksums.txt` and `checksums.txt.sigstore.json` from the release `v<version>` with a command-line program such as `curl` | |
 | 2 | Verify the signature of the checksum file | `cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json --certificate-identity https://github.com/brmnl/starshift/.github/workflows/release.yml@refs/tags/v<version> --certificate-oidc-issuer https://token.actions.githubusercontent.com` |
 | 3 | Verify the archive against the checksum file | `sha256sum --check --ignore-missing checksums.txt` |
 | 4 | Unpack the archive and place the binary `starshift` in a folder on the `PATH` | |
@@ -74,18 +76,18 @@ Artefacts shall be produced only by the release pipeline, from a tag of the repo
 
 ### DST-010 Installation methods
 **Tier:** Core
-The project shall provide the installation methods of the table; the priority is the order in which they are delivered and in which the documentation presents them. Every method shall install the binary of the release unchanged.
+The project shall provide the installation methods of the table; the priority is the order in which they are delivered and in which the documentation presents them. Every method shall install the binary of the release unchanged. A method states the platforms of the operator machine on which it installs `starshift`; it states nothing about the platforms of servers (DST-019).
 
 | Priority | Method | Platforms | Tier | Defined in |
 |---|---|---|---|---|
 | 1 | Verified download of the release archive | All platforms of DST-001 | Core | DST-008, DST-011 |
 | 2 | Package for Arch Linux in the Arch User Repository | Linux amd64, arm64 | Release 1 | DST-012 |
 | 3 | Debian and Ubuntu packages as release assets | Linux amd64, arm64 | Release 1 | DST-013 |
-| 4 | Container image for use in CI (optional) | Linux amd64, arm64 | Release 1 | DST-014 |
+| 4 | RPM packages as release assets | Linux amd64, arm64 | Release 1 | DST-042 |
 
 ### DST-011 Installation from the release archive
 **Tier:** Core
-Installation from the archive shall need nothing but unpacking and copying one file. The binary works from any folder, has no installation step of its own and needs no elevated privileges when the target folder belongs to the user.
+Installation from the archive shall need nothing but unpacking and copying one file. The binary works from any folder, has no installation step of its own and needs no elevated privileges when the target folder belongs to the user. On macOS this holds for an archive that was downloaded with a command-line program (DST-008).
 
 ### DST-012 Package for Arch Linux
 **Tier:** Release 1
@@ -106,16 +108,14 @@ Every release shall contain packages in the `.deb` format for amd64 and arm64 th
 | Installs | `/usr/bin/starshift`, completion scripts for Bash, Zsh and Fish, the licence text under `/usr/share/doc/starshift/` |
 | Dependencies | The OpenSSH client; recommended: Git |
 
-### DST-014 Container image for CI
+### DST-042 RPM packages
 **Tier:** Release 1
-The project may publish a container image for CI systems that run jobs in containers; a published image shall have the properties of the table. The documentation shall refer to it by digest and give the `cosign verify` command with the identity and issuer of DST-004. It shall state that a build and delivery through the local registry ([03-build-and-images.md](03-build-and-images.md), IMG-032) need access to a Docker Engine from inside the container, and that giving a container the Docker socket of the CI machine gives it root access to that machine.
+Every release shall contain packages in the `.rpm` format for x86_64 and aarch64. A package shall contain no script that runs at installation or removal, start no service and add no package source. It is listed in `checksums.txt` and verified like an archive (DST-008) before it is installed with the package manager; an upgrade is the installation of the package of a newer release. A package repository is not part of Release 1 ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)), and the package states nothing about RPM-based distributions as servers (DST-019).
 
 | Property | Value |
 |---|---|
-| Content | `starshift`, the OpenSSH client, Git and the Docker command line with Buildx; no Docker daemon |
-| Platforms | linux/amd64, linux/arm64 |
-| Tag | The version of `starshift`, never moved; no tag `latest`. A rebuild for security fixes of the base image gets `<version>-<n>`, where `<n>` counts the rebuilds |
-| Signature | Keyless, with the identity of the checksum file (DST-004) |
+| Installs | `/usr/bin/starshift`, completion scripts for Bash, Zsh and Fish, the licence text under `/usr/share/licenses/starshift/` |
+| Dependencies | The OpenSSH client; recommended: Git |
 
 ### DST-015 Explicit upgrades and no resident process
 **Tier:** Core
@@ -129,13 +129,13 @@ Outside the project, `starshift` shall keep its own files only in the folders of
 |---|---|---|
 | State: operation logs, acceptances of declared commands | `$XDG_STATE_HOME/starshift/` | `~/.local/state/starshift/` |
 | Cache: data that can be recreated | `$XDG_CACHE_HOME/starshift/` | `~/.cache/starshift/` |
-| Run time: sockets and temporary files of a running command | `$XDG_RUNTIME_DIR/starshift/` | A private folder in the temporary directory of the system |
+| Run time: sockets and temporary files of a running command | `$XDG_RUNTIME_DIR/starshift/` | A private folder in the directory that `TMPDIR` names, otherwise in `/tmp`. macOS sets no `XDG_RUNTIME_DIR`, so this default applies there |
 
 ## 3. Prerequisites on the operator machine
 
 ### DST-017 Prerequisites per operation
 **Tier:** Core
-`starshift` shall need other programs on the operator machine only for the operations of the table; each row adds to the rows above that apply. Programs that hooks and secret commands call, such as a scanner or the command line of a password manager, are prerequisites of the project, not of `starshift`.
+`starshift` shall need other programs on the operator machine only for the operations of the table; each row adds to the rows above that apply. Programs that hooks and secret commands call, such as a scanner or the command line of a password manager, are prerequisites of the project, not of `starshift`. On macOS the Docker Engine of the rows on builds runs in a virtual machine that a product of the user provides: `starshift` installs, starts and configures no such product, and delivery through the local registry needs a container port published on `127.0.0.1` to be reachable from the operator machine and from that engine.
 
 | Operation | Needs |
 |---|---|
@@ -155,32 +155,40 @@ Outside the project, `starshift` shall keep its own files only in the folders of
 
 ### DST-019 Server platforms
 **Tier:** Core
-Servers shall be supported in the two tiers of the table. A server belongs to Tier 2 because of what `server check` observes: `starshift` shall not refuse a server because of the name or version of its distribution. Changes to the tiers are announced in the release notes.
+Servers shall be supported in the two tiers of the first table. A server belongs to Tier 2 because of what `server check` observes: `starshift` shall not refuse a server because of the name or version of its distribution. Before every release the suites of the second table shall run, and the compatibility matrix (DST-022) and the release notes (DST-040) shall give every Tier 1 combination of distribution and architecture the state of verification that the suites of that release established, and no other. Changes to the tiers are announced in the release notes.
 
 | Tier | Platforms | Commitment |
 |---|---|---|
-| Tier 1 | Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS on amd64 and arm64, with Docker Engine from the official package repository of Docker at a supported version (DST-021), not in rootless mode, with cgroup version 2, the systemd cgroup driver and AppArmor enabled | The complete acceptance suite runs on every combination before every release, with dual-stack servers and with servers reachable over IPv6 only. `server setup` installs Docker Engine ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-045). A defect blocks a release |
+| Tier 1 | Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS on amd64 and arm64, with Docker Engine from the official package repository of Docker at a supported version (DST-021), not in rootless mode, with cgroup version 2, the systemd cgroup driver and AppArmor enabled | The container suite and the host suite of the second table run before every release, and a release is not published while one of them fails. `server setup` installs Docker Engine ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-045). A defect on a Tier 1 platform blocks a release, whatever the state of verification of that platform |
 | Tier 2 | Any other Linux server on amd64 or arm64 on which `server check` reports no finding of severity `blocking` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-044), a server with a Tier 1 distribution whose engine does not use the systemd cgroup driver or on which AppArmor is not active included. A `warning`, such as the one that the server is outside Tier 1, does not exclude a server | Expected to work, not tested for releases. `server setup` prepares the state directory and provides no installation of Docker Engine ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-045). A defect that can be reproduced on Tier 1 is a defect of `starshift`; any other is documented as a known limitation |
 | Not supported | Rootless Docker, container engines other than Docker Engine, cgroup version 1, 32-bit systems, and operating systems other than Linux, Windows and macOS among them | `server check` and the preflight phase refuse them ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-033, HST-044); [18-deferred-and-excluded.md](18-deferred-and-excluded.md) lists them |
 
+| Suite | What it verifies | Against | Runs for | State it establishes |
+|---|---|---|---|---|
+| Container suite | Deployments, rollback, the traffic switch under load with counted failures, recovery after an interruption, locks, secrets, hooks, and several projects on one server | Several independent servers, each a container with the packages, the shell and the utilities of the distribution, an SSH server and a Docker Engine of its own; dual-stack servers and servers reachable over IPv6 only; a registry and a certificate authority inside the test environment | Every Tier 1 distribution on amd64 and on arm64, with Docker Engine and the ingress image at the minimum and at the newest supported version (DST-021) | Verified in a container userspace |
+| Host suite | `server setup` installing Docker Engine, the Docker service under the init system, the restart of the daemon and what survives it, AppArmor where it is active, a firewall on the host, the modes and owners of the state directory, `server check`, and a deployment | An installation of the distribution with its own init system and kernel, reached over SSH | Ubuntu 24.04 LTS and Ubuntu 26.04 LTS on amd64 and on arm64 | Verified on a host |
+| Neither | | | Whatever neither suite ran for | Not verified |
+
 ### DST-020 Platforms of the operator machine
 **Tier:** Core
-The operator machine shall be supported on Linux at the levels of the table. Any CI system that can run the Linux binary is supported; `starshift` needs no integration that is specific to one CI system. macOS and Windows are deferred as platforms of the operator machine ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)): no binary for macOS or Windows shall be published.
+The operator machine shall be supported on Linux and on macOS at the levels of the table, whose states of verification are those of DST-019. Any CI system that can run a binary of DST-001 is supported; `starshift` needs no integration that is specific to one CI system. On macOS only the newest major version is supported, on arm64 only. Native Windows is deferred ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)): no binary for Windows shall be published, and the documentation shall name the Linux binary in WSL2 as the way to use `starshift` on Windows, state that WSL2 is no build target and has no tests of its own, and state its known limits.
 
 | Level | Platforms | Commitment |
 |---|---|---|
-| Tier 1 | Linux on amd64 and arm64: Arch Linux and distributions derived from it, Debian 13, Ubuntu 24.04 LTS and 26.04 LTS | The test suite for the operator machine runs on each before every release. A defect blocks a release |
-| Tier 2 | Any other Linux distribution with kernel 3.2 or later and the OpenSSH client 8.9 or later | Expected to work, not tested for releases |
+| Tier 1, verified on a host | Ubuntu 24.04 LTS and 26.04 LTS on amd64 and arm64 | The test suite for the operator machine runs natively on each before every release, with deployments to servers in containers. A defect blocks a release |
+| Tier 1, verified on a host without deployment | macOS on arm64, the newest major version | The unit tests and the tests of the command line, of the static commands, of the handling of the OpenSSH client, of file modes and of folders run natively before every release, and connect to nothing outside their runner. Deployment, build and delivery through the local registry are verified on Linux only. A defect blocks a release |
+| Tier 1, verified in a container userspace | Debian 13 on amd64 and arm64, and Arch Linux on amd64 | The test suite for the operator machine runs in a container with the userspace of the distribution before every release, with the installation, the upgrade and the removal of the package of that distribution. A defect blocks a release |
+| Tier 2 | Any other Linux distribution with kernel 3.2 or later and the OpenSSH client 8.9 or later, distributions derived from Arch Linux and a Linux distribution in WSL2 among them | Expected to work, not tested for releases |
 
 ### DST-021 Supported versions of components
 **Tier:** Core
-The components of the table shall be supported from the stated version on; a version below a minimum is refused as the document in the last column states. The statements of this specification about these components were verified for the versions named in [assumptions.md](../design/assumptions.md). The conformance tests of every release shall run against the minimum and against the newest supported version of each component.
+The components of the table shall be supported from the stated version on; a version below a minimum is refused as the document in the last column states. The statements of this specification about these components were verified for the versions named in [assumptions.md](../design/assumptions.md). The container suite of every release (DST-019) shall run against the minimum and against the newest supported version of each component of a server, and the test suite for the operator machine against the minimum version of the OpenSSH client and of Buildx in a container and against the versions that the platforms of DST-020 ship.
 
 | Component | Where | Supported | Stated in |
 |---|---|---|---|
 | Docker Engine | Server | 29.8.2 or later; an older engine is refused, and no version below it is accepted with a warning | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-033) |
 | Ingress image (Caddy) | Server | The minimum and the tested version of the release | [06-ingress.md](06-ingress.md) (ING-002) |
-| Bash; `sync` of GNU coreutils; `flock` of util-linux | Server | Bash 4.0 or later; coreutils 8.24 or later; `flock` present | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-037) |
+| Bash; `sync` of the core utilities; `flock` of util-linux | Server | Bash 4.0 or later; GNU coreutils 8.24 or later, or the implementation of the core utilities that a Tier 1 distribution ships in its place; `flock` present | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-037) |
 | OpenSSH client | Operator machine | 8.9 or later | [02-servers-and-ssh.md](02-servers-and-ssh.md) (HST-009) |
 | Docker command line and Buildx | Operator machine | The minimum version of Buildx | [03-build-and-images.md](03-build-and-images.md) (IMG-046) |
 
@@ -194,9 +202,9 @@ The documentation of every release shall contain a compatibility matrix with at 
 | Caddy | Supported version, pinned version and digest |
 | OpenSSH client | Minimum version, versions tested |
 | Docker and Buildx on the operator machine | Minimum versions, versions tested |
-| Bash and core utilities on servers | Minimum versions of Bash and of the package that provides `sync` |
-| Server platforms | Tier 1 distributions and architectures |
-| Platforms of the operator machine | Tier 1 and Tier 2 platforms |
+| Bash and core utilities on servers | Minimum versions of Bash and of GNU coreutils, and the implementations of the core utilities that were tested |
+| Server platforms | Tier 1 distributions and architectures, each with its state of verification for this release (DST-019) and the runner image and kernel on which it was established |
+| Platforms of the operator machine | Tier 1 and Tier 2 platforms, each Tier 1 platform with its state of verification (DST-020); for macOS the version tested and the statement that deployments are verified on Linux only; for Windows the reference to WSL2 |
 | Configuration format | Versions accepted |
 | State format | Versions read and written |
 | JSON output | Schema versions produced |
@@ -336,7 +344,7 @@ Contributions shall be accepted under the Developer Certificate of Origin, versi
 
 ### DST-035 Quick start
 **Tier:** Core
-The documentation shall contain a quick start that leads from a fresh Tier 1 server and a sample web application to a deployment served over HTTPS, in the steps of the table, and shall state the exit class that each step is expected to have. It shall explain that class 7 of the two steps on the fresh server is the expected result and not a failure of the quick start. An automated test shall run every command of the quick start against a fresh Tier 1 server before every release and require exactly these classes. From Release 1 on, the quick start may name `server setup --apply` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-048) in place of the printed script.
+The documentation shall contain a quick start that leads from a fresh Tier 1 server and a sample web application to a deployment served over HTTPS, in the steps of the table, and shall state the exit class that each step is expected to have. It shall explain that class 7 of the two steps on the fresh server is the expected result and not a failure of the quick start. An automated test shall run every command of the quick start against a fresh Tier 1 server that is verified on a host (DST-019), with a certificate from a certificate authority inside the test environment, before every release and require exactly these classes. From Release 1 on, the quick start may name `server setup --apply` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-048) in place of the printed script.
 
 | Step | Expected exit class |
 |---|---|
@@ -397,3 +405,4 @@ Every release shall have release notes that state the items of the table. The do
 | The configuration format versions, state format versions and JSON schema versions that the release supports, and whether the release changes the state format |
 | The steps to upgrade from the previous minor version, including any explicit state upgrade |
 | Whether a return to the previous version of `starshift` is possible after the upgrade, and how |
+| The state of verification of every Tier 1 platform of servers and of the operator machine for this release (DST-019, DST-020), and what was not verified |
