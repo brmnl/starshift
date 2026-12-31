@@ -25,23 +25,31 @@ func main() {
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 
 	err := cli.Run(context.Background(), cli.Invocation{
-		Args:        os.Args[1:],
-		Getenv:      os.Getenv,
-		LookupEnv:   os.LookupEnv,
-		Stdin:       os.Stdin,
-		Stdout:      os.Stdout,
-		Stderr:      os.Stderr,
-		Terminals:   output.Detect(output.Files{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}),
-		Now:         time.Now,
-		Signals:     signals,
-		AccountHome: accountHome(),
-		Build:       version.Current(),
+		Args:             os.Args[1:],
+		Getenv:           os.Getenv,
+		LookupEnv:        os.LookupEnv,
+		Stdin:            os.Stdin,
+		Stdout:           os.Stdout,
+		Stderr:           os.Stderr,
+		Terminals:        output.Detect(output.Files{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}),
+		Now:              time.Now,
+		Signals:          signals,
+		AccountHome:      accountHome(),
+		SystemKnownHosts: systemKnownHosts(),
+		Build:            version.Current(),
 	})
 	// The command has reported its error. Its exit class is the exit
 	// status, and this is the only place that ends the process. After a
 	// second signal the invocation returns without waiting for its
 	// command, and the process ends here at once.
 	os.Exit(int(exit.ClassOf(err)))
+}
+
+// systemKnownHosts returns the system-wide known hosts files of the
+// machine, the ones that the OpenSSH client reads when no configuration
+// names others. The program names them here and nowhere else.
+func systemKnownHosts() []string {
+	return []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}
 }
 
 // accountHome returns the home directory of the account that runs the

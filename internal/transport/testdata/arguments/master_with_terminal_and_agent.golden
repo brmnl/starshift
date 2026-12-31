@@ -25,7 +25,7 @@ ControlMaster=yes
 -o
 ControlPersist=55
 -o
-GlobalKnownHostsFile="<project root>/.starshift/known_hosts" "/etc/ssh/ssh_known_hosts" "/etc/ssh/ssh_known_hosts2"
+GlobalKnownHostsFile="<project root>/.starshift/known_hosts" "<system files>/ssh_known_hosts" "<system files>/ssh_known_hosts2"
 -o
 NoHostAuthenticationForLocalhost=no
 -N

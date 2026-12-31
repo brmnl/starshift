@@ -62,7 +62,7 @@ func (ts *trustedServer) dial(t *testing.T, s *site) *transport.Connection {
 	if err != nil {
 		t.Fatalf("NewProjectTrust: got error %v, want none", err)
 	}
-	trust, err := transport.NewTrust(project, "", runtime)
+	trust, err := transport.NewTrust(project, "", nil, runtime)
 	if err != nil {
 		t.Fatalf("NewTrust: got error %v, want none", err)
 	}

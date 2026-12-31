@@ -27,6 +27,15 @@ func newRuntime(t *testing.T) *RuntimeDir {
 	return runtime
 }
 
+// systemFiles returns the system-wide known hosts files of the trust
+// sources of a test: two paths of a temporary directory of the test, so
+// that the test names no file of the machine. The files do not exist.
+func systemFiles(t *testing.T) []string {
+	t.Helper()
+	folder := t.TempDir()
+	return []string{filepath.Join(folder, "ssh_known_hosts"), filepath.Join(folder, "ssh_known_hosts2")}
+}
+
 // Spec: HST-010, HST-022, HST-023, HST-028
 func TestTrust_Arguments(t *testing.T) {
 	// The project root holds every character that the client could
@@ -82,7 +91,7 @@ func TestTrust_Arguments(t *testing.T) {
 		{
 			name:      "operator_with_nothing",
 			profile:   ProfileOperator,
-			want:      []string{`"/etc/ssh/ssh_known_hosts"`, `"/etc/ssh/ssh_known_hosts2"`},
+			want:      []string{`"` + systemPlaceholder + `/ssh_known_hosts"`, `"` + systemPlaceholder + `/ssh_known_hosts2"`},
 			consulted: []string{sourceOperator},
 		},
 		{
@@ -90,20 +99,21 @@ func TestTrust_Arguments(t *testing.T) {
 			profile:    ProfileOperator,
 			project:    project,
 			knownHosts: line,
-			want:       []string{`"` + quotedRoot + `/.starshift/known_hosts"`, `"` + placeholder + `/known_hosts"`, `"/etc/ssh/ssh_known_hosts"`, `"/etc/ssh/ssh_known_hosts2"`},
+			want:       []string{`"` + quotedRoot + `/.starshift/known_hosts"`, `"` + placeholder + `/known_hosts"`, `"` + systemPlaceholder + `/ssh_known_hosts"`, `"` + systemPlaceholder + `/ssh_known_hosts2"`},
 			consulted:  []string{sourceProject, sourceVariable, sourceOperator},
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := newRuntime(t)
-			trust, err := NewTrust(test.project, test.knownHosts, runtime)
+			system := systemFiles(t)
+			trust, err := NewTrust(test.project, test.knownHosts, system, runtime)
 			if err != nil {
 				t.Fatalf("NewTrust: got the error %v, want none", err)
 			}
 			global := "GlobalKnownHostsFile=none"
 			if len(test.want) > 0 {
-				global = "GlobalKnownHostsFile=" + strings.ReplaceAll(strings.Join(test.want, " "), placeholder, runtime.Path())
+				global = "GlobalKnownHostsFile=" + strings.NewReplacer(placeholder, runtime.Path(), systemPlaceholder, filepath.Dir(system[0])).Replace(strings.Join(test.want, " "))
 			}
 			want := []string{"-o", global, "-o", "NoHostAuthenticationForLocalhost=no"}
 			if test.profile == ProfileIsolated {
@@ -123,7 +133,7 @@ func TestTrust_Arguments(t *testing.T) {
 			}
 			wantFiles := trust.files()
 			if test.profile == ProfileOperator {
-				wantFiles = append(wantFiles, systemKnownHosts()...)
+				wantFiles = append(wantFiles, system...)
 			}
 			if len(wantFiles) == 0 {
 				wantFiles = []string{"none"}
@@ -143,7 +153,7 @@ func TestNewTrust_Variable(t *testing.T) {
 	project, root := newProject(t)
 	runtime := newRuntime(t)
 	value := "# keys of the job\n" + exampleLine(t, "web1.example.com", 1) + " web1\n" + markerRevoked + " " + exampleLine(t, "*", 2)
-	trust, err := NewTrust(project, value, runtime)
+	trust, err := NewTrust(project, value, systemFiles(t), runtime)
 	if err != nil {
 		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}
@@ -177,7 +187,7 @@ func TestNewTrust_Variable(t *testing.T) {
 
 	t.Run("not_set", func(t *testing.T) {
 		runtime := newRuntime(t)
-		trust, err := NewTrust(nil, "", runtime)
+		trust, err := NewTrust(nil, "", systemFiles(t), runtime)
 		if err != nil {
 			t.Fatalf("NewTrust: got the error %v, want none", err)
 		}
@@ -187,8 +197,27 @@ func TestNewTrust_Variable(t *testing.T) {
 	})
 
 	t.Run("no_runtime_directory", func(t *testing.T) {
-		if trust, err := NewTrust(nil, "", nil); err == nil || trust != nil {
+		if trust, err := NewTrust(nil, "", systemFiles(t), nil); err == nil || trust != nil {
 			t.Errorf("NewTrust without a runtime directory: got %v and the error %v, want an error", trust, err)
+		}
+	})
+
+	t.Run("system_file_without_an_absolute_path", func(t *testing.T) {
+		if trust, err := NewTrust(nil, "", []string{"ssh_known_hosts"}, newRuntime(t)); err == nil || trust != nil {
+			t.Errorf("NewTrust with a relative system-wide file: got %v and the error %v, want an error", trust, err)
+		}
+	})
+
+	t.Run("no_system_file", func(t *testing.T) {
+		trust, err := NewTrust(nil, "", nil, newRuntime(t))
+		if err != nil {
+			t.Fatalf("NewTrust: got the error %v, want none", err)
+		}
+		// Without a system-wide file the client of the operator profile is
+		// given no global known hosts file.
+		want := []string{"-o", "GlobalKnownHostsFile=none", "-o", "NoHostAuthenticationForLocalhost=no"}
+		if got := trust.arguments(ProfileOperator); !slices.Equal(got, want) {
+			t.Errorf("arguments: got %q, want %q", got, want)
 		}
 	})
 
@@ -197,7 +226,7 @@ func TestNewTrust_Variable(t *testing.T) {
 		runtime := newRuntime(t)
 		secret := "this-is-no-key"
 		value := exampleLine(t, "web1.example.com", 1) + "\nweb2.example.com ssh-ed25519 " + secret + "\n"
-		trust, err := NewTrust(project, value, runtime)
+		trust, err := NewTrust(project, value, systemFiles(t), runtime)
 		if trust != nil {
 			t.Errorf("NewTrust: got trust sources, want none")
 		}
@@ -274,7 +303,7 @@ func TestValidateKnownHosts(t *testing.T) {
 func TestNewTrust_ProjectFile(t *testing.T) {
 	t.Run("project_without_a_folder", func(t *testing.T) {
 		project, root := newProject(t)
-		trust, err := NewTrust(project, "", newRuntime(t))
+		trust, err := NewTrust(project, "", systemFiles(t), newRuntime(t))
 		if err != nil {
 			t.Fatalf("NewTrust: got the error %v, want none", err)
 		}
@@ -297,7 +326,7 @@ func TestNewTrust_ProjectFile(t *testing.T) {
 		if err := os.Symlink(outside, filepath.Join(root, ".starshift")); err != nil {
 			t.Fatalf("creating the link: %v", err)
 		}
-		trust, err := NewTrust(project, "", newRuntime(t))
+		trust, err := NewTrust(project, "", systemFiles(t), newRuntime(t))
 		if e := structured(t, err); e.Code != exit.TrustFile || e.Class != exit.Refused || trust != nil {
 			t.Errorf("NewTrust: got %v and the error %+v, want no trust sources and the code %s", trust, e, exit.TrustFile)
 		}
@@ -308,7 +337,7 @@ func TestNewTrust_ProjectFile(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(root, ".starshift", "known_hosts"), 0o750); err != nil {
 			t.Fatalf("creating the folder: %v", err)
 		}
-		trust, err := NewTrust(project, "", newRuntime(t))
+		trust, err := NewTrust(project, "", systemFiles(t), newRuntime(t))
 		if e := structured(t, err); e.Code != exit.TrustFile || trust != nil {
 			t.Errorf("NewTrust: got %v and the error %+v, want no trust sources and the code %s", trust, e, exit.TrustFile)
 		}
@@ -334,7 +363,7 @@ func TestTrust_Recorded(t *testing.T) {
 		t.Fatalf("writing the file of the operator: %v", err)
 	}
 	variable := recordLine("*.example.com", first, "") + "\n" + recordLine("[203.0.113.*]:2222", fourth, "") + "\n"
-	trust, err := NewTrust(project, variable, newRuntime(t))
+	trust, err := NewTrust(project, variable, systemFiles(t), newRuntime(t))
 	if err != nil {
 		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}
@@ -382,7 +411,7 @@ func TestTrust_RecordedOfTheSources(t *testing.T) {
 	if err := os.WriteFile(file, []byte(recordLine("web1.example.com,203.0.113.10", third, "")+"\n"), 0o600); err != nil {
 		t.Fatalf("writing the file of the operator: %v", err)
 	}
-	trust, err := NewTrust(project, recordLine("web1.example.com", second, "")+"\n", newRuntime(t))
+	trust, err := NewTrust(project, recordLine("web1.example.com", second, "")+"\n", systemFiles(t), newRuntime(t))
 	if err != nil {
 		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}

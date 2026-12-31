@@ -176,7 +176,7 @@ func (w *world) build(t *testing.T, around surroundings) *site {
 	if err != nil {
 		t.Fatalf("Write: got the error %v, want none", err)
 	}
-	trust, err := NewTrust(project, around.variable, runtime)
+	trust, err := NewTrust(project, around.variable, []string{filepath.Join(env.Home, "system_known_hosts"), filepath.Join(env.Home, "system_known_hosts2")}, runtime)
 	if err != nil {
 		t.Fatalf("NewTrust: got the error %v, want none", err)
 	}

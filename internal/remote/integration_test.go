@@ -233,7 +233,7 @@ func (w *world) newSite(t *testing.T, addresses ...address) *site {
 	}
 	// The keys are given as the value of the variable for known hosts,
 	// the one trust source of a site without a project.
-	trust, err := transport.NewTrust(nil, trusted.String(), runtime)
+	trust, err := transport.NewTrust(nil, trusted.String(), nil, runtime)
 	if err != nil {
 		t.Fatalf("NewTrust: got %v, want no error", err)
 	}

@@ -649,7 +649,7 @@ func TestParseEffective(t *testing.T) {
 		"canonicaldomains none\n" +
 		"certificatefile ~/.ssh/other-cert.pub\n" +
 		"knownhostscommand /usr/local/bin/host-keys \"quoted argument\" %H\n" +
-		"globalknownhostsfile /etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2\n" +
+		"globalknownhostsfile /system/ssh_known_hosts /system/ssh_known_hosts2\n" +
 		"userknownhostsfile /home/operator/.ssh/known_hosts /home/operator/keys of web/known_hosts\n" +
 		"canonicalizePermittedcnames none\n" +
 		"ipqos ef cs0\n"
@@ -659,7 +659,7 @@ func TestParseEffective(t *testing.T) {
 	if want := []string{"/home/operator/.ssh/known_hosts /home/operator/keys of web/known_hosts"}; !slices.Equal(got.userKnownHosts, want) {
 		t.Errorf("known hosts files of the user: got %q, want %q", got.userKnownHosts, want)
 	}
-	if want := []string{"/etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2"}; !slices.Equal(got.globalKnownHosts, want) {
+	if want := []string{"/system/ssh_known_hosts /system/ssh_known_hosts2"}; !slices.Equal(got.globalKnownHosts, want) {
 		t.Errorf("global known hosts files: got %q, want %q", got.globalKnownHosts, want)
 	}
 	if !got.knownHostsCommand {
