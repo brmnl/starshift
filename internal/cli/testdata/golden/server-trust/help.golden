@@ -51,3 +51,5 @@ Exit classes:
   2    The command line or the selection of servers is not valid
   3    The configuration file cannot be found or read, or it is not valid
   4    A confirmation was declined or could not be asked for, no fingerprint matched, a recorded key differs and --replace is absent, a server could not be reached, or the OpenSSH client is missing or too old
+  130  SIGINT ended the command before every selected server was settled
+  143  SIGTERM or SIGHUP ended the command before every selected server was settled

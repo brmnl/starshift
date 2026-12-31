@@ -1,0 +1,19 @@
+$ starshift server trust --accept-new --connect-parallel 1
+exit class: 130
+--- standard output ---
+web1: trusted
+  trusted   ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA  the project file .starshift/known_hosts, line 1
+  engine identity: not recorded; the first command that reaches the engine records it
+web2: not trusted (interrupted.signal)
+db1: not started (interrupted.signal)
+tools: not started (interrupted.signal)
+.starshift/known_hosts trusts 1 of 4 selected servers.
+--- standard error ---
+Reading the host keys of 4 servers of the environment default: web1, web2, db1, tools.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Cause:     the signal SIGINT was received while the host keys of the server web2 were being read
+  Observed:  the work on the server web2 was ended, and no work was started on the servers db1 and tools; nothing was recorded for these servers, and no server was changed
+  Next:      run the command again
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

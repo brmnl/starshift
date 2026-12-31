@@ -357,7 +357,7 @@ func (d *Dialer) effective(ctx context.Context, server Server) (effectiveConfigu
 	cmd.Dir = d.runtime.Path()
 	cmd.Stdout = output
 	cmd.Stderr = problems
-	err := cmd.Run()
+	err := run(limited, cmd)
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:

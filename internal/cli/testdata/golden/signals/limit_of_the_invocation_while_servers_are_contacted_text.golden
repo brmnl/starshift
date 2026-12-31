@@ -1,0 +1,18 @@
+$ starshift server trust --accept-new --connect-parallel 1 --timeout 1s
+exit class: 1
+--- standard output ---
+web1: trusted
+  trusted   ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA  the project file .starshift/known_hosts, line 1
+  engine identity: not recorded; the first command that reaches the engine records it
+web2: not trusted (timeout.invocation)
+db1: not started (timeout.invocation)
+tools: not started (timeout.invocation)
+.starshift/known_hosts trusts 1 of 4 selected servers.
+--- standard error ---
+Reading the host keys of 4 servers of the environment default: web1, web2, db1, tools.
+Error: the time limit of the invocation was reached: --timeout 1s (timeout.invocation)
+  Cause:     the limit of 1s that --timeout sets for the work of the invocation ended it while the host keys of the server web2 were being read
+  Observed:  the work on the server web2 was ended, and no work was started on the servers db1 and tools; nothing was recorded for these servers, and no server was changed
+  Next:      run the command again with a longer --timeout, or without the option
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

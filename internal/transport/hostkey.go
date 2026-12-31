@@ -474,7 +474,7 @@ func (d *Dialer) fetch(ctx context.Context, server Server, algorithms string) (*
 	cmd := command(ctx, d.client.Path, d.fetchArguments(server, name, algorithms), d.environment.Client(false, false))
 	cmd.Dir = directory
 	cmd.Stderr = log
-	err = cmd.Run()
+	err = run(ctx, cmd)
 	closeErr := log.Close()
 	content, readErr := d.runtime.readFile(name+logSuffix, clientTextLimit)
 	// A file that cannot be removed goes with the runtime directory.

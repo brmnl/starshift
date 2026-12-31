@@ -75,7 +75,10 @@ type Session struct {
 	connection *Connection
 	cmd        *exec.Cmd
 	cancel     context.CancelFunc
-	log        string
+	// forget ends the note of the client process as a child process of
+	// the invocation.
+	forget func()
+	log    string
 
 	stdin  *os.File
 	stdout *os.File
@@ -158,7 +161,8 @@ func (c *Connection) start(ctx context.Context, command Command) (*Session, erro
 	cmd.Stdin = pipes.stdinRead
 	cmd.Stdout = pipes.stdoutWrite
 	cmd.Stderr = pipes.stderrWrite
-	if err := cmd.Start(); err != nil {
+	forget, err := start(ctx, cmd)
+	if err != nil {
 		cancel()
 		return nil, errors.Join(fmt.Errorf("starting a session of the server %s: %w", c.server, err), pipes.closeAll())
 	}
@@ -166,6 +170,7 @@ func (c *Connection) start(ctx context.Context, command Command) (*Session, erro
 		connection: c,
 		cmd:        cmd,
 		cancel:     cancel,
+		forget:     forget,
 		log:        log,
 		stdin:      pipes.stdinWrite,
 		stdout:     pipes.stdoutRead,
@@ -225,6 +230,7 @@ func (p *pipes) closeAll() error {
 // and gives its place back.
 func (s *Session) run(ctx context.Context) {
 	err := s.cmd.Wait()
+	s.forget()
 	s.outcome = s.classify(ctx, err)
 	s.cancel()
 

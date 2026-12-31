@@ -170,7 +170,16 @@ func (p *ProjectTrust) Replace(ctx context.Context, name string, keys []HostKey,
 // change makes one change of the project file: it takes the lock, reads
 // the file again, and replaces it in one step when its content changes.
 // The folder, the lock file and the file are created when missing.
+//
+// A context that has ended begins no change, and a context that ends
+// while the lock is awaited ends the wait: nothing is created or written
+// then, and the error wraps the cause of the context. From the lock on
+// the change is completed whatever becomes of the context, so that a
+// signal leaves the file as it was or with the whole change.
 func (p *ProjectTrust) change(ctx context.Context, name string, keys []HostKey, server string, replace bool) (changed bool, err error) {
+	if ctx.Err() != nil {
+		return false, fmt.Errorf("recording host keys in the project file: %w", context.Cause(ctx))
+	}
 	switch {
 	case !validLookupName(name):
 		return false, errors.New("transport: the lookup name is neither an address nor an address in brackets with a port")
@@ -289,6 +298,9 @@ func (p *ProjectTrust) lock(ctx context.Context, root *os.Root) (*os.File, error
 			}, file.Close())
 		}
 		if err := p.sleep(ctx, p.pause); err != nil {
+			if cause := context.Cause(ctx); cause != nil {
+				err = cause
+			}
 			return nil, errors.Join(fmt.Errorf("waiting for the lock of the project file: %w", err), file.Close())
 		}
 	}

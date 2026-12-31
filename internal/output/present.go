@@ -92,6 +92,10 @@ func (r *Run) apply(e Event, at time.Time) []line {
 		return nil
 	case SignalReceived:
 		return r.signalReceived(e, at)
+	case StopLimitReached:
+		text := stopLimitText(e, r.header.Operation)
+		r.debug(at, Place{}, text, logDebugData{Kind: "stop.limit"})
+		return []line{{always: true, after: text}}
 	case Warned:
 		return r.warn(e, at, true)
 	case Errored:
@@ -368,18 +372,44 @@ func (r *Run) hookFinished(e HookFinished, at time.Time) []line {
 }
 
 func (r *Run) signalReceived(e SignalReceived, at time.Time) []line {
-	text := e.Signal + " received: stopping in an orderly way; a second signal ends starshift at once"
-	if e.Count > 1 {
-		text = e.Signal + " received again: ending at once; the state on servers can be incomplete"
-		if r.header.Operation != "" {
-			text += "; operation " + r.header.Operation
-		}
-		text += "; next: starshift status, starshift recover, or run the command again"
-	}
+	text := signalText(e, r.header.Operation)
 	ev := r.logEvent(at, logSignal, levelWarn, Place{}, "", text)
 	ev.Data = logSignalData(e)
 	r.log.add(kindNormal, ev)
 	return []line{{always: true, after: text}}
+}
+
+// signalText returns the line that states a signal. For the first signal
+// it says that starshift is stopping and that a second signal ends it at
+// once. For the second it says that the state on servers can be
+// incomplete, and it names the operation identifier, where the
+// invocation has one, and the next actions.
+func signalText(e SignalReceived, operation string) string {
+	if e.Count <= 1 {
+		return e.Signal + " received: stopping in an orderly way; a second signal ends starshift at once"
+	}
+	return e.Signal + " received again: " + atOnceText(operation)
+}
+
+// stopLimitText returns the line that states that the orderly stop
+// reached its limit, after which starshift ends as after a second signal.
+func stopLimitText(e StopLimitReached, operation string) string {
+	limit := duration.Format(e.Limit)
+	if e.Limit%time.Second == 0 {
+		// The limit is stated in seconds, as the documents state it.
+		limit = strconv.FormatInt(int64(e.Limit/time.Second), 10) + "s"
+	}
+	return "the orderly stop did not end within " + limit + ": " + atOnceText(operation)
+}
+
+// atOnceText states that starshift ends at once and what follows from
+// that.
+func atOnceText(operation string) string {
+	text := "ending at once; the state on servers can be incomplete"
+	if operation != "" {
+		text += "; operation " + operation
+	}
+	return text + "; next: starshift status, starshift recover, or run the command again"
 }
 
 // warn keeps a warning for the summary and shows it. With record, the

@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -38,6 +41,11 @@ const (
 	// The files of a stand-in, in its own directory.
 	standInBehaviourFile = "behaviour.json"
 	standInStartsFile    = "starts.jsonl"
+	// standInHangingFile is the named pipe through which a stand-in that
+	// hangs tells the test that it runs, and standInAlivePrefix begins the
+	// name of the file that such a stand-in keeps locked while it lives.
+	standInHangingFile = "hanging"
+	standInAlivePrefix = "alive."
 	// clientVersion is the version that a stand-in reports unless a test
 	// states another.
 	clientVersion = "OpenSSH_9.9p1, OpenSSL 3.0.13 30 Jan 2024\n"
@@ -64,7 +72,9 @@ type standInHost struct {
 	// Log is what the client writes in place of a key, with its messages
 	// of a failure.
 	Log string `json:"log"`
-	// Hang makes the client stay until it is killed.
+	// Hang makes the client stay until it is killed. While it stays, it
+	// holds the lock of a file of its own, and it tells a test that
+	// listens that it has been started.
 	Hang bool `json:"hang"`
 }
 
@@ -120,7 +130,7 @@ func standIn() {
 	destination := arguments[len(arguments)-1]
 	host, known := b.Hosts[destination]
 	if host.Hang {
-		time.Sleep(time.Minute)
+		hang(directory, destination)
 	}
 	text := fmt.Sprintf("ssh: connect to host %s port %d: Connection refused\r\n", destination, max(host.Port, 22))
 	if known {
@@ -148,6 +158,30 @@ func standIn() {
 	// The stand-in is a process of its own. It ends here, without the
 	// pause that the race detector adds to the orderly end of a process.
 	syscall.Exit(255)
+}
+
+// hang keeps a stand-in until it is killed. The stand-in holds the lock
+// of a file of its own for as long as it lives, so that a test finds out
+// without a signal whether the process has ended. Where the test listens
+// on the named pipe, the stand-in tells it that it has been started.
+func hang(directory *os.Root, destination string) {
+	alive, err := directory.OpenFile(standInAlivePrefix+strconv.Itoa(os.Getpid()), os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	if err := syscall.Flock(int(alive.Fd()), syscall.LOCK_EX); err != nil {
+		panic(err)
+	}
+	// Without a pipe no test listens. The open waits for the test.
+	if pipe, err := directory.OpenFile(standInHangingFile, os.O_WRONLY, 0); err == nil {
+		if _, err := pipe.WriteString(destination + "\n"); err != nil {
+			panic(err)
+		}
+		if err := pipe.Close(); err != nil {
+			panic(err)
+		}
+	}
+	time.Sleep(time.Minute)
 }
 
 // offeredKeyLog returns what a client writes that fetches a host key of
@@ -449,6 +483,40 @@ func (s *site) projectFile() (string, bool) {
 	return string(content), true
 }
 
+// moment is a moment of an invocation at which a test sends signals.
+type moment int
+
+// The moments at which a test sends signals. Each is a point that the
+// invocation reaches by itself, so that no test depends on the time that
+// a step takes.
+const (
+	// whenVariableRead: the invocation reads the variable
+	// STARSHIFT_KNOWN_HOSTS, after its configuration and before it looks
+	// for the client. No server was contacted.
+	whenVariableRead moment = iota + 1
+	// whenClientHangs: a stand-in that hangs has been started.
+	whenClientHangs
+	// whenAsked: a question waits for its answer.
+	whenAsked
+	// whenLockAwaited: the invocation waits for the lock of the project
+	// file.
+	whenLockAwaited
+	// whenResultWritten: the invocation writes to standard output for the
+	// first time.
+	whenResultWritten
+	// whenReady: the channel of the plan is closed.
+	whenReady
+)
+
+// signalPlan states the signals that a test sends to an invocation and
+// the moment at which it sends them, all in a row.
+type signalPlan struct {
+	at   moment
+	send []os.Signal
+	// ready is the channel of the moment whenReady.
+	ready <-chan struct{}
+}
+
 // invocation is one run of the command line on a site.
 type invocation struct {
 	args []string
@@ -461,6 +529,14 @@ type invocation struct {
 	// clock makes the waits of the invocation pass on the clock. Without
 	// it a wait returns at once.
 	clock bool
+	// signals states the signals that the invocation receives.
+	signals *signalPlan
+	// stdoutBlocks makes standard output take nothing: the first write to
+	// it stays until the run has returned, and nothing is kept.
+	stdoutBlocks bool
+	// limitReached makes the limit of the orderly stop pass at the moment
+	// at which the first write to standard output stays.
+	limitReached bool
 }
 
 // run runs one invocation on the site, with a fixed clock and build. The
@@ -471,23 +547,66 @@ func (s *site) run(in invocation) result {
 }
 
 // runTo runs one invocation as run does, with the given standard output.
+// It returns when the command of the invocation has ended, also where the
+// invocation ended at once and did not wait for it.
 func (s *site) runTo(in invocation, stdout standardOutput) result {
 	s.t.Helper()
 	env := maps.Clone(s.env)
 	maps.Copy(env, in.env)
-	var stderr bytes.Buffer
+	stderr := &lockedBuffer{}
 	start := time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC)
+	var clock sync.Mutex
 	ticks := 0
+
+	// The signals reach the invocation through its channel, as the main
+	// function passes them on. sendSignals sends the signals of the plan,
+	// once; inside the invocation it then waits until the frame has taken
+	// each of them.
+	signals, noted := make(chan os.Signal, 4), make(chan struct{}, 4)
+	ended, release := make(chan struct{}), make(chan struct{})
+	limit := make(chan time.Time, 1)
+	var once sync.Once
+	sendSignals := func(wait bool) {
+		once.Do(func() {
+			for _, signal := range in.signals.send {
+				signals <- signal
+			}
+			for range in.signals.send {
+				if wait {
+					<-noted
+				}
+			}
+		})
+	}
+	at := func(m moment) bool { return in.signals != nil && in.signals.at == m }
+
+	out := &watchedOutput{standardOutput: stdout, blocks: in.stdoutBlocks, release: release}
+	out.first = func() {
+		if at(whenResultWritten) {
+			sendSignals(!in.stdoutBlocks)
+		}
+		if in.limitReached {
+			limit <- time.Time{}
+		}
+	}
 	inv := Invocation{
-		Args:      in.args,
-		Getenv:    func(name string) string { return env[name] },
+		Args: in.args,
+		Getenv: func(name string) string {
+			if name == "STARSHIFT_KNOWN_HOSTS" && at(whenVariableRead) {
+				sendSignals(true)
+			}
+			return env[name]
+		},
 		LookupEnv: lookupIn(env),
-		Stdout:    stdout,
-		Stderr:    &stderr,
+		Stdout:    out,
+		Stderr:    stderr,
 		Now: func() time.Time {
+			clock.Lock()
+			defer clock.Unlock()
 			ticks++
 			return start.Add(time.Duration(ticks-1) * 1500 * time.Millisecond)
 		},
+		Signals:     signals,
 		AccountHome: s.home,
 		Build: version.Build{
 			Version:  "1.4.2",
@@ -495,20 +614,175 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			Time:     time.Date(2026, 12, 28, 17, 2, 33, 0, time.UTC),
 			Platform: "linux/arm64",
 		},
+		hooks: frameHooks{
+			noted: func() { noted <- struct{}{} },
+			ended: func() { close(ended) },
+		},
 	}
-	if in.terminal {
+	if in.limitReached {
+		inv.hooks.after = func(time.Duration) <-chan time.Time { return limit }
+	}
+	switch {
+	case at(whenAsked):
+		inv.Terminals = output.Terminals{Stdin: true, Stdout: true, Stderr: true}
+		inv.Stdin = &heldInput{asked: func() { sendSignals(true) }, release: release}
+	case in.terminal:
 		inv.Terminals = output.Terminals{Stdin: true, Stdout: true, Stderr: true}
 		inv.Stdin = strings.NewReader(in.answers)
-	} else {
+	default:
 		// Without a terminal nothing is read: an input that is read fails
 		// the test.
 		inv.Stdin = unreadInput{t: s.t}
 	}
 	if !in.clock {
-		inv.Sleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+		inv.Sleep = func(ctx context.Context, _ time.Duration) error {
+			if at(whenLockAwaited) {
+				sendSignals(true)
+			}
+			return ctx.Err()
+		}
 	}
+	var listening sync.WaitGroup
+	stopListening := func() {}
+	switch {
+	case at(whenClientHangs):
+		pipe := s.listen()
+		stopListening = func() { _ = pipe.Close() }
+		listening.Go(func() {
+			// A stand-in that hangs writes one line. A pipe that the test
+			// closed gives none.
+			if n, _ := pipe.Read(make([]byte, 1)); n == 1 {
+				sendSignals(false)
+			}
+		})
+	case at(whenReady):
+		listening.Go(func() {
+			select {
+			case <-in.signals.ready:
+				sendSignals(false)
+			case <-ended:
+			}
+		})
+	}
+
 	err := Run(context.Background(), inv)
-	return result{stdout: stdout.String(), stderr: stderr.String(), class: exit.ClassOf(err), err: err}
+	got := result{stdout: stdout.String(), stderr: stderr.String(), class: exit.ClassOf(err), err: err}
+	// What the invocation left waiting is let go, and the command of an
+	// invocation that ended at once is waited for, so that nothing of the
+	// run works on the files of the test after it.
+	close(release)
+	<-ended
+	stopListening()
+	listening.Wait()
+	s.noStandInLeft()
+	return got
+}
+
+// listen creates the named pipe on which a stand-in that hangs reports
+// its start, and opens it. The pipe is opened for reading and writing, so
+// that the open does not wait for a stand-in.
+func (s *site) listen() *os.File {
+	s.t.Helper()
+	name := filepath.Join(s.client, standInHangingFile)
+	if err := syscall.Mkfifo(name, 0o600); err != nil && !errors.Is(err, fs.ErrExist) {
+		s.t.Fatalf("create the named pipe of the stand-in: got error %v, want none", err)
+	}
+	pipe, err := os.OpenFile(name, os.O_RDWR, 0) //nolint:gosec // The pipe lies in a temporary directory of the test.
+	if err != nil {
+		s.t.Fatalf("open the named pipe of the stand-in: got error %v, want none", err)
+	}
+	return pipe
+}
+
+// noStandInLeft fails the test when a stand-in that hung still runs. Such
+// a stand-in holds the lock of its file while it lives, so the lock is
+// free when the process has ended: no signal is sent to find out.
+func (s *site) noStandInLeft() {
+	s.t.Helper()
+	names, err := filepath.Glob(filepath.Join(s.client, standInAlivePrefix+"*"))
+	if err != nil {
+		s.t.Fatalf("list the files of the stand-ins: got error %v, want none", err)
+	}
+	for _, name := range names {
+		file, err := os.Open(name) //nolint:gosec // The file lies in a temporary directory of the test.
+		if err != nil {
+			s.t.Fatalf("open the file of a stand-in: got error %v, want none", err)
+		}
+		// The lock is waited for: a process that was killed gives it up
+		// when the system has ended it. Only a process that was left
+		// running holds it for long.
+		taken := make(chan error, 1)
+		go func() { taken <- syscall.Flock(int(file.Fd()), syscall.LOCK_EX) }()
+		select {
+		case err := <-taken:
+			if err != nil {
+				s.t.Errorf("lock of the file of a stand-in: got error %v, want the lock", err)
+			}
+		case <-time.After(30 * time.Second):
+			s.t.Errorf("after the run: got the stand-in of %s still running, want no process left behind", filepath.Base(name))
+		}
+		if err := file.Close(); err != nil {
+			s.t.Errorf("close the file of a stand-in: got error %v, want none", err)
+		}
+		if err := os.Remove(name); err != nil {
+			s.t.Errorf("remove the file of a stand-in: got error %v, want none", err)
+		}
+	}
+}
+
+// lockedBuffer is a standard stream that keeps what was written to it.
+// The frame of an invocation and its command write to standard error
+// from two goroutines.
+type lockedBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
+}
+
+// watchedOutput is a standard output that tells a test about its first
+// write. With blocks it takes nothing: the first write stays until the
+// test lets it go, and nothing is kept, as with a pipe that nobody reads.
+type watchedOutput struct {
+	standardOutput
+	first   func()
+	blocks  bool
+	release <-chan struct{}
+	once    sync.Once
+}
+
+func (w *watchedOutput) Write(p []byte) (int, error) {
+	w.once.Do(w.first)
+	if w.blocks {
+		<-w.release
+		return len(p), nil
+	}
+	return w.standardOutput.Write(p)
+}
+
+// heldInput is the standard input of a terminal on which nothing is
+// typed: a read tells the test that a question waits for its answer, and
+// stays until the test lets it go. It then gives the end of the input.
+type heldInput struct {
+	asked   func()
+	release <-chan struct{}
+	once    sync.Once
+}
+
+func (h *heldInput) Read([]byte) (int, error) {
+	h.once.Do(h.asked)
+	<-h.release
+	return 0, io.EOF
 }
 
 // unreadInput is a standard input that must not be read.

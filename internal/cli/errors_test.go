@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/brmnl/starshift/internal/exit"
@@ -44,7 +45,10 @@ type failure struct {
 	// question states that a question stands before the error on
 	// standard error.
 	question bool
-	wantCode exit.Code
+	// signalled states that the line of a signal stands before the error
+	// on standard error.
+	signalled bool
+	wantCode  exit.Code
 }
 
 // remoteFailure is the site of a failure of a command that contacts
@@ -65,6 +69,8 @@ type remoteFailure struct {
 	answers  string
 	// clock makes the waits of the invocation pass on the clock.
 	clock bool
+	// signals states the signals that the invocation receives.
+	signals *signalPlan
 	// prepare changes the site before the invocation runs.
 	prepare func(t *testing.T, s *site)
 }
@@ -155,6 +161,14 @@ func remoteFailures(t *testing.T) []failure {
 		{
 			name: "limit_of_the_invocation", args: trust("--accept-new", "--timeout", "1s"), ownDocument: true, wantCode: "timeout.invocation",
 			remote: &remoteFailure{host: standInHost{Hang: true}, clock: true},
+		},
+		{
+			name: "signal_while_the_server_is_contacted", args: trust("--accept-new"), ownDocument: true, signalled: true, wantCode: "interrupted.signal",
+			remote: &remoteFailure{host: standInHost{Hang: true}, signals: &signalPlan{at: whenClientHangs, send: []os.Signal{syscall.SIGINT}}},
+		},
+		{
+			name: "signal_before_the_server_is_contacted", args: trust("--accept-new"), signalled: true, wantCode: "interrupted.signal",
+			remote: &remoteFailure{host: standInHost{Hang: true}, signals: &signalPlan{at: whenVariableRead, send: []os.Signal{syscall.SIGINT}}},
 		},
 		{
 			name: "changed_key_without_replace", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.host_key_changed",
@@ -336,7 +350,7 @@ func (f failure) run(t *testing.T, s *site, asJSON bool) result {
 	if _, named := env["STARSHIFT_SSH_PROFILE"]; !named {
 		env["STARSHIFT_SSH_PROFILE"] = "isolated"
 	}
-	return s.runTo(invocation{args: args, env: env, terminal: f.remote.terminal, answers: f.remote.answers, clock: f.remote.clock}, stdout)
+	return s.runTo(invocation{args: args, env: env, terminal: f.remote.terminal, answers: f.remote.answers, clock: f.remote.clock, signals: f.remote.signals}, stdout)
 }
 
 // failsOnce is a standard output whose first write fails.
@@ -483,6 +497,10 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			}
 			before, isLast := strings.CutSuffix(asJSON.stderr, want)
 			switch {
+			case f.signalled:
+				if !isLast || before != signalLine("SIGINT") {
+					t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the line of the signal", asJSON.stderr, want)
+				}
 			case f.question:
 				// The question ends with the words that name the answer.
 				if !isLast || !strings.HasSuffix(before, "? Type \"yes\" to confirm: ") {

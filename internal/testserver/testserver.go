@@ -83,6 +83,40 @@ type Server struct {
 	// EngineVersion is the version that the Docker Engine of the server
 	// reports.
 	EngineVersion string
+
+	// name is the name of the container of the server.
+	name string
+}
+
+// Pause stops every process of the test server until Resume: its SSH
+// server then accepts no connection or answers nothing on one, as a
+// server does that is overloaded or cut off. The server is resumed when
+// the test ends, also when the test fails.
+func (s *Server) Pause(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if _, err := docker(ctx, commandTimeout, "container", "pause", "--", s.name); err != nil {
+		t.Fatalf("testserver: pause the container: %v", err)
+	}
+	ctx = context.WithoutCancel(ctx)
+	t.Cleanup(func() {
+		// A container that was resumed before answers with an error, which
+		// changes nothing.
+		_, _ = docker(ctx, commandTimeout, "container", "unpause", "--", s.name)
+	})
+}
+
+// Resume lets the processes of a test server that Pause stopped run again
+// and waits until its SSH server answers.
+func (s *Server) Resume(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if _, err := docker(ctx, commandTimeout, "container", "unpause", "--", s.name); err != nil {
+		t.Fatalf("testserver: resume the container: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	if err := awaitGreeting(ctx, net.JoinHostPort(s.Address, strconv.Itoa(s.Port))); err != nil {
+		t.Fatalf("testserver: %v", err)
+	}
 }
 
 // KnownHostsLine returns the line of a known hosts file that makes an
@@ -279,6 +313,7 @@ func awaitServer(ctx context.Context, name string) (*Server, error) {
 		Account:       Account,
 		HostKey:       fields[0] + " " + fields[1],
 		EngineVersion: engineVersion,
+		name:          name,
 	}, nil
 }
 

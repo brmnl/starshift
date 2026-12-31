@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/brmnl/starshift/internal/exit"
@@ -51,7 +52,10 @@ type RuntimeDir struct {
 	name   string
 	parent *os.Root
 	root   *os.Root
-	lock   *os.File
+
+	// mu guards lock, which is nil when the directory has been removed.
+	mu   sync.Mutex
+	lock *os.File
 }
 
 // NewRuntimeDir creates the runtime directory of the invocation: below
@@ -233,8 +237,12 @@ func (d *RuntimeDir) trimFile(name string, limit int64) error {
 }
 
 // Remove deletes the runtime directory with everything in it and gives
-// up its lock. A second call does nothing.
+// up its lock. A second call does nothing. It is safe for use by several
+// goroutines: an invocation that ends at once removes the directory
+// while its work may still run.
 func (d *RuntimeDir) Remove() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.lock == nil {
 		return nil
 	}

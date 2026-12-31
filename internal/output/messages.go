@@ -43,6 +43,32 @@ func (m *Messages) Debug(text string) error {
 	return m.write(Diagnostics, text)
 }
 
+// Stopping writes the line of an event of the orderly stop, for an
+// invocation without a Run: a SignalReceived, or a StopLimitReached. The
+// line is written at every level. operation is the operation identifier
+// of the invocation, or the empty string when it has none. With terminal,
+// standard error is a terminal, whose current line may hold a question or
+// the keys of an interrupt: the line then starts on a line of its own.
+// Every other event writes nothing.
+func (m *Messages) Stopping(e Event, operation string, terminal bool) error {
+	var text string
+	switch e := e.(type) {
+	case SignalReceived:
+		text = signalText(e, operation)
+	case StopLimitReached:
+		text = stopLimitText(e, operation)
+	default:
+		return nil
+	}
+	if terminal {
+		text = "\n" + text
+	}
+	if _, err := io.WriteString(m.w, text+"\n"); err != nil {
+		return fmt.Errorf("write to standard error: %w", err)
+	}
+	return nil
+}
+
 // write writes one line when the level shows the category.
 func (m *Messages) write(c Category, line string) error {
 	if !m.level.Shows(c) {

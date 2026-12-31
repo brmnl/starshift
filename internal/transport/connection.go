@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/stop"
 )
 
 const (
@@ -124,7 +125,9 @@ type Connection struct {
 	// name is the name of the control socket in the runtime directory.
 	name string
 	// master is the process of the client that holds the connection.
-	master  *os.Process
+	master *os.Process
+	// forget ends the note of the master as a process of the invocation.
+	forget  func()
 	pid     int
 	address netip.Addr
 	hostKey VerifiedKey
@@ -260,7 +263,7 @@ func (d *Dialer) control(ctx context.Context, arguments []string) (string, error
 	cmd.Dir = d.runtime.Path()
 	cmd.Stdout = output
 	cmd.Stderr = output
-	err := cmd.Run()
+	err := run(ctx, cmd)
 	return output.String(), err
 }
 
@@ -393,13 +396,15 @@ func (d *Dialer) runMaster(ctx context.Context, target Target, server Server, na
 	// error joins the log. The master gives the file up when it moves to
 	// the background.
 	cmd.Stderr = log
-	if err := cmd.Start(); err != nil {
+	forget, err := start(ctx, cmd)
+	if err != nil {
 		return clientText{}, errors.Join(err, log.Close())
 	}
 	exited := make(chan struct{})
 	var watcher sync.WaitGroup
 	watcher.Go(func() { d.watchMaster(ctx, cancel, name, exited) })
 	err = cmd.Wait()
+	forget()
 	close(exited)
 	watcher.Wait()
 	closeErr := log.Close()
@@ -459,23 +464,32 @@ func (d *Dialer) adopt(ctx context.Context, server Server, name string, text cli
 	if err != nil {
 		return nil, err
 	}
-	master, err := os.FindProcess(pid)
+	// The master is noted as a process of the invocation: it is ended when
+	// the invocation ends at once, which closes no connection in an
+	// orderly way.
+	var master *os.Process
+	forget, err := stop.Start(ctx, func() (*os.Process, error) {
+		var err error
+		master, err = os.FindProcess(pid)
+		return master, err
+	})
 	if err != nil {
 		return nil, err
 	}
-	ctx, stop := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(ctx)
 	connection := &Connection{
 		dialer:      d,
 		server:      server.Name,
 		destination: server.destination(),
 		name:        name,
 		master:      master,
+		forget:      forget,
 		pid:         pid,
 		places:      make(chan struct{}, d.sessions),
 		lost:        make(chan struct{}),
 		done:        make(chan struct{}),
 		sessions:    map[*Session]struct{}{},
-		stop:        stop,
+		stop:        cancel,
 	}
 	if address, ok := text.address(); ok && text.reached(debugEstablished) {
 		connection.address = address
@@ -572,6 +586,7 @@ func (c *Connection) close(ctx context.Context) error {
 	// next in every case.
 	_, _ = c.dialer.control(ctx, controlArguments(controlExit, c.name, c.destination))
 	problems = append(problems, c.endMaster(ctx))
+	c.forget()
 	problems = append(problems,
 		c.dialer.runtime.removeFile(c.name),
 		c.dialer.runtime.removeFile(c.name+logSuffix),

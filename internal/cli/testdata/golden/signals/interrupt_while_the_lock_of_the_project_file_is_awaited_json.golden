@@ -1,0 +1,79 @@
+$ starshift server trust --accept-new --output json
+exit class: 130
+--- standard output ---
+{
+  "schema": "server-trust/v1",
+  "tool_version": "1.4.2",
+  "command": "server trust",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "interrupted",
+  "exit_class": 130,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 130,
+      "code": "interrupted.signal",
+      "message": "the command was interrupted by SIGINT",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the signal SIGINT was received while the host keys of the server web1 were being recorded",
+      "observed": {
+        "summary": "the work on the server web1 was ended; nothing was recorded for the server, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "run the command again",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "ssh_profile": "isolated",
+  "known_hosts_file": ".starshift/known_hosts",
+  "changed": false,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "trusted": false,
+      "engine_identity_deferred": false,
+      "hops": [
+        {
+          "host": "192.0.2.11",
+          "lookup_name": "192.0.2.11",
+          "trusted": false,
+          "change": "none",
+          "confirmed_by": "none",
+          "offered": [
+            {
+              "type": "ssh-ed25519",
+              "fingerprint": "SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA"
+            }
+          ],
+          "known": [],
+          "recorded": []
+        }
+      ]
+    }
+  ]
+}
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Scope:     server web1
+  Cause:     the signal SIGINT was received while the host keys of the server web1 were being recorded
+  Observed:  the work on the server web1 was ended; nothing was recorded for the server, and no server was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---

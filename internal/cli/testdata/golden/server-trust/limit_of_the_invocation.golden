@@ -7,7 +7,7 @@ web1: not trusted (timeout.invocation)
 Reading the host keys of 1 server of the environment default: web1.
 Error: the time limit of the invocation was reached: --timeout 1s (timeout.invocation)
   Scope:     server web1
-  Cause:     the limit of 1s that --timeout sets for the work of the invocation ended it while the connection to the server web1 was being established
-  Observed:  no connection was opened and no server was changed
+  Cause:     the limit of 1s that --timeout sets for the work of the invocation ended it while the host keys of the server web1 were being read
+  Observed:  the work on the server web1 was ended; nothing was recorded for the server, and no server was changed
   Next:      run the command again with a longer --timeout, or without the option
 --- no .starshift/known_hosts ---

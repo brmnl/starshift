@@ -14,6 +14,7 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -94,13 +95,13 @@ func serverTrustCommand() command {
 			"starshift server trust --servers web --ssh-profile isolated --output json",
 			"starshift server trust --servers web1 --replace",
 		},
-		classes: []classNote{
+		classes: append([]classNote{
 			{class: exit.Success, when: "The project file trusts every selected server"},
 			{class: exit.Failed, when: "The limit of --timeout was reached"},
 			{class: exit.Usage, when: "The command line or the selection of servers is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "A confirmation was declined or could not be asked for, no fingerprint matched, a recorded key differs and --replace is absent, a server could not be reached, or the OpenSSH client is missing or too old"},
-		},
+		}, signalClasses("the command before every selected server was settled")...),
 		documents: []output.Declaration{{
 			Schema:      schemaServerTrust,
 			Description: "The result of the command server trust: for each selected server whether the project file trusts it, the host keys that it offered and what was recorded. It is written also when a server was not enrolled.",
@@ -309,11 +310,11 @@ func runServerTrust(a *app, cmd *cobra.Command) error {
 			t.decide(ctx, hop)
 		}
 		// The connections are closed and the runtime directory is removed
-		// before the result is reported.
+		// before the result is reported, also after a signal.
 		if err := r.close(ctx); err != nil {
 			_ = a.messages.Warning(fmt.Sprintf("the runtime directory of the invocation could not be removed: %v", err))
 		}
-		return t.end(hops)
+		return t.end(ctx, hops)
 	})
 }
 
@@ -323,6 +324,11 @@ type hopTrust struct {
 	server inventory.Server
 	// started states that work was started for the server.
 	started bool
+	// stopped states that a signal or the limit of --timeout ended the
+	// work on the server before the server was settled, or kept it from
+	// being started. step then states what was in progress.
+	stopped bool
+	step    string
 	// name is the lookup name under which the client looks the host keys
 	// up. It is empty when the server offered no key.
 	name string
@@ -363,9 +369,12 @@ type trusting struct {
 	warnings []output.WarningEntry
 }
 
-// fetch reads the host keys that every selected server offers, for all
-// servers at the same time within the limit of the dialer. A failure for
-// one server does not stop the others.
+// fetch reads the host keys that every selected server offers. The
+// servers are started in the order of the inventory, as many at the same
+// time as connections are established at the same time. A failure for one
+// server does not stop the others. After the context of the work has
+// ended, no further server is started: a server that was not started is
+// marked as stopped.
 func (t *trusting) fetch(ctx context.Context) []*hopTrust {
 	names := make([]string, 0, len(t.r.servers))
 	for _, server := range t.r.servers {
@@ -375,6 +384,7 @@ func (t *trusting) fetch(ctx context.Context) []*hopTrust {
 		counted(len(names), "server"), t.r.environment, strings.Join(names, ", ")))
 
 	hops := make([]*hopTrust, len(t.r.servers))
+	places := make(chan struct{}, t.r.dialer.Parallel())
 	var group sync.WaitGroup
 	for i, server := range t.r.servers {
 		hop := &hopTrust{server: server, change: changeNone, confirmedBy: confirmedByNothing}
@@ -383,11 +393,25 @@ func (t *trusting) fetch(ctx context.Context) []*hopTrust {
 			hop.err = refusal
 			continue
 		}
+		taken := false
+		select {
+		case places <- struct{}{}:
+			taken = true
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			if taken {
+				<-places
+			}
+			hop.stopped = true
+			continue
+		}
 		hop.started = true
 		group.Go(func() {
+			defer func() { <-places }()
 			offer, err := t.r.dialer.FetchHostKeys(ctx, server.Name)
 			if err != nil {
-				hop.err = t.failure(ctx, hop, err, "the host keys of the server were being read")
+				t.fail(ctx, hop, err, "the host keys of the server %s were being read")
 				return
 			}
 			hop.name, hop.offered = offer.Name, offer.Keys
@@ -397,30 +421,38 @@ func (t *trusting) fetch(ctx context.Context) []*hopTrust {
 	return hops
 }
 
-// failure returns an error of the work on one server as a structured
-// error of that server.
-func (t *trusting) failure(ctx context.Context, hop *hopTrust, err error, step string) *exit.StructuredError {
-	err = t.r.limit.ended(ctx, err, hop.server.Name, step)
+// fail settles a server whose work did not complete. When a signal or the
+// limit of --timeout ended the context of the work, and err is not the
+// structured error of another condition, the server is marked as stopped
+// in the step, a sentence with a place for the server name: the one error
+// of that end is reported for the command and not for each server. Every
+// other error becomes the structured error of the server.
+func (t *trusting) fail(ctx context.Context, hop *hopTrust, err error, step string) {
+	var known *exit.StructuredError
+	other := errors.As(err, &known) && known.Code != exit.TimeoutInvocation
+	if _, ended := stop.Reason(ctx); ended && !other {
+		hop.stopped, hop.step = true, fmt.Sprintf(step, hop.server.Name)
+		return
+	}
 	e := *structured(err)
 	if e.Scope.Server == "" {
 		e.Scope.Server = hop.server.Name
 	}
-	if !errors.As(err, new(*exit.StructuredError)) {
+	if known == nil {
 		// An internal error: it occurred while servers were contacted.
 		e.Observed = nothingRecorded
 	}
-	return &e
+	hop.err = &e
 }
 
 // decide settles one server whose keys were read: it is trusted already,
 // its keys are recorded after their confirmation, or it is refused with
-// the reason.
+// the reason. After the context of the work has ended, a server that the
+// project file trusts is still reported as trusted, which needs no
+// question and no change. Every other server is marked as stopped:
+// nothing is asked and nothing is recorded any more.
 func (t *trusting) decide(ctx context.Context, hop *hopTrust) {
-	if hop.err != nil {
-		return
-	}
-	if err := ctx.Err(); err != nil {
-		hop.err = t.failure(ctx, hop, err, "the host keys of the server waited for their confirmation")
+	if hop.err != nil || hop.stopped {
 		return
 	}
 	hop.known = t.r.trust.Recorded(hop.name, t.r.operatorFiles)
@@ -437,6 +469,8 @@ func (t *trusting) decide(ctx context.Context, hop *hopTrust) {
 		// The project file trusts the hop. Its keys are neither replaced
 		// nor added to, whatever the options.
 		hop.trusted = true
+	case ctx.Err() != nil:
+		t.fail(ctx, hop, ctx.Err(), "the host keys of the server %s waited for their confirmation")
 	case len(inProject) > 0, len(elsewhere) > 0 && len(held(hop.offered, elsewhere)) == 0:
 		t.changed(ctx, hop)
 	default:
@@ -542,7 +576,9 @@ func (t *trusting) confirm(ctx context.Context, hop *hopTrust, replace bool) ([]
 	if stdin == nil {
 		stdin = strings.NewReader("")
 	}
-	answer, err := output.Ask(output.Confirmation{
+	// A signal ends a question that waits for its answer: nothing is
+	// recorded for the server then.
+	answer, err := output.AskContext(ctx, output.Confirmation{
 		Impact:   strings.Split(strings.TrimSuffix(hop.display(replace), "\n"), "\n"),
 		Question: question,
 		Typed:    answerYes,
@@ -550,12 +586,12 @@ func (t *trusting) confirm(ctx context.Context, hop *hopTrust, replace bool) ([]
 	}, true, stdin, t.a.inv.Stderr)
 	switch ended := ctx.Err(); {
 	case ended != nil:
-		hop.err = t.failure(ctx, hop, ended, "the host keys of the server waited for their confirmation")
+		t.fail(ctx, hop, ended, "the host keys of the server %s waited for their confirmation")
 	case answer == output.AnswerYes:
 		return hop.offered, confirmedByAnswer, true
 	case answer == output.AnswerAbsent && err != nil:
 		// The question could not be written, so it was not asked.
-		hop.err = t.failure(ctx, hop, err, "the question about the host keys of the server was being asked")
+		t.fail(ctx, hop, err, "the question about the host keys of the server %s was being asked")
 	default:
 		hop.err = declined(hop, replace)
 	}
@@ -616,7 +652,7 @@ func (t *trusting) record(ctx context.Context, hop *hopTrust, keys []transport.H
 		hop.err = keyChanged(hop)
 		return false
 	case err != nil:
-		hop.err = t.failure(ctx, hop, err, "the host keys of the server were being recorded")
+		t.fail(ctx, hop, err, "the host keys of the server %s were being recorded")
 		return false
 	}
 	hop.trusted = true
@@ -742,11 +778,18 @@ func declined(hop *hopTrust, replace bool) *exit.StructuredError {
 
 // end reports the result of the run: on standard output the result of
 // every server or, with JSON output, the document of the command, and on
-// standard error each error. The exit class is 4 when a server was
-// refused, otherwise the class of the first error, otherwise 0.
-func (t *trusting) end(hops []*hopTrust) error {
+// standard error each error. When a signal ended work on a server, or
+// kept a server from being started, the exit class is that of the signal.
+// Otherwise it is 4 when a server was refused, otherwise the class of the
+// first error, otherwise 0. A signal that arrived when every server was
+// settled changes nothing.
+func (t *trusting) end(ctx context.Context, hops []*hopTrust) error {
 	a := t.a
 	var errs []*exit.StructuredError
+	ended := t.stopError(ctx, hops)
+	if ended != nil {
+		errs = append(errs, ended)
+	}
 	trusted, changed := 0, false
 	for _, hop := range hops {
 		if hop.err != nil {
@@ -758,7 +801,10 @@ func (t *trusting) end(hops []*hopTrust) error {
 		changed = changed || hop.change != changeNone
 	}
 	var primary *exit.StructuredError
-	if len(errs) > 0 {
+	switch {
+	case ended != nil && ended.Code == exit.InterruptedSignal:
+		primary = ended
+	case len(errs) > 0:
 		primary = errs[0]
 		if i := slices.IndexFunc(errs, func(e *exit.StructuredError) bool { return e.Class == exit.Refused }); i >= 0 {
 			primary = errs[i]
@@ -769,7 +815,7 @@ func (t *trusting) end(hops []*hopTrust) error {
 	if a.form == outputJSON {
 		written = output.WriteDocument(a.inv.Stdout, t.document(hops, errs, primary, changed))
 	} else {
-		written = t.writeResult(hops, trusted)
+		written = t.writeResult(hops, trusted, ended)
 	}
 	// Standard error is the last place to report to: a failure to write
 	// there cannot be reported anywhere.
@@ -783,6 +829,57 @@ func (t *trusting) end(hops []*hopTrust) error {
 		return fmt.Errorf("write the result of the command: %w", written)
 	}
 	return nil
+}
+
+// stopError returns the one error of a run whose work a signal or the
+// limit of --timeout ended before every server was settled, or nil when
+// no server was stopped. It names the step in progress, the servers whose
+// work was ended and the servers that were not started.
+func (t *trusting) stopError(ctx context.Context, hops []*hopTrust) *exit.StructuredError {
+	reason, ended := stop.Reason(ctx)
+	if !ended {
+		return nil
+	}
+	var cut, waiting []string
+	step := ""
+	for _, hop := range hops {
+		switch {
+		case !hop.stopped:
+		case hop.started:
+			cut = append(cut, hop.server.Name)
+			if step == "" {
+				step = hop.step
+			}
+		default:
+			waiting = append(waiting, hop.server.Name)
+		}
+	}
+	var observed []string
+	if len(cut) > 0 {
+		observed = append(observed, fmt.Sprintf("the work on %s was ended", servers(cut)))
+	} else {
+		step = "the selected servers waited for their turn"
+	}
+	if len(waiting) > 0 {
+		observed = append(observed, fmt.Sprintf("no work was started on %s", servers(waiting)))
+	}
+	if len(observed) == 0 {
+		return nil
+	}
+	server, recorded := "", "nothing was recorded for these servers, and no server was changed"
+	if stopped := slices.Concat(cut, waiting); len(stopped) == 1 {
+		server, recorded = stopped[0], nothingRecorded
+	}
+	return stopError(reason, server, step, strings.Join(observed, ", and ")+"; "+recorded)
+}
+
+// servers names servers in a sentence: "the server web1", or "the servers
+// web1, web2 and db1".
+func servers(names []string) string {
+	if len(names) == 1 {
+		return "the server " + names[0]
+	}
+	return "the servers " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // document returns the JSON document of the run.
@@ -843,7 +940,7 @@ func (h *hopTrust) result() serverResult {
 	switch {
 	case !h.started:
 		return resultNotStarted
-	case h.err != nil:
+	case h.err != nil || h.stopped:
 		return resultFailed
 	default:
 		return resultSucceeded
@@ -875,11 +972,21 @@ func (c trustConfirmation) words() string {
 
 // writeResult writes the result of the run as text: one block for each
 // selected server in the order of the inventory, and the number of
-// servers that the project file trusts.
-func (t *trusting) writeResult(hops []*hopTrust, trusted int) error {
+// servers that the project file trusts. ended is the error of a run whose
+// work was ended before every server was settled, or nil.
+func (t *trusting) writeResult(hops []*hopTrust, trusted int, ended *exit.StructuredError) error {
 	p := &printer{w: t.a.inv.Stdout}
 	for _, hop := range hops {
 		switch {
+		case hop.stopped && ended != nil && !hop.started:
+			p.printf("%s: not started (%s)\n", hop.server.Name, ended.Code)
+			continue
+		case hop.stopped && ended != nil:
+			p.printf("%s: not trusted (%s)\n", hop.server.Name, ended.Code)
+			for _, key := range hop.offered {
+				p.printf("  offered   %s  %s\n", key.Type(), key.Fingerprint())
+			}
+			continue
 		case hop.err != nil:
 			p.printf("%s: not trusted (%s)\n", hop.server.Name, hop.err.Code)
 			for _, key := range hop.offered {

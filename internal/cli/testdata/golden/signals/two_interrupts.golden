@@ -1,0 +1,8 @@
+$ starshift server trust --accept-new
+exit class: 130
+--- standard output ---
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+SIGINT received again: ending at once; the state on servers can be incomplete; next: starshift status, starshift recover, or run the command again
+--- no .starshift/known_hosts ---

@@ -1,0 +1,6 @@
+$ starshift version --output json
+exit class: 143
+--- standard output ---
+--- standard error ---
+SIGTERM received: stopping in an orderly way; a second signal ends starshift at once
+--- no .starshift/known_hosts ---
