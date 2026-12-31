@@ -462,7 +462,7 @@ func (s *semantics) onlyApplication(entry value) {
 // excludedOptions returns the options that the value of an alias does not
 // hold, and the starts of further ones (HKS-025).
 func excludedOptions() (options, starts []string) {
-	return []string{"--yes", "-y", "--trust", "--accept-new", "--fingerprint", "--replace", "--hooks"}, []string{"--allow-", "--skip-"}
+	return []string{"--yes", "-y", "--accept-new", "--fingerprint", "--replace", "--hooks"}, []string{"--allow-", "--skip-"}
 }
 
 // aliases checks the values of the command aliases (HKS-025, HKS-026): the

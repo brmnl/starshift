@@ -937,7 +937,7 @@ func TestOptionsThatDoNotApply(t *testing.T) {
 		{name: "services_for_config_validate", args: []string{"config", "--services", "web", "validate"}, wantCode: "usage.option_not_applicable", want: "--services does not apply to config validate"},
 		{name: "yes_for_config_validate", args: []string{"-y", "config", "validate"}, wantCode: "usage.option_not_applicable", want: "--yes does not apply to config validate"},
 		{name: "timeout_for_config_validate", args: []string{"config", "validate", "--timeout", "30s"}, wantCode: "usage.option_not_applicable", want: "--timeout does not apply to config validate"},
-		{name: "trust_for_config_validate", args: []string{"config", "validate", "--trust"}, wantCode: "usage.option_not_applicable", want: "--trust does not apply to config validate"},
+		{name: "trust_for_config_validate", args: []string{"config", "validate", "--trust"}, wantCode: "usage.unknown_option", want: "--trust is not an option of config validate"},
 		{name: "environment_for_version", args: []string{"version", "--environment", "staging"}, wantCode: "usage.option_not_applicable", want: "--environment does not apply to version"},
 		// The selection of one server for config show waits for the
 		// inventory and for the server_environment entries.

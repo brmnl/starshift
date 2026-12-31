@@ -134,7 +134,7 @@ This document lists what is deliberately not part of Release 1 of `starshift`. A
 | Roles and permissions per operator | Access is controlled by the accounts and keys of each server and by the CI system. | [16](16-security.md) (SEC-005) |
 | A forced command on the key of the account | The Docker Engine API stream and the fixed scripts cannot run under one forced command. The other restricting options of a key work. | [16](16-security.md) (SEC-007) |
 | Privilege elevation by `starshift` | `starshift` starts no program that changes the user, except in `server setup --apply` for the steps it prints. | [16](16-security.md) (SEC-008) |
-| A sandbox for declared commands | Hooks and secret commands run with all privileges of the user who runs `starshift`. They are confirmed before they run. | [16](16-security.md) (SEC-011, SEC-012) |
+| A sandbox for declared commands, and a question before they run | Hooks and secret commands run with all privileges of the user who runs `starshift`, and no question precedes them: the user starts the command on purpose, in a repository that the user trusts. A static command executes nothing of a configuration. | [16](16-security.md) (SEC-010, SEC-011) |
 | Raw options for Docker | Options passed to Docker without validation would bypass every safety setting. | [16](16-security.md) (SEC-013) |
 | Adoption of existing containers, networks and volumes | `starshift` manages only what it created. Existing resources are used through explicit references. | [16](16-security.md) (SEC-024), [17](17-distribution-and-compatibility.md) (DST-031) |
 | An operating system other than Linux as a server, Windows and macOS among them | A server is a Linux host. | [17](17-distribution-and-compatibility.md) (DST-019) |

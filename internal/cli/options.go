@@ -68,7 +68,6 @@ const (
 	optionVerbose         = "verbose"
 	optionQuiet           = "quiet"
 	optionYes             = "yes"
-	optionTrust           = "trust"
 	optionNoColor         = "no-color"
 	optionTimeout         = "timeout"
 	optionConnectTimeout  = "connect-timeout"
@@ -114,7 +113,6 @@ func globalOptions() []option {
 		{name: optionVerbose, short: "v", kind: kindCounter, def: "off", meaning: "Show more detail; can be given twice", everywhere: true},
 		{name: optionQuiet, short: "q", kind: kindSwitch, def: "off", meaning: "Show warnings and errors only", everywhere: true},
 		{name: optionYes, short: "y", kind: kindSwitch, def: "off", meaning: "Answer confirmation questions with yes"},
-		{name: optionTrust, kind: kindSwitch, def: "off", meaning: "Accept the declared commands of the configuration for this invocation"},
 		{name: optionNoColor, kind: kindSwitch, def: "off", meaning: "Turn colour off", everywhere: true},
 		{name: optionTimeout, kind: kindValue, value: "duration", def: "none", meaning: "Limit the work of the invocation", check: checkPositiveDuration},
 		{name: optionConnectTimeout, kind: kindValue, value: "duration", def: "15s", meaning: "Limit the time to establish a connection, from 1s to 5m", check: checkConnectTimeout},
