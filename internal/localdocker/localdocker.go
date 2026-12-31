@@ -1,0 +1,344 @@
+// Package localdocker starts the docker program on the operator machine,
+// the machine on which starshift runs. It is the one package of the
+// product that does so (CONTRIBUTING.md, "Rules specific to this
+// project", rule 3). Docker Engine on a server is reached through
+// internal/engine, and nothing in this package reaches a server.
+//
+// The program is looked up by its name in the absolute entries of the
+// search path (docs/spec/16-security.md, SEC-014). It is started with an
+// argument list and never through a shell (SEC-015), with an environment
+// of its own, as a child process of the invocation (internal/stop), with
+// a time limit for every start and a limit on the output that is kept.
+//
+// The package offers the queries of the command doctor
+// (docs/spec/14-operations.md, OPR-024): Info reads the version of the
+// program and of its Buildx plugin, whether the Docker Engine answers and
+// which image store it uses, and Builders reads the builders of Buildx
+// with their drivers and platforms. Every query only reads: none pulls,
+// builds, creates or removes anything. Queries returns every argument
+// list that the package can start.
+package localdocker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/brmnl/starshift/internal/stop"
+)
+
+// Program is the name under which the docker program is looked up.
+const Program = "docker"
+
+const (
+	// DefaultTimeout limits the time that one query has for its answer.
+	DefaultTimeout = 30 * time.Second
+	// outputLimit is the number of bytes kept of the standard output of a
+	// query. A query that writes more has no result.
+	outputLimit = 1 << 20
+	// messageLimit is the number of bytes kept of the standard error of a
+	// query, of which the first line is shown.
+	messageLimit = 4096
+	// waitDelay limits the wait for the output of a process that was
+	// stopped at its deadline.
+	waitDelay = time.Second
+	// shownLimit is the number of bytes shown of a text of the program.
+	shownLimit = 200
+)
+
+// The names of the environment variables that the package reads.
+const (
+	variablePath = "PATH"
+	variableHome = "HOME"
+)
+
+// passed returns the names of the variables of the environment of
+// starshift that the docker program receives besides PATH: the home
+// directory, in which the program and Buildx keep their configuration,
+// and the variables by which the operator selects that configuration,
+// the Docker Engine and the builder. With them the program answers as it
+// answers the operator, and the builder that Buildx selects by default
+// is the one that a build of the operator uses
+// (docs/spec/03-build-and-images.md, IMG-016).
+func passed() []string {
+	return []string{
+		variableHome,
+		"DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_HOST",
+		"DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_API_VERSION",
+		"BUILDX_BUILDER", "BUILDX_CONFIG",
+	}
+}
+
+// Environment holds the variables of the environment of starshift that
+// the package reads: the search path, and the variables that the docker
+// program receives.
+type Environment struct {
+	// path is the value of PATH.
+	path string
+	// variables holds the variables of passed that have a value, each in
+	// the form "name=value".
+	variables []string
+}
+
+// NewEnvironment reads the variables of the package through getenv,
+// which returns the empty string for a variable that is not set.
+func NewEnvironment(getenv func(name string) string) Environment {
+	env := Environment{path: getenv(variablePath)}
+	for _, name := range passed() {
+		if value := getenv(name); value != "" {
+			env.variables = append(env.variables, name+"="+value)
+		}
+	}
+	return env
+}
+
+// searchPath returns the entries of PATH in which programs are looked up:
+// the absolute ones, in their order. Relative and empty entries name the
+// current directory or a folder below it and are left out.
+func (e Environment) searchPath() []string {
+	var entries []string
+	for _, entry := range filepath.SplitList(e.path) {
+		if filepath.IsAbs(entry) {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
+}
+
+// process returns the complete environment of a docker process: PATH
+// with its absolute entries, so that the program and what it starts find
+// no program through the current directory, and the variables of passed
+// that have a value. No other variable of the environment of starshift
+// reaches the program. The result is never nil: a nil environment would
+// make the process inherit the environment of starshift.
+func (e Environment) process() []string {
+	variables := make([]string, 0, len(e.variables)+1)
+	if path := strings.Join(e.searchPath(), string(os.PathListSeparator)); path != "" {
+		variables = append(variables, variablePath+"="+path)
+	}
+	return append(variables, e.variables...)
+}
+
+// ErrNotFound reports that no absolute entry of the search path holds
+// the docker program.
+var ErrNotFound = errors.New("the program docker was not found in an absolute entry of PATH")
+
+// QueryError reports a query whose answer could not be obtained: the
+// program did not start, did not answer in time, or printed what the
+// package does not understand.
+type QueryError struct {
+	// Query is the command line of the query, such as "docker info
+	// --format {{json .}}".
+	Query string
+	// Reason states why there is no answer, in a form that is safe to
+	// show.
+	Reason string
+}
+
+// Error states the query and the reason.
+func (e *QueryError) Error() string {
+	return e.Query + ": " + e.Reason
+}
+
+// Client starts the docker program of the operator machine.
+type Client struct {
+	env     Environment
+	timeout time.Duration
+}
+
+// New returns a Client that looks the program up in the search path of
+// env and gives every query the time timeout. A timeout of zero or less
+// stands for DefaultTimeout.
+func New(env Environment, timeout time.Duration) *Client {
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	return &Client{env: env, timeout: timeout}
+}
+
+// Path looks the docker program up in the absolute entries of the search
+// path and returns its absolute path. It starts nothing.
+func (c *Client) Path() (string, bool) {
+	return lookPath(c.env.searchPath(), Program)
+}
+
+// Queries returns the argument list of every query that the package can
+// start, without the program. Each is a constant: no value of the
+// configuration, of the command line or of the environment is part of an
+// argument.
+func Queries() [][]string {
+	return [][]string{infoQuery(), buildersQuery()}
+}
+
+// lookPath returns the path of the first executable regular file with the
+// given name in the directories. The directories are absolute, so the
+// result never depends on the current directory.
+func lookPath(directories []string, name string) (string, bool) {
+	for _, directory := range directories {
+		candidate := filepath.Join(directory, name)
+		info, err := os.Stat(candidate)
+		if err != nil {
+			// An entry of the search path that does not hold the program,
+			// or that cannot be read, is passed over as a shell does.
+			continue
+		}
+		if info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+// command prepares one start of the docker program: the program by the
+// absolute path that the lookup found, an argument list and the
+// environment of Environment.process. No shell takes part. The caller
+// gives ctx its deadline. The error is ErrNotFound.
+func (c *Client) command(ctx context.Context, arguments []string) (*exec.Cmd, error) {
+	program, found := lookPath(c.env.searchPath(), Program)
+	if !found {
+		return nil, ErrNotFound
+	}
+	cmd := exec.CommandContext(ctx, program, arguments...) //nolint:gosec // The program is the one found through the absolute entries of the search path, and the arguments are a constant argument list of this package.
+	cmd.Env = c.env.process()
+	cmd.WaitDelay = waitDelay
+	return cmd, nil
+}
+
+// answer is what a query printed and how the program ended.
+type answer struct {
+	// query is the command line of the query, for a QueryError.
+	query string
+	// stdout holds the standard output, and message the first line of the
+	// standard error, in a form that is safe to show.
+	stdout  string
+	message string
+	// failed states that the program ended with another exit status than
+	// zero.
+	failed bool
+}
+
+// misunderstood returns the error of an answer that the package does not
+// understand.
+func (a answer) misunderstood() error {
+	return &QueryError{Query: a.query, Reason: "the output was not understood: it begins with " + shown(a.stdout)}
+}
+
+// query runs the docker program with the arguments and returns what it
+// printed. A program that ends with another exit status than zero is no
+// error: the answer states it.
+//
+// The error is ErrNotFound for a program that the search path does not
+// hold, a QueryError for a program that did not start, gave no answer in
+// time, was ended by a signal or printed more than the limit, the error
+// stop.ErrEnded after the invocation has ended at once, and an error
+// that wraps the cause of ctx when the caller ended the query.
+func (c *Client) query(ctx context.Context, arguments []string) (answer, error) {
+	a := answer{query: Program + " " + strings.Join(arguments, " ")}
+	limited, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	cmd, err := c.command(limited, arguments)
+	if err != nil {
+		return a, err
+	}
+	stdout, stderr := &limitedBuffer{limit: outputLimit}, &limitedBuffer{limit: messageLimit}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	forget, err := stop.Start(limited, func() (*os.Process, error) {
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		return cmd.Process, nil
+	})
+	switch {
+	case errors.Is(err, stop.ErrEnded):
+		return a, err
+	case err != nil:
+		return a, &QueryError{Query: a.query, Reason: "the program could not be started: " + shown(err.Error())}
+	}
+	defer forget()
+	err = cmd.Wait()
+	a.stdout, a.message = stdout.String(), firstLine(stderr.String())
+	var status *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return a, fmt.Errorf("%s: %w", a.query, context.Cause(ctx))
+	case limited.Err() != nil:
+		return a, &QueryError{Query: a.query, Reason: fmt.Sprintf("no answer within %s", c.timeout)}
+	case stdout.dropped:
+		return a, &QueryError{Query: a.query, Reason: fmt.Sprintf("more than %d bytes of output", outputLimit)}
+	case err == nil:
+		return a, nil
+	case errors.As(err, &status) && status.Exited():
+		a.failed = true
+		return a, nil
+	default:
+		return a, &QueryError{Query: a.query, Reason: "the program did not run to its end: " + shown(err.Error())}
+	}
+}
+
+// limitedBuffer keeps the first bytes written to it, up to its limit, and
+// accepts and drops the rest.
+type limitedBuffer struct {
+	limit int
+	data  []byte
+	// dropped states that bytes were dropped.
+	dropped bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	room := b.limit - len(b.data)
+	if room < len(p) {
+		b.dropped = true
+	}
+	if room > 0 {
+		b.data = append(b.data, p[:min(room, len(p))]...)
+	}
+	return len(p), nil
+}
+
+func (b *limitedBuffer) String() string {
+	return string(b.data)
+}
+
+// firstLine returns the first line of a text of the program that is not
+// empty, in a form that is safe to show, or the empty string.
+func firstLine(text string) string {
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			return shown(line)
+		}
+	}
+	return ""
+}
+
+// shown returns free text of the program in a form that is safe to show:
+// shortened, and quoted with every control character escaped.
+func shown(text string) string {
+	text = strings.TrimSpace(text)
+	if len(text) > shownLimit {
+		text = strings.ToValidUTF8(text[:shownLimit], "") + "..."
+	}
+	return strconv.Quote(text)
+}
+
+// word returns a name or a version that the program stated in a form
+// that is safe to show: shortened, without the surrounding space, and
+// with every character that cannot be printed replaced.
+func word(text string) string {
+	text = strings.TrimSpace(text)
+	if len(text) > shownLimit {
+		text = text[:shownLimit]
+	}
+	return strings.Map(func(r rune) rune {
+		if r == unicode.ReplacementChar || !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, strings.ToValidUTF8(text, "?"))
+}
