@@ -27,7 +27,7 @@ Local checks:
   pass     local.docker_client
       observed:     the program <client>/tools/docker, version 29.10.2; Buildx 0.39.1; Docker Engine 29.10.2; the configuration builds the image of the service web
   unknown  local.builder
-      observed:     the query docker buildx ls --format {{json .}} gave no result: no answer within 300ms
+      observed:     the query docker buildx ls --format {{json .}} gave no result: no answer within 5s
       expected:     the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store
       remediation:  run docker buildx ls --format {{json .}} and correct what it reports, then run the checks again
   pass     local.git

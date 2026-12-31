@@ -813,7 +813,7 @@ func TestSignal_OrderlyEndOfLockStatus(t *testing.T) {
 		},
 		{
 			name: "limit_of_the_invocation", hosts: connecting,
-			in:            invocation{args: []string{"lock", "status", "--servers", "web2", "--timeout", "1s"}, clock: true},
+			in:            invocation{args: []string{"lock", "status", "--servers", "web2", "--timeout", "1s"}, clock: true, limitHeld: true},
 			wantClass:     exit.Failed,
 			wantCode:      exit.TimeoutInvocation,
 			wantContacted: []string{addressWeb2},

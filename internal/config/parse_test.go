@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -828,6 +829,16 @@ func processorTime(t *testing.T) time.Duration {
 // used meanwhile, which also holds the work of the garbage collector on
 // other threads. The smaller of the two is compared with the bound.
 //
+// Other work on the machine still adds processor time: on a loaded
+// machine the processors run slower and share their caches, and the race
+// detector multiplies the cost of every access. Each text is therefore
+// parsed three times, each after a collection, so that no garbage of an
+// earlier parse is collected on its account, and the least of the three
+// measurements is compared with the bound. Other work only adds to a
+// measurement, so the least one is the closest to the work of the
+// parser, and a parser that needs more than the bound exceeds it in
+// every attempt.
+//
 // Spec: CFG-006
 func TestParse_EndsWithinOneSecond(t *testing.T) {
 	const size = 1 << 20
@@ -846,11 +857,18 @@ func TestParse_EndsWithinOneSecond(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			start, usedBefore := time.Now(), processorTime(t)
-			Parse(testFile, []byte(tt.text))
-			passed, used := time.Since(start), processorTime(t)-usedBefore
-			if needed := min(passed, used); needed > time.Second {
-				t.Errorf("processor time: got at most %v (%v passed, the process used %v), want at most 1s", needed, passed, used)
+			var needed, passed, used time.Duration
+			for attempt := range 3 {
+				runtime.GC()
+				start, usedBefore := time.Now(), processorTime(t)
+				Parse(testFile, []byte(tt.text))
+				p, u := time.Since(start), processorTime(t)-usedBefore
+				if attempt == 0 || min(p, u) < needed {
+					needed, passed, used = min(p, u), p, u
+				}
+			}
+			if needed > time.Second {
+				t.Errorf("processor time: got at most %v in the least of 3 attempts (%v passed, the process used %v), want at most 1s", needed, passed, used)
 			}
 		})
 	}

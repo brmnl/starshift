@@ -34,6 +34,14 @@ const (
 	// not answer.
 	noEngine = "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: " +
 		"dial unix /var/run/docker.sock: connect: no such file or directory\n"
+	// standInQueryLimit is the time that a query has for its answer in a
+	// test in which a query never answers. It is the time of every query
+	// of the run, so a stand-in that answers, and one that hangs, must
+	// start and record its start within it, which takes more than a
+	// fraction of a second on a loaded machine. It is the time that the
+	// transport gives a control command to a stand-in for the client,
+	// which the tests of the commands that contact servers rely on.
+	standInQueryLimit = 5 * time.Second
 )
 
 // dockerReply is what the stand-in for the docker program does for one
@@ -444,14 +452,14 @@ func TestDoctor_DockerFindings(t *testing.T) {
 			// The answer could not be obtained, and the finding says why.
 			name:        "docker_that_never_answers",
 			docker:      inOrderAnswers.changed(func(a *dockerAnswers) { a.Info = &dockerReply{Hang: true} }),
-			queryLimit:  300 * time.Millisecond,
+			queryLimit:  standInQueryLimit,
 			want:        dockerUnknown,
 			wantClass:   exit.ProblemsFound,
 			jsonGolden:  true,
 			wantQueries: infoQueryOnly(),
 			wantStdout: []string{
 				"  unknown  local.docker_client\n      observed:     the program <client>/tools/docker; the configuration builds the image of the service web\n" +
-					"                    the query docker info --format {{json .}} gave no result: no answer within 300ms\n",
+					"                    the query docker info --format {{json .}} gave no result: no answer within 5s\n",
 				"      remediation:  run docker info --format {{json .}} and correct what it reports, then run the checks again\n",
 			},
 		},
@@ -562,11 +570,11 @@ func TestDoctor_DockerFindings(t *testing.T) {
 		{
 			name:        "builders_that_are_never_listed",
 			docker:      inOrderAnswers.changed(func(a *dockerAnswers) { a.List = &dockerReply{Hang: true} }),
-			queryLimit:  300 * time.Millisecond,
+			queryLimit:  standInQueryLimit,
 			want:        map[findingID]findingResult{findingBuilder: findingUnknown},
 			wantClass:   exit.ProblemsFound,
 			wantQueries: bothQueries(),
-			wantStdout:  []string{"the query docker buildx ls --format {{json .}} gave no result: no answer within 300ms\n"},
+			wantStdout:  []string{"the query docker buildx ls --format {{json .}} gave no result: no answer within 5s\n"},
 		},
 		{
 			name:        "build_for_several_platforms",

@@ -23,6 +23,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
 	"github.com/brmnl/starshift/internal/version"
 )
@@ -41,6 +42,9 @@ const (
 	// The files of a stand-in, in its own directory.
 	standInBehaviourFile = "behaviour.json"
 	standInStartsFile    = "starts.jsonl"
+	// standInStatesFolder holds the state directory of each server that
+	// has one.
+	standInStatesFolder = "states"
 	// standInHangingFile is the named pipe through which a stand-in that
 	// hangs tells the test that it runs, and standInAlivePrefix begins the
 	// name of the file that such a stand-in keeps locked while it lives.
@@ -100,9 +104,17 @@ type standInHost struct {
 	// which the scripts answer. NoStateDirectory makes the server one
 	// without a state directory, and StateLink one whose state directory
 	// is a symbolic link.
-	State            map[string]string `json:"state"`
+	State            map[string]string `json:"-"`
 	NoStateDirectory bool              `json:"no_state_directory"`
 	StateLink        bool              `json:"state_link"`
+	// StateFolder is the folder, below the directory of the stand-in, that
+	// holds the files of State, each under its path. The site writes it
+	// and fills the field in. The files stay out of the behaviour file,
+	// which every start of the stand-in reads: a file at the size limit of
+	// the state directory would otherwise make every start decode it,
+	// which takes seconds on a loaded machine, beyond the limits that the
+	// transport sets for the client.
+	StateFolder string `json:"state_folder"`
 }
 
 // standInStart is how a stand-in was started.
@@ -503,6 +515,7 @@ func ownSystemKnownHosts(files []string, folder string) error {
 func (s *site) behave(b standInBehaviour) {
 	s.t.Helper()
 	b.SystemKnownHosts = s.systemKnownHosts()
+	b.Hosts = s.writeStates(b.Hosts)
 	data, err := json.Marshal(b)
 	if err != nil {
 		s.t.Fatalf("encode the behaviour of the stand-in: got error %v, want none", err)
@@ -510,6 +523,35 @@ func (s *site) behave(b standInBehaviour) {
 	if err := os.WriteFile(filepath.Join(s.client, standInBehaviourFile), data, 0o600); err != nil {
 		s.t.Fatalf("write the behaviour of the stand-in: got error %v, want none", err)
 	}
+}
+
+// writeStates writes the files of the state directory of each server to
+// a folder of its own below the directory of the stand-in, in place of
+// earlier ones, and returns the servers with the folders filled in.
+func (s *site) writeStates(hosts map[string]standInHost) map[string]standInHost {
+	s.t.Helper()
+	states := filepath.Join(s.client, standInStatesFolder)
+	if err := os.RemoveAll(states); err != nil {
+		s.t.Fatalf("remove the state directories of the stand-in: got error %v, want none", err)
+	}
+	written := make(map[string]standInHost, len(hosts))
+	for i, address := range slices.Sorted(maps.Keys(hosts)) {
+		host := hosts[address]
+		if host.State != nil {
+			host.StateFolder = filepath.Join(standInStatesFolder, strconv.Itoa(i))
+			if err := os.MkdirAll(filepath.Join(s.client, host.StateFolder), 0o750); err != nil {
+				s.t.Fatalf("create the state directory of %s for the stand-in: got error %v, want none", address, err)
+			}
+			for path, content := range host.State {
+				if !filepath.IsLocal(path) {
+					s.t.Fatalf("state directory of %s: got the path %q, want a local path", address, path)
+				}
+				s.write(filepath.Join(s.client, host.StateFolder), path, content)
+			}
+		}
+		written[address] = host
+	}
+	return written
 }
 
 // withoutClient removes the stand-in, so that the search path holds no
@@ -689,6 +731,11 @@ type invocation struct {
 	// limitReached makes the limit of the orderly stop pass at the moment
 	// at which the first write to standard output stays.
 	limitReached bool
+	// limitHeld makes the limit of --timeout pass at the moment at which a
+	// stand-in that hangs has been started, and not on the clock. The
+	// limit then ends the step that the test means, however long the
+	// steps before it take.
+	limitHeld bool
 	// queryLimit is the time that a query of the docker program has for
 	// its answer. Without it a query has the default.
 	queryLimit time.Duration
@@ -795,6 +842,21 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 	if in.limitReached {
 		inv.hooks.after = func(time.Duration) <-chan time.Time { return limit }
 	}
+	held := make(chan *heldLimit, 1)
+	if in.limitHeld {
+		if at(whenClientHangs) {
+			s.t.Fatalf("invocation of the test: got the limit of --timeout and signals at the start of a stand-in that hangs, want one of them")
+		}
+		inv.hooks.timeLimit = func(ctx context.Context, duration time.Duration, text string) (context.Context, context.CancelFunc) {
+			h, cancel := newHeldLimit(ctx, duration, text)
+			select {
+			case held <- h:
+			default:
+				s.t.Errorf("limit of --timeout: got a second context of the work, want one")
+			}
+			return h, cancel
+		}
+	}
 	switch {
 	case at(whenAsked):
 		inv.Terminals = output.Terminals{Stdin: true, Stdout: true, Stderr: true}
@@ -833,6 +895,20 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			select {
 			case <-in.signals.ready:
 				sendSignals(false)
+			case <-ended:
+			}
+		})
+	case in.limitHeld:
+		pipe := s.listen()
+		stopListening = func() { _ = pipe.Close() }
+		listening.Go(func() {
+			if n, _ := pipe.Read(make([]byte, 1)); n != 1 {
+				return
+			}
+			// The context of the limit exists before a stand-in starts.
+			select {
+			case h := <-held:
+				h.reach()
 			case <-ended:
 			}
 		})
@@ -883,16 +959,13 @@ func (s *site) noStandInLeft() {
 		}
 		// The lock is waited for: a process that was killed gives it up
 		// when the system has ended it. Only a process that was left
-		// running holds it for long.
-		taken := make(chan error, 1)
-		go func() { taken <- syscall.Flock(int(file.Fd()), syscall.LOCK_EX) }()
-		select {
-		case err := <-taken:
-			if err != nil {
-				s.t.Errorf("lock of the file of a stand-in: got error %v, want the lock", err)
-			}
-		case <-time.After(30 * time.Second):
+		// running holds it for long. The lock is tried without a wait in
+		// this goroutine, so that no other goroutine uses the file while
+		// it is closed.
+		if err := lockedWithin(file, 30*time.Second); errors.Is(err, syscall.EWOULDBLOCK) {
 			s.t.Errorf("after the run: got the stand-in of %s still running, want no process left behind", filepath.Base(name))
+		} else if err != nil {
+			s.t.Errorf("lock of the file of a stand-in: got error %v, want the lock", err)
 		}
 		if err := file.Close(); err != nil {
 			s.t.Errorf("close the file of a stand-in: got error %v, want none", err)
@@ -901,6 +974,106 @@ func (s *site) noStandInLeft() {
 			s.t.Errorf("remove the file of a stand-in: got error %v, want none", err)
 		}
 	}
+}
+
+// lockedWithin takes the exclusive lock of a file, and tries again until
+// it is free or the time has passed. It returns syscall.EWOULDBLOCK when
+// another process still holds the lock at the end.
+func lockedWithin(file *os.File, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	for {
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// heldLimit is the context of the work of an invocation whose limit of
+// --timeout passes when the test says so, and not on the clock. It ends
+// as the context of stop.WithTimeout ends at the limit: Err returns
+// context.DeadlineExceeded, the cause is the reason of the stop, and the
+// contexts below it end with both. Deadline returns the moment at which
+// the limit passes on the clock, as for the context of the limit.
+type heldLimit struct {
+	// value, err and cause are those of a context that the reason of the
+	// stop cancels. The values of heldLimit are its values, so that
+	// context.Cause finds the reason through them.
+	value  func(key any) any
+	err    func() error
+	cause  func() error
+	cancel context.CancelCauseFunc
+	reason *stop.EndError
+	// deadline is the moment at which the limit passes on the clock.
+	deadline time.Time
+	// done is closed when that context has ended. It is a channel of its
+	// own, so that a context below heldLimit takes its error from
+	// heldLimit and not from that context.
+	done chan struct{}
+
+	mu      sync.Mutex
+	reached bool
+}
+
+// newHeldLimit returns a heldLimit for the limit of --timeout and the
+// text of its value, and the function that releases it.
+func newHeldLimit(parent context.Context, limit time.Duration, text string) (*heldLimit, context.CancelFunc) {
+	inner, cancel := context.WithCancelCause(parent)
+	h := &heldLimit{
+		value:    inner.Value,
+		err:      inner.Err,
+		cause:    func() error { return context.Cause(inner) },
+		cancel:   cancel,
+		reason:   &stop.EndError{Limit: limit, LimitText: text},
+		deadline: time.Now().Add(limit),
+		done:     make(chan struct{}),
+	}
+	go func() {
+		<-inner.Done()
+		close(h.done)
+	}()
+	return h, func() {
+		cancel(nil)
+		<-h.done
+	}
+}
+
+// reach makes the limit pass, unless the context has ended already.
+func (h *heldLimit) reach() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.err() != nil {
+		return
+	}
+	h.cancel(h.reason)
+	h.reached = errors.Is(h.cause(), h.reason)
+}
+
+func (h *heldLimit) Deadline() (time.Time, bool) {
+	return h.deadline, true
+}
+
+func (h *heldLimit) Done() <-chan struct{} {
+	return h.done
+}
+
+func (h *heldLimit) Err() error {
+	select {
+	case <-h.done:
+	default:
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.reached {
+		return context.DeadlineExceeded
+	}
+	return h.err()
+}
+
+func (h *heldLimit) Value(key any) any {
+	return h.value(key)
 }
 
 // lockedBuffer is a standard stream that keeps what was written to it.

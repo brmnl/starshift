@@ -26,7 +26,7 @@ Local checks:
       observed:     a host key is recorded for every server that was checked: 1 server
   unknown  local.docker_client
       observed:     the program <client>/tools/docker; the configuration builds the image of the service web
-                    the query docker info --format {{json .}} gave no result: no answer within 300ms
+                    the query docker info --format {{json .}} gave no result: no answer within 5s
       expected:     Docker with Buildx 0.31.0 or later and a Docker Engine that answers, where the configuration builds an image or delivers through the local registry
       remediation:  run docker info --format {{json .}} and correct what it reports, then run the checks again
   skipped  local.builder
