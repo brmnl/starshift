@@ -73,6 +73,7 @@ The test cases of [08-services.md](../spec/08-services.md), one row per case.
 | SVC-019-1 | SVC-019 | A worker without `health` whose process exits `3s` after each start, restart policy `unless-stopped`: the readiness check fails, the old container keeps running, and the deployment ends with exit class 1. |
 | SVC-019-2 | SVC-019 | A worker without `health` whose process keeps running: it is ready `10s` after its start. |
 | SVC-019-3 | SVC-019 | `health: { stable_period: 45s }` with the default readiness timeout: `config validate` ends with exit class 3 and states that the period must be shorter than the readiness timeout. |
+| SVC-019-4 | SVC-019 | A worker without `health.stable_period` and with `health: { readiness_timeout: 5s }`: `config validate` ends with exit class 0, and `config show` gives the period as `2s500ms`, half of the timeout. With `deploy.readiness_timeout: 12s` the period is `6s`, and with the default timeout it is `10s`. |
 | SVC-020-1 | SVC-020 | A routed service whose new container never answers the probe: `30s` after its start the check fails, the report names the service, the server and the expired timeout and shows the last probe result, the old container serves all requests, and the deployment ends with exit class 1. |
 | SVC-020-2 | SVC-020 | `health.readiness_timeout: 2m` and a new container that is ready after `70s`: the deployment succeeds. |
 | SVC-020-3 | SVC-020 | A new container that exits with code 1 after `2s`: the check fails at once, without waiting for the timeout, and the report contains exit code 1 and the kept log tail. |
@@ -171,6 +172,7 @@ The test cases of [08-services.md](../spec/08-services.md), one row per case.
 | SVC-045-2 | SVC-045 | `assets: public/assets`: `config validate` ends with exit class 3. |
 | SVC-045-3 | SVC-045 | A stateful service with `assets`: `config validate` ends with exit class 3. |
 | SVC-045-4 | SVC-045 | `assets: /app/public/assets` and an image without that directory: `deploy` ends with exit class 4 in the preflight phase, names the service and the path, and no container was created. |
+| SVC-045-5 | SVC-045 | `assets: /app/public/assets` and `deploy: { keep_releases: 1 }`: `config validate` ends with exit class 0, and `config show` gives `assets.keep_releases` as `1`. |
 | SVC-046-1 | SVC-046 | A service with `assets` on release 1, whose image contains `app-111.js`, and a release 2 with `app-222.js`: after the deployment of release 2 the new container answers requests for both files. |
 | SVC-046-2 | SVC-046 | The same deployment on `app-1` and `app-2`, of one platform, processed one after the other: while `app-1` serves release 2 and `app-2` still serves release 1, a request to `app-2` for `app-222.js` succeeds. |
 | SVC-046-3 | SVC-046 | A service with `assets` whose image has no shell and no file utilities: after a deployment the files of the release are in the volume, and the deployment ends with exit class 0. |

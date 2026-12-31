@@ -26,7 +26,7 @@ The rest of this document is for project members and for contributors working on
 |---|---|---|
 | Specification | `docs/spec/` | The source of truth for behaviour. One file per area; every requirement has an identifier. |
 | Test cases | `docs/cases/` | One line per case, keyed to the requirements. Every requirement has at least one case. |
-| Design | `docs/design/` | How the engine achieves the specified behaviour, and the facts about external components that the documents rely on. |
+| Design | `docs/design/` | How the engine achieves the specified behaviour, the threat model and the security design, and the facts about external components that the documents rely on. |
 | Proposals | `docs/proposals/NNNN-title.md` | One short document per change in behaviour: the problem, the proposed behaviour, the specification changes, the alternatives considered. A proposal is merged before or together with the code. |
 | Decision records | `docs/decisions/NNNN-title.md` | One page per significant technical decision: context, decision, consequences. Never edited after acceptance; a later record supersedes an earlier one. |
 | Tasks | Issues, grouped into milestones | One issue per unit of work that can be reviewed on its own. |
@@ -94,13 +94,15 @@ A maintainer reviews and merges. Nothing is pushed directly to the main branch.
 ### Rules specific to this project
 
 1. **No value is ever interpolated into a shell command line.** External programs are started with `exec.CommandContext` and an argument slice, an explicit environment, a deadline, and `--` before operands.
-2. **A shell is used in exactly three places:** hook entries, secret commands, and the fixed scripts sent to servers. Each lives in one package. Values reach a script through its environment or standard input, never through its text.
+2. **A shell is used in exactly three places:** hook entries (`internal/hook`), secret commands (`internal/secret`), and the fixed scripts sent to servers (`internal/script`). Each lives in one package. The constant command line of the shell that reads a fixed script belongs to `internal/script` as well; `internal/remote` sends it and holds no copy. Values reach a script through its environment or standard input, never through its text.
 3. **Docker is reached in three named places.** Docker Engine on a server is reached only through the interface of `internal/engine`; no other package talks to it. The `docker` program on the operator machine, which `doctor`, the build and the local registry use, is started only by `internal/localdocker`, in the functions that the rule check lists. Test fixtures that start `docker` are the third place, and they are test support only.
 4. **Secrets are a distinct type** that redacts itself in logs, formatted output and serialisation. A secret never appears in an argument list, a log line or an error message.
-5. **The planner has no side effects.** It turns configuration and observed state into a list of operations and performs no input or output.
+5. **The planner has no side effects.** It turns configuration and observed state into a list of operations and performs no input or output. It uses the types of `internal/config`, whose loader reads the configuration file, so the package `os` is reached from the planner through that package and through no other path, and the planner never calls the loader.
 6. **Paths that come from configuration or from a server** are validated with `filepath.IsLocal` and opened through `os.Root`.
-7. **Commands that only read or check** contact no server, resolve no secret and run no hook. A test enforces this for each such command.
+7. **Commands that only read or check** contact no server, resolve no secret and run no hook. Their code lies in `internal/cli/static`, a package of its own, so that a test can follow its imports: neither the package nor a package that it reaches starts a program or opens a connection.
 8. **Results go to standard output, diagnostics to standard error.** A command ends through the error type that carries the exit class; nothing else calls `os.Exit`.
+
+The tests of the package `internal/rules` check these rules, and the rules of "Go" that can be read from the source, on the code of the module. They read the syntax only: the comment of the package states what each test sees and what it cannot see, and each exception stands in a table of its test with its reason. A rule that passes there is still a subject of review.
 
 ### Dependencies
 
@@ -114,7 +116,7 @@ A maintainer reviews and merges. Nothing is pushed directly to the main branch.
 - Every requirement in the specification has at least one test that names its identifier in a comment of the form `// Spec: ING-014`. CI fails when a Core requirement has no such test, unless `internal/tools/speccheck/pending.txt` lists it. That file holds the Core requirements that are not complete; an entry is marked `partial` when the requirement has tests and not all of its cases are covered, and is removed when they are. The list only shrinks: CI fails when an entry is added for an existing requirement.
 - Every parser has a fuzz test with seed inputs. Failing inputs are committed under `testdata/fuzz`.
 - Tests that need SSH, Docker or Caddy carry the build tag `integration` and run against real components.
-- Fault-injection tests interrupt an operation at every step boundary and check that the next run converges.
+- Fault-injection tests interrupt an operation at every step boundary and check that the next run converges. The tests of `internal/operation` take about a minute under the race detector, most of it for the start of the shell of the fixed scripts in each scenario; the full set runs on every change.
 - Golden files live in `testdata/` and are refreshed with the `-update` flag.
 
 ### Command line
@@ -135,7 +137,7 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 
 ## Checks
 
-`make check` runs everything CI runs except the integration tests:
+`make check` runs what the job `check` of CI runs:
 
 | Check | Command |
 |---|---|
@@ -145,6 +147,8 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 | Vulnerabilities | `go tool -modfile=tools/go.mod govulncheck ./...` |
 | Modules | `go mod tidy -diff` and `go mod verify`, for the module and for `tools/` |
 | Requirement coverage | `go run ./internal/tools/speccheck` |
+
+CI runs three further jobs. The job `workflows` checks the workflow files with `make workflows` and with a security check of the workflows. The job `dependency review` examines the dependencies that a pull request adds or changes. The job `integration` runs `make integration-essential`.
 
 The tools run at pinned versions. `make tools` provides `golangci-lint` as the released binary in `bin/`, checked against the checksums in `tools/golangci-lint-checksums.txt`; `make fmt` formats the code with it. `govulncheck` and `actionlint` are pinned in `tools/go.mod`, a module of its own that holds no code, and run through `go tool`.
 

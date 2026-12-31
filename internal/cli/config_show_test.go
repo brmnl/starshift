@@ -267,7 +267,7 @@ func TestConfigShow(t *testing.T) {
 			files:      map[string]string{"starshift.yaml": minimalConfiguration},
 			args:       []string{"config", "show", "servers", "services"},
 			wantClass:  exit.Usage,
-			wantCode:   "usage.invalid_value",
+			wantCode:   "usage.unexpected_argument",
 			wantStderr: []string{"config show takes at most 1 argument"},
 		},
 		{
@@ -327,7 +327,7 @@ func TestConfigShow(t *testing.T) {
 			in:         "app",
 			args:       []string{"config", "show"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.not_found",
 			wantStderr: []string{"no configuration file was found in "},
 		},
 		{
@@ -477,7 +477,8 @@ func TestConfigShow_Environments(t *testing.T) {
 		{path: "services.web.environment", environment: "staging", want: "LOG_LEVEL: debug\nCACHE: \"on\"\nFEATURE_BETA: \"1\"\n"},
 		// Case CFG-028-1.
 		{path: "services.demo.enabled", environment: "staging", want: "true\n"},
-		{path: "servers", environment: "staging", want: "web-1:\n  host: \"192.0.2.10\"\n  groups: []\n  platform: linux/amd64\n  allow_unmanaged_firewall: false\n"},
+		{path: "servers", environment: "staging", want: "web-1:\n  host: \"192.0.2.10\"\n  groups: []\n  platform: linux/amd64\n  allow_unmanaged_firewall: false\n" +
+			"  # port: 22, or with the operator profile the port that the SSH configuration of the operator sets\n"},
 	})
 	showParts(t, map[string]string{"PROD_DOMAIN": "shop.example.com"}, []part{
 		{path: "services.web.environment.LOG_LEVEL", environment: "production", want: "info\n"},
@@ -546,7 +547,8 @@ func TestConfigShow_Defaults(t *testing.T) {
 			{path: "deploy.stop_timeout", want: "30s\n"},
 			// The service has no route, so nothing is drained: the drain
 			// timeout is a key of a service with a route only.
-			{path: "services.web.health", want: "disable: false\nstable_period: 10s\nreadiness_timeout: 30s\n"},
+			{path: "services.web.health", want: "disable: false\nstable_period: 10s\nreadiness_timeout: 30s\n" +
+				"# interval: that of the health check of the image, where the image declares one\n# timeout: that of the health check of the image, where the image declares one\n# retries: that of the health check of the image, where the image declares one\n# start_period: that of the health check of the image, where the image declares one\n"},
 		})
 	})
 	// Case CFG-037-3: the readiness, drain and stop timeout of each service
@@ -616,6 +618,7 @@ func TestConfigShow_Document(t *testing.T) {
 		{member: "log_file", want: nil},
 		{member: "file", want: "starshift.yaml"},
 		{member: "template", want: false},
+		{member: "server", want: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.member, func(t *testing.T) {
@@ -742,5 +745,125 @@ func TestWriteYAML(t *testing.T) {
 		if strings.ContainsAny(line, "\t\r") || strings.HasSuffix(line, " ") {
 			t.Errorf("line %q: got a tab, a carriage return or a space at the end, want none", line)
 		}
+	}
+}
+
+// perServerConfiguration holds two servers of one group and a service
+// with variables for the group and for one server.
+const perServerConfiguration = `version: 1
+project: myapp
+servers:
+  worker-2: {host: 192.0.2.12, groups: [workers-eu]}
+  worker-3: {host: 192.0.2.13, groups: [workers-eu]}
+services:
+  worker:
+    servers: [workers-eu]
+    environment: {QUEUES: default}
+    server_environment:
+      workers-eu: {REGION: eu}
+      worker-3: {QUEUES: "default,slow"}
+`
+
+// With --servers the environment of a service holds the variables of the
+// server_environment entries that match the one selected server, and the
+// key server_environment stays as it is written. Without the option the
+// environment is that of the file.
+//
+// Spec: CFG-043
+// Spec: CLI-008
+func TestConfigShow_OneServer(t *testing.T) {
+	enter(t, map[string]string{"starshift.yaml": perServerConfiguration})
+
+	// Case CFG-043-3.
+	got := run(t, nil, "config", "show", "services.worker.environment", "--servers", "worker-3")
+	want := "# Project: myapp\n# Environment: default\n# Configuration file: starshift.yaml\n# Server: worker-3\n" +
+		"# Key path: services.worker.environment\nQUEUES: default,slow\nREGION: eu\n"
+	if got.class != exit.Success || got.stdout != want {
+		t.Errorf("config show --servers worker-3: got the exit class %d, standard error %q and standard output\n%s\nwant 0 and\n%s", got.class, got.stderr, got.stdout, want)
+	}
+	if got := run(t, nil, "config", "show", "services.worker.environment", "--servers", "worker-2"); !strings.HasSuffix(got.stdout, "QUEUES: default\nREGION: eu\n") {
+		t.Errorf("config show --servers worker-2: got\n%s\nwant the variables of the group alone", got.stdout)
+	}
+	if got := run(t, nil, "config", "show", "services.worker.environment"); !strings.HasSuffix(got.stdout, "\nQUEUES: default\n") || strings.Contains(got.stdout, "# Server:") {
+		t.Errorf("config show without --servers: got\n%s\nwant the environment as the file writes it and no line of a server", got.stdout)
+	}
+	shown := run(t, nil, "config", "show", "services.worker.server_environment", "--servers", "worker-3")
+	if !strings.Contains(shown.stdout, "workers-eu:\n  REGION: eu\n") {
+		t.Errorf("server_environment with --servers: got\n%s\nwant the key as it is written", shown.stdout)
+	}
+
+	asJSON := run(t, nil, "config", "show", "--servers", "worker-3", "--output", "json")
+	if asJSON.class != exit.Success || !strings.Contains(asJSON.stdout, `"server": "worker-3"`) {
+		t.Errorf("JSON document with --servers: got the exit class %d and\n%s\nwant the member server with worker-3", asJSON.class, asJSON.stdout)
+	}
+	if plain := run(t, nil, "config", "show", "--output", "json"); !strings.Contains(plain.stdout, `"server": null`) {
+		t.Errorf("JSON document without --servers: got\n%s\nwant the member server with null", plain.stdout)
+	}
+
+	// Case CFG-043-8: the selection gives exactly one server.
+	refused := []struct {
+		name     string
+		selected string
+		wantCode exit.Code
+		want     string
+	}{
+		{name: "several_servers", selected: "all", wantCode: exit.UsageInvalidValue, want: "worker-2 and worker-3"},
+		{name: "group_of_two", selected: "workers-eu", wantCode: exit.UsageInvalidValue, want: "worker-2 and worker-3"},
+		{name: "unknown_server", selected: "worker-9", wantCode: exit.UsageUnknownTarget, want: "worker-9"},
+		{name: "empty_term", selected: "worker-2,,worker-3", wantCode: exit.UsageInvalidValue, want: "term 2"},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			got := run(t, nil, "config", "show", "--servers", tt.selected)
+			if got.class != exit.Usage || codeOf(got.err) != string(tt.wantCode) || !strings.Contains(got.stderr, tt.want) || got.stdout != "" {
+				t.Errorf("config show --servers %s: got the exit class %d, the code %q, standard output %q and standard error %q, want 2, %s, no output and the text %q",
+					tt.selected, got.class, codeOf(got.err), got.stdout, got.stderr, tt.wantCode, tt.want)
+			}
+		})
+	}
+}
+
+// A default that is no value of its key is stated in words, as a comment
+// below the keys of the map that would hold the key. A key that the file
+// sets has no comment, a short form is not expanded, and the JSON
+// document holds values only.
+//
+// Spec: CFG-043
+// Spec: CFG-015
+func TestConfigShow_DefaultsInWords(t *testing.T) {
+	enter(t, map[string]string{"starshift.yaml": `version: 1
+project: myapp
+servers:
+  web-1: {host: 192.0.2.10}
+  web-2: 192.0.2.11
+services:
+  web: {servers: [web-2]}
+  api: {mem_limit: 512m, stop_signal: SIGQUIT, servers: [web-1]}
+`})
+	// Case CFG-043-7.
+	web := run(t, nil, "config", "show", "services.web").stdout
+	for _, want := range []string{"\n# stop_signal: the stop signal of the image, otherwise SIGTERM\n", "\n# mem_limit: unlimited\n", "\n# cpus: unlimited\n"} {
+		if !strings.Contains(web, want) {
+			t.Errorf("config show services.web: got\n%s\nwant the comment %q", web, want)
+		}
+	}
+	if !strings.Contains(web, "\n  # interval: that of the health check of the image, where the image declares one\n") {
+		t.Errorf("config show services.web: got\n%s\nwant the comment on the interval of the health check below the keys of health", web)
+	}
+	api := run(t, nil, "config", "show", "services.api").stdout
+	if !strings.Contains(api, "\nmem_limit: 512MiB\n") || strings.Contains(api, "# mem_limit") || strings.Contains(api, "# stop_signal") || !strings.Contains(api, "\n# cpus: unlimited\n") {
+		t.Errorf("config show services.api: got\n%s\nwant the values that the file sets without a comment, and the comment on cpus", api)
+	}
+	servers := run(t, nil, "config", "show", "servers").stdout
+	if !strings.Contains(servers, "\n  # port: 22, or with the operator profile the port that the SSH configuration of the operator sets\n") {
+		t.Errorf("config show servers: got\n%s\nwant the comment on the port of web-1", servers)
+	}
+	// Case CFG-043-7, second half: a server in its short form stays a
+	// string, so no key and no comment is shown for it.
+	if !strings.Contains(servers, "web-2: \"192.0.2.11\"\n") || strings.Count(servers, "# port:") != 1 {
+		t.Errorf("config show servers: got\n%s\nwant web-2 as the string of its short form and one comment on a port", servers)
+	}
+	if asJSON := run(t, nil, "config", "show", "services.web", "--output", "json").stdout; strings.Contains(asJSON, "unlimited") || strings.Contains(asJSON, "#") {
+		t.Errorf("JSON document: got\n%s\nwant values only", asJSON)
 	}
 }

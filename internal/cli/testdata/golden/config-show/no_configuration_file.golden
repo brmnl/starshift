@@ -2,7 +2,7 @@ $ starshift config show
 exit class: 3
 --- standard output ---
 --- standard error ---
-Error: no configuration file was found in <dir>/app (config.invalid)
+Error: no configuration file was found in <dir>/app (config.not_found)
   Cause:     the directory holds none of starshift.yaml, starshift.yml, starshift.yaml.tmpl and starshift.yml.tmpl; parent directories are not searched
   Observed:  a parent directory holds <dir>/starshift.yaml, which was not used; no configuration was loaded and nothing was changed
   Next:      run the command in the project root, or name the file with --config or STARSHIFT_CONFIG

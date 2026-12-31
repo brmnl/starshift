@@ -146,11 +146,30 @@ func decode(source Source, data []byte, tool string) (*Config, error) {
 	return cfg, nil
 }
 
+// SourceKind states why a configuration file could not be loaded.
+type SourceKind int
+
+// The kinds of a SourceError. The zero value is SourceUnreadable.
+const (
+	// SourceUnreadable is a file that exists and cannot be read: a
+	// directory, a file that is not regular, a file that leads out of its
+	// directory, a file that the account may not read, or a template
+	// file, which is not rendered.
+	SourceUnreadable SourceKind = iota
+	// SourceNotFound is a directory without a candidate, or a path that
+	// names no file.
+	SourceNotFound
+	// SourceAmbiguous is a directory that holds more than one candidate.
+	SourceAmbiguous
+)
+
 // SourceError reports a configuration file that cannot be found, is
 // ambiguous or cannot be read. Its fields are those of the error that a
-// command reports for it, with the exit class 3 and the code
-// config.invalid.
+// command reports for it, with the exit class 3 and the code that its
+// kind states: config.not_found, config.ambiguous or config.unreadable.
 type SourceError struct {
+	// Kind states which of the three conditions it is.
+	Kind SourceKind
 	// Message is one sentence that summarises the error.
 	Message string
 	// Cause states why it happened.

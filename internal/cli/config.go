@@ -50,6 +50,7 @@ func (a *app) call() *static.Call {
 		EmptyConfigOption: len(values) > 0 && values[0] == "",
 		Environment:       environment,
 		EnvironmentGiven:  given,
+		Servers:           a.line.given[optionServers],
 		Help:              helpOf(a.line.command),
 		Document: func(schema output.Schema, errs []*exit.StructuredError) output.Document {
 			return a.newDocument(schema, a.line.command, errs)

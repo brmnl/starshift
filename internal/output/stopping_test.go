@@ -19,7 +19,7 @@ import (
 // Spec: CLI-032
 // Spec: CLI-033
 func TestMessages_Stopping(t *testing.T) {
-	const atOnce = "ending at once; the state on servers can be incomplete; next: starshift status, starshift recover, or run the command again\n"
+	const atOnce = "ending at once; the command changes no server; next: run the command again\n"
 	tests := []struct {
 		name      string
 		event     Event
@@ -33,6 +33,8 @@ func TestMessages_Stopping(t *testing.T) {
 			want:  "SIGINT received: stopping in an orderly way; a second signal ends starshift at once\n",
 		},
 		{
+			// An invocation without an operation identifier changes no
+			// server.
 			name:  "second_signal",
 			event: SignalReceived{Signal: "SIGTERM", Count: 2},
 			want:  "SIGTERM received again: " + atOnce,

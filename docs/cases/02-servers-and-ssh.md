@@ -35,10 +35,13 @@ Test cases for the requirements of [../spec/02-servers-and-ssh.md](../spec/02-se
 | HST-006-3 | HST-006 | Servers `web1` (groups `web`, `eu`), `web2` (groups `web`, `ap`) and `db1` (groups `data`, `eu`), and `--servers web+eu`: the command acts on `web1` only. |
 | HST-006-4 | HST-006 | The example inventory and `--servers 'web*' --servers db1`: the command acts on `web1`, `web2` and `db1`. |
 | HST-006-5 | HST-006 | The example inventory and `--servers db1,web1`: `web1` is listed and processed before `db1`. |
+| HST-006-6 | HST-006 | `worker` is placed on `web2` only: a command that acts on `worker` without `--servers` acts on `web2`, and with `--servers web` it acts on `web2` and not on `web1`, without an error. |
 | HST-007-1 | HST-007 | The example inventory and `--servers wbe1`: exit class 2, the message names `wbe1` and lists the known server and group names, and no server is contacted. |
 | HST-007-2 | HST-007 | The example inventory and `--servers all,-web3`: exit class 2, naming `web3`. |
 | HST-007-3 | HST-007 | The example inventory and `--servers=-db1`: exit class 2, and the message shows the form `all,-db1`. |
 | HST-007-4 | HST-007 | The example inventory and `--servers web,-web`: exit class 2, saying that the selection is empty. |
+| HST-007-5 | HST-007 | The example inventory and `--servers web,,db1` or `--servers web+`: exit class 2, and the message names the term at fault by its position. |
+| HST-007-6 | HST-007 | `worker` is placed on `web2` only: a command that acts on `worker` with `--servers db1` ends with exit class 2 and names `db1` as the selected server and `web2` as the server that the service uses. |
 | HST-008-1 | HST-008 | The example inventory and `server shell --servers web`: exit class 2, listing `web1` and `web2`. |
 | HST-008-2 | HST-008 | An inventory with one server: `server shell` without `--servers`, in a terminal, opens a shell on that server. |
 | HST-008-3 | HST-008 | The example inventory and `server exec -- uptime` without `--servers`: exit class 2, saying that `--servers` is needed and that `--servers all` selects every server. |
@@ -73,6 +76,7 @@ Test cases for the requirements of [../spec/02-servers-and-ssh.md](../spec/02-se
 | HST-015-3 | HST-015 | A server entry with five jump servers: `config validate` ends with exit class 3 and states the limit of 4. |
 | HST-015-4 | HST-015 | A server entry with `jump: "bastion.example.com -oProxyCommand=id"`: `config validate` ends with exit class 3. |
 | HST-015-5 | HST-015 | A deployment through a jump server with process accounting: no command of `starshift` appears in the accounting of the jump server. |
+| HST-015-6 | HST-015 | A server entry with `identity.file`, the operator profile, and `IdentityFile ~/.ssh/other` for a jump server of the entry in the SSH configuration of the operator: `deploy` ends with exit class 4 and `ssh.identity_conflict`, which names the jump server as the hop. |
 | HST-016-1 | HST-016 | The SSH configuration of the operator has `ForwardAgent yes` for all servers: in a shell opened with `server shell`, `SSH_AUTH_SOCK` is not set. |
 | HST-016-2 | HST-016 | The SSH configuration of the operator has a `RemoteForward` for a server, and a registry is configured: during `deploy` no listening port is opened on the server through the SSH connection. |
 | HST-016-3 | HST-016 | No registry, `registry.transfer.port: 5555`, and a `RemoteForward` and a `LocalForward` for the server in the SSH configuration of the operator: during delivery the only forwarding of the connection listens on `127.0.0.1:5555` of the server, the pull succeeds, and the forwarding no longer exists when the pull has ended. |
@@ -96,7 +100,7 @@ Test cases for the requirements of [../spec/02-servers-and-ssh.md](../spec/02-se
 | HST-020-4 | HST-020 | `identity.file` names a file that does not exist: `config validate` ends with exit class 0 and warns with the path; `server check` for that server ends with exit class 3 before any connection is attempted and names the server and the path. |
 | HST-020-5 | HST-020 | `identity.file` names a file that exists and that the account of the operator cannot read: `ssh.authentication` has the result `fail` with `ssh.identity_unusable`. |
 | HST-020-6 | HST-020 | A server entry with `identity.file`, the operator profile, and `IdentityFile ~/.ssh/other` for that server in the SSH configuration of the operator: `server check` attempts no connection to the server and reports `ssh.identity_conflict` naming `~/.ssh/other`. |
-| HST-020-7 | HST-020 | The same additional `IdentityFile` for a jump server of the entry: `deploy` ends with exit class 4 and `ssh.identity_conflict`, which names the jump server as the hop. |
+| HST-020-7 | HST-020 | The same server entry and operator profile, with `CertificateFile ~/.ssh/other-cert.pub` for that server in the SSH configuration of the operator: `server check` attempts no connection to the server and reports `ssh.identity_conflict` naming the certificate file. |
 | HST-020-8 | HST-020 | The same server entry and operator configuration with the isolated profile: `server check` connects, and one key is offered. |
 | HST-020-9 | HST-020 | `identity: { file: "~/keys/deploy key 100%" }`: OpenSSH reads the file with exactly that name. |
 | HST-020-10 | HST-020 | A server entry with `identity: { passphrase_secret: key_passphrase }` and neither `file` nor `secret`: `config validate` ends with exit class 3 and says that exactly one of `file` and `secret` is required. |
@@ -253,7 +257,7 @@ Test cases for the requirements of [../spec/02-servers-and-ssh.md](../spec/02-se
 | HST-047-10 | HST-047 | A server whose package repository delivers Docker Engine 29.4.0, and the saved script run as `root` by itself: it ends at step 4 with a line that begins with `refused:` and names the version, and the later steps do not run. |
 | HST-047-11 | HST-047 | A server on which `/var/lib` is a network file system, and the saved script run as `root` by itself: it ends at step 6 with a line that begins with `refused:`, and `/var/lib/starshift` does not exist. |
 | HST-047-12 | HST-047 | The saved script with step 5, run directly as `root` without an argument: at step 5 it ends with a line that begins with `refused:`, and no group membership has changed. |
-| HST-047-13 | HST-047 | A server on which a new version of an installed dependency of `docker-ce` becomes available between the simulation and the installation of step 4: the installation, run with `--trivial-only`, aborts, no installed package was upgraded, and running the script again shows the refusal of the preview. |
+| HST-047-13 | HST-047 | A server on which the transaction grows between the simulation and the installation of step 4, because the package source then asks for the upgrade or the removal of an installed package: the installation, run with `--trivial-only`, aborts, no installed package was changed, and running the script again shows the refusal of the preview. |
 | HST-047-14 | HST-047 | A server on which `/var/lib/starshift` is a symbolic link to a directory on a network file system, created after the script was printed: step 6 ends with a line that begins with `refused:`, and nothing was written behind the link. |
 | HST-047-15 | HST-047 | A server on which a package source for the repository of Docker was created after the script with step 3 was printed: step 3 leaves that source byte for byte unchanged. |
 | HST-047-16 | HST-047 | A server on which the download of step 2 fails, or the script receives `SIGTERM` during step 2: the temporary directory of the script no longer exists afterwards. |

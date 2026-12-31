@@ -917,7 +917,7 @@ func TestDoctor_Usage(t *testing.T) {
 		{name: "remote", args: []string{"doctor", "--remote"}, wantCode: exit.UsageUnknownOption, want: "--remote is not an option of doctor"},
 		{name: "reachability", args: []string{"doctor", "--reachability"}, wantCode: exit.UsageUnknownOption, want: "--reachability is not an option of doctor"},
 		{name: "snapshot", args: []string{"doctor", "--snapshot", "diag.tar.gz"}, wantCode: exit.UsageUnknownOption, want: "--snapshot is not an option of doctor"},
-		{name: "argument", args: []string{"doctor", "web-1"}, wantCode: exit.UsageInvalidValue, want: "doctor takes no argument"},
+		{name: "argument", args: []string{"doctor", "web-1"}, wantCode: exit.UsageUnexpectedArgument, want: "doctor takes no argument"},
 		{name: "timeout", args: []string{"doctor", "--timeout", "10s"}, wantCode: exit.UsageOptionNotApplicable, want: "--timeout does not apply to doctor"},
 		{name: "environment_that_is_not_declared", args: []string{"doctor", "--environment", "qa"}, wantCode: exit.UsageUnknownEnvironment, want: "qa"},
 		{

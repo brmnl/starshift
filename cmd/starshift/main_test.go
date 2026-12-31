@@ -40,7 +40,7 @@ const (
 	alivePrefix = "alive."
 
 	firstSignalText  = " received: stopping in an orderly way; a second signal ends starshift at once\n"
-	secondSignalText = " received again: ending at once; the state on servers can be incomplete"
+	secondSignalText = " received again: ending at once; the command changes no server; next: run the command again\n"
 
 	// oneServer is a valid configuration with the one server web1.
 	oneServer = `version: 1
@@ -374,9 +374,14 @@ func TestSignals_ProcessThatReceivesRealSignals(t *testing.T) {
 					t.Errorf("standard output: got %q, want %q", stdout.String(), want)
 				}
 			} else {
-				for _, want := range []string{tt.secondName + secondSignalText, "starshift status", "starshift recover", "run the command again"} {
-					if !strings.Contains(stderr.String(), want) {
-						t.Errorf("standard error: got %q, want it to contain %q", stderr.String(), want)
+				// The command changes no server, so its line says that and
+				// names neither status nor recover.
+				if want := tt.secondName + secondSignalText; !strings.Contains(stderr.String(), want) {
+					t.Errorf("standard error: got %q, want it to contain %q", stderr.String(), want)
+				}
+				for _, unwanted := range []string{"starshift status", "starshift recover", "can be incomplete"} {
+					if strings.Contains(stderr.String(), unwanted) {
+						t.Errorf("standard error: got %q, want it without %q", stderr.String(), unwanted)
 					}
 				}
 				if strings.Contains(stderr.String(), "Error:") {

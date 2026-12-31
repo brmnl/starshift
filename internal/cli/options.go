@@ -134,7 +134,7 @@ func globalsByCommand() map[string][]string {
 		commandLockStatus:     {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandServerTrust:    {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandConfigValidate: {optionConfig, optionEnvironment, optionOutput},
-		commandConfigShow:     {optionConfig, optionEnvironment, optionOutput},
+		commandConfigShow:     {optionConfig, optionEnvironment, optionServers, optionOutput},
 		commandDoctor:         {optionConfig, optionEnvironment, optionOutput},
 		commandVersion:        {optionOutput},
 	}
@@ -374,9 +374,9 @@ func check(ln line) *exit.StructuredError {
 	}
 	switch given := len(ln.arguments); {
 	case given > 0 && cmd.maxArguments == 0:
-		return invalidValue(cmd, fmt.Sprintf("%s takes no argument", cmd.name), "the command line holds the argument "+quote(ln.arguments[0]))
+		return unexpectedArgument(cmd, fmt.Sprintf("%s takes no argument", cmd.name), "the command line holds the argument "+quote(ln.arguments[0]))
 	case given > cmd.maxArguments:
-		return invalidValue(cmd,
+		return unexpectedArgument(cmd,
 			fmt.Sprintf("%s takes at most %s", cmd.name, counted(cmd.maxArguments, "argument")),
 			fmt.Sprintf("the command line holds %d arguments; the first that is not taken is %s", given, quote(ln.arguments[cmd.maxArguments])))
 	}
@@ -437,7 +437,7 @@ const nothingDone = "the command line was rejected before a configuration was lo
 func noCommand() *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Usage,
-		Code:     exit.UsageUnknownCommand,
+		Code:     exit.UsageMissingCommand,
 		Message:  "no command was given",
 		Cause:    "the command line names no command",
 		Observed: nothingDone,
@@ -450,7 +450,7 @@ func noCommand() *exit.StructuredError {
 func noSubcommand(group string, commands []command) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Usage,
-		Code:     exit.UsageUnknownCommand,
+		Code:     exit.UsageMissingCommand,
 		Message:  group + " needs a subcommand",
 		Cause:    fmt.Sprintf("the command %s has the %s, and the command line names none", group, subcommandList(group, commands)),
 		Observed: nothingDone,
@@ -536,6 +536,19 @@ func invalidValue(cmd *command, message, cause string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Usage,
 		Code:     exit.UsageInvalidValue,
+		Message:  message,
+		Cause:    cause,
+		Observed: nothingDone,
+		Next:     helpOf(cmd),
+	}
+}
+
+// unexpectedArgument returns the error of an argument that the command
+// does not take.
+func unexpectedArgument(cmd *command, message, cause string) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Usage,
+		Code:     exit.UsageUnexpectedArgument,
 		Message:  message,
 		Cause:    cause,
 		Observed: nothingDone,

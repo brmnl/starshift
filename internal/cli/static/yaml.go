@@ -52,6 +52,11 @@ func writeYAMLBlock(p *printer, v config.Shown, indent int, lead string) {
 				writeYAMLBlock(p, e.Value, indent+yamlIndent, "")
 			}
 		}
+		// A default that is no value of its key is stated in words, as a
+		// comment below the keys of the map.
+		for _, d := range v.InWords {
+			p.printf("%s# %s: %s\n", strings.Repeat(" ", indent), d.Key, d.Words)
+		}
 		return
 	}
 	for i, item := range v.Items {

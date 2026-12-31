@@ -1068,7 +1068,7 @@ func TestReleases_CommandLine(t *testing.T) {
 	}{
 		{name: "identifier_in_a_short_form", args: []string{"releases", "9b8c7d6e"}, wantCode: exit.UsageInvalidValue, want: `"9b8c7d6e" is not a release identifier`},
 		{name: "identifier_in_upper_case", args: []string{"releases", "20261220-101500-9B8C7D6E"}, wantCode: exit.UsageInvalidValue, want: "is not a release identifier"},
-		{name: "two_identifiers", args: []string{"releases", releaseP, releaseQ}, wantCode: exit.UsageInvalidValue, want: "releases takes at most 1 argument"},
+		{name: "two_identifiers", args: []string{"releases", releaseP, releaseQ}, wantCode: exit.UsageUnexpectedArgument, want: "releases takes at most 1 argument"},
 		{name: "limit_of_zero", args: []string{"releases", "--limit", "0"}, wantCode: exit.UsageInvalidValue, want: `"0" is not a value of --limit`},
 		{name: "limit_that_is_no_number", args: []string{"releases", "--limit", "all"}, wantCode: exit.UsageInvalidValue, want: `"all" is not a value of --limit`},
 		{name: "limit_with_a_sign", args: []string{"releases", "--limit=-1"}, wantCode: exit.UsageInvalidValue, want: `"-1" is not a value of --limit`},
