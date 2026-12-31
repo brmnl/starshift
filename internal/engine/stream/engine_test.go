@@ -522,8 +522,8 @@ func TestEngine_EnvironmentHasNoEffect(t *testing.T) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.paths) != 2 || s.paths[0] != pingPath || s.paths[1] != "/v"+apiVersion+"/info" {
-		t.Errorf("paths of the requests: got %q, want the negotiation and the request with the negotiated version", s.paths)
+	if len(s.paths) != 3 || s.paths[0] != pingPath || s.paths[1] != "/v"+apiVersion+"/info" || s.paths[2] != "/v"+apiVersion+"/version" {
+		t.Errorf("paths of the requests: got %q, want the negotiation and the two requests of Info with the negotiated version", s.paths)
 	}
 	for _, header := range s.headers {
 		if got := header.Get("User-Agent"); got != userAgent {

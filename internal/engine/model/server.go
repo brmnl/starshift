@@ -189,7 +189,9 @@ func (s *Server) BindPort(port engine.Port) {
 // Info returns the identifier of the daemon (F-112), its version and
 // whether it reports the containerd image store (F-580). The security
 // options are those of a daemon with its default settings (F-950), which
-// lists no registry as insecure but the loopback ranges (F-951).
+// lists no registry as insecure but the loopback ranges (F-951). It names
+// itself as a Docker Engine does (F-960) and reports the settings of a
+// daemon of a Tier 1 server without AppArmor (F-961).
 func (s *Server) Info(ctx context.Context) (engine.Info, error) {
 	if err := s.enter(ctx, "Info"); err != nil {
 		return engine.Info{}, err
@@ -205,6 +207,18 @@ func (s *Server) Info(ctx context.Context) (engine.Info, error) {
 		SecurityOptions:      []string{engine.SecuritySeccompBuiltin, "name=cgroupns"},
 		Swarm:                engine.SwarmInactive,
 		InsecureRegistries:   []string{"127.0.0.0/8", "::1/128"},
+		Platform:             "Docker Engine - Community",
+		Components:           []string{engine.ComponentEngine, "containerd", "runc", "docker-init"},
+		OperatingSystem:      "Debian GNU/Linux 13 (trixie)",
+		OSType:               "linux",
+		Architecture:         "x86_64",
+		CPUs:                 2,
+		Memory:               4 << 30,
+		DataRoot:             "/var/lib/docker",
+		CgroupDriver:         "systemd",
+		StorageDriver:        "overlayfs",
+		LoggingDriver:        "json-file",
+		FirewallBackend:      "iptables",
 	}
 	if s.options.Engine != nil {
 		s.options.Engine(&info)

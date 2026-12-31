@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -332,6 +333,68 @@ func TestInfo_Answer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Info asks for the version as well: the answer names the product and its
+// components, of which a Docker Engine lists "Engine" (F-960), and the
+// system information states the platform, the resources and the settings
+// of the daemon (F-961). An engine that answers the request for the
+// version with an error states no product, which the check of the engine
+// reports; an engine that does not answer it is an error of Info.
+//
+// Spec: HST-033, HST-044
+func TestInfo_ProductAndSettings(t *testing.T) {
+	const (
+		info    = "GET /info"
+		version = "GET /version"
+		body    = `{"ID":"x","ServerVersion":"29.10.2","OperatingSystem":"Debian GNU/Linux 13 (trixie)","OSType":"linux","Architecture":"x86_64","NCPU":4,"MemTotal":8589934592,` +
+			`"DockerRootDir":"/var/lib/docker","CgroupDriver":"systemd","Driver":"overlayfs","LoggingDriver":"json-file","LiveRestoreEnabled":true,` +
+			`"FirewallBackend":{"Driver":"nftables"},"Warnings":["WARNING: No swap limit support"]}`
+	)
+	settings := engine.Info{
+		ID: "x", Version: "29.10.2", OperatingSystem: "Debian GNU/Linux 13 (trixie)", OSType: "linux", Architecture: "x86_64", CPUs: 4, Memory: 8 << 30,
+		DataRoot: "/var/lib/docker", CgroupDriver: "systemd", StorageDriver: "overlayfs", LoggingDriver: "json-file", LiveRestore: true,
+		FirewallBackend: "nftables", Warnings: []string{"WARNING: No swap limit support"},
+	}
+	named := settings
+	named.Platform, named.Components = "Docker Engine - Community", []string{engine.ComponentEngine, "containerd", "runc", "docker-init"}
+	other := settings
+	other.Platform, other.Components = "linux/amd64/fedora-43", []string{"Podman Engine", "Conmon", "OCI Runtime (crun)"}
+	tests := []struct {
+		name    string
+		version reply
+		want    engine.Info
+	}{
+		{
+			name: "docker_engine",
+			version: reply{status: 200, body: `{"Platform":{"Name":"Docker Engine - Community"},"Version":"29.10.2","Components":[{"Name":"Engine","Version":"29.10.2"},` +
+				`{"Name":"containerd","Version":"v2.4.3"},{"Name":"runc","Version":"1.5.3"},{"Name":"docker-init","Version":"0.19.0"}]}`},
+			want: named,
+		},
+		{
+			name:    "another_engine",
+			version: reply{status: 200, body: `{"Platform":{"Name":"linux/amd64/fedora-43"},"Components":[{"Name":"Podman Engine"},{"Name":"Conmon"},{"Name":"OCI Runtime (crun)"}]}`},
+			want:    other,
+		},
+		{name: "version_refused", version: reply{status: 500, body: `{"message":"no version"}`}, want: settings},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := newStandin(t, map[string]reply{info: {status: 200, body: body}, version: test.version})
+			got, err := s.engine().Info(context.Background())
+			if err != nil || !reflect.DeepEqual(got, test.want) {
+				t.Errorf("Info: got %+v and %v, want %+v", got, err, test.want)
+			}
+		})
+	}
+	t.Run("version_not_answered", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{info: {status: 200, body: body}, version: {raw: "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{"}})
+		_, err := s.engine().Info(context.Background())
+		var unanswered *engine.NoAnswerError
+		if !errors.As(err, &unanswered) {
+			t.Errorf("Info: got %v, want an error that states that the engine did not answer", err)
+		}
+	})
 }
 
 // An inspected image states its platform, whether it declares a health
