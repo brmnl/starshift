@@ -31,12 +31,14 @@ const (
 	projectKnownHostsPath = projectFolder + "/" + projectKnownHosts
 
 	// The start and the end of the name of the file in which a new content
-	// of the project file is written before it replaces the file.
+	// of the project file is written before it replaces the file. The
+	// start holds the name of the file that is replaced.
 	replacementStart = "." + projectKnownHosts + "."
 	replacementEnd   = ".tmp"
 
-	// trustLockWait is the time a writer waits for the lock of the project
-	// file, and trustLockPause the time between two attempts to take it.
+	// trustLockWait is the time a writer waits for the lock of a file of
+	// the project, and trustLockPause the time between two attempts to
+	// take it.
 	trustLockWait  = 30 * time.Second
 	trustLockPause = 100 * time.Millisecond
 
@@ -56,7 +58,21 @@ const (
 // outside the project. A change replaces the file in one step, under an
 // exclusive lock on the lock file.
 type ProjectTrust struct {
+	projectFile
+}
+
+// projectFile is a file that starshift keeps in the folder .starshift of
+// a project and changes under the lock file .starshift/trust.lock: the
+// record of host keys or the record of engine identities.
+type projectFile struct {
 	root string
+	// name is the name of the file in the folder, a constant of the
+	// program, and limit the number of bytes that are read of the file.
+	name  string
+	limit int64
+	// replacement is the start of the names of the files in which a new
+	// content of the file is written before it replaces the file.
+	replacement string
 	// wait and pause are the times of the lock, which tests shorten.
 	wait  time.Duration
 	pause time.Duration
@@ -64,14 +80,40 @@ type ProjectTrust struct {
 	sleep func(ctx context.Context, wait time.Duration) error
 }
 
+// newProjectFile returns the file of the given name in the folder of the
+// project whose root is the given directory, with the start of the names
+// of its replacements and the number of bytes that are read of it. It
+// reads and creates nothing.
+func newProjectFile(root, name, replacement string, limit int64) (projectFile, error) {
+	if !filepath.IsAbs(root) || !utf8.ValidString(root) || strings.ContainsFunc(root, unicode.IsControl) {
+		return projectFile{}, errors.New("transport: the project root is not an absolute path without control characters")
+	}
+	return projectFile{
+		root: filepath.Clean(root), name: name, limit: limit, replacement: replacement,
+		wait: trustLockWait, pause: trustLockPause, sleep: sleep,
+	}, nil
+}
+
+// absolute returns the absolute path of the file.
+func (f *projectFile) absolute() string {
+	return filepath.Join(f.root, projectFolder, f.name)
+}
+
+// path returns the path of the file below the project root, with a slash,
+// as messages name it.
+func (f *projectFile) path() string {
+	return path.Join(projectFolder, f.name)
+}
+
 // NewProjectTrust returns the record of the project whose root is the
 // given directory, the one that contains the configuration file. It reads
 // and creates nothing.
 func NewProjectTrust(root string) (*ProjectTrust, error) {
-	if !filepath.IsAbs(root) || !utf8.ValidString(root) || strings.ContainsFunc(root, unicode.IsControl) {
-		return nil, errors.New("transport: the project root is not an absolute path without control characters")
+	file, err := newProjectFile(root, projectKnownHosts, replacementStart, maxKnownHostsSize)
+	if err != nil {
+		return nil, err
 	}
-	return &ProjectTrust{root: filepath.Clean(root), wait: trustLockWait, pause: trustLockPause, sleep: sleep}, nil
+	return &ProjectTrust{projectFile: file}, nil
 }
 
 // WithSleep returns the record of the same project with another way to
@@ -91,7 +133,7 @@ func (p *ProjectTrust) WithSleep(wait func(ctx context.Context, wait time.Durati
 // File returns the absolute path of the project file. The file need not
 // exist.
 func (p *ProjectTrust) File() string {
-	return filepath.Join(p.root, projectFolder, projectKnownHosts)
+	return p.absolute()
 }
 
 // TrustRecord is one record of the project file: a key under a lookup
@@ -190,16 +232,10 @@ func (p *ProjectTrust) Replace(ctx context.Context, name string, keys []HostKey,
 	return p.change(ctx, name, keys, server, true)
 }
 
-// change makes one change of the project file: it takes the lock, reads
-// the file again, and replaces it in one step when its content changes.
-// The folder, the lock file and the file are created when missing.
-//
-// A context that has ended begins no change, and a context that ends
-// while the lock is awaited ends the wait: nothing is created or written
-// then, and the error wraps the cause of the context. From the lock on
-// the change is completed whatever becomes of the context, so that a
-// signal leaves the file as it was or with the whole change.
-func (p *ProjectTrust) change(ctx context.Context, name string, keys []HostKey, server string, replace bool) (changed bool, err error) {
+// change makes one change of the project file, as update describes it. A
+// context that has ended begins no change: nothing is created or written
+// then, and the error wraps the cause of the context.
+func (p *ProjectTrust) change(ctx context.Context, name string, keys []HostKey, server string, replace bool) (bool, error) {
 	if ctx.Err() != nil {
 		return false, fmt.Errorf("recording host keys in the project file: %w", context.Cause(ctx))
 	}
@@ -211,39 +247,59 @@ func (p *ProjectTrust) change(ctx context.Context, name string, keys []HostKey, 
 	case len(keys) == 0 || slices.ContainsFunc(keys, HostKey.IsZero):
 		return false, errors.New("transport: a record needs one or more keys")
 	}
-	root, err := os.OpenRoot(p.root)
+	return p.update(ctx, func(content []byte) ([]byte, bool, error) {
+		next, changed, err := merge(parseKnownHosts(content), name, keys, server, replace)
+		if err != nil || !changed {
+			return nil, false, err
+		}
+		return formatKnownHosts(next), true, nil
+	})
+}
+
+// update makes one change of the file: it takes the lock, reads the file
+// again, and replaces it in one step when its content changes. The
+// folder, the lock file and the file are created when missing. The
+// function edit receives the content that was read under the lock and
+// returns the content after the change, and whether the two differ.
+//
+// A context that ends while the lock is awaited ends the wait: nothing is
+// written then, and the error wraps the cause of the context. From the
+// lock on the change is completed whatever becomes of the context, so
+// that a signal leaves the file as it was or with the whole change.
+func (f *projectFile) update(ctx context.Context, edit func(content []byte) ([]byte, bool, error)) (changed bool, err error) {
+	root, err := os.OpenRoot(f.root)
 	if err != nil {
-		return false, p.failure("the project root cannot be opened", err)
+		return false, f.failure("the project root cannot be opened", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	if err := root.MkdirAll(projectFolder, projectDirMode); err != nil {
-		return false, p.failure("the folder "+projectFolder+" cannot be created", err)
+		return false, f.failure("the folder "+projectFolder+" cannot be created", err)
 	}
-	lock, err := p.lock(ctx, root)
+	lock, err := f.lock(ctx, root)
 	if err != nil {
 		return false, err
 	}
 	// Closing the lock file gives the lock up. The file itself stays.
 	defer func() { err = errors.Join(err, lock.Close()) }()
 
-	content, mode, err := p.readIn(root)
+	content, mode, err := f.readIn(root)
 	if err != nil {
 		return false, err
 	}
-	next, changed, err := merge(parseKnownHosts(content), name, keys, server, replace)
+	next, changed, err := edit(content)
 	if err != nil {
 		return false, err
 	}
 	// A file that an invocation left when it was killed is not in use:
 	// this invocation holds the lock.
-	if err := p.removeReplacements(root); err != nil {
-		return false, p.failure("a file that an earlier change left cannot be removed", err)
+	if err := f.removeReplacements(root); err != nil {
+		return false, f.failure("a file that an earlier change left cannot be removed", err)
 	}
 	if !changed {
 		return false, nil
 	}
-	if err := p.replaceFile(root, formatKnownHosts(next), mode); err != nil {
-		return false, p.failure("the file "+projectKnownHostsPath+" cannot be replaced", err)
+	if err := f.replaceFile(root, next, mode); err != nil {
+		return false, f.failure("the file "+f.path()+" cannot be replaced", err)
 	}
 	return true, nil
 }
@@ -290,37 +346,37 @@ func merge(lines []knownHostsLine, name string, keys []HostKey, comment string, 
 // file, which holds the lock until it is closed. The lock file is created
 // when missing and is never written to, deleted or replaced. A writer
 // that does not obtain the lock within the wait records nothing.
-func (p *ProjectTrust) lock(ctx context.Context, root *os.Root) (*os.File, error) {
+func (f *projectFile) lock(ctx context.Context, root *os.Root) (*os.File, error) {
 	name := path.Join(projectFolder, projectTrustLock)
 	file, err := root.OpenFile(name, os.O_RDONLY|os.O_CREATE, projectFileMode)
 	if err != nil {
-		return nil, p.failure("the lock file "+name+" cannot be opened", err)
+		return nil, f.failure("the lock file "+name+" cannot be opened", err)
 	}
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
 		if err == nil {
 			err = errors.New("it is no regular file")
 		}
-		return nil, errors.Join(p.failure("the lock file "+name+" cannot be used", err), file.Close())
+		return nil, errors.Join(f.failure("the lock file "+name+" cannot be used", err), file.Close())
 	}
-	for waited := time.Duration(0); ; waited += p.pause {
+	for waited := time.Duration(0); ; waited += f.pause {
 		free, err := lockExclusive(file)
 		if err != nil {
-			return nil, errors.Join(p.failure("the lock file "+name+" cannot be locked", err), file.Close())
+			return nil, errors.Join(f.failure("the lock file "+name+" cannot be locked", err), file.Close())
 		}
 		if free {
 			return file, nil
 		}
-		if waited >= p.wait {
+		if waited >= f.wait {
 			return nil, errors.Join(&exit.StructuredError{
 				Class:    exit.Refused,
 				Code:     exit.TrustLock,
-				Message:  fmt.Sprintf("the lock of the file %s was not obtained within %s", projectKnownHostsPath, spell(p.wait)),
+				Message:  fmt.Sprintf("the lock of the file %s was not obtained within %s", f.path(), spell(f.wait)),
 				Cause:    fmt.Sprintf("another invocation holds the lock on %s while it records trust in this project", name),
 				Observed: "nothing was recorded, and the files of the project are unchanged",
 				Next:     []exit.Action{{Action: "run the command again when the other invocation has ended"}},
 			}, file.Close())
 		}
-		if err := p.sleep(ctx, p.pause); err != nil {
+		if err := f.sleep(ctx, f.pause); err != nil {
 			if cause := context.Cause(ctx); cause != nil {
 				err = cause
 			}
@@ -329,34 +385,34 @@ func (p *ProjectTrust) lock(ctx context.Context, root *os.Root) (*os.File, error
 	}
 }
 
-// read returns the content of the project file. A file that does not
-// exist has no content.
-func (p *ProjectTrust) read() ([]byte, error) {
-	root, err := os.OpenRoot(p.root)
+// read returns the content of the file. A file that does not exist has no
+// content.
+func (f *projectFile) read() ([]byte, error) {
+	root, err := os.OpenRoot(f.root)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, p.failure("the project root cannot be opened", err)
+		return nil, f.failure("the project root cannot be opened", err)
 	}
-	content, _, err := p.readIn(root)
+	content, _, err := f.readIn(root)
 	return content, errors.Join(err, root.Close())
 }
 
-// readIn returns the content of the project file and its permission
-// bits, through the open project root. A file that does not exist has no
-// content and the mode zero.
-func (p *ProjectTrust) readIn(root *os.Root) ([]byte, fs.FileMode, error) {
-	file, err := root.Open(path.Join(projectFolder, projectKnownHosts))
+// readIn returns the content of the file and its permission bits, through
+// the open project root. A file that does not exist has no content and
+// the mode zero.
+func (f *projectFile) readIn(root *os.Root) ([]byte, fs.FileMode, error) {
+	file, err := root.Open(f.path())
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, 0, nil
 		}
-		return nil, 0, p.failure("the file "+projectKnownHostsPath+" cannot be opened below the project root", err)
+		return nil, 0, f.failure("the file "+f.path()+" cannot be opened below the project root", err)
 	}
-	content, mode, err := readRegular(file, maxKnownHostsSize)
+	content, mode, err := readRegular(file, f.limit)
 	if err = errors.Join(err, file.Close()); err != nil {
-		return nil, 0, p.failure("the file "+projectKnownHostsPath+" cannot be read", err)
+		return nil, 0, f.failure("the file "+f.path()+" cannot be read", err)
 	}
 	return content, mode, nil
 }
@@ -382,19 +438,18 @@ func readRegular(file *os.File, limit int64) ([]byte, fs.FileMode, error) {
 	return content, info.Mode().Perm(), nil
 }
 
-// replaceFile writes the content to a new file beside the project file
-// and renames it over the project file, so that an interrupted write
-// leaves the previous content. A file that existed keeps its permission
-// bits.
-func (p *ProjectTrust) replaceFile(root *os.Root, content []byte, mode fs.FileMode) (err error) {
-	replacement := path.Join(projectFolder, replacementStart+rand.Text()+replacementEnd)
+// replaceFile writes the content to a new file beside the file and
+// renames it over the file, so that an interrupted write leaves the
+// previous content. A file that existed keeps its permission bits.
+func (f *projectFile) replaceFile(root *os.Root, content []byte, mode fs.FileMode) (err error) {
+	replacement := path.Join(projectFolder, f.replacement+rand.Text()+replacementEnd)
 	file, err := root.OpenFile(replacement, os.O_WRONLY|os.O_CREATE|os.O_EXCL, projectFileMode)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err != nil {
-			// The project file is unchanged. A replacement that stays is
+			// The file is unchanged. A replacement that stays is
 			// removed by the next change.
 			err = errors.Join(err, removeIfPresent(root, replacement))
 		}
@@ -411,7 +466,7 @@ func (p *ProjectTrust) replaceFile(root *os.Root, content []byte, mode fs.FileMo
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	if err := root.Rename(replacement, path.Join(projectFolder, projectKnownHosts)); err != nil {
+	if err := root.Rename(replacement, f.path()); err != nil {
 		return err
 	}
 	folder, err := root.Open(projectFolder)
@@ -421,9 +476,9 @@ func (p *ProjectTrust) replaceFile(root *os.Root, content []byte, mode fs.FileMo
 	return errors.Join(folder.Sync(), folder.Close())
 }
 
-// removeReplacements deletes the files that interrupted changes left
-// beside the project file.
-func (p *ProjectTrust) removeReplacements(root *os.Root) error {
+// removeReplacements deletes the files that interrupted changes of the
+// file left beside it.
+func (f *projectFile) removeReplacements(root *os.Root) error {
 	folder, err := root.Open(projectFolder)
 	if err != nil {
 		return err
@@ -433,7 +488,7 @@ func (p *ProjectTrust) removeReplacements(root *os.Root) error {
 		return err
 	}
 	for _, name := range names {
-		if strings.HasPrefix(name, replacementStart) && strings.HasSuffix(name, replacementEnd) {
+		if strings.HasPrefix(name, f.replacement) && strings.HasSuffix(name, replacementEnd) {
 			if err := removeIfPresent(root, path.Join(projectFolder, name)); err != nil {
 				return err
 			}
@@ -449,14 +504,15 @@ func removeIfPresent(root *os.Root, name string) error {
 	return nil
 }
 
-// failure reports that a trust file of the project cannot be used.
-func (p *ProjectTrust) failure(what string, err error) *exit.StructuredError {
+// failure reports that the file, its folder or its lock file cannot be
+// used.
+func (f *projectFile) failure(what string, err error) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.TrustFile,
 		Message:  fmt.Sprintf("the trust records of the project cannot be used: %s", what),
 		Cause:    visible(err.Error()),
 		Observed: "nothing was recorded, and no server was changed",
-		Next:     []exit.Action{{Action: fmt.Sprintf("make sure that the folder %s of the project can be written to and that %s and %s in it are regular files below the project root", projectFolder, projectKnownHosts, projectTrustLock)}},
+		Next:     []exit.Action{{Action: fmt.Sprintf("make sure that the folder %s of the project can be written to and that %s and %s in it are regular files below the project root", projectFolder, f.name, projectTrustLock)}},
 	}
 }
