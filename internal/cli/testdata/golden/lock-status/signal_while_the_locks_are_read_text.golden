@@ -1,0 +1,14 @@
+$ starshift lock status --servers web1
+exit class: 130
+--- standard output ---
+web1: not read (interrupted.signal)
+Locks read on 0 of 1 selected server.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Scope:     server web1
+  Cause:     the signal SIGINT was received while the locks of the server web1 were being read
+  Observed:  the work on the server web1 was ended; the locks of the server were not read, and no server was changed; the fixed script that was reading the locks may still run on a server, where it changes nothing
+  Next:      run the command again
+--- no .starshift/known_hosts ---

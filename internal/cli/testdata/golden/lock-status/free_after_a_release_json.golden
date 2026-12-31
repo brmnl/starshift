@@ -1,0 +1,42 @@
+$ starshift lock status --servers web1 --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [],
+  "errors": [],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      },
+      "server_wide_lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      }
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---

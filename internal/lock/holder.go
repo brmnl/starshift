@@ -228,6 +228,13 @@ func shown(value string) string {
 	if value == "" {
 		return "unknown"
 	}
+	return Shown(value)
+}
+
+// Shown returns data from a server in a form that is safe to show: every
+// control character and every byte that is no valid text is replaced by a
+// question mark.
+func Shown(value string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == utf8.RuneError {
 			return '?'

@@ -80,11 +80,37 @@ func (e *StructuredError) Error() string {
 	return e.Message + " (" + string(e.Code) + ")"
 }
 
+// ClassError is the error of a command whose exit class is not the class
+// that its error leads to on its own: the class of a command that acts on
+// several servers follows from the results of all of them. It wraps the
+// error, which keeps its own class.
+type ClassError struct {
+	// Class is the exit class of the command.
+	Class Class
+	// Err is the error of the command.
+	Err *StructuredError
+}
+
+// Error returns the message of the error.
+func (e *ClassError) Error() string {
+	return e.Err.Error()
+}
+
+// Unwrap returns the error.
+func (e *ClassError) Unwrap() error {
+	return e.Err
+}
+
 // ClassOf returns the exit class that err leads to: Success for nil, the
-// class of a StructuredError, and Failed for any other error.
+// class of a ClassError, otherwise the class of a StructuredError, and
+// Failed for any other error.
 func ClassOf(err error) Class {
 	if err == nil {
 		return Success
+	}
+	var command *ClassError
+	if errors.As(err, &command) {
+		return command.Class
 	}
 	var structured *StructuredError
 	if errors.As(err, &structured) {

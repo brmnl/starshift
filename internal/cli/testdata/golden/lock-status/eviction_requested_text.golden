@@ -1,0 +1,13 @@
+$ starshift lock status --servers web1
+exit class: 0
+--- standard output ---
+web1:
+  lock of myapp, environment default: held
+    holder: operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, command deploy, release 20261229-143015-3f9a1c2b, operator ana@laptop, account deploy, since 2026-12-29T14:30:20Z
+    eviction: requested by ben@laptop, account ops, at 2026-12-29T15:00:00Z
+  server-wide lock: held
+    holder: operation 3f9a1c2b5d6e7f8091a2b3c4d5e6f708, command deploy, release 20261229-143015-3f9a1c2b, operator ana@laptop, account deploy, since 2026-12-29T14:30:20Z
+Locks read on 1 of 1 selected server.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---

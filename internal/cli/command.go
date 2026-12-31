@@ -56,6 +56,7 @@ func signalClasses(ended string) []classNote {
 func parentPurposes() map[string]string {
 	return map[string]string{
 		commandConfig: "Check and display the configuration",
+		commandLock:   "Show the locks of servers",
 		commandServer: "Record the trust in servers",
 	}
 }
@@ -137,7 +138,7 @@ func (c command) allOptions() []option {
 // commands returns every command of starshift, each with the global
 // options that the table of globalsByCommand names for it.
 func commands() []command {
-	all := []command{serverTrustCommand(), configValidateCommand(), configShowCommand(), versionCommand()}
+	all := []command{lockStatusCommand(), serverTrustCommand(), configValidateCommand(), configShowCommand(), versionCommand()}
 	accepted := globalsByCommand()
 	for i := range all {
 		all[i].globals = accepted[all[i].name]

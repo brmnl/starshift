@@ -1,0 +1,59 @@
+$ starshift lock status --servers web1 --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "state.directory_unusable",
+      "message": "the state directory of the server web1 is not what it must be",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the state directory /var/lib/starshift is a symbolic link or no directory",
+      "observed": {
+        "summary": "the locks of the server were not read, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "look at the named path on the server, then check the server",
+          "command": "starshift server check --servers web1"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "lock": null,
+      "server_wide_lock": null
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+Error: the state directory of the server web1 is not what it must be (state.directory_unusable)
+  Scope:     server web1
+  Cause:     the state directory /var/lib/starshift is a symbolic link or no directory
+  Observed:  the locks of the server were not read, and no server was changed
+  Next:      look at the named path on the server, then check the server
+               starshift server check --servers web1
+--- no .starshift/known_hosts ---

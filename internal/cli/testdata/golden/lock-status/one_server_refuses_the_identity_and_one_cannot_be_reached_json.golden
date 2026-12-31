@@ -1,0 +1,136 @@
+$ starshift lock status --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "ssh.authentication",
+      "message": "the authentication on the server web2 failed",
+      "scope": {
+        "server": "web2",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the server accepted none of the identities that the OpenSSH client offered; only public key authentication is used",
+      "observed": {
+        "summary": "no connection was opened and no server was changed"
+      },
+      "next": [
+        {
+          "action": "make sure that the account exists on the server and accepts a key that the client can offer",
+          "command": null
+        }
+      ]
+    },
+    {
+      "class": 4,
+      "code": "ssh.unreachable",
+      "message": "the server db1 cannot be reached",
+      "scope": {
+        "server": "db1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the address 198.51.100.20 (IPv4) cannot be reached from the operator machine: no route leads to it, or its address family is not available",
+      "observed": {
+        "summary": "no connection was opened and no server was changed"
+      },
+      "next": [
+        {
+          "action": "check the network of the operator machine and the address of the server",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "lock": {
+        "state": "held",
+        "holder_record": "readable",
+        "holder": {
+          "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+          "command": "deploy",
+          "release": "20261229-143015-3f9a1c2b",
+          "operator": "ana@laptop",
+          "account": "deploy",
+          "started_at": "2026-12-29T14:30:20Z",
+          "tool_version": "1.4.2",
+          "stale": false
+        },
+        "eviction": null,
+        "freeze": null
+      },
+      "server_wide_lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      }
+    },
+    {
+      "name": "web2",
+      "outcome": "failed",
+      "lock": null,
+      "server_wide_lock": null
+    },
+    {
+      "name": "db1",
+      "outcome": "failed",
+      "lock": null,
+      "server_wide_lock": null
+    },
+    {
+      "name": "tools",
+      "outcome": "succeeded",
+      "lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      },
+      "server_wide_lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      }
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 4 servers: web1, web2, db1, tools.
+Error: the authentication on the server web2 failed (ssh.authentication)
+  Scope:     server web2
+  Cause:     the server accepted none of the identities that the OpenSSH client offered; only public key authentication is used
+  Observed:  no connection was opened and no server was changed
+  Next:      make sure that the account exists on the server and accepts a key that the client can offer
+Error: the server db1 cannot be reached (ssh.unreachable)
+  Scope:     server db1
+  Cause:     the address 198.51.100.20 (IPv4) cannot be reached from the operator machine: no route leads to it, or its address family is not available
+  Observed:  no connection was opened and no server was changed
+  Next:      check the network of the operator machine and the address of the server
+--- no .starshift/known_hosts ---

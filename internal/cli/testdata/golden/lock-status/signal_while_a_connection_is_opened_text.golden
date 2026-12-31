@@ -1,0 +1,16 @@
+$ starshift lock status --connect-parallel 1
+exit class: 130
+--- standard output ---
+web1: not read (interrupted.signal)
+web2: not read (interrupted.signal)
+db1: not started (interrupted.signal)
+tools: not started (interrupted.signal)
+Locks read on 0 of 4 selected servers.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 4 servers: web1, web2, db1, tools.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Cause:     the signal SIGINT was received while the connection to the server web2 was being established
+  Observed:  the work on the servers web1 and web2 was ended, and no work was started on the servers db1 and tools; the locks of these servers were not read, and no server was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---

@@ -1,0 +1,58 @@
+$ starshift lock status --servers web1 --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "lock.status_busy",
+      "message": "the locks of the server web1 could not be read, because a lock is being taken or given up there",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the step lock locks/myapp/default/step.lock was not obtained within 5s: an operation that takes the lock, or that gives it up, holds it for that long; the lock was not tried",
+      "observed": {
+        "summary": "the locks of the server were not read, and no server was changed"
+      },
+      "next": [
+        {
+          "action": "run the command again; if it is refused again, look on the server for the process that holds the step lock",
+          "command": null
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "failed",
+      "lock": null,
+      "server_wide_lock": null
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web1.
+Error: the locks of the server web1 could not be read, because a lock is being taken or given up there (lock.status_busy)
+  Scope:     server web1
+  Cause:     the step lock locks/myapp/default/step.lock was not obtained within 5s: an operation that takes the lock, or that gives it up, holds it for that long; the lock was not tried
+  Observed:  the locks of the server were not read, and no server was changed
+  Next:      run the command again; if it is refused again, look on the server for the process that holds the step lock
+--- no .starshift/known_hosts ---

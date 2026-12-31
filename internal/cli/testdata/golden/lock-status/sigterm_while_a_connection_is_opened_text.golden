@@ -1,0 +1,14 @@
+$ starshift lock status --servers web2
+exit class: 143
+--- standard output ---
+web2: not read (interrupted.signal)
+Locks read on 0 of 1 selected server.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 1 server: web2.
+SIGTERM received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGTERM (interrupted.signal)
+  Scope:     server web2
+  Cause:     the signal SIGTERM was received while the connection to the server web2 was being established
+  Observed:  the work on the server web2 was ended; the locks of the server were not read, and no server was changed
+  Next:      run the command again
+--- no .starshift/known_hosts ---

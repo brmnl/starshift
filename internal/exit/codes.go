@@ -25,6 +25,7 @@ const (
 	LockFrozen                      Code = "lock.frozen"
 	LockHeld                        Code = "lock.held"
 	LockSessionFailed               Code = "lock.session_failed"
+	LockStatusBusy                  Code = "lock.status_busy"
 	LogDirectoryNotPrivate          Code = "log.directory_not_private"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
@@ -58,6 +59,7 @@ const (
 	SSHHostKeyRevoked               Code = "ssh.host_key_revoked"
 	SSHHostKeyUnknown               Code = "ssh.host_key_unknown"
 	SSHIdentityConflict             Code = "ssh.identity_conflict"
+	SSHIdentitySecretUnsupported    Code = "ssh.identity_secret_unsupported" //nolint:gosec // The value is an error code and no credential.
 	SSHIdentityUnusable             Code = "ssh.identity_unusable"
 	SSHJumpUnsupported              Code = "ssh.jump_unsupported"
 	SSHNameTemporary                Code = "ssh.name_temporary"
@@ -68,6 +70,9 @@ const (
 	SSHTimeout                      Code = "ssh.timeout"
 	SSHUnclassified                 Code = "ssh.unclassified"
 	SSHUnreachable                  Code = "ssh.unreachable"
+	StateDirectoryMissing           Code = "state.directory_missing"
+	StateDirectoryUnusable          Code = "state.directory_unusable"
+	StateReadFailed                 Code = "state.read_failed"
 	StateRecordTooLarge             Code = "state.record_too_large"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
 	TimeoutInvocation               Code = "timeout.invocation"
@@ -196,6 +201,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The session that takes a lock on a server could not be started or failed before it held the lock",
 			Next:    "Check the server with `starshift server check`",
+		},
+		{
+			Code:    LockStatusBusy,
+			Classes: []Class{Refused},
+			Meaning: "The status of a lock could not be read on a server, because a lock was being taken or given up there for longer than `5s`. The lock was not tried, and nothing was changed",
+			Next:    "Run the command again. If it is refused again, look on the server for the process that holds the step lock",
 		},
 		{
 			Code:    LogDirectoryNotPrivate,
@@ -396,6 +407,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Remove the entry from the SSH configuration of the operator, or run the command with `--ssh-profile isolated`",
 		},
 		{
+			Code:    SSHIdentitySecretUnsupported,
+			Classes: []Class{Refused},
+			Meaning: "The entry of a server in the configuration has `identity.secret`, which this version of `starshift` does not support. No connection to the server was attempted",
+			Next:    "Name a key file under `identity.file` of the server, or leave the server out with `--servers`",
+		},
+		{
 			Code:    SSHIdentityUnusable,
 			Classes: []Class{Refused},
 			Meaning: "The file of `identity.file` of a server exists, and the OpenSSH client could not use it: the file cannot be read, other accounts can access it, it holds no private key, or the key needs a passphrase that cannot be asked for",
@@ -454,6 +471,24 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "No route leads to a server, or its address family is not available on the operator machine",
 			Next:    "Check the network of the operator machine and the address of the server",
+		},
+		{
+			Code:    StateDirectoryMissing,
+			Classes: []Class{Refused},
+			Meaning: "The state directory of a server does not exist: the server was not set up",
+			Next:    "Set the server up with `starshift server setup`",
+		},
+		{
+			Code:    StateDirectoryUnusable,
+			Classes: []Class{Refused},
+			Meaning: "The state directory of a server, or a lock file in it, is not what it must be: it is a symbolic link, or it is no directory or no regular file. Nothing was read through it",
+			Next:    "Look at the named path on the server, then check the server with `starshift server check`",
+		},
+		{
+			Code:    StateReadFailed,
+			Classes: []Class{Failed},
+			Meaning: "The state directory of a server could not be read: the fixed script that reads it failed, did not end within its deadline, or answered in a form that is not understood. Nothing was changed",
+			Next:    "Check the server with `starshift server check`, then run the command again",
 		},
 		{
 			Code:    StateRecordTooLarge,

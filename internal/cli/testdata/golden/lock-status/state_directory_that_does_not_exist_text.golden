@@ -1,0 +1,17 @@
+$ starshift lock status --servers web
+exit class: 1
+--- standard output ---
+web1: not read (state.directory_missing)
+web2:
+  lock of myapp, environment default: free
+  server-wide lock: free
+Locks read on 1 of 2 selected servers.
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 2 servers: web1, web2.
+Error: the server web1 has no state directory (state.directory_missing)
+  Scope:     server web1
+  Cause:     the directory /var/lib/starshift does not exist on the server: the server was not set up, so no operation can hold a lock on it
+  Observed:  the locks of the server were not read, and no server was changed
+  Next:      set the server up
+               starshift server setup --servers web1
+--- no .starshift/known_hosts ---

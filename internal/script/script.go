@@ -60,6 +60,13 @@
 // change nothing and make no check of a lock. What they print follows
 // their result line and is bounded by MaxRead, so that a Runner returns
 // the whole of it.
+//
+// # Reading the locks
+//
+// One further script reads the status of locks, and Reader.ReadLocks
+// drives it: whether each lock is held, which it reads from the lock
+// itself, and the holder file, the eviction file and the freeze file. It
+// changes nothing, creates nothing and leaves a holder its lock.
 package script
 
 import (
@@ -121,7 +128,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(all, readScripts()...)
+	return append(append(all, readScripts()...), LockStatus())
 }
 
 // changeScripts returns the scripts that change a file of the state

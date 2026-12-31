@@ -67,6 +67,20 @@ func (a *app) call() *static.Call {
 // carries the exit class and is not reported again.
 type reportedError struct {
 	err *exit.StructuredError
+	// class is the exit class of the command where it is not the class
+	// that the error leads to on its own: the class of a command that
+	// reports several servers follows from the results of all of them.
+	// The zero value states that the class of the error is the class of
+	// the command.
+	class exit.Class
+}
+
+// carried returns the error that carries the exit class of the command.
+func (e *reportedError) carried() error {
+	if e.class == exit.Success || e.class == e.err.Class {
+		return e.err
+	}
+	return &exit.ClassError{Class: e.class, Err: e.err}
 }
 
 // Error returns the message of the error.

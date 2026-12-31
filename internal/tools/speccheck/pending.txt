@@ -419,7 +419,7 @@ STA-012 partial
 STA-013 partial
 STA-014
 STA-015 partial
-STA-016
+STA-016 partial
 STA-020 partial
 STA-021 partial
 STA-022
