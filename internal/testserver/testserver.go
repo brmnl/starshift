@@ -49,6 +49,14 @@ const (
 	authorizedKeyVariable = "TESTSERVER_AUTHORIZED_KEY"
 	sshGreeting           = "SSH-2.0-"
 
+	// The state directory of a server, the directory of its lock files in
+	// it, the group of the Docker socket of the test server and the mode
+	// of both directories.
+	stateDir    = "/var/lib/starshift"
+	locksDir    = "locks"
+	socketGroup = "docker"
+	stateMode   = "2770"
+
 	buildTimeout   = 5 * time.Minute
 	commandTimeout = 30 * time.Second
 	readyTimeout   = 90 * time.Second
@@ -116,6 +124,29 @@ func (s *Server) Resume(ctx context.Context, t *testing.T) {
 	defer cancel()
 	if err := awaitGreeting(ctx, net.JoinHostPort(s.Address, strconv.Itoa(s.Port))); err != nil {
 		t.Fatalf("testserver: %v", err)
+	}
+}
+
+// Name returns the name that the container, the image, the network and
+// the volume of the test server carry, by which a test finds out that
+// none of them is left when it has ended.
+func (s *Server) Name() string {
+	return s.name
+}
+
+// PrepareState creates the state directory of the server with the
+// directory of its lock files, as the setup of a server leaves them:
+// owned by root, with the group of the Docker socket and the mode 2770.
+// The account of the tests cannot create them, so the directories are
+// created inside the container, as its administrator. A server that has
+// them already is left as it is.
+func (s *Server) PrepareState(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if _, err := docker(ctx, commandTimeout, "container", "exec", "--", s.name,
+		"install", "--directory", "--mode", stateMode, "--owner", "root", "--group", socketGroup,
+		"--", stateDir, stateDir+"/"+locksDir,
+	); err != nil {
+		t.Fatalf("testserver: create the state directory: %v", err)
 	}
 }
 

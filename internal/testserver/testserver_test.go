@@ -97,6 +97,9 @@ func TestStart(t *testing.T) {
 			t.Run("Container", func(t *testing.T) {
 				checkContainer(ctx, t, client)
 			})
+			t.Run("State", func(t *testing.T) {
+				checkState(ctx, t, server, client)
+			})
 		})
 	}
 }
@@ -329,6 +332,40 @@ func checkContainer(ctx context.Context, t *testing.T, c *client) {
 	}
 	if !strings.HasPrefix(got["container"], "tini version ") {
 		t.Errorf("got the output %q of the container, want it to begin with \"tini version \"", got["container"])
+	}
+}
+
+// stateScript reports the state directory of the server as the account
+// finds it, and whether the account can create a directory in it.
+const stateScript = `set -eu
+if [ ! -e /var/lib/starshift ]; then
+  printf 'state=missing\n'
+  exit 0
+fi
+printf 'state=%s\n' "$(stat -c '%U %G %a' /var/lib/starshift)"
+printf 'locks=%s\n' "$(stat -c '%U %G %a' /var/lib/starshift/locks)"
+mkdir /var/lib/starshift/locks/probe
+printf 'created=%s\n' "$(stat -c '%U %G' /var/lib/starshift/locks/probe)"
+rmdir /var/lib/starshift/locks/probe
+`
+
+// checkState checks that a new server has no state directory, and that
+// PrepareState creates it as the setup of a server leaves it: the account
+// of the tests can then create what it needs in it, with the group of the
+// Docker socket.
+func checkState(ctx context.Context, t *testing.T, server *testserver.Server, c *client) {
+	t.Helper()
+	if got := parseItems(c.script(ctx, t, stateScript)); got["state"] != "missing" {
+		t.Errorf("got the state directory %q on a new server, want none", got["state"])
+	}
+	// A second call leaves the directories as they are.
+	server.PrepareState(ctx, t)
+	server.PrepareState(ctx, t)
+	got := parseItems(c.script(ctx, t, stateScript))
+	for item, want := range map[string]string{"state": "root docker 2770", "locks": "root docker 2770", "created": "deploy docker"} {
+		if got[item] != want {
+			t.Errorf("got %s %q, want %q", item, got[item], want)
+		}
 	}
 }
 
