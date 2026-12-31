@@ -82,6 +82,14 @@
 //
 // One further script prints the time on the clock of the server, and
 // ServerTime drives it. It takes no value and reads no file.
+//
+// # The facts of a server
+//
+// One further script prints what a server states about itself, for the
+// checks of a server, and ReadFacts drives it: the shell and the
+// utilities of the fixed scripts, the socket of the engine, the state
+// directory and the names of the server. It starts no program and
+// changes nothing.
 package script
 
 import (
@@ -143,7 +151,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts())
 }
 
 // changeScripts returns the scripts that change a file of the state
