@@ -1,0 +1,178 @@
+--- standard error ---
+2026-12-29T14:30:15Z deploy: project shop; environment default; servers web1, web2, web3; services web, worker; version 9d0e3b7
+2026-12-29T14:30:15Z lock: started
+2026-12-29T14:30:15Z lock web1: connect: started
+2026-12-29T14:30:15Z lock web2: connect: started
+2026-12-29T14:30:15Z lock web3: connect: started
+2026-12-29T14:30:15Z lock web1: connect: done (0.0s)
+2026-12-29T14:30:15Z lock web2: connect: done (0.0s)
+2026-12-29T14:30:15Z lock web3: connect: done (0.0s)
+2026-12-29T14:30:15Z lock web1: take_lock: started
+2026-12-29T14:30:15Z lock web2: take_lock: started
+2026-12-29T14:30:15Z lock web3: take_lock: started
+2026-12-29T14:30:15Z lock web1: take_lock: done (0.0s)
+2026-12-29T14:30:15Z lock web2: take_lock: done (0.0s)
+2026-12-29T14:30:15Z lock web3: take_lock: done (0.0s)
+2026-12-29T14:30:15Z lock: done (0.0s)
+2026-12-29T14:30:15Z preflight: started
+2026-12-29T14:30:15Z release 20261229-143015-7c4d2e9a
+2026-12-29T14:30:15Z preflight: Plan of the deployment: project shop, environment default
+2026-12-29T14:30:15Z preflight: Version: 9d0e3b7
+2026-12-29T14:30:15Z preflight: Release: 20261229-143015-7c4d2e9a, a new release (the newest record of no targeted server carries the manifest hash of the run)
+2026-12-29T14:30:15Z preflight: Manifest hash: sha256:7c4d2e9a00000000000000000000000000000000000000000000000000000002
+2026-12-29T14:30:15Z preflight: Services: web, worker
+2026-12-29T14:30:15Z preflight: Servers: web1 (deploy@203.0.113.11), web2 (deploy@203.0.113.12), web3 (deploy@203.0.113.13)
+2026-12-29T14:30:15Z preflight: Order of the servers: web1, web2, web3
+2026-12-29T14:30:15Z preflight: Batches: 3 batches of up to 1 server each (deploy.batch_size: 1), no pause between batches, the services of a server one after another
+2026-12-29T14:30:15Z preflight:   batch 1: web1
+2026-12-29T14:30:15Z preflight:   batch 2: web2
+2026-12-29T14:30:15Z preflight:   batch 3: web3
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: web1: batch 1, current release 20261229-143015-3f9a1c2b
+2026-12-29T14:30:15Z preflight:   1. web     replace (overlap): these settings differ from the recorded definition: image_digest
+2026-12-29T14:30:15Z preflight:              image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+2026-12-29T14:30:15Z preflight:   2. worker  replace (stop-first): these settings differ from the recorded definition: image_digest; needs web
+2026-12-29T14:30:15Z preflight:              image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: web2: batch 2, current release 20261229-143015-3f9a1c2b
+2026-12-29T14:30:15Z preflight:   1. web     replace (overlap): these settings differ from the recorded definition: image_digest
+2026-12-29T14:30:15Z preflight:              image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+2026-12-29T14:30:15Z preflight:   2. worker  replace (stop-first): these settings differ from the recorded definition: image_digest; needs web
+2026-12-29T14:30:15Z preflight:              image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: web3: batch 3, current release 20261229-143015-3f9a1c2b
+2026-12-29T14:30:15Z preflight:   1. web     replace (overlap): these settings differ from the recorded definition: image_digest
+2026-12-29T14:30:15Z preflight:              image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+2026-12-29T14:30:15Z preflight:   2. worker  replace (stop-first): these settings differ from the recorded definition: image_digest; needs web
+2026-12-29T14:30:15Z preflight:              image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Impact:
+2026-12-29T14:30:15Z preflight:   Removed: none
+2026-12-29T14:30:15Z preflight:   Interrupted by a stop-first replacement: worker on web1, worker on web2, worker on web3
+2026-12-29T14:30:15Z preflight:   Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Notices:
+2026-12-29T14:30:15Z preflight:   - web has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice
+2026-12-29T14:30:15Z preflight:   - worker is replaced stop-first (replacement: stop-first): the service is interrupted on a server from the stop of its former container until the new container is ready
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Safety exceptions:
+2026-12-29T14:30:15Z preflight:   - web: default safety settings
+2026-12-29T14:30:15Z preflight:   - worker: default safety settings
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Not planned yet:
+2026-12-29T14:30:15Z preflight:   - routes and the ingress (M6): no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes
+2026-12-29T14:30:15Z preflight:   - secrets delivered to servers (M7): no secret is resolved or delivered; a service that refers to a secret is not planned
+2026-12-29T14:30:15Z preflight:   - stateful services (M8): the stateful services of a server are listed and left as they are; none is created or updated, and no warning is given for a volume path that an image declares
+2026-12-29T14:30:15Z preflight:   - hooks (M9): the hook points that have entries are listed; no entry runs, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries
+2026-12-29T14:30:15Z preflight:   - builds (M10): the version is an existing one; nothing is built, checked or published
+2026-12-29T14:30:15Z preflight:   - removal of services that are no longer declared (Release 1): the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal
+2026-12-29T14:30:15Z preflight:   - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another
+2026-12-29T14:30:15Z preflight:   - check of needed services that a run does not replace (Release 1): a needed service that is not selected, is stopped on purpose or is stateful is not checked for readiness; only a stateful service that is stated as left holds services back
+2026-12-29T14:30:15Z preflight:   - further content of the observed dry run (Release 1): the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan
+2026-12-29T14:30:15Z preflight: done (0.0s)
+2026-12-29T14:30:15Z prepare: started
+2026-12-29T14:30:15Z prepare web1: write_record: started
+2026-12-29T14:30:15Z prepare web2: write_record: started
+2026-12-29T14:30:15Z prepare web3: write_record: started
+2026-12-29T14:30:15Z prepare web1: write_record: done (0.0s)
+2026-12-29T14:30:15Z prepare web2: write_record: done (0.0s)
+2026-12-29T14:30:15Z prepare web3: write_record: done (0.0s)
+2026-12-29T14:30:15Z prepare: done (0.0s)
+2026-12-29T14:30:15Z rollout: started
+2026-12-29T14:30:15Z rollout web1: started (batch 1 of 3)
+2026-12-29T14:30:15Z rollout web1/web: create_container: started
+2026-12-29T14:30:15Z rollout web1/web: create_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/web: start_container: started
+2026-12-29T14:30:15Z rollout web1/web: start_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/web: waiting for readiness (limit 30s)
+2026-12-29T14:30:15Z rollout web1/web: wait_ready: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/web: write_record: started
+2026-12-29T14:30:15Z rollout web1/web: write_record: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/web: stop_container: started
+2026-12-29T14:30:15Z rollout web1/web: stop_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/web: remove_container: started
+2026-12-29T14:30:15Z rollout web1/web: remove_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/worker: write_record: started
+2026-12-29T14:30:15Z rollout web1/worker: write_record: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/worker: stop_container: started
+2026-12-29T14:30:15Z rollout web1/worker: stop_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/worker: remove_container: started
+2026-12-29T14:30:15Z rollout web1/worker: remove_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/worker: create_container: started
+2026-12-29T14:30:15Z rollout web1/worker: create_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/worker: start_container: started
+2026-12-29T14:30:15Z rollout web1/worker: start_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/worker: waiting for readiness (limit 30s)
+2026-12-29T14:30:15Z rollout web1/worker: wait_ready: done (0.0s)
+2026-12-29T14:30:15Z rollout web1/worker: write_record: started
+2026-12-29T14:30:15Z rollout web1/worker: write_record: done (0.0s)
+2026-12-29T14:30:15Z web1: succeeded (0.0s); 1 of 3 servers finished
+2026-12-29T14:30:15Z rollout web2: started (batch 2 of 3)
+2026-12-29T14:30:15Z rollout web2/web: create_container: started
+2026-12-29T14:30:15Z rollout web2/web: create_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web2/web: start_container: started
+2026-12-29T14:30:15Z rollout web2/web: start_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web2/web: waiting for readiness (limit 30s)
+2026-12-29T14:30:15Z rollout web2/web: wait_ready: failed (0.0s)
+2026-12-29T14:30:15Z rollout web2/web: stop_container: started
+2026-12-29T14:30:15Z rollout web2/web: stop_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web2/web: remove_container: started
+2026-12-29T14:30:15Z rollout web2/web: remove_container: done (0.0s)
+2026-12-29T14:30:15Z rollout web2/web: Error: the new container of web did not become ready (rollout.not_ready)
+2026-12-29T14:30:15Z rollout web2/web:   Scope:     server web2, service web, release 20261229-143015-7c4d2e9a, operation 00000000000000000000000000000001, phase rollout
+2026-12-29T14:30:15Z rollout web2/web:   Cause:     the container exited with the code 1, and Docker is about to restart it
+2026-12-29T14:30:15Z rollout web2/web:   Observed:  the new container was removed and its log tail kept in "projects/shop/default/logs/20261229T143020Z-web-000000000000.log"; the current container "shop-default-web-20261229-143015-3f9a1c2b-xxxx" is untouched and runs
+2026-12-29T14:30:15Z rollout web2/web:   Next:      read the kept log tail of the removed container
+2026-12-29T14:30:15Z rollout web2/web:                starshift logs web --kept
+2026-12-29T14:30:15Z rollout web2/web:              correct the cause and deploy again
+2026-12-29T14:30:15Z rollout web2/web:                starshift deploy
+2026-12-29T14:30:15Z web2: failed (0.0s): web: the new container of web did not become ready; 2 of 3 servers finished
+2026-12-29T14:30:15Z web3: not_started; 3 of 3 servers finished
+2026-12-29T14:30:15Z rollout: failed (0.0s)
+2026-12-29T14:30:15Z finalise: started
+2026-12-29T14:30:15Z finalise web1: release_lock: started
+2026-12-29T14:30:15Z finalise web2: release_lock: started
+2026-12-29T14:30:15Z finalise web3: release_lock: started
+2026-12-29T14:30:15Z finalise web1: release_lock: done (0.0s)
+2026-12-29T14:30:15Z finalise web2: release_lock: done (0.0s)
+2026-12-29T14:30:15Z finalise web3: release_lock: done (0.0s)
+2026-12-29T14:30:15Z finalise: done (0.0s)
+--- standard output ---
+deploy: ended in a partial state
+  Project:      shop
+  Environment:  default
+  Release:      20261229-143015-7c4d2e9a
+  Version:      9d0e3b7
+  Operation:    00000000000000000000000000000001
+  Outcome:      partial (exit class 5)
+  State after:  partial: some changes of the plan were made
+  Duration:     0.0s
+
+Phases:
+  lock       done     0.0s
+  preflight  done     0.0s
+  prepare    done     0.0s
+  rollout    failed   0.0s
+  finalise   done     0.0s
+
+Servers:
+  SERVER  BATCH  OUTCOME      RELEASE                   BEFORE                    DURATION  DETAIL
+  web1    1      succeeded    20261229-143015-7c4d2e9a  20261229-143015-3f9a1c2b  0.0s
+  web2    2      failed       20261229-143015-3f9a1c2b  20261229-143015-3f9a1c2b  0.0s      web: the new container of web did not become ready
+  web3    -      not_started  20261229-143015-3f9a1c2b  20261229-143015-3f9a1c2b  0.0s
+
+The environment is mixed: the targeted servers do not all run the same release.
+
+Next:  continue the release on the servers that did not reach it
+         starshift deploy --version 9d0e3b7 --servers web2,web3
+       or return the servers that reached it to the release that they had before
+         starshift rollback 20261229-143015-3f9a1c2b --servers web1
+
+Error: the new container of web did not become ready (rollout.not_ready)
+  Scope:     server web2, service web, release 20261229-143015-7c4d2e9a, operation 00000000000000000000000000000001, phase rollout
+  Cause:     the container exited with the code 1, and Docker is about to restart it
+  Observed:  the new container was removed and its log tail kept in "projects/shop/default/logs/20261229T143020Z-web-000000000000.log"; the current container "shop-default-web-20261229-143015-3f9a1c2b-xxxx" is untouched and runs
+  Next:      read the kept log tail of the removed container
+               starshift logs web --kept
+             correct the cause and deploy again
+               starshift deploy

@@ -39,10 +39,20 @@
 //     request may be sent to that server: one that is sent is recorded as
 //     a violation of invariant 1 and is not carried out. A fixed script is
 //     carried out, because it makes the check of the lock itself.
+//   - A signal arrives after the boundary: the context of the run ends
+//     with the reason of package stop, and the orderly stop of the command
+//     begins (docs/spec/15-cli-and-output.md, CLI-032). With a second
+//     signal the process ends at once, which is its death before the next
+//     boundary (CLI-033). These two kinds apply to a command that handles
+//     signals; a scenario names them in its kinds (SignalKinds).
 //
-// The orderly stop after a signal (CLI-032) is the one interruption of
-// the plan that is not here yet: it comes with the commands that handle
-// signals, in milestone M5, as a further Kind.
+// # Several servers
+//
+// A command that works on several servers at the same time makes its
+// requests to one server in a fixed order, and the order between the
+// servers is free. An Interruption that names a server counts the
+// boundaries of that server only, so that it names the same request in
+// every run (Scenario.PerServer).
 //
 // # Invariants
 //
@@ -87,6 +97,8 @@ package fault
 import (
 	"errors"
 	"fmt"
+
+	"github.com/brmnl/starshift/internal/stop"
 )
 
 // Kind is a kind of interruption.
@@ -114,6 +126,14 @@ const (
 	// LockLost loses the lock after the request of the boundary was
 	// answered.
 	LockLost
+	// Signal lets an interrupt signal arrive after the request of the
+	// boundary was answered: the context of the run ends with the reason
+	// of package stop, and the process lives on.
+	Signal
+	// SignalTwice lets an interrupt signal arrive as Signal does, and a
+	// second one before the next request is sent: the process ends at
+	// once, as by its death.
+	SignalTwice
 )
 
 // String returns the name of the kind, as the name of a subtest.
@@ -133,21 +153,40 @@ func (k Kind) String() string {
 		return "late"
 	case LockLost:
 		return "lock_lost"
+	case Signal:
+		return "signal"
+	case SignalTwice:
+		return "signal_twice"
 	default:
 		return fmt.Sprintf("kind_%d", int(k))
 	}
 }
 
-// Kinds returns every kind of interruption.
+// Kinds returns every kind of interruption that applies to every
+// command: the kinds that a scenario applies when it names none.
 func Kinds() []Kind {
 	return []Kind{DeathBefore, DeathAfter, LostBefore, LostAfter, Late, LockLost}
+}
+
+// SignalKinds returns the kinds of interruption by a signal. They apply
+// to a command that stops in an orderly way when the context of its run
+// ends with the reason of package stop.
+func SignalKinds() []Kind {
+	return []Kind{Signal, SignalTwice}
 }
 
 // survives reports whether the process lives on after an interruption of
 // the kind, so that its result can be compared with what it should
 // report.
 func (k Kind) survives() bool {
-	return k != DeathBefore && k != DeathAfter
+	return k != DeathBefore && k != DeathAfter && k != SignalTwice
+}
+
+// SignalReason returns the reason with which the context of a run ends
+// when the interruption Signal or SignalTwice is applied: an interrupt
+// signal.
+func SignalReason() *stop.EndError {
+	return &stop.EndError{Signal: stop.Interrupt}
 }
 
 // Interruption is one interruption of a run.
@@ -155,12 +194,18 @@ type Interruption struct {
 	Kind Kind
 	// At is the number of the boundary, counted from 1.
 	At int
+	// Server names the server whose boundaries At counts. Empty means
+	// that At counts the boundaries of the run, whatever their server.
+	Server string
 }
 
 // String names the interruption, as the name of a subtest.
 func (i Interruption) String() string {
-	if i.Kind == None {
+	switch {
+	case i.Kind == None:
 		return i.Kind.String()
+	case i.Server != "":
+		return fmt.Sprintf("%s/%s/%d", i.Kind, i.Server, i.At)
 	}
 	return fmt.Sprintf("%s/%d", i.Kind, i.At)
 }

@@ -21,8 +21,10 @@ const (
 
 // Call is one call of a run through an interface: one step boundary.
 type Call struct {
-	// Number is the number of the boundary in its run, counted from 1.
+	// Number is the number of the boundary in its run, counted from 1,
+	// and Local its number among the boundaries of its server.
 	Number int
+	Local  int
 	// Server is the name of the server.
 	Server    string
 	Interface Interface
@@ -72,10 +74,15 @@ type Observer interface {
 type Injector struct {
 	plan Interruption
 
-	mu         sync.Mutex
-	calls      []Call
-	fired      bool
-	dead       bool
+	mu    sync.Mutex
+	calls []Call
+	// local counts the boundaries of each server.
+	local map[string]int
+	fired bool
+	dead  bool
+	// second states that a second signal arrives before the next
+	// boundary.
+	second     bool
 	lost       map[string]bool
 	unlocked   map[string]bool
 	late       []lateRequest
@@ -98,6 +105,7 @@ type lateRequest struct {
 func NewInjector(plan Interruption) *Injector {
 	return &Injector{
 		plan:     plan,
+		local:    map[string]int{},
 		lost:     map[string]bool{},
 		unlocked: map[string]bool{},
 		after:    map[int][]func(){},
@@ -105,8 +113,9 @@ func NewInjector(plan Interruption) *Injector {
 }
 
 // Context returns the context of the run: a context that is cancelled
-// with the cause ErrProcessDied when the process dies. The returned
-// function must be called.
+// with the cause ErrProcessDied when the process dies, and with
+// SignalReason when a signal arrives. The returned function must be
+// called.
 func (i *Injector) Context(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(parent)
 	i.mu.Lock()
@@ -227,8 +236,15 @@ func (i *Injector) step(ctx context.Context, call Call, do func(ctx context.Cont
 		return ErrProcessDied
 	}
 	call.Number = len(i.calls) + 1
+	i.local[call.Server]++
+	call.Local = i.local[call.Server]
 	i.calls = append(i.calls, call)
 	recorded := &i.calls[len(i.calls)-1]
+	if i.second {
+		// The second signal ends the process before this request is sent.
+		i.die()
+		return ErrProcessDied
+	}
 	if i.lost[call.Server] {
 		return ErrConnectionLost
 	}
@@ -243,7 +259,11 @@ func (i *Injector) step(ctx context.Context, call Call, do func(ctx context.Cont
 	}
 
 	kind := None
-	if !i.fired && i.plan.At == call.Number {
+	at := call.Number
+	if i.plan.Server != "" {
+		at = call.Local
+	}
+	if !i.fired && i.plan.At == at && (i.plan.Server == "" || i.plan.Server == call.Server) {
 		kind = i.plan.Kind
 		i.fired = kind != None
 	}
@@ -291,6 +311,12 @@ func (i *Injector) step(ctx context.Context, call Call, do func(ctx context.Cont
 		if i.loseLock != nil {
 			i.loseLock(call.Server)
 		}
+	case Signal, SignalTwice:
+		// The answer of the request arrived before the signal.
+		if i.cancel != nil {
+			i.cancel(SignalReason())
+		}
+		i.second = kind == SignalTwice
 	}
 	return nil
 }

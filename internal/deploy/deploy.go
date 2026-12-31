@@ -68,9 +68,19 @@
 // The procedures for a service with a route and for a stateful service
 // (design, sections 5.1, 5.4 and 5.5), the files of a container (R3, step
 // 3), the removal of a service that is no longer declared within a run,
-// the phases of a command across servers with their hook entries (design,
-// section 7.1), the retention of images (section 7.2, rule 5), and the
-// orderly stop after a signal.
+// the hook entries of a command (design, section 7.1), and the retention
+// of images (section 7.2, rule 5). The phases of a command across its
+// servers are in package operation.
+//
+// # When the work of the invocation ends
+//
+// A signal and the limit of the option --timeout end the context of the
+// work of an invocation (package stop). A procedure then stops in an
+// orderly way (design, section 7.2, rule 4): Rollout.Run begins no
+// further service, and Deploy brings the service in hand to a defined
+// end. No request that was sent and no write of the state directory is
+// cut off by the end of that context: each has a deadline of its own.
+// Only a wait and a transfer end with it.
 package deploy
 
 import (
@@ -149,11 +159,45 @@ type Server struct {
 	// Operation is the operation identifier. Every container and every
 	// record that a procedure writes carries it.
 	Operation string
+	// Watch is told of the work on a service and of its steps while a
+	// procedure runs, each when it begins and when it ends. Nil means that
+	// nothing is told. It is called by the goroutine of the procedure.
+	Watch func(Progress)
 
 	// random is the source of the suffix of a container name. Nil means
 	// the random source of the system. Only the tests of this package set
 	// it.
 	random io.Reader
+}
+
+// Progress is what a procedure tells while it works: the begin or the
+// end of the work on a service, or of one of its steps. A command shows
+// it as progress and records it in its operation log.
+type Progress struct {
+	// Service is the name of the service.
+	Service string
+	// Step names the step, with the step names of the operation log
+	// (docs/spec/15-cli-and-output.md, CLI-025). It is empty for the work
+	// on the service as a whole.
+	Step string
+	// Limit is the timeout that bounds a step that is a wait, or zero.
+	Limit time.Duration
+	// Ended states that the step, or the work on the service, has ended.
+	Ended bool
+	// Result is the result of the service whose work has ended, as its
+	// release record holds it. It is empty for a step, and for a service
+	// whose procedure stopped without a result.
+	Result string
+	// Err is the error with which a step ended, or nil. An *UnknownError
+	// means that the result of the step was not received.
+	Err error
+}
+
+// tell tells the watcher of the server of a progress.
+func (s *Server) tell(p Progress) {
+	if s.Watch != nil {
+		s.Watch(p)
+	}
 }
 
 // The times and limits of the procedures.

@@ -47,6 +47,11 @@ func (r *Run) apply(e Event, at time.Time) []line {
 	switch e := e.(type) {
 	case OperationStarted:
 		return r.operationStarted(e, at)
+	case ReleaseDecided:
+		r.release = e.Release
+		text := "release " + e.Release
+		r.debug(at, Place{}, text, logDebugData{Kind: "release.decided"})
+		return []line{{category: Notices, after: text}}
 	case PhaseStarted:
 		return r.phaseStarted(e, at)
 	case PhaseFinished:

@@ -12,6 +12,10 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/state"
+
+	// The package is named ending here, because the tests of this
+	// package have a function stop.
+	ending "github.com/brmnl/starshift/internal/stop"
 )
 
 // Release identifies the release that a run brings a server to, with
@@ -398,6 +402,8 @@ func (s *Server) Open(ctx context.Context, plan Plan, records Records) (*Rollout
 	if err := s.complete(); err != nil {
 		return nil, err
 	}
+	// A write that has begun is finished whatever becomes of ctx.
+	ctx = context.WithoutCancel(ctx)
 	if err := plan.validate(); err != nil {
 		return nil, err
 	}
@@ -665,31 +671,46 @@ const phaseRollout = "rollout"
 //     made current does not fail the service: it is in Report.Later.
 //   - When the connection, the lock or a change of the state directory is
 //     lost, no further change is made, and the record stays as it is.
+//   - When the work of the invocation ends with ctx, by a signal or by the
+//     limit of --timeout, no further service begins, and the service in
+//     hand is brought to the end that Deploy states. The server is then
+//     closed as after a failure (REL-033), or as NotStarted closes it
+//     when no service was handled yet.
 //
 // The error is nil for the outcome succeeded. For failed and partial it
-// is the error of the service that failed, or an *exit.StructuredError
-// that names the services that were held back. For unknown it is an
-// *UnknownError.
+// is the error of the service that failed, an *exit.StructuredError that
+// names the services that were held back, or the error of the end of the
+// work. For not_started it is the error of the end of the work. For
+// unknown it is an *UnknownError.
 func (r *Rollout) Run(ctx context.Context) (Report, error) {
 	if r.closed {
 		return r.report, &InputError{Field: "rollout", Problem: "the run has ended already"}
 	}
 	r.closed = true
+	// The record is closed whatever becomes of ctx.
+	work := context.WithoutCancel(ctx)
 	var failure error
-	failed, current := "", false
+	failed, current, handled := "", false, 0
 	results := map[string]string{}
 	var heldBack []string
 	for _, name := range r.order {
 		service := ServiceReport{Name: name}
+		if reason := halted(ctx); failure == nil && reason != nil {
+			// No further service begins.
+			failure = r.haltedError(reason, handled)
+		}
 		switch {
 		case failure != nil:
 			service.Result = state.ResultNotStarted
 		case r.held[name] != "":
+			handled++
 			service.Result, service.HeldBy = state.ResultNotStarted, r.held[name]
 			heldBack = append(heldBack, name)
 		default:
+			handled++
 			wanted := r.members[name].Service
 			wanted.Recreate = wanted.Recreate || r.recreate[name]
+			r.server.tell(Progress{Service: name})
 			out, err := r.server.Deploy(ctx, wanted)
 			service.Outcome, service.Err = out, err
 			var stopped *UnknownError
@@ -701,6 +722,7 @@ func (r *Rollout) Run(ctx context.Context) (Report, error) {
 				}
 			case errors.As(err, &stopped):
 				// No further change is made on the server.
+				r.server.tell(Progress{Service: name, Ended: true, Err: err})
 				r.report.Services = append(r.report.Services, service)
 				r.report.Outcome, r.report.Current, r.report.CurrentUnknown = ServerUnknown, "", true
 				return r.report, err
@@ -711,13 +733,18 @@ func (r *Rollout) Run(ctx context.Context) (Report, error) {
 			if (out.Action == ActionCreate || out.Action == ActionReplace) && out.Result == state.ResultDone {
 				current = true
 			}
+			r.server.tell(Progress{Service: name, Ended: true, Result: service.Result, Err: err})
 		}
 		results[name] = service.Result
 		r.report.Services = append(r.report.Services, service)
 	}
 
 	if failure == nil && len(heldBack) == 0 {
-		return r.finish(ctx, state.StatusSucceeded, "", ServerSucceeded, results, nil, nil)
+		return r.finish(work, state.StatusSucceeded, "", ServerSucceeded, results, nil, nil)
+	}
+	if handled == 0 {
+		// The work ended before a service of the server was handled.
+		return r.finish(work, state.StatusFailed, state.ReasonNotStarted, ServerNotStarted, results, errorOf(phaseRollout, "", failure), failure)
 	}
 	outcome := ServerFailed
 	if current || exit.ClassOf(failure) == exit.Partial {
@@ -726,7 +753,31 @@ func (r *Rollout) Run(ctx context.Context) (Report, error) {
 	if failure == nil {
 		failure, failed = r.heldBackError(heldBack, outcome == ServerPartial), heldBack[0]
 	}
-	return r.finish(ctx, state.StatusFailed, state.ReasonError, outcome, results, errorOf(phaseRollout, failed, failure), failure)
+	return r.finish(work, state.StatusFailed, state.ReasonError, outcome, results, errorOf(phaseRollout, failed, failure), failure)
+}
+
+// haltedError returns the error of a server on which the work of the
+// invocation ended before every selected service was handled. handled is
+// the number of services that were handled before.
+func (r *Rollout) haltedError(reason *ending.EndError, handled int) *exit.StructuredError {
+	observed := "no service of the server was handled; what served before serves"
+	if handled > 0 {
+		observed = "the services that were not handled keep their containers; the services that were handled before are as their results state"
+	}
+	stopped := &exit.StructuredError{
+		Class:    exit.Failed,
+		Code:     exit.TimeoutInvocation,
+		Message:  "the rollout on " + r.server.Name + " was stopped before every service was handled, because the limit of --timeout was reached",
+		Scope:    exit.Scope{Server: r.server.Name, Release: r.plan.Release.ID, Operation: r.server.Operation, Phase: phaseRollout},
+		Cause:    reason.Error(),
+		Observed: observed,
+		Next:     []exit.Action{{Action: "deploy again: the run continues the release", Command: "starshift deploy"}},
+	}
+	if reason.Signal != 0 {
+		stopped.Class, stopped.Code = reason.Signal.Class(), exit.InterruptedSignal
+		stopped.Message = "the rollout on " + r.server.Name + " was stopped before every service was handled, because a signal arrived"
+	}
+	return stopped
 }
 
 // NotStarted closes the record of a server whose services the run does
@@ -744,6 +795,8 @@ func (r *Rollout) NotStarted(ctx context.Context, cause *exit.StructuredError) (
 		return r.report, &InputError{Field: "rollout", Problem: "the run has ended already"}
 	}
 	r.closed = true
+	// The record is closed whatever becomes of ctx.
+	ctx = context.WithoutCancel(ctx)
 	results := map[string]string{}
 	for _, name := range r.order {
 		results[name] = state.ResultNotStarted

@@ -398,6 +398,38 @@ func Settled(ctx context.Context, eng engine.Engine, files Files) ([]string, err
 // leaves no fewer tails than the run without an interruption (the test of
 // a scenario).
 func Snapshot(ctx context.Context, eng engine.Engine, files Files) ([]string, error) {
+	lines, _, err := describe(ctx, eng, files, false)
+	return lines, err
+}
+
+// describe describes the state of a server as Snapshot does. With
+// history, the release records are described as a command across several
+// servers leaves them (Scenario.History):
+//
+//   - A failed record is not described. The number of failed records is
+//     returned by the directory of the records.
+//   - Every other record is described without its sequence number and
+//     without the name of its file, which states that number.
+//   - One line names the current release of each project and environment:
+//     the release of the succeeded record with the highest sequence
+//     number.
+func describe(ctx context.Context, eng engine.Engine, files Files, history bool) (lines []string, failed map[string]int, err error) {
+	lines, err = describeObjects(ctx, eng, files)
+	if err != nil {
+		return nil, nil, err
+	}
+	stateLines, failed, err := describeFiles(ctx, files, history)
+	if err != nil {
+		return nil, nil, err
+	}
+	lines = append(lines, stateLines...)
+	slices.Sort(lines)
+	return lines, failed, nil
+}
+
+// describeObjects returns the lines of the containers, the volumes and
+// the networks of a server.
+func describeObjects(ctx context.Context, eng engine.Engine, files Files) ([]string, error) {
 	o, err := observe(ctx, eng, files)
 	if err != nil {
 		return nil, err
@@ -424,12 +456,6 @@ func Snapshot(ctx context.Context, eng engine.Engine, files Files) ([]string, er
 	for _, n := range networks {
 		lines = append(lines, fmt.Sprintf("network %s internal=%t%s", n.Name, n.Internal, describeLabels(n.Labels)))
 	}
-	stateLines, err := describeFiles(ctx, files)
-	if err != nil {
-		return nil, err
-	}
-	lines = append(lines, stateLines...)
-	slices.Sort(lines)
 	return lines, nil
 }
 
@@ -465,29 +491,72 @@ func describeLabels(labels map[string]string) string {
 }
 
 // describeFiles returns one line for every state file outside the
-// ingress configuration and the locks.
-func describeFiles(ctx context.Context, files Files) ([]string, error) {
+// ingress configuration and the locks. With history it describes the
+// release records as describe states, and returns the number of failed
+// records by the directory of the records.
+func describeFiles(ctx context.Context, files Files, history bool) ([]string, map[string]int, error) {
 	var lines []string
-	describe := func(file string) error {
+	failed := map[string]int{}
+	read := func(file string) ([]byte, bool, error) {
 		data, err := files.ReadFile(ctx, file)
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+			return nil, false, nil
 		}
 		if err != nil {
-			return fmt.Errorf("read %s: %w", file, err)
+			return nil, false, fmt.Errorf("read %s: %w", file, err)
 		}
-		lines = append(lines, "file "+file+": "+normalise(data))
+		return data, true, nil
+	}
+	plain := func(file string) error {
+		data, found, err := read(file)
+		if found {
+			lines = append(lines, "file "+file+": "+normalise(data))
+		}
+		return err
+	}
+	// records describes the release records of one directory as a
+	// history.
+	records := func(dir string, names []string) error {
+		// The current release is that of the succeeded record with the
+		// highest sequence number.
+		current, newest := "", uint64(0)
+		for _, name := range names {
+			file := dir + "/" + name
+			data, found, err := read(file)
+			if err != nil {
+				return err
+			}
+			if !found {
+				continue
+			}
+			record, err := state.DecodeRelease(file, data)
+			switch {
+			case err != nil:
+				// A record that cannot be read is described as it is.
+				lines = append(lines, "file "+file+": "+normalise(data))
+			case record.Status == state.StatusFailed:
+				failed[dir]++
+			default:
+				lines = append(lines, "release record in "+dir+": "+normaliseWithout(data, "seq"))
+				if record.Status == state.StatusSucceeded && record.Seq >= newest {
+					current, newest = record.Release, record.Seq
+				}
+			}
+		}
+		if current != "" {
+			lines = append(lines, "current release in "+dir+": "+current)
+		}
 		return nil
 	}
 	for _, file := range []string{state.VersionFile, state.ServerLock().FreezeFile, state.ServerLock().EvictFile} {
-		if err := describe(file); err != nil {
-			return nil, err
+		if err := plain(file); err != nil {
+			return nil, nil, err
 		}
 	}
 	err := eachNamespace(ctx, files, func(namespace state.Namespace) error {
 		lock := namespace.Lock()
 		for _, file := range []string{lock.FreezeFile, lock.EvictFile} {
-			if err := describe(file); err != nil {
+			if err := plain(file); err != nil {
 				return err
 			}
 		}
@@ -496,8 +565,14 @@ func describeFiles(ctx context.Context, files Files) ([]string, error) {
 			if err != nil {
 				return err
 			}
+			if history && dir == namespace.ReleasesDir() {
+				if err := records(dir, names); err != nil {
+					return err
+				}
+				continue
+			}
 			for _, name := range names {
-				if err := describe(dir + "/" + name); err != nil {
+				if err := plain(dir + "/" + name); err != nil {
 					return err
 				}
 			}
@@ -505,9 +580,9 @@ func describeFiles(ctx context.Context, files Files) ([]string, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return lines, nil
+	return lines, failed, nil
 }
 
 // normalise returns the content of a state file in a form that does not
@@ -516,10 +591,22 @@ func describeFiles(ctx context.Context, files Files) ([]string, error) {
 // name of the container that a record names. Content that is no JSON
 // value is described by its digest.
 func normalise(data []byte) string {
+	return normaliseWithout(data, "")
+}
+
+// normaliseWithout returns the content of a state file as normalise
+// does, with the top-level member of the given name replaced by a word
+// as well. An empty name replaces no further member.
+func normaliseWithout(data []byte, member string) string {
 	var value any
 	if err := json.Unmarshal(data, &value); err != nil {
 		sum := sha256.Sum256(data)
 		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+	if object, isObject := value.(map[string]any); isObject && member != "" {
+		if _, held := object[member]; held {
+			object[member] = "not compared"
+		}
 	}
 	blank(value, false)
 	normalised, err := json.Marshal(value)

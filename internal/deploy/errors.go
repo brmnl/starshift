@@ -4,6 +4,9 @@ import (
 	"fmt"
 
 	"github.com/brmnl/starshift/internal/exit"
+	// The package is named ending here, because the tests of this
+	// package have a function stop.
+	ending "github.com/brmnl/starshift/internal/stop"
 )
 
 // The steps of a procedure, as an error names them. They are the step
@@ -88,6 +91,7 @@ const (
 	failedReady
 	failedCollision
 	failedRemoval
+	failedHalted
 )
 
 // failure states why a step of a rule failed, before the procedure that
@@ -100,6 +104,9 @@ type failure struct {
 	// note states what became of the new container, for a failure of
 	// rule R3.
 	note string
+	// reason is the reason for which the work of the invocation ended,
+	// for a step that was stopped because of it.
+	reason *ending.EndError
 }
 
 // Error returns the text.
@@ -110,6 +117,33 @@ func (f *failure) Error() string { return f.text }
 // failure leads to on its own, and observed states what is serving now.
 func (r *run) failed(f *failure, class exit.Class, observed string, next []exit.Action) *exit.StructuredError {
 	switch f.kind {
+	case failedHalted:
+		// The replacement was stopped, and what served before serves. A
+		// signal gives the class of the signal; the limit of --timeout
+		// gives the class that the stopped step has on its own.
+		scope := r.scope()
+		scope.Phase = phaseRollout
+		message := "the replacement of " + r.target.Name + " on " + r.server.Name + " was stopped, because "
+		if f.reason != nil && f.reason.Signal != 0 {
+			return &exit.StructuredError{
+				Class:    f.reason.Signal.Class(),
+				Code:     exit.InterruptedSignal,
+				Message:  message + "a signal arrived",
+				Scope:    scope,
+				Cause:    f.text,
+				Observed: observed,
+				Next:     next,
+			}
+		}
+		return &exit.StructuredError{
+			Class:    class,
+			Code:     exit.TimeoutInvocation,
+			Message:  message + "the limit of --timeout was reached",
+			Scope:    scope,
+			Cause:    f.text,
+			Observed: observed,
+			Next:     next,
+		}
 	case failedReady:
 		return &exit.StructuredError{
 			Class:    class,

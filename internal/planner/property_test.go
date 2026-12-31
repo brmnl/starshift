@@ -95,6 +95,9 @@ func subset(random *rand.Rand, names []string) []string {
 func checkPlan(t *testing.T, g generated, plan *Plan) {
 	t.Helper()
 	changed := map[string][]int{}
+	// runs holds the services of which a container of the release runs on
+	// a server already.
+	runs := map[string]bool{}
 	for _, server := range plan.Servers {
 		var placed []string
 		for _, service := range g.services {
@@ -109,6 +112,9 @@ func checkPlan(t *testing.T, g generated, plan *Plan) {
 			}
 			if step.Action == ActionCreate || step.Action == ActionReplace {
 				changed[step.Service] = append(changed[step.Service], server.Batch)
+			}
+			if step.Action == ActionUnchanged {
+				runs[step.Service] = true
 			}
 			selected := len(plan.Services) > 0 && slices.Contains(plan.Services, step.Service)
 			if (step.Place > 0) != (selected || step.Action == ActionRemove) || (step.Action == ActionNotSelected) == selected {
@@ -148,10 +154,13 @@ func checkPlan(t *testing.T, g generated, plan *Plan) {
 	}
 	// A service starts only after one new container of every service that
 	// it needs: the first batch that changes the needed service is no
-	// later than the first batch that changes the service.
+	// later than the first batch that changes the service. A needed
+	// service of which a container of the release runs on a server
+	// already, as a run that continues a release finds it, holds nothing
+	// back.
 	for service, batches := range changed {
 		for _, needed := range g.needs[service] {
-			if first, changes := changed[needed]; changes && slices.Min(first) > slices.Min(batches) {
+			if first, changes := changed[needed]; changes && !runs[needed] && slices.Min(first) > slices.Min(batches) {
 				t.Errorf("batches: got %s first changed in batch %d and %s, which needs it, in batch %d, want the needed service no later", needed, slices.Min(first), service, slices.Min(batches))
 			}
 		}

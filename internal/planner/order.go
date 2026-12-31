@@ -130,6 +130,11 @@ type work struct {
 	servers  []string
 	services map[string][]string
 	needs    map[string][]string
+	// ready holds the services of which a container of the release runs
+	// on a server already: a run that continues a release finds them so.
+	// Such a container has passed its readiness check, so a service that
+	// needs the service does not wait for a further one.
+	ready map[string]bool
 }
 
 // replaced returns the services that the rollout replaces on one server
@@ -259,14 +264,19 @@ func batches(units [][]string, size int) [][]string {
 // stuck runs the batches of a rollout as the gate on the first container
 // of a needed service lets them run (docs/spec/08-services.md, SVC-032):
 // a service starts only after one new container of every service that it
-// needs and that the rollout replaces is ready on some server. It returns
-// the services that never start, with their servers, or nothing when
-// every batch runs to its end. With parallel services the services of one
-// server wait only for the services that they need; otherwise each waits
-// for the service before it on its server.
+// needs and that the rollout replaces is ready on some server. A
+// container of the release that runs on a server already is such a
+// container. It returns the services that never start, with their
+// servers, or nothing when every batch runs to its end. With parallel
+// services the services of one server wait only for the services that
+// they need; otherwise each waits for the service before it on its
+// server.
 func (w work) stuck(batches [][]string, parallel bool) (services, servers []string) {
 	replaced := w.replaced()
 	ready := map[string]bool{}
+	for service := range w.ready {
+		ready[service] = true
+	}
 	for _, batch := range batches {
 		pending := map[string][]string{}
 		for _, server := range batch {

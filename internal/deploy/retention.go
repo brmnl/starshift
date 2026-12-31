@@ -198,6 +198,9 @@ func (s *Server) Retain(ctx context.Context, namespace state.Namespace, limits R
 	if err := s.complete(); err != nil {
 		return done, err
 	}
+	// A retention that has begun on a server is completed there whatever
+	// becomes of ctx. A command that stops begins none.
+	ctx = context.WithoutCancel(ctx)
 	if !state.ValidName(namespace.Project()) || !state.ValidName(namespace.Environment()) {
 		return done, &InputError{Field: "namespace", Problem: "the project or the environment has no valid name"}
 	}

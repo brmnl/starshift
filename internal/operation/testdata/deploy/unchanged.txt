@@ -1,0 +1,97 @@
+--- standard error ---
+2026-12-29T14:30:15Z deploy: project shop; environment default; servers web1, web2, web3; services web, worker; version 4f2a91c
+2026-12-29T14:30:15Z lock: started
+2026-12-29T14:30:15Z lock web1: connect: started
+2026-12-29T14:30:15Z lock web2: connect: started
+2026-12-29T14:30:15Z lock web3: connect: started
+2026-12-29T14:30:15Z lock web1: connect: done (0.0s)
+2026-12-29T14:30:15Z lock web2: connect: done (0.0s)
+2026-12-29T14:30:15Z lock web3: connect: done (0.0s)
+2026-12-29T14:30:15Z lock web1: take_lock: started
+2026-12-29T14:30:15Z lock web2: take_lock: started
+2026-12-29T14:30:15Z lock web3: take_lock: started
+2026-12-29T14:30:15Z lock web1: take_lock: done (0.0s)
+2026-12-29T14:30:15Z lock web2: take_lock: done (0.0s)
+2026-12-29T14:30:15Z lock web3: take_lock: done (0.0s)
+2026-12-29T14:30:15Z lock: done (0.0s)
+2026-12-29T14:30:15Z preflight: started
+2026-12-29T14:30:15Z release 20261229-143015-3f9a1c2b
+2026-12-29T14:30:15Z preflight: Plan of the deployment: project shop, environment default
+2026-12-29T14:30:15Z preflight: Version: 4f2a91c
+2026-12-29T14:30:15Z preflight: Release: 20261229-143015-3f9a1c2b, the continuation of a release (the newest record of web1, web2, web3 names the release and carries the manifest hash of the run)
+2026-12-29T14:30:15Z preflight: Manifest hash: sha256:3f9a1c2b00000000000000000000000000000000000000000000000000000001
+2026-12-29T14:30:15Z preflight: Services: web, worker
+2026-12-29T14:30:15Z preflight: Servers: web1 (deploy@203.0.113.11), web2 (deploy@203.0.113.12), web3 (deploy@203.0.113.13)
+2026-12-29T14:30:15Z preflight: Order of the servers: web1, web2, web3
+2026-12-29T14:30:15Z preflight: Batches: none, because the plan rolls out no server (deploy.batch_size: 1)
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: web1: unchanged, current release 20261229-143015-3f9a1c2b, the release of the run; no record is written
+2026-12-29T14:30:15Z preflight:   1. web     unchanged: the current container runs and matches the release
+2026-12-29T14:30:15Z preflight:   2. worker  unchanged: the current container runs and matches the release; needs web
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: web2: unchanged, current release 20261229-143015-3f9a1c2b, the release of the run; no record is written
+2026-12-29T14:30:15Z preflight:   1. web     unchanged: the current container runs and matches the release
+2026-12-29T14:30:15Z preflight:   2. worker  unchanged: the current container runs and matches the release; needs web
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: web3: unchanged, current release 20261229-143015-3f9a1c2b, the release of the run; no record is written
+2026-12-29T14:30:15Z preflight:   1. web     unchanged: the current container runs and matches the release
+2026-12-29T14:30:15Z preflight:   2. worker  unchanged: the current container runs and matches the release; needs web
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Nothing needs to change.
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Impact:
+2026-12-29T14:30:15Z preflight:   Removed: none
+2026-12-29T14:30:15Z preflight:   Interrupted by a stop-first replacement: none
+2026-12-29T14:30:15Z preflight:   Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Safety exceptions:
+2026-12-29T14:30:15Z preflight:   - web: default safety settings
+2026-12-29T14:30:15Z preflight:   - worker: default safety settings
+2026-12-29T14:30:15Z preflight: 
+2026-12-29T14:30:15Z preflight: Not planned yet:
+2026-12-29T14:30:15Z preflight:   - routes and the ingress (M6): no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes
+2026-12-29T14:30:15Z preflight:   - secrets delivered to servers (M7): no secret is resolved or delivered; a service that refers to a secret is not planned
+2026-12-29T14:30:15Z preflight:   - stateful services (M8): the stateful services of a server are listed and left as they are; none is created or updated, and no warning is given for a volume path that an image declares
+2026-12-29T14:30:15Z preflight:   - hooks (M9): the hook points that have entries are listed; no entry runs, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries
+2026-12-29T14:30:15Z preflight:   - builds (M10): the version is an existing one; nothing is built, checked or published
+2026-12-29T14:30:15Z preflight:   - removal of services that are no longer declared (Release 1): the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal
+2026-12-29T14:30:15Z preflight:   - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another
+2026-12-29T14:30:15Z preflight:   - check of needed services that a run does not replace (Release 1): a needed service that is not selected, is stopped on purpose or is stateful is not checked for readiness; only a stateful service that is stated as left holds services back
+2026-12-29T14:30:15Z preflight:   - further content of the observed dry run (Release 1): the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan
+2026-12-29T14:30:15Z web1: unchanged; 1 of 3 servers finished
+2026-12-29T14:30:15Z web2: unchanged; 2 of 3 servers finished
+2026-12-29T14:30:15Z web3: unchanged; 3 of 3 servers finished
+2026-12-29T14:30:15Z preflight: done (0.0s)
+2026-12-29T14:30:15Z prepare: skipped
+2026-12-29T14:30:15Z rollout: skipped
+2026-12-29T14:30:15Z finalise: started
+2026-12-29T14:30:15Z finalise web1: release_lock: started
+2026-12-29T14:30:15Z finalise web2: release_lock: started
+2026-12-29T14:30:15Z finalise web3: release_lock: started
+2026-12-29T14:30:15Z finalise web1: release_lock: done (0.0s)
+2026-12-29T14:30:15Z finalise web2: release_lock: done (0.0s)
+2026-12-29T14:30:15Z finalise web3: release_lock: done (0.0s)
+2026-12-29T14:30:15Z finalise: done (0.0s)
+--- standard output ---
+deploy: nothing needed to change
+  Project:      shop
+  Environment:  default
+  Release:      20261229-143015-3f9a1c2b
+  Version:      4f2a91c
+  Operation:    00000000000000000000000000000001
+  Outcome:      unchanged (exit class 0)
+  State after:  unchanged: what is being served did not change
+  Duration:     0.0s
+
+Phases:
+  lock       done     0.0s
+  preflight  done     0.0s
+  prepare    skipped
+  rollout    skipped
+  finalise   done     0.0s
+
+Servers:
+  SERVER  BATCH  OUTCOME    RELEASE                   BEFORE                    DURATION  DETAIL
+  web1    -      unchanged  20261229-143015-3f9a1c2b  20261229-143015-3f9a1c2b  0.0s
+  web2    -      unchanged  20261229-143015-3f9a1c2b  20261229-143015-3f9a1c2b  0.0s
+  web3    -      unchanged  20261229-143015-3f9a1c2b  20261229-143015-3f9a1c2b  0.0s
