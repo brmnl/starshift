@@ -883,16 +883,13 @@ func (s *site) noStandInLeft() {
 		}
 		// The lock is waited for: a process that was killed gives it up
 		// when the system has ended it. Only a process that was left
-		// running holds it for long.
-		taken := make(chan error, 1)
-		go func() { taken <- syscall.Flock(int(file.Fd()), syscall.LOCK_EX) }()
-		select {
-		case err := <-taken:
-			if err != nil {
-				s.t.Errorf("lock of the file of a stand-in: got error %v, want the lock", err)
-			}
-		case <-time.After(30 * time.Second):
+		// running holds it for long. The lock is tried without a wait in
+		// this goroutine, so that no other goroutine uses the file while
+		// it is closed.
+		if err := lockedWithin(file, 30*time.Second); errors.Is(err, syscall.EWOULDBLOCK) {
 			s.t.Errorf("after the run: got the stand-in of %s still running, want no process left behind", filepath.Base(name))
+		} else if err != nil {
+			s.t.Errorf("lock of the file of a stand-in: got error %v, want the lock", err)
 		}
 		if err := file.Close(); err != nil {
 			s.t.Errorf("close the file of a stand-in: got error %v, want none", err)
@@ -900,6 +897,20 @@ func (s *site) noStandInLeft() {
 		if err := os.Remove(name); err != nil {
 			s.t.Errorf("remove the file of a stand-in: got error %v, want none", err)
 		}
+	}
+}
+
+// lockedWithin takes the exclusive lock of a file, and tries again until
+// it is free or the time has passed. It returns syscall.EWOULDBLOCK when
+// another process still holds the lock at the end.
+func lockedWithin(file *os.File, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	for {
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
