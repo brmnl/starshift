@@ -41,6 +41,9 @@ const (
 	// The files of a stand-in, in its own directory.
 	standInBehaviourFile = "behaviour.json"
 	standInStartsFile    = "starts.jsonl"
+	// standInStatesFolder holds the state directory of each server that
+	// has one.
+	standInStatesFolder = "states"
 	// standInHangingFile is the named pipe through which a stand-in that
 	// hangs tells the test that it runs, and standInAlivePrefix begins the
 	// name of the file that such a stand-in keeps locked while it lives.
@@ -100,9 +103,17 @@ type standInHost struct {
 	// which the scripts answer. NoStateDirectory makes the server one
 	// without a state directory, and StateLink one whose state directory
 	// is a symbolic link.
-	State            map[string]string `json:"state"`
+	State            map[string]string `json:"-"`
 	NoStateDirectory bool              `json:"no_state_directory"`
 	StateLink        bool              `json:"state_link"`
+	// StateFolder is the folder, below the directory of the stand-in, that
+	// holds the files of State, each under its path. The site writes it
+	// and fills the field in. The files stay out of the behaviour file,
+	// which every start of the stand-in reads: a file at the size limit of
+	// the state directory would otherwise make every start decode it,
+	// which takes seconds on a loaded machine, beyond the limits that the
+	// transport sets for the client.
+	StateFolder string `json:"state_folder"`
 }
 
 // standInStart is how a stand-in was started.
@@ -503,6 +514,7 @@ func ownSystemKnownHosts(files []string, folder string) error {
 func (s *site) behave(b standInBehaviour) {
 	s.t.Helper()
 	b.SystemKnownHosts = s.systemKnownHosts()
+	b.Hosts = s.writeStates(b.Hosts)
 	data, err := json.Marshal(b)
 	if err != nil {
 		s.t.Fatalf("encode the behaviour of the stand-in: got error %v, want none", err)
@@ -510,6 +522,35 @@ func (s *site) behave(b standInBehaviour) {
 	if err := os.WriteFile(filepath.Join(s.client, standInBehaviourFile), data, 0o600); err != nil {
 		s.t.Fatalf("write the behaviour of the stand-in: got error %v, want none", err)
 	}
+}
+
+// writeStates writes the files of the state directory of each server to
+// a folder of its own below the directory of the stand-in, in place of
+// earlier ones, and returns the servers with the folders filled in.
+func (s *site) writeStates(hosts map[string]standInHost) map[string]standInHost {
+	s.t.Helper()
+	states := filepath.Join(s.client, standInStatesFolder)
+	if err := os.RemoveAll(states); err != nil {
+		s.t.Fatalf("remove the state directories of the stand-in: got error %v, want none", err)
+	}
+	written := make(map[string]standInHost, len(hosts))
+	for i, address := range slices.Sorted(maps.Keys(hosts)) {
+		host := hosts[address]
+		if host.State != nil {
+			host.StateFolder = filepath.Join(standInStatesFolder, strconv.Itoa(i))
+			if err := os.MkdirAll(filepath.Join(s.client, host.StateFolder), 0o750); err != nil {
+				s.t.Fatalf("create the state directory of %s for the stand-in: got error %v, want none", address, err)
+			}
+			for path, content := range host.State {
+				if !filepath.IsLocal(path) {
+					s.t.Fatalf("state directory of %s: got the path %q, want a local path", address, path)
+				}
+				s.write(filepath.Join(s.client, host.StateFolder), path, content)
+			}
+		}
+		written[address] = host
+	}
+	return written
 }
 
 // withoutClient removes the stand-in, so that the search path holds no
