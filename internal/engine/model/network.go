@@ -37,10 +37,9 @@ func (s *Server) NetworkCreate(ctx context.Context, spec engine.NetworkSpec) (st
 		return "", err
 	}
 	defer s.mu.Unlock()
-	// An empty name is refused (F-725). The fact states the message and
-	// not the status.
+	// An empty name is refused (F-725) with the status 400 (F-787).
 	if spec.Name == "" {
-		return "", &engine.ResponseError{Message: "invalid name: name is empty"}
+		return "", &engine.ResponseError{Status: 400, Message: "invalid name: name is empty"}
 	}
 	// The name of an existing network answers 409 (F-677).
 	if _, exists := s.findNetwork(spec.Name); exists {
@@ -92,9 +91,12 @@ func (s *Server) NetworkConnect(ctx context.Context, networkID, containerID stri
 			return &engine.NotFoundError{Kind: engine.KindNetwork, ID: networkID}
 		}
 		// When the container does not run, the answer is 200 and the
-		// container keeps an entry for the network (F-748). No fact states
-		// what a start of such a container does.
-		return &NotModelledError{Request: request, Case: "the network does not exist and the container does not run"}
+		// container keeps an entry under the identifier that the request
+		// gave (F-748). Its start then fails (F-780).
+		if _, noted := c.absent[networkID]; !noted {
+			c.absent[networkID] = engine.Attachment{}
+		}
+		return nil
 	}
 	if _, attached := c.networks[n.id]; attached {
 		// A container that runs and is attached already answers 403 and
@@ -118,14 +120,15 @@ func (s *Server) NetworkDisconnect(ctx context.Context, networkID, containerID s
 	}
 	defer s.mu.Unlock()
 	// An unknown network or container answers 404; a container that is
-	// not attached answers 500 (F-680).
-	n, ok := s.networks[networkID]
-	if !ok {
-		return &engine.NotFoundError{Kind: engine.KindNetwork, ID: networkID}
-	}
+	// not attached answers 500 (F-680). The container is looked up first
+	// (F-788).
 	c, ok := s.lookup(containerID)
 	if !ok {
 		return &engine.NotFoundError{Kind: engine.KindContainer, ID: containerID}
+	}
+	n, ok := s.networks[networkID]
+	if !ok {
+		return &engine.NotFoundError{Kind: engine.KindNetwork, ID: networkID}
 	}
 	if _, attached := c.networks[n.id]; !attached {
 		return &engine.ResponseError{Status: 500, Message: "container " + c.id + " is not connected to network " + n.name}
@@ -146,7 +149,7 @@ func (s *Server) NetworkRemove(ctx context.Context, id string) error {
 	if !ok {
 		return &engine.NotFoundError{Kind: engine.KindNetwork, ID: id}
 	}
-	stopped := false
+	var stopped []*container
 	for _, c := range s.containers {
 		if _, attached := c.networks[n.id]; !attached {
 			continue
@@ -155,10 +158,19 @@ func (s *Server) NetworkRemove(ctx context.Context, id string) error {
 		if c.state == engine.StateRunning {
 			return &engine.ResponseError{Status: 403, Message: "error while removing network: network " + n.name + " has active endpoints"}
 		}
-		stopped = true
+		// The facts cover a container that was never started. One that
+		// has run and one that restarts are not modelled.
+		if c.state != engine.StateCreated {
+			return &NotModelledError{Request: request, Case: "a container in the state " + string(c.state) + " is attached to the network"}
+		}
+		stopped = append(stopped, c)
 	}
-	if stopped {
-		return &NotModelledError{Request: request, Case: "only containers that do not run are attached to the network"}
+	// A network to which only containers that were never started are
+	// attached is removed. Each of them keeps its entry under the name of
+	// the network, and its start then fails (F-789, F-780).
+	for _, c := range stopped {
+		c.absent[n.name] = c.networks[n.id]
+		delete(c.networks, n.id)
 	}
 	delete(s.networks, n.id)
 	return nil

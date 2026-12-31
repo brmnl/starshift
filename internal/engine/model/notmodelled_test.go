@@ -156,56 +156,101 @@ func snapshot(t *testing.T, s *Server) string {
 	return strings.Join(parts, "; ")
 }
 
+// The cases that returned a NotModelledError until a fact stated what the
+// engine does. Each now has the answer of its fact.
+func TestAnswered(t *testing.T) {
+	ctx := context.Background()
+	const missing = "0000000000000000000000000000000000000000000000000000000000000000"
+	tests := []struct {
+		name    string
+		request func(ctx context.Context, s *Server, container string) error
+		want    string
+	}{
+		// F-792.
+		{"start_of_a_container_that_runs", func(ctx context.Context, s *Server, container string) error {
+			return s.ContainerStart(ctx, container)
+		}, wantOK},
+		{"start_of_a_container_that_has_exited", func(ctx context.Context, s *Server, container string) error {
+			if err := s.ContainerKill(ctx, container, "SIGKILL"); err != nil {
+				return err
+			}
+			return s.ContainerStart(ctx, container)
+		}, wantOK},
+		// F-780.
+		{"create_with_an_unknown_network", func(ctx context.Context, s *Server, _ string) error {
+			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Networks: []engine.Attachment{{Network: "blog-default"}}})
+			return err
+		}, wantOK},
+		// F-794.
+		{"create_with_an_unknown_volume", func(ctx context.Context, s *Server, _ string) error {
+			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "blog-data", Target: "/data"}}})
+			if err != nil {
+				return err
+			}
+			_, err = s.VolumeInspect(ctx, "blog-data")
+			return err
+		}, wantOK},
+		// F-748.
+		{"connect_of_a_container_that_does_not_run_to_an_unknown_network", func(ctx context.Context, s *Server, container string) error {
+			if err := s.ContainerKill(ctx, container, "SIGKILL"); err != nil {
+				return err
+			}
+			return s.NetworkConnect(ctx, missing, container)
+		}, wantOK},
+		// F-784.
+		{"inspect_of_an_unknown_volume", func(ctx context.Context, s *Server, _ string) error {
+			_, err := s.VolumeInspect(ctx, "blog-data")
+			return err
+		}, wantNotFound},
+		{"removal_of_an_unknown_volume", func(ctx context.Context, s *Server, _ string) error {
+			return s.VolumeRemove(ctx, "blog-data")
+		}, wantNotFound},
+		// F-785.
+		{"inspect_of_an_unknown_image", func(ctx context.Context, s *Server, _ string) error {
+			_, err := s.ImageInspect(ctx, otherImage)
+			return err
+		}, wantNoSuchImage},
+		{"removal_of_an_unknown_image", func(ctx context.Context, s *Server, _ string) error {
+			return s.ImageRemove(ctx, otherImage)
+		}, wantNoSuchImage},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := newServer(t)
+			s.AddImage(Image{}, webImage)
+			container := run(ctx, t, s, engine.ContainerSpec{Name: "web-a", Image: webImage}, Process{})
+			expect(t, "request", test.request(ctx, s, container), test.want)
+		})
+	}
+	// The start of a container with a network that does not exist fails
+	// and leaves the container as it is (F-780).
+	t.Run("start_with_an_unknown_network", func(t *testing.T) {
+		s := newServer(t)
+		s.AddImage(Image{}, webImage)
+		id := create(ctx, t, s, engine.ContainerSpec{Name: "web-b", Image: webImage, Networks: []engine.Attachment{{Network: "blog-default"}}}, Process{})
+		err := s.ContainerStart(ctx, id)
+		var response *engine.ResponseError
+		if !errors.As(err, &response) || response.Status != 404 {
+			t.Errorf("ContainerStart: got %v, want a ResponseError with the status 404", err)
+		}
+		if got := stateOf(ctx, t, s, id); got != engine.StateCreated {
+			t.Errorf("state after the failed start: got %q, want %q", got, engine.StateCreated)
+		}
+	})
+}
+
 // The cases for which no fact states what the engine does. Each returns a
 // NotModelledError and changes nothing, until a fact is added and the
 // model answers the case.
 func TestNotModelled(t *testing.T) {
 	ctx := context.Background()
-	const missing = "0000000000000000000000000000000000000000000000000000000000000000"
 	tests := []struct {
 		name    string
 		request func(ctx context.Context, s *Server, container, network string) error
 	}{
-		{"start_of_a_container_that_runs", func(ctx context.Context, s *Server, container, _ string) error {
-			return s.ContainerStart(ctx, container)
-		}},
-		{"start_of_a_container_that_has_exited", func(ctx context.Context, s *Server, container, _ string) error {
-			if err := s.ContainerKill(ctx, container, "SIGKILL"); err != nil {
-				return err
-			}
-			return s.ContainerStart(ctx, container)
-		}},
-		{"create_with_an_unknown_network", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Networks: []engine.Attachment{{Network: "blog-default"}}})
-			return err
-		}},
-		{"create_with_an_unknown_volume", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "blog-data", Target: "/data"}}})
-			return err
-		}},
 		{"create_with_a_limit_of_restarts", func(ctx context.Context, s *Server, _, _ string) error {
 			_, err := s.ContainerCreate(ctx, engine.ContainerSpec{Name: "web-b", Image: webImage, RestartPolicy: engine.RestartOnFailure, RestartRetries: 3})
 			return err
-		}},
-		{"connect_of_a_container_that_does_not_run_to_an_unknown_network", func(ctx context.Context, s *Server, container, _ string) error {
-			if err := s.ContainerKill(ctx, container, "SIGKILL"); err != nil {
-				return err
-			}
-			return s.NetworkConnect(ctx, missing, container)
-		}},
-		{"inspect_of_an_unknown_volume", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.VolumeInspect(ctx, "blog-data")
-			return err
-		}},
-		{"removal_of_an_unknown_volume", func(ctx context.Context, s *Server, _, _ string) error {
-			return s.VolumeRemove(ctx, "blog-data")
-		}},
-		{"inspect_of_an_unknown_image", func(ctx context.Context, s *Server, _, _ string) error {
-			_, err := s.ImageInspect(ctx, otherImage)
-			return err
-		}},
-		{"removal_of_an_unknown_image", func(ctx context.Context, s *Server, _, _ string) error {
-			return s.ImageRemove(ctx, otherImage)
 		}},
 		{"pull_of_an_image_that_no_registry_holds", func(ctx context.Context, s *Server, _, _ string) error {
 			return s.ImagePull(ctx, otherImage)

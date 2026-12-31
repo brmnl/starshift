@@ -63,9 +63,10 @@ func (s *Server) ImageInspect(ctx context.Context, reference string) (engine.Ima
 		return engine.Image{}, err
 	}
 	defer s.mu.Unlock()
+	// An image that the server does not hold answers 404 (F-785).
 	img, ok := s.images[reference]
 	if !ok {
-		return engine.Image{}, &NotModelledError{Request: request, Case: "the server does not hold the image"}
+		return engine.Image{}, &engine.NoSuchImageError{Reference: reference}
 	}
 	inspected := engine.Image{ID: img.id, Volumes: slices.Clone(img.definition.Volumes)}
 	for other, held := range s.images {
@@ -88,9 +89,10 @@ func (s *Server) ImageRemove(ctx context.Context, reference string) error {
 	if s.options.ClassicImageStore {
 		return &NotModelledError{Request: request, Case: "the classic image store"}
 	}
+	// An image that the server does not hold answers 404 (F-785).
 	img, ok := s.images[reference]
 	if !ok {
-		return &NotModelledError{Request: request, Case: "the server does not hold the image"}
+		return &engine.NoSuchImageError{Reference: reference}
 	}
 	last := true
 	for other, held := range s.images {
