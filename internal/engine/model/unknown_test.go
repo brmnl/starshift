@@ -38,6 +38,9 @@ func TestUnknownObject(t *testing.T) {
 			_, err := s.ContainerLogs(ctx, missing, 200)
 			return err
 		}},
+		{"follow", engine.KindContainer, func(ctx context.Context, s *Server, _, _ string) error {
+			return s.ContainerFollow(ctx, missing, engine.Streams{})
+		}},
 		{"path_status", engine.KindContainer, func(ctx context.Context, s *Server, _, _ string) error {
 			_, err := s.ContainerStatPath(ctx, missing, "/run")
 			return err

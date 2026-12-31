@@ -386,6 +386,11 @@ func modelWorld(t *testing.T, version string) *world {
 	}
 }
 
+// writerFunc is a function as a writer.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
 // answer names the kind of an error in words, with what tells the cases
 // of one kind apart.
 func answer(err error) string {
@@ -912,6 +917,46 @@ func situations() []situation {
 			id := w.start(t, engine.ContainerSpec{Name: "contract-no-log", Image: runImage, Command: sleeping(), Logging: engine.Logging{Driver: "none"}})
 			_, err := w.engine.ContainerLogs(w.request(t), id, 10)
 			want(t, "ContainerLogs with the driver none", err, notReadable)
+			want(t, "ContainerFollow with the driver none", w.engine.ContainerFollow(w.request(t), id, engine.Streams{}), notReadable)
+		}},
+		{"followed_log_of_a_container_that_ends", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-985: the log is copied from its beginning, and the request
+			// returns when the container has stopped. The model keeps one
+			// log, so the lines of both streams are compared together.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-followed", Image: runImage, Command: exiting()})
+			followed := func(request string) {
+				var stdout, stderr strings.Builder
+				want(t, request, e.ContainerFollow(w.limit(t, requestTimeout), id, engine.Streams{Stdout: &stdout, Stderr: &stderr}), ok)
+				lines := strings.Split(strings.TrimSuffix(stdout.String()+stderr.String(), "\n"), "\n")
+				slices.Sort(lines)
+				if !slices.Equal(lines, []string{"err", "out"}) {
+					t.Errorf("%s: got %q and %q, want one line of each output stream without a timestamp", request, stdout.String(), stderr.String())
+				}
+			}
+			followed("ContainerFollow of a container that ends")
+			if c := w.inspect(t, id); c.State != engine.StateExited || c.ExitCode != 7 {
+				t.Errorf("container after its log has ended: got the state %q and the exit status %d, want %q and 7", c.State, c.ExitCode, engine.StateExited)
+			}
+			// F-673: the log of a container that has stopped is copied
+			// whole, and the request returns.
+			followed("ContainerFollow of a container that has exited")
+			// F-743.
+			want(t, "ContainerFollow of a container that does not exist", e.ContainerFollow(w.request(t), missingID, engine.Streams{}), noContainer)
+		}},
+		{"followed_log_whose_deadline_passes", func(s *scene) {
+			t, w := s.T, s.world
+			// F-986.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-followed-on", Image: runImage, Command: sleeping()})
+			err := w.engine.ContainerFollow(w.limit(t, shortLimit), id, engine.Streams{})
+			want(t, "ContainerFollow with a deadline", err, noAnswer)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("ContainerFollow with a deadline: got %v, want an error that wraps the passed deadline", err)
+			}
+			if c := w.inspect(t, id); c.State != engine.StateRunning {
+				t.Errorf("state after the followed log: got %q, want %q", c.State, engine.StateRunning)
+			}
 		}},
 		{"wait_whose_deadline_passes", func(s *scene) {
 			t, w := s.T, s.world
@@ -1646,6 +1691,31 @@ func engineOnly(s *scene) {
 	// F-785: the engine names an image without a tag with the tag latest.
 	_, err = e.ImageInspect(w.request(t), "contract-missing")
 	want(t, "ImageInspect by a name without a tag", err, noImage)
+
+	// F-985: the engine sends what a process wrote to its standard output
+	// and to its standard error as frames of two streams, and each reaches
+	// the stream of the caller. A line that the process writes while its
+	// log is followed arrives while the container still runs.
+	slow := w.start(t, engine.ContainerSpec{Name: "contract-followed-streams", Image: runImage, Command: []string{shell, "-c", "echo out; echo err >&2; " + sleep + " 2; echo late"}})
+	early := make(chan time.Time, 1)
+	var stdout, stderr strings.Builder
+	err = e.ContainerFollow(w.limit(t, requestTimeout), slow, engine.Streams{
+		Stdout: writerFunc(func(p []byte) (int, error) {
+			select {
+			case early <- time.Now():
+			default:
+			}
+			return stdout.Write(p)
+		}),
+		Stderr: &stderr,
+	})
+	want(t, "ContainerFollow of two output streams", err, ok)
+	if stdout.String() != "out\nlate\n" || stderr.String() != "err\n" {
+		t.Errorf("followed log: got %q on the standard output and %q on the standard error, want each stream apart", stdout.String(), stderr.String())
+	}
+	if first := <-early; time.Since(first) < time.Second {
+		t.Errorf("first line of the followed log: got it %s before the end of the request, want it while the container still ran for 2s", time.Since(first).Round(time.Millisecond))
+	}
 
 	// A pull with a text that is no reference is not sent: the library
 	// refuses it. The question to a registry is sent with such a text,

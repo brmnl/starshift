@@ -687,6 +687,84 @@ func TestContainerLogs(t *testing.T) {
 	}
 }
 
+// A followed log is copied from its beginning, without the timestamps of
+// the engine, and the request returns when the container does not run:
+// at once for a container that has stopped (F-673), and at the end of the
+// process for one that runs (F-985). When its deadline passes first, only
+// the copy ends, and the container runs on (F-986). A logging driver that
+// cannot be read answers 501 (F-674). No request takes real time.
+func TestContainerFollow(t *testing.T) {
+	ctx := context.Background()
+	lines := []string{"listening on :8080", "ready"}
+	tests := []struct {
+		name    string
+		options Options
+		process Process
+		after   time.Duration
+		timeout time.Duration
+		want    string
+		// passed is the time on the clock that the request took.
+		passed    time.Duration
+		wantState engine.State
+	}{
+		{name: "ends_by_itself", process: Process{Output: lines, Exit: &Exit{After: time.Minute, Code: 3}}, want: wantOK, passed: time.Minute, wantState: engine.StateExited},
+		{name: "stopped", process: Process{Output: lines, Exit: &Exit{After: time.Minute, Code: 3}}, after: 2 * time.Minute, want: wantOK, wantState: engine.StateExited},
+		{name: "deadline_passes_first", process: Process{Output: lines, Exit: &Exit{After: time.Minute}}, timeout: 10 * time.Second, want: wantNoAnswer, passed: 10 * time.Second, wantState: engine.StateRunning},
+		{name: "never_ends_and_no_deadline", process: Process{Output: lines}, want: wantOtherFailure, wantState: engine.StateRunning},
+		{name: "driver_that_cannot_be_read", options: Options{UnreadableLogs: true}, process: Process{Output: lines}, want: wantResponse501, wantState: engine.StateRunning},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := New(t, NewClock(), test.options)
+			id := run(ctx, t, s, engine.ContainerSpec{Name: "task-a"}, test.process)
+			s.Clock().Advance(test.after)
+			followCtx := ctx
+			if test.timeout != 0 {
+				var cancel context.CancelFunc
+				followCtx, cancel = s.Clock().WithTimeout(ctx, test.timeout)
+				defer cancel()
+			}
+			before := s.Clock().Now()
+			began := time.Now()
+			var stdout, stderr strings.Builder
+			err := s.ContainerFollow(followCtx, id, engine.Streams{Stdout: &stdout, Stderr: &stderr})
+			if took := time.Since(began); took > 5*time.Second {
+				t.Errorf("real time of the request: got %v, want none", took)
+			}
+			expect(t, "ContainerFollow", err, test.want)
+			if test.want == wantNoAnswer && !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("ContainerFollow: got %v, want an error that wraps context.DeadlineExceeded", err)
+			}
+			if test.want == wantOtherFailure && !errors.Is(err, ErrNoEnd) {
+				t.Errorf("ContainerFollow: got %v, want ErrNoEnd", err)
+			}
+			if want := strings.Join(lines, "\n") + "\n"; test.want != wantResponse501 && (stdout.String() != want || stderr.Len() != 0) {
+				t.Errorf("copied log: got %q and %q, want %q on the standard output and nothing else", stdout.String(), stderr.String(), want)
+			}
+			if got := s.Clock().Now().Sub(before); got != test.passed {
+				t.Errorf("time on the clock: got %v, want %v", got, test.passed)
+			}
+			if got := stateOf(ctx, t, s, id); got != test.wantState {
+				t.Errorf("state of the container: got %q, want %q", got, test.wantState)
+			}
+		})
+	}
+	t.Run("stream_that_fails", func(t *testing.T) {
+		s := newServer(t)
+		id := run(ctx, t, s, engine.ContainerSpec{Name: "task-a"}, Process{Output: lines, Exit: &Exit{After: time.Minute}})
+		failed := errors.New("the stream of the test takes nothing")
+		err := s.ContainerFollow(ctx, id, engine.Streams{Stdout: writerFunc(func([]byte) (int, error) { return 0, failed })})
+		if !errors.Is(err, failed) {
+			t.Errorf("ContainerFollow to a stream that fails: got %v, want the error of the stream", err)
+		}
+	})
+}
+
+// writerFunc is a function as a writer.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
 // A path is described as the image scripts it: a symbolic link as the
 // link itself (F-076, F-077). An archive is accepted for a directory,
 // also before the first start (F-069) and after the container stopped

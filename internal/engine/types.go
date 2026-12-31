@@ -513,7 +513,8 @@ type ExecSpec struct {
 	Stdin bool
 }
 
-// Streams are the streams of the process of an exec. A nil stream is not
+// Streams are the streams of the process of an exec, and the two output
+// streams of a container whose log is followed. A nil stream is not
 // connected.
 type Streams struct {
 	Stdin  io.Reader
