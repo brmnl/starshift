@@ -16,6 +16,8 @@ Local checks:
       observed:     no hook entry is declared
   pass     local.secret_sources
       observed:     no secret is declared
+  pass     local.shell
+      observed:     the program <client>/shell/sh; the configuration declares no hook entry that runs on the operator machine and no secret command, so the shell is not needed
   pass     ssh.client_missing
       observed:     the program <client>/ssh
   pass     ssh.client_unsupported
@@ -32,7 +34,7 @@ Local checks:
       observed:     the local log files are turned off with STARSHIFT_LOG_FILES
   pass     local.environment_variables
       observed:     no such variable is set
-Results: 15 pass, 0 warn, 0 fail, 0 skipped, 0 unknown.
+Results: 16 pass, 0 warn, 0 fail, 0 skipped, 0 unknown.
 --- standard error ---
 --- .starshift/known_hosts ---
 192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

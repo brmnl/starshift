@@ -125,6 +125,18 @@ exit class: 7
       "remediation": "set the variable API_TOKEN in the environment in which starshift runs"
     },
     {
+      "id": "local.shell",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the program <client>/shell/sh; the configuration declares 1 hook entry that runs on the operator machine, which this shell runs",
+      "expected": "the shell /bin/sh as an executable file, where a hook entry runs on the operator machine or a secret has a command source",
+      "remediation": null
+    },
+    {
       "id": "ssh.client_missing",
       "result": "fail",
       "severity": "blocking",

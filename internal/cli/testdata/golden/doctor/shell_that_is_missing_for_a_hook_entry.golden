@@ -1,0 +1,47 @@
+$ starshift doctor
+exit class: 7
+--- standard output ---
+Local checks:
+  pass     local.config_found
+      observed:     the configuration file starshift.yaml
+  pass     local.config_valid
+      observed:     starshift.yaml is valid for the environment default of the project myapp
+  pass     local.config_references
+      observed:     the static validation found no such error
+  pass     local.tool_version
+      observed:     version 1.4.2 of starshift; the configuration states no minimum_tool_version
+  pass     local.route_conflicts
+      observed:     the static validation found no such error
+  pass     local.hook_files
+      observed:     1 hook entry is declared; it names no file that is missing or not executable
+  pass     local.secret_sources
+      observed:     no secret is declared
+  fail     local.shell
+      observed:     the file <client>/shell/sh does not exist; the configuration declares 1 hook entry that runs on the operator machine, which this shell runs
+      expected:     the shell /bin/sh as an executable file, where a hook entry runs on the operator machine or a secret has a command source
+      remediation:  install a POSIX shell as <client>/shell/sh and make it executable, then run the checks again
+  pass     ssh.client_missing
+      observed:     the program <client>/ssh
+  pass     ssh.client_unsupported
+      observed:     OpenSSH 9.9
+  pass     local.known_servers
+      observed:     a host key is recorded for every server that was checked: 1 server
+  pass     local.docker_client
+      observed:     the program <client>/tools/docker, version 29.10.2; Buildx 0.39.1; Docker Engine 29.10.2; the configuration builds the image of the service web
+  pass     local.builder
+      observed:     the builder default of the driver docker, which Buildx selects by default; it builds for linux/amd64, linux/amd64/v2, linux/arm64, linux/386; the build is for the platform linux/amd64, and the Docker Engine uses the containerd image store, with the storage driver overlayfs
+  pass     local.git
+      observed:     the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)
+  pass     local.log_directory
+      observed:     the directory <home>/state/starshift/logs does not exist and can be created
+  pass     local.environment_variables
+      observed:     no such variable is set
+Results: 15 pass, 0 warn, 1 fail, 0 skipped, 0 unknown.
+--- standard error ---
+Error: the checks found 1 blocking finding (findings.blocking)
+  Cause:     these checks failed, or their result could not be established: local.shell
+  Observed:  the operator machine and the configuration were checked; no server was contacted, and nothing was changed
+  Next:      follow the remediation of each blocking finding, then run the checks again
+               starshift doctor
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

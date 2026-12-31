@@ -32,6 +32,12 @@ const (
 	// toolsFolder is the folder of the stand-ins for the programs of
 	// Docker and Git, below the folder of the stand-in for the client.
 	toolsFolder = "tools"
+	// shellFolder is the folder of the stand-in for the shell of the
+	// operator machine, below the folder of the stand-in for the client.
+	// It is no entry of PATH, so nothing finds the stand-in by its name.
+	shellFolder = "shell"
+	// programShell is the name of the stand-in for the shell.
+	programShell = "sh"
 )
 
 // standInStarted acts as a program that a check looks for and that
@@ -120,10 +126,21 @@ func newDoctorSite(t *testing.T, files map[string]string) *site {
 	for _, program := range []string{programDocker, programGit} {
 		s.install(tools, program)
 	}
+	if err := os.Mkdir(filepath.Dir(s.shell()), 0o700); err != nil {
+		t.Fatalf("create the folder of the shell: got error %v, want none", err)
+	}
+	s.install(filepath.Dir(s.shell()), programShell)
 	s.answer(dockerInOrder())
 	s.env["PATH"] = s.client + string(os.PathListSeparator) + tools
 	s.env["XDG_STATE_HOME"] = filepath.Join(s.home, "state")
 	return s
+}
+
+// shell returns the path of the stand-in for the shell of the operator
+// machine, which the checks of a doctor site look at in place of the
+// shell of the machine that runs the test.
+func (s *site) shell() string {
+	return filepath.Join(s.client, shellFolder, programShell)
 }
 
 // install places a stand-in under the name of a program in a folder.
@@ -135,6 +152,15 @@ func (s *site) install(folder, program string) {
 	}
 	if err := os.Symlink(binary, filepath.Join(folder, program)); err != nil {
 		s.t.Fatalf("place the stand-in for %s: got error %v, want none", program, err)
+	}
+}
+
+// withoutShell removes the stand-in for the shell of the operator
+// machine.
+func (s *site) withoutShell() {
+	s.t.Helper()
+	if err := os.Remove(s.shell()); err != nil {
+		s.t.Fatalf("remove the stand-in for the shell: got error %v, want none", err)
 	}
 }
 
@@ -184,7 +210,7 @@ func (s *site) contactedNothing() {
 		s.t.Errorf("starts of the client besides -V: got %+v, want none: doctor contacts no server", starts)
 	}
 	s.onlyQueries()
-	started, err := filepath.Glob(filepath.Join(s.client, toolsFolder, "*"+standInStartedSuffix))
+	started, err := filepath.Glob(filepath.Join(s.client, "*", "*"+standInStartedSuffix))
 	if err != nil {
 		s.t.Fatalf("list the records of the stand-ins: got error %v, want none", err)
 	}
@@ -216,7 +242,7 @@ func resultsOf(stdout string) (map[findingID]findingResult, []findingID) {
 func localChecks() []findingID {
 	return []findingID{
 		findingConfigFound, findingConfigValid, findingConfigReferences, findingToolVersion, findingRouteConflicts,
-		findingHookFiles, findingSecretSources, findingClientMissing, findingClientUnsupported, findingKnownServers,
+		findingHookFiles, findingSecretSources, findingShell, findingClientMissing, findingClientUnsupported, findingKnownServers,
 		findingDockerClient, findingBuilder, findingGit, findingLogDirectory, findingVariables,
 	}
 }
@@ -279,7 +305,7 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 		args = []string{commandDoctor}
 	}
 	before := s.tree()
-	in := invocation{args: args, env: c.env, queryLimit: c.queryLimit}
+	in := invocation{args: args, env: c.env, queryLimit: c.queryLimit, shell: s.shell()}
 	got := s.run(in)
 	golden.check(t, c.name+".golden", s.transcript(in, got))
 
@@ -345,7 +371,7 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 	}
 
 	// The JSON form holds the same findings.
-	asJSON := invocation{args: slices.Concat(args, []string{"--output", "json"}), env: c.env, queryLimit: c.queryLimit}
+	asJSON := invocation{args: slices.Concat(args, []string{"--output", "json"}), env: c.env, queryLimit: c.queryLimit, shell: s.shell()}
 	document := s.run(asJSON)
 	if c.jsonGolden {
 		golden.check(t, c.name+".json.golden", s.transcript(asJSON, document))
@@ -441,8 +467,8 @@ func TestDoctor_EverythingInOrder(t *testing.T) {
 // skipped where it depends on it, and the exit class follows from the
 // blocking findings.
 //
-// Cases OPR-023-2, OPR-023-4, OPR-024-1, OPR-024-2, OPR-024-4 and
-// OPR-024-5.
+// Cases OPR-023-2, OPR-023-4, OPR-023-8, OPR-024-1, OPR-024-2, OPR-024-4,
+// OPR-024-5, OPR-024-6 and OPR-024-9 to OPR-024-12.
 //
 // Spec: OPR-023
 // Spec: OPR-024
@@ -469,7 +495,7 @@ func TestDoctor_Findings(t *testing.T) {
 	}
 	needConfiguration := []findingID{
 		findingConfigReferences, findingToolVersion, findingRouteConflicts, findingHookFiles, findingSecretSources,
-		findingKnownServers, findingDockerClient, findingBuilder, findingGit,
+		findingShell, findingKnownServers, findingDockerClient, findingBuilder, findingGit,
 	}
 	with := func(results map[findingID]findingResult, id findingID, result findingResult) map[findingID]findingResult {
 		results = maps.Clone(results)
@@ -638,6 +664,52 @@ func TestDoctor_Findings(t *testing.T) {
 				"  warn     local.secret_sources\n      observed:     api_token: the environment variable API_TOKEN is not set\n" +
 					"                    signing_key: the file keys/signing.pem does not exist; not run: 1 command source\n",
 			},
+		},
+		{
+			// Case OPR-024-10: the shell is a prerequisite of a hook entry
+			// that runs on the operator machine.
+			name:      "shell_that_is_missing_for_a_hook_entry",
+			files:     withConfiguration(oneServerConfiguration + "hooks:\n  post-deploy:\n    - echo done\n"),
+			prepare:   func(_ *testing.T, s *site) { s.withoutShell() },
+			want:      map[findingID]findingResult{findingShell: findingFail},
+			wantClass: exit.ProblemsFound,
+			wantStdout: []string{
+				"  fail     local.shell\n      observed:     the file <client>/shell/sh does not exist; the configuration declares 1 hook entry that runs on the operator machine, which this shell runs\n",
+				"      remediation:  install a POSIX shell as <client>/shell/sh and make it executable, then run the checks again\n",
+			},
+		},
+		{
+			// The shell is a prerequisite of a secret command as well, and
+			// a file that cannot be executed is no shell.
+			name:  "shell_that_is_not_executable_for_a_secret_command",
+			files: withConfiguration(strings.Replace(oneServerConfiguration, "services:\n", "secrets:\n  fetched:\n    command: touch marker-secret\nservices:\n", 1)),
+			prepare: func(t *testing.T, s *site) {
+				t.Helper()
+				s.withoutShell()
+				if err := os.WriteFile(s.shell(), []byte("#!/bin/false\n"), 0o600); err != nil {
+					t.Fatalf("write a file in place of the shell: got error %v, want none", err)
+				}
+			},
+			want:       map[findingID]findingResult{findingShell: findingFail},
+			wantClass:  exit.ProblemsFound,
+			wantStdout: []string{"the file <client>/shell/sh is not executable; the configuration declares 1 secret command, which this shell runs\n"},
+			notStdout:  []string{"marker-secret"},
+		},
+		{
+			// Case OPR-024-11: the severity is info, and the exit class 0.
+			name:    "shell_that_is_missing_and_not_needed",
+			prepare: func(_ *testing.T, s *site) { s.withoutShell() },
+			wantStdout: []string{
+				"  pass     local.shell\n      observed:     the file <client>/shell/sh does not exist; the configuration declares no hook entry that runs on the operator machine and no secret command, so the shell is not needed\n",
+			},
+		},
+		{
+			// Case OPR-024-12: an entry that runs in a container of the
+			// release needs no shell of the operator machine.
+			name: "shell_for_hook_entries_and_a_secret_command",
+			files: withConfiguration(strings.Replace(oneServerConfiguration, "services:\n", "secrets:\n  fetched:\n    command: touch marker-secret\nservices:\n", 1) +
+				"hooks:\n  pre-build: [echo one]\n  post-deploy: [echo two]\n  pre-switch:\n    - run: bin/migrate\n      in: release\n"),
+			wantStdout: []string{"  pass     local.shell\n      observed:     the program <client>/shell/sh; the configuration declares 2 hook entries that run on the operator machine and 1 secret command, which this shell runs\n"},
 		},
 		{
 			name:  "no_host_key_recorded",
@@ -825,7 +897,7 @@ func TestDoctor_SeveralFindings(t *testing.T) {
 		},
 		wantClass:  exit.ProblemsFound,
 		jsonGolden: true,
-		wantStdout: []string{"Results: 8 pass, 4 warn, 2 fail, 1 skipped, 0 unknown.\n"},
+		wantStdout: []string{"Results: 9 pass, 4 warn, 2 fail, 1 skipped, 0 unknown.\n"},
 		notStdout:  []string{"value-of-a-variable"},
 	}
 	tt.run(t, golden)

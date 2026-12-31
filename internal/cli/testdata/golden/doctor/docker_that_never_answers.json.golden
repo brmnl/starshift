@@ -125,6 +125,18 @@ exit class: 7
       "remediation": null
     },
     {
+      "id": "local.shell",
+      "result": "pass",
+      "severity": "info",
+      "scope": {
+        "server": null,
+        "service": null
+      },
+      "observed": "the program <client>/shell/sh; the configuration declares no hook entry that runs on the operator machine and no secret command, so the shell is not needed",
+      "expected": "the shell /bin/sh as an executable file, where a hook entry runs on the operator machine or a secret has a command source",
+      "remediation": null
+    },
+    {
       "id": "ssh.client_missing",
       "result": "pass",
       "severity": "info",

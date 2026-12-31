@@ -12,6 +12,13 @@ import (
 // text of the key run.
 const shell = "/bin/sh"
 
+// Shell returns the path of the program that runs an entry on the
+// operator machine, for a check that looks at the file and starts
+// nothing.
+func Shell() string {
+	return shell
+}
+
 // killDelay is the time between the SIGTERM and the SIGKILL that end the
 // process group of an entry (HKS-014).
 const killDelay = subprocess.KillDelay

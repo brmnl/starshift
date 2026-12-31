@@ -20,6 +20,8 @@ Local checks:
       observed:     api_token: the environment variable API_TOKEN is not set
       expected:     every file source exists and is readable, and every environment source names a variable that is set
       remediation:  set the variable API_TOKEN in the environment in which starshift runs
+  pass     local.shell
+      observed:     the program <client>/shell/sh; the configuration declares 1 hook entry that runs on the operator machine, which this shell runs
   fail     ssh.client_missing
       observed:     no absolute entry of PATH holds an executable file named ssh; relative and empty entries of PATH are not searched
       expected:     the program ssh in an absolute entry of PATH
@@ -46,7 +48,7 @@ Local checks:
   pass     local.environment_variables
       observed:     set and not recognised, so without effect: STARSHIFT_SERVRS
       remediation:  unset the variables, or correct their names
-Results: 8 pass, 4 warn, 2 fail, 1 skipped, 0 unknown.
+Results: 9 pass, 4 warn, 2 fail, 1 skipped, 0 unknown.
 --- standard error ---
 Error: the checks found 2 blocking findings (findings.blocking)
   Cause:     these checks failed, or their result could not be established: ssh.client_missing, local.git

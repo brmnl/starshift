@@ -121,6 +121,12 @@ func pathSites() []pathSite {
 				"the name is a constant of the program, only its existence is read, and nothing is opened",
 		},
 		{
+			pkg: "internal/cli", function: "shellProblem", call: "os.Stat",
+			reason: "the check local.shell of doctor (OPR-024): looks at the shell that runs hook entries and secret commands on the operator machine " +
+				"(DST-017); the path is a constant of the program, the one by which hook entries start the shell, or a file that a test names in its place, " +
+				"only its kind and its permission bits are read, and nothing is opened or started",
+		},
+		{
 			pkg: "internal/hook", function: "fileProblem", call: "os.Stat",
 			reason: "the check local.hook_files of doctor (OPR-024): the run of a local hook entry that is one word with a slash, the path of a program or script; " +
 				"the shell starts the file by this path, resolved against the folder of the configuration file, and follows a link in it, " +

@@ -16,6 +16,8 @@ Local checks:
       observed:     no hook entry is declared
   pass     local.secret_sources
       observed:     no secret is declared
+  pass     local.shell
+      observed:     the program <client>/shell/sh; the configuration declares no hook entry that runs on the operator machine and no secret command, so the shell is not needed
   pass     ssh.client_missing
       observed:     the program <client>/ssh
   pass     ssh.client_unsupported
@@ -34,7 +36,7 @@ Local checks:
       observed:     the directory <home>/state/starshift/logs does not exist and can be created
   pass     local.environment_variables
       observed:     no such variable is set
-Results: 14 pass, 0 warn, 1 fail, 0 skipped, 0 unknown.
+Results: 15 pass, 0 warn, 1 fail, 0 skipped, 0 unknown.
 --- standard error ---
 Error: the checks found 1 blocking finding (findings.blocking)
   Cause:     these checks failed, or their result could not be established: local.builder

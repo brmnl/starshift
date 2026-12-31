@@ -37,12 +37,14 @@ func doctorCommand() command {
 			"check needs and what to do. The checks look at the configuration file\n" +
 			"and its validity, by the rules of config validate, at its references,\n" +
 			"at minimum_tool_version and at its routes; at the files that hook\n" +
-			"entries name and at the sources of the secrets; at the OpenSSH client\n" +
-			"and its version; at the host keys that the project records for the\n" +
-			"servers; at Docker with Buildx, at the builder and at Git, which are\n" +
-			"needed only where the configuration builds an image; at the directory\n" +
-			"of the local log files; and at the environment variables with the\n" +
-			"prefix STARSHIFT_. A check that depends on one that did not pass is\n" +
+			"entries name and at the sources of the secrets; at the shell /bin/sh,\n" +
+			"which is needed only where a hook entry runs on the operator machine\n" +
+			"or a secret has a command source; at the OpenSSH client and its\n" +
+			"version; at the host keys that the project records for the servers;\n" +
+			"at Docker with Buildx, at the builder and at Git, which are needed\n" +
+			"only where the configuration builds an image; at the directory of the\n" +
+			"local log files; and at the environment variables with the prefix\n" +
+			"STARSHIFT_. A check that depends on one that did not pass is\n" +
 			"skipped and names it, and the check of the builder is skipped for a\n" +
 			"configuration that builds no image. The results are pass, warn, fail,\n" +
 			"skipped and unknown; a failed check and a check without a result are\n" +
@@ -92,6 +94,7 @@ const (
 	findingRouteConflicts    findingID = "local.route_conflicts"
 	findingHookFiles         findingID = "local.hook_files"
 	findingSecretSources     findingID = "local.secret_sources"
+	findingShell             findingID = "local.shell"
 	findingClientMissing               = findingID(exit.SSHClientMissing)
 	findingClientUnsupported           = findingID(exit.SSHClientUnsupported)
 	findingKnownServers      findingID = "local.known_servers"

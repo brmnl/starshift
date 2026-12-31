@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +43,7 @@ const (
 	expectedRoutes       = "no two routes with the same host name and path prefix"
 	expectedHookFiles    = "every hook entry whose run is one word with a slash names an existing, executable file"
 	expectedSources      = "every file source exists and is readable, and every environment source names a variable that is set"
+	expectedShell        = "the shell /bin/sh as an executable file, where a hook entry runs on the operator machine or a secret has a command source"
 	expectedClient       = "the program ssh in an absolute entry of PATH"
 	expectedKnownServers = "a host key in .starshift/known_hosts for every server of the inventory"
 	expectedBuilder      = "the builder that build.builder names, or the one that Buildx selects by default, exists, can be used and states the platforms of the configuration; a build for several platforms has the containerd image store"
@@ -71,6 +74,7 @@ func (d *diagnosis) local(ctx context.Context) ([]finding, error) {
 			"give the routes different host names or path prefixes, then run the checks again"),
 		d.hookFiles(),
 		d.secretSources(),
+		d.shell(),
 	)
 	client, err := d.client(ctx)
 	if err != nil {
@@ -324,6 +328,85 @@ func (d *diagnosis) secretSources() finding {
 	f.observed = d.quoted(strings.Join(lines, "\n") + notRun)
 	f.remediation = d.quoted(strings.Join(next, "; "))
 	return f
+}
+
+// shell reports whether the shell of the operator machine exists and can
+// be executed, which is a blocking finding only where the configuration
+// needs it: for a hook entry that runs on the operator machine and for a
+// secret with a command source
+// (docs/spec/17-distribution-and-compatibility.md, DST-017). The path is
+// the one by which the package of the hook entries starts the shell,
+// which the requirements name for secret commands as well
+// (docs/spec/13-hooks.md, HKS-005; docs/spec/12-secrets.md, SCT-004). The
+// file is looked at and not started.
+func (d *diagnosis) shell() finding {
+	if skip, without := d.withoutConfiguration(findingShell, expectedShell); without {
+		return skip
+	}
+	f := finding{id: findingShell, result: findingPass, expected: expectedShell}
+	path := d.a.inv.shell
+	if path == "" {
+		path = hook.Shell()
+	}
+	entries, commands := 0, 0
+	for _, list := range d.project.hooks {
+		for _, entry := range list {
+			if entry.In == hook.InLocal {
+				entries++
+			}
+		}
+	}
+	for _, definition := range d.project.secrets {
+		if definition.Kind == secret.SourceCommand {
+			commands++
+		}
+	}
+	var runs []string
+	switch entries {
+	case 0:
+	case 1:
+		runs = append(runs, "1 hook entry that runs on the operator machine")
+	default:
+		runs = append(runs, fmt.Sprintf("%d hook entries that run on the operator machine", entries))
+	}
+	if commands > 0 {
+		runs = append(runs, counted(commands, "secret command"))
+	}
+	state := "the program " + path
+	problem := shellProblem(path)
+	if problem != "" {
+		state = "the file " + path + " " + problem
+	}
+	if len(runs) == 0 {
+		f.observed = state + "; the configuration declares no hook entry that runs on the operator machine and no secret command, so the shell is not needed"
+		return f
+	}
+	f.observed = state + "; the configuration declares " + strings.Join(runs, " and ") + ", which this shell runs"
+	if problem != "" {
+		f.result = findingFail
+		f.remediation = "install a POSIX shell as " + path + " and make it executable, then run the checks again"
+	}
+	return f
+}
+
+// shellProblem states why the file with the given path cannot be started
+// as a program, or returns the empty string for a file that can. A
+// symbolic link is followed, as the start of a program follows it.
+func shellProblem(path string) string {
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "does not exist"
+	case err != nil:
+		return "cannot be looked at"
+	case info.IsDir():
+		return "is a directory"
+	case !info.Mode().IsRegular():
+		return "is no regular file"
+	case info.Mode().Perm()&0o111 == 0:
+		return "is not executable"
+	}
+	return ""
 }
 
 // client reports whether the OpenSSH client is installed and whether its
