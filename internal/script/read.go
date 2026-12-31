@@ -76,6 +76,11 @@ type Reader struct {
 	Runner Runner
 	// Root is the absolute path of the state directory.
 	Root string
+
+	// wait replaces stepLockWait in ReadLocks when it is not zero. Only
+	// the tests of this package set it, so that a test of a held step
+	// lock is short; the text of the script is the same.
+	wait int
 }
 
 // ReadFile returns the content of the file at path, which is relative to

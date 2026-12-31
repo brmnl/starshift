@@ -35,8 +35,10 @@ func (e *LockLostError) Error() string {
 // obtained within 5 seconds: an acquisition or the end of a lock session
 // holds it, and whether the lock is still held is not known. For a lock
 // session, the exclusive step lock was not obtained within 60 seconds: a
-// file change of an earlier operation is still in progress. In both cases
-// nothing was changed.
+// file change of an earlier operation is still in progress. For the script
+// that reads the status of locks, the shared step lock was not obtained
+// within 5 seconds, and no lock was tried. In every case nothing was
+// changed.
 type StepLockBusyError struct {
 	// Lock is the lock whose step lock was not obtained.
 	Lock Lock
