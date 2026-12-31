@@ -21,6 +21,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-004-1 | TSK-004 | `run migrate` for project `shop`, environment `production`, base service `web`: the container name is `shop-production-web-task-` followed by 12 hexadecimal characters, `dev.starshift.task` is `migrate` and `dev.starshift.run` equals those 12 characters. |
 | TSK-004-2 | TSK-004 | The `starshift` process is killed and the SSH connection closed while a task runs: the container keeps running to completion. |
 | TSK-004-3 | TSK-004 | A kept task container inspected an hour after it exited: its exit status is readable. |
+| TSK-004-4 | TSK-004 | A run of a task whose base service sets `hostname: web`: the host name inside the task container is not `web`, and no container of the service loses that name. |
 | TSK-005-1 | TSK-005 | Task `migrate` with `command: ["bin/rails", "db:migrate"]` and `run migrate -- VERSION=20260101`: the container runs `bin/rails db:migrate VERSION=20260101`. |
 | TSK-005-2 | TSK-005 | `run web -- sh -c 'echo $HOME; ls /tmp'`: the container receives the three arguments `sh`, `-c` and `echo $HOME; ls /tmp` unchanged, and `$HOME` is expanded inside the container. |
 | TSK-005-3 | TSK-005 | Tasks `migrate` and `console`, `run migrat`: exit class 2, and the message lists `migrate` and `console`. |
@@ -38,6 +39,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-008-5 | TSK-008 | The state of `web` on the server is `record missing`, and an older release R6 is kept: `run migrate` creates no container, does not use the image of R6, names the file and ends with exit class 4. |
 | TSK-008-6 | TSK-008 | A deployment of release Q made `web` current and then failed on `worker`, so that the newest `succeeded` record is P: `run migrate`, based on `web`, uses the digest of `web` in Q. |
 | TSK-008-7 | TSK-008 | `run db --release R5 -- true` for the stateful service `db`: exit class 2. |
+| TSK-008-8 | TSK-008 | A task whose image is not on the server, and a registry that refuses the pull: `run` ends with exit class 4, no container of the run exists afterwards, and the message names the image and the server. |
 | TSK-009-1 | TSK-009 | A deployment of the same project and environment is in progress, `run migrate`: exit class 4, and no container is created. |
 | TSK-009-2 | TSK-009 | A task that runs for an hour, `deploy` started ten minutes after it: the deployment is not refused because of the task. |
 | TSK-009-3 | TSK-009 | The source of a secret of the task fails, `run migrate`: no container is created. |
@@ -46,6 +48,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-009-6 | TSK-009 | A task with a time limit of `5m`, started before a deployment that holds the lock for `20m`: at the limit the task container is stopped and removed although the lock is held, and no other container is changed. |
 | TSK-009-7 | TSK-009 | A `pre-deploy` entry that calls `starshift run migrate` during `deploy`, which holds the lock: the inner command ends with exit class 4, creates no container, and its message names an entry with `in: release`. |
 | TSK-009-9 | TSK-009 | A `post-deploy` entry that calls `starshift run web -- sh -c 'exit 3'` after a deployment released the lock: the task container is created and the inner command ends with exit status 3. |
+| TSK-009-10 | TSK-009 | The lock of the server is lost after the start of the task container was answered and before `run` released the lock: `run` ends with exit class 5 and the outcome `unknown`, prints the run identifier with `run --status`, `run --wait` and `run --cancel`, and the container still runs after its time limit has passed. |
 | TSK-009-8 | TSK-009 | A freeze is set while a detached task runs: `run migrate` ends with exit class 4, and `run --cancel <id>` stops and removes the running task. |
 | TSK-010-1 | TSK-010 | A task that prints `one` to standard output and `two` to standard error, with standard output of `run` redirected to a file: the file holds exactly the line `one`. |
 | TSK-010-2 | TSK-010 | A task that prints the value of a secret it received: the value is replaced in the output as redaction defines. |

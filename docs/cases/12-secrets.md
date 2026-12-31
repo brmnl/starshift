@@ -19,6 +19,7 @@ Test cases for [12-secrets.md](../spec/12-secrets.md); each case names the requi
 | SCT-004-4 | SCT-004 | A command that prints the value `abcdef123456`, in a deployment at the highest verbosity: `abcdef123456` is in no output and no log file. |
 | SCT-004-5 | SCT-004 | A secret with `command: sleep 120` and no `timeout`: resolution fails with `secret.command_timeout` after 30 seconds, and 6 seconds later no process started by the command remains. |
 | SCT-004-6 | SCT-004 | A secret with `timeout: 15m`: `config validate` reports that `timeout` exceeds `10m` and ends with exit class 3. |
+| SCT-004-7 | SCT-004 | A secret command that starts a program in the background with its output sent to `/dev/null` and then prints the value: the secret resolves at once, and the background program is not ended. |
 | SCT-005-1 | SCT-005 | `GITHUB_TOKEN` and `SECRET_STORE_TOKEN` are set, and a secret has `pass_environment: [SECRET_STORE_TOKEN]` and `command: env`: the captured output contains `SECRET_STORE_TOKEN` and not `GITHUB_TOKEN`. |
 | SCT-005-2 | SCT-005 | Two needed secrets `a` and `b`: the environment of the command of `b`, run after `a` was resolved, does not contain the value of `a`. |
 | SCT-005-3 | SCT-005 | `pass_environment: ["*"]`: `config validate` ends with exit class 3 and names the secret. |
@@ -26,6 +27,7 @@ Test cases for [12-secrets.md](../spec/12-secrets.md); each case names the requi
 | SCT-005-5 | SCT-005 | A secret `db_password` with `environment: DB_PASSWORD` and a secret `db_user` with a command and `pass_environment: [DB_PASSWORD]`: `config validate` ends with exit class 3 and names `db_user`, `db_password` and `DB_PASSWORD`. |
 | SCT-005-6 | SCT-005 | The same two secrets with `pass_environment: ["DB_*"]`: `config validate` ends with exit class 3 and names `db_user`, `db_password` and `DB_PASSWORD`. |
 | SCT-005-7 | SCT-005 | A secret `zone` with `environment: TZ`, the variable `TZ` set, and another secret with `command: env`: the captured output contains no variable `TZ`. |
+| SCT-005-8 | SCT-005 | `pass_environment: ["STAR*"]` for a secret command, and `STARSHIFT_CONFIG=/tmp/other.yml` set for the `starshift` process: the command receives no `STARSHIFT_CONFIG`, and its `STARSHIFT_HOOK` is `secret`. |
 | SCT-006-1 | SCT-006 | A command that prints `hunter2` and one line feed, default format: the value is the 7 bytes `hunter2`. |
 | SCT-006-2 | SCT-006 | A file with a private key in PEM form of 27 lines ending with one line feed, resolved as `text` and delivered as a file: the delivered file holds the 27 lines and ends with the last character of the final line, without the line feed. |
 | SCT-006-3 | SCT-006 | A command that prints `value` and two line feeds: the value is `value` followed by one line feed. |
@@ -96,6 +98,9 @@ Test cases for [12-secrets.md](../spec/12-secrets.md); each case names the requi
 | SCT-026-1 | SCT-026 | Release 1 was deployed with the value `v1` of `api_key`, release 2 with `v2`, and the source now returns `v3`: after `rollback` to release 1 the new containers hold `v3`. |
 | SCT-026-2 | SCT-026 | Release 1 refers to the secret `legacy_token`, which the configuration no longer defines: `rollback` to release 1 fails in the preflight phase with exit class 4, names `legacy_token`, and release 2 keeps serving. |
 | SCT-026-3 | SCT-026 | Release 1 has a route with a password hash from the secret `admin_hash`, and the source now returns another hash: after `rollback` to release 1 the route accepts the password of the hash that the source returns now, and not the earlier one. |
+| SCT-026-4 | SCT-026 | A record of `web` on `web1` that was changed on the server and names the secret `registry_password`, which the configuration defines and gives to no service: `rollback` ends with exit class 4 before any secret is resolved for `web1`, names `web1`, `web` and `registry_password`, and the secret command of `registry_password` has not run. |
+| SCT-026-5 | SCT-026 | The configuration gives the secret `db_admin` to the service `db` on `db1` only, and a record of `web` on `web1` names it: `service restart web` on `web1` is refused with exit class 4, and no container was replaced. |
+| SCT-026-6 | SCT-026 | The configuration gives `api_key` to `web` through `server_environment` for `web1` only, and the records of `web` on `web1` and on `web2` both name it: a rollback of both servers is refused and names `web2`; a rollback of `web1` alone delivers the value. |
 | SCT-027-1 | SCT-027 | A deployment at the highest verbosity with the JSON result and the operation log, and three secrets with canary values: no canary value is in the terminal output, the JSON result or the operation log, and the places where a value would be shown hold `[redacted]`. |
 | SCT-028-1 | SCT-028 | A hook entry that prints the value of its secret `slack_webhook` and the base64 encoding of that value: both are shown as `[redacted]` on the terminal and in the operation log. |
 | SCT-028-2 | SCT-028 | A secret whose value is a private key of 27 lines, and a build tool that prints the fifth line of it in an error message: that line is shown as `[redacted]`. |
@@ -107,6 +112,7 @@ Test cases for [12-secrets.md](../spec/12-secrets.md); each case names the requi
 | SCT-030-2 | SCT-030 | The same deployment: during the run no file in the temporary directories of the operator machine holds a canary value, apart from the registry password in the directory of SCT-022 while it exists, and after the run none does. |
 | SCT-030-3 | SCT-030 | An image built with a build secret that has a canary value, from a build file that reads the secret mount and writes nothing derived from it: the layers, the history and the provenance of the image do not hold the value. |
 | SCT-030-4 | SCT-030 | The same build: neither the build arguments nor the files of the build context hold the canary value. |
+| SCT-030-5 | SCT-030 | While a deployment runs on Linux, the limit of the `starshift` process for the size of a core file is 0. |
 | SCT-031-1 | SCT-031 | Three secrets of which `api_key` has an unset environment variable: `secrets check` prints three rows, marks `api_key` with `secret.source_missing`, prints no value and ends with exit class 7. |
 | SCT-031-2 | SCT-031 | The same configuration and `secrets check db_password`: only the source of `db_password` is read, and the command ends with exit class 0. |
 | SCT-031-3 | SCT-031 | `secrets check nosuch`: it ends with exit class 2 and names `nosuch`. |

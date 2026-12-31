@@ -74,17 +74,18 @@ An entry with `in: local` shall run on the operator machine as the table states,
 
 | Aspect | Behaviour |
 |---|---|
-| Shell | The `run` string, unchanged, is the single argument of `/bin/sh -c`; `starshift` adds no shell option |
+| Shell | `/bin/sh -c -- <run>`: the `run` string, unchanged, is the one operand after `--`, so that a string which begins with `-` is a command and never an option of the shell ([16-security.md](16-security.md), SEC-016); `starshift` adds no shell option |
 | Working directory | The folder that contains the configuration file |
 | Order | The entries of a hook point run one at a time in the order of the list; entries never run in parallel |
 | Standard input | `/dev/null` |
 | Terminal | None: a new session and a process group of its own |
 | Environment | HKS-006 |
 | Result | Exit status 0 is success; any other status, a failure to start and a timeout are failures |
+| End | The entry has ended when its output is at its end of file and its shell has ended, as for a command substitution of a shell. A process that the entry leaves behind and that holds the output open keeps the entry running until its timeout; one that does not hold it is left running and is not ended |
 
 ### HKS-006 Environment of a local entry
 **Tier:** Core
-An entry with `in: local` shall receive only the variables of the sources below and nothing else of the environment of the `starshift` process; where two sources supply the same name, the later row wins. An element of `pass_environment` is a name matching `^[A-Za-z_][A-Za-z0-9_]*$`, or such a name followed by `*`, which selects every variable whose name begins with it. A bare `*` and a name beginning with `STARSHIFT_` make the configuration invalid (exit class 3). A variable that a defined secret names as its source `environment` ([12-secrets.md](12-secrets.md), SCT-002) shall not be supplied by rows 1 and 2: an element of `pass_environment` that names such a variable, or whose prefix selects it, makes the configuration invalid (exit class 3), and an entry receives the value only as a secret of its `secrets` list (HKS-008).
+An entry with `in: local` shall receive only the variables of the sources below and nothing else of the environment of the `starshift` process; where two sources supply the same name, the later row wins. An element of `pass_environment` is a name matching `^[A-Za-z_][A-Za-z0-9_]*$`, or such a name followed by `*`, which selects every variable whose name begins with it. A bare `*` and a name beginning with `STARSHIFT_` make the configuration invalid (exit class 3). A prefix selection never selects a variable whose name begins with `STARSHIFT_`, also where the prefix covers such names, as `STAR*` does: an entry receives of these names only the variables of HKS-007, with the values that `starshift` sets. A variable that a defined secret names as its source `environment` ([12-secrets.md](12-secrets.md), SCT-002) shall not be supplied by rows 1 and 2: an element of `pass_environment` that names such a variable, or whose prefix selects it, makes the configuration invalid (exit class 3), and an entry receives the value only as a secret of its `secrets` list (HKS-008).
 
 | Order | Source |
 |---|---|
@@ -134,7 +135,7 @@ A local entry shall receive exactly the secrets of its `secrets` list, each as a
 |---|---|
 | A name in `secrets` that is not a defined secret | Invalid configuration, exit class 3 |
 | A secret with `format: binary` | Invalid configuration, exit class 3 |
-| A value that cannot be an environment variable ([12-secrets.md](12-secrets.md), SCT-016) | Resolution fails, and the entry does not run |
+| A value that cannot be an environment variable ([12-secrets.md](12-secrets.md), SCT-016) | `secret.not_deliverable`: the check is made before the entry runs, and the entry does not run |
 
 ### HKS-009 Timeouts
 **Tier:** Core
@@ -190,7 +191,7 @@ Why: these hook points notify and clean up on the operator machine; no step on w
 
 ### HKS-014 Stopping an entry, and signals
 **Tier:** Core
-`starshift` shall stop a local entry in one way, whatever the cause: it sends SIGTERM to the process group of the entry and, if the group still exists after the kill delay of `5s`, SIGKILL. When `starshift` receives SIGINT or SIGTERM while a local entry runs, it shall stop the entry in this way, record it as `cancelled` and run no further entry of that hook point. After an interruption, whether or not an entry was running, `on-failure` and `finally` shall run with `STARSHIFT_OUTCOME=interrupted` under the rules of HKS-013, with `10s` for each entry and `30s` for all of them together, and the command then ends with exit code 130 or 143. A second signal ends `starshift` at once: a running entry is killed and no further entry runs. What else a signal stops is stated in [15-cli-and-output.md](15-cli-and-output.md) (CLI-032, CLI-033). An entry with `in: release` is stopped as a task ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-013), and `starshift` reports it as stopped only when it has observed that the container stopped.
+`starshift` shall stop a local entry in one way, whatever the cause: it sends SIGTERM to the process group of the entry and, if the group still exists after the kill delay of `5s`, SIGKILL. When `starshift` receives SIGINT or SIGTERM while a local entry runs, it shall stop the entry in this way, record it as `cancelled` and run no further entry of that hook point. An entry that `starshift` stopped has the status of the cause, `timed_out` or `cancelled`, whatever its exit status: an entry that handles SIGTERM and ends with status 0 has not succeeded. After an interruption, whether or not an entry was running, `on-failure` and `finally` shall run with `STARSHIFT_OUTCOME=interrupted` under the rules of HKS-013, with `10s` for each entry and `30s` for all of them together, and the command then ends with exit code 130 or 143. A second signal ends `starshift` at once: a running entry is killed and no further entry runs. What else a signal stops is stated in [15-cli-and-output.md](15-cli-and-output.md) (CLI-032, CLI-033). An entry with `in: release` is stopped as a task ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-013), and `starshift` reports it as stopped only when it has observed that the container stopped.
 
 ### HKS-015 Completion of `pre-switch` entries
 **Tier:** Core
@@ -222,8 +223,8 @@ Why: an entry such as a database migration must not run a second time unnoticed,
 |---|---|
 | `succeeded` | Exit status 0 |
 | `failed` | Another exit status, or the entry could not be started |
-| `timed_out` | Terminated at its timeout |
-| `cancelled` | Terminated because of a signal |
+| `timed_out` | Terminated at its timeout, or at the time limit of its hook point (HKS-013); the result names the limit that applied |
+| `cancelled` | Terminated because the work of the invocation was stopped: by a signal to `starshift`, or at the limit of `--timeout` ([15-cli-and-output.md](15-cli-and-output.md), CLI-009), which stops the work as a first signal does |
 | `skipped` | Not run because of `--skip-hook` |
 | `not_run` | Not run because an earlier entry failed or a time limit was reached |
 | `already_completed` | Not run because the entry is recorded as completed for the release |
@@ -288,8 +289,8 @@ Why: an `on-failure` or `finally` entry can call `run` or `exec` without being r
 
 | Subject | Rule |
 |---|---|
-| Start and end | One line before an entry runs, with the hook point, the identifier of the entry and where it runs; one line after it ends, with its status and duration |
-| Relay | Standard output and standard error of the entry, line by line in the order of arrival, on standard error of `starshift`, each line with the identifier of the entry. Standard output of `starshift` stays reserved for the result |
+| Start and end | One line before an entry runs, with the hook point, the identifier of the entry and where it runs; one line after it ends, with its status of HKS-016 and its duration: an entry that timed out or was cancelled is shown as `timed out` or `cancelled`, not as failed. The events of the operation log carry the same status ([15-cli-and-output.md](15-cli-and-output.md), CLI-025) |
+| Relay | Standard output and standard error of the entry, line by line in the order of arrival, on standard error of `starshift`, each line with the identifier of the entry. The entry writes both to one channel, so that the order of its lines is kept; the relay therefore does not tell the two apart. A line longer than `64KiB` is relayed in parts of that length. Standard output of `starshift` stays reserved for the result |
 | Default verbosity | The output of every entry is shown |
 | Quiet verbosity | The output of an entry is shown only when the entry fails: at least its last 100 lines, with the error |
 | Operation log | The output of every entry at every verbosity, within the size limit of a log file ([15-cli-and-output.md](15-cli-and-output.md), CLI-035): output beyond it is cut with a marker, and the last part of the output of each entry is kept |

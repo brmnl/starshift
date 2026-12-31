@@ -48,17 +48,17 @@ A task container shall be created from the settings of the base service, changed
 
 ### TSK-003 Privileges and grants
 **Tier:** Core
-A task shall never have more privileges than its base service: it runs with the user, the capabilities and the security options of the base service, or with fewer. Volumes and secrets that the task or the command line names are explicit grants: they may go beyond those of the base service and are validated like those of a service. Before `run` creates a container it shall print the server, the image digest, the mounts with their access and the names of the secrets, never a value, and mark each mount and secret that the base service does not have as granted by the task or the command line.
+A task shall never have more privileges than its base service: it runs with the user, the capabilities and the security options of the base service, or with fewer. Volumes and secrets that the task or the command line names are explicit grants: they may go beyond those of the base service and are validated like those of a service. A grant, in the summary before a run, is a mount or a secret that the base service does not have. Before `run` creates a container it shall print the server, the image digest, the mounts with their access and the names of the secrets, never a value, and mark each mount and secret that the base service does not have as granted by the task or the command line.
 
 | Subject | Rule |
 |---|---|
 | Privileges | The exceptions a service may declare ([08-services.md](08-services.md), SVC-042: privileged mode, the process namespace of the server, a mount of the Docker socket) are not taken over: the task runs without them, a bind mount of the Docker socket is left out, and no key or option grants them |
-| Mounts | `volumes` of the task replaces the list of the base service; `--no-volumes` empties it. An entry may mount read-only what the base service mounts writable. The checks of existence and of exclusive use ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-027 and DAT-028) apply. `run` creates no volume and no network |
+| Mounts | `volumes` of the task replaces the list of the base service; `--no-volumes` empties it. The temporary file systems of the base service ([08-services.md](08-services.md), SVC-040) are no volumes and stay, also with `--no-volumes`. An entry may mount read-only what the base service mounts writable. The checks of existence and of exclusive use ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-027 and DAT-028) apply. `run` creates no volume and no network |
 | Secrets | `secrets` of the task replaces the list of secret files; `--no-secrets` removes every secret file and every variable filled from a secret. The secrets are resolved on the operator machine when the task is started; no other secret of the project is resolved or reaches the container |
 
 ### TSK-004 Task containers
 **Tier:** Core
-Every run shall be one container per server, with the name, the run identifier and the labels `dev.starshift.task` and `dev.starshift.run` of [00-overview.md](00-overview.md) (sections 4.1, 4.3 and 4.4). The run identifier is chosen at random on the operator machine; a run on several servers uses the same one on each. The container is started once, does not depend on the SSH connection or the `starshift` process, and is not removed automatically: its state, exit status and log stay readable until it is removed (TSK-017). Its output goes to the container log with the log settings of the base service.
+Every run shall be one container per server, with the name, the run identifier and the labels `dev.starshift.task` and `dev.starshift.run` of [00-overview.md](00-overview.md) (sections 4.1, 4.3 and 4.4). The run identifier is chosen at random on the operator machine; a run on several servers uses the same one on each. The container is started once, does not depend on the SSH connection or the `starshift` process, and is removed only as TSK-017 states, which removes it after a run that was waited for ended with the exit status 0: until then its state, exit status and log stay readable. `starshift` sets no host name for a task container, so Docker gives it one of its own, and the host name of the base service ([08-services.md](08-services.md), SVC-013) stays that of the service alone. Its output goes to the container log with the log settings of the base service.
 
 ## 2. The command `run`
 
@@ -121,7 +121,7 @@ Why: after a deployment that failed part-way, a task runs the image that serves,
 | The state of the base service there is `record missing`, and neither `--release` nor `--version` is given | Exit class 4; the message names the file, and no older release is used |
 | `--release <id>` names a release that is not kept on the server | Exit class 4; the message lists the kept releases |
 | The stateful base service has no container | Exit class 4 |
-| The image cannot be pulled | Exit class 4 |
+| The image cannot be pulled, also when the pull is made as part of the creation of the container | Exit class 4: nothing was started, so this is a precondition that is not met, and not the failed creation of TSK-009 or the failed service of [03-build-and-images.md](03-build-and-images.md) (IMG-042) |
 | `--release` or `--version` with a stateful base service | Usage error, exit class 2 |
 
 ### TSK-009 Preconditions and the lock
@@ -135,7 +135,8 @@ Why: after a deployment that failed part-way, a task runs the image that serves,
 | The lock is held by another operation, or a freeze is set | Exit class 4 ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-009); `--lock-wait` applies (STA-010) |
 | `run` is called from a hook entry at a hook point where the outer command holds the lock (`pre-deploy`, `pre-switch`, `pre-batch`, `post-batch`) | Exit class 4 ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-014); the message names an entry with `in: release` as the way to run a command in a container at that point |
 | `run` is called from a hook entry at a hook point where no lock is held (`pre-build`, `post-build`, `post-deploy`, `on-failure`, `finally`) | It takes the lock like any other `run` |
-| Creating or starting the container fails, for example because the command is not in the image | The container is removed; exit class 1; the message contains the error of Docker |
+| Creating or starting the container fails for another reason than its image (TSK-008), for example because the command is not in the image | The container is removed; exit class 1; the message contains the error of Docker |
+| The lock is lost after the start of the container was answered and before `run` released the lock ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-012) | `starshift` does nothing more on that server: it neither waits for the task nor ends it at its time limit. The container keeps running, the outcome is `unknown` with exit class 5, and the message names the run identifier and the commands of TSK-018 |
 | The destination of a provisioned file ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-033) or of a secret file ([12-secrets.md](12-secrets.md), SCT-019) is refused | Nothing is written; the container is removed; exit class 1; the message names the path and the link |
 
 ### TSK-010 Output and result of a run
@@ -177,7 +178,7 @@ When a task that is waited for on one server ends, `run` shall end with the exit
 
 ### TSK-013 Cancellation by a signal
 **Tier:** Core
-On SIGINT or SIGTERM while it waits for a task without a terminal, `run` shall cancel the task: the container is stopped and removed and its log tail kept as at the time limit (TSK-011), the outcome is `cancelled`, and the exit status is 130 or 143. If the stop cannot be confirmed, the outcome is `unknown`, the message names `run --status <id>`, and `starshift` does not say that the task was stopped. A second signal ends `starshift` at once; the state of the container is then reported as not known. With `--tty`, key presses, the interrupt key included, go to the process in the container and cancel nothing.
+On SIGINT or SIGTERM while it waits for a task without a terminal, `run` shall cancel the task: the container is stopped and removed and its log tail kept as at the time limit (TSK-011), the outcome is `cancelled`, and the exit status is 130 or 143. If the stop cannot be confirmed, the outcome is `unknown`, the message names `run --status <id>`, and `starshift` does not say that the task was stopped. A signal that arrives before the container was started gives the outcome `cancelled` as well, and a container that was created is removed without having run. A signal that arrives when the command has just ended changes nothing of its outcome, which is `exited` with its status. A second signal ends `starshift` at once; the state of the container is then reported as not known. With `--tty`, key presses, the interrupt key included, go to the process in the container and cancel nothing.
 
 ### TSK-014 Interactive runs
 **Tier:** Core
@@ -226,7 +227,7 @@ Task containers shall be removed in a bounded and predictable way, and never bef
 
 | Run | After it ends |
 |---|---|
-| Waited for, exit status 0 | Removed, unless `--keep` is given |
+| Waited for, exit status 0, also where `run --wait <id>` waited for an earlier run | Removed, unless `--keep` is given |
 | Waited for, another exit status, or killed for lack of memory | Kept |
 | Timed out or cancelled | Removed; the last 200 lines of its log are kept (TSK-011, TSK-013) |
 | Detached, or outcome unknown | Kept |
@@ -242,12 +243,13 @@ When the connection is lost while `run` waits, the outcome shall be unknown unti
 | The server restarted while the task ran | The task is not started again, by Docker or by `starshift`, and is reported with the state and exit status that Docker recorded |
 | `starshift` was killed during `run` | The task may have run once and may still run, or its container may be left in the state `created`; TSK-016 finds it |
 | The connection was lost after the start request was sent and before its answer was read, and the container is then found in the state `created` | The outcome is `unknown`, never `failed_to_start`; the container is kept and is neither started nor removed by that invocation |
+| The request that creates the container was sent, and no answer to it was read | The outcome is `unknown`, with exit class 5: the container may exist in the state `created`, and that invocation neither creates another nor starts one |
 
 `starshift` does not promise that a task runs exactly once. Each invocation of `run` with a task or an ad hoc command is a new run with a new run identifier, which the rule for running a command again does not cover ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-021): after an interrupted run or an unknown outcome, the earlier run is observed or waited for by its run identifier (TSK-016) before the task is started anew.
 
 ### TSK-019 No repeated start
 **Tier:** Core
-`starshift` shall never start a task a second time by itself, whatever the cause of a failure. `run <task>` shall be refused with exit class 4 while an earlier run of that task is running on the chosen server; the message names its run identifier and `--wait`, `--cancel` and `--allow-concurrent`. `--allow-concurrent` skips the check, which does not apply to ad hoc commands.
+`starshift` shall never start a task a second time by itself, whatever the cause of a failure. `run <task>` shall be refused with exit class 4 while an earlier run of that task is running on the chosen server, which is a container of the task in the state running, restarting or paused; the message names its run identifier and `--wait`, `--cancel` and `--allow-concurrent`. `--allow-concurrent` skips the check, which does not apply to ad hoc commands.
 
 ## 3. Hook entries in a task container
 
