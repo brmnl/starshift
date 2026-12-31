@@ -73,6 +73,24 @@ func New(connection *transport.Connection) (*Runner, error) {
 	return &Runner{connection: connection, command: command, server: connection.Server()}, nil
 }
 
+// NewRoot returns the Runner that runs the fixed scripts as root on the
+// server of the connection: its remote command is the shell of the fixed
+// scripts under "sudo -n", which never asks for a password and fails
+// where it would need one. Only "server setup --apply" uses it, for the
+// setup script and for the probe that learns whether the account may
+// (docs/spec/02-servers-and-ssh.md, HST-036, HST-048). An account that
+// is root needs no such Runner: New runs its scripts as root.
+func NewRoot(connection *transport.Connection) (*Runner, error) {
+	if connection == nil {
+		return nil, errors.New("remote: the runner has no connection")
+	}
+	command, err := transport.NewCommand(script.RootCommand)
+	if err != nil {
+		return nil, fmt.Errorf("remote: the command of the fixed scripts as root: %w", err)
+	}
+	return &Runner{connection: connection, command: command, server: connection.Server()}, nil
+}
+
 // Server returns the name of the server of the Runner.
 func (r *Runner) Server() string {
 	return r.server
@@ -163,6 +181,116 @@ func (r *Runner) Start(ctx context.Context, s script.Script, values []byte) (scr
 		return nil, errors.Join(sendErr, waitErr)
 	}
 	return stream, nil
+}
+
+// Sessions opens the wanted number of sessions on the connection at the
+// same time, each with the script that states that its session is open
+// and then waits, and returns how many of them the server opened
+// (docs/spec/02-servers-and-ssh.md, HST-044, ssh.sessions). The sessions
+// take none of the places of the connection, so the caller uses the
+// connection for nothing else meanwhile. Every session is ended before
+// Sessions returns.
+//
+// A session that the server refuses, and one that prints something else
+// than its line, counts as not opened. An error means that the count is
+// not known: a session could not be started on this machine, the
+// connection ended, in which case the error wraps a
+// *transport.ConnectionLostError, or ctx ended. Without a deadline in
+// ctx, the deadline of a fixed script applies.
+func (r *Runner) Sessions(ctx context.Context, wanted int) (int, error) {
+	if _, limited := ctx.Deadline(); !limited {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, script.Deadline)
+		defer cancel()
+	}
+	probe := script.SessionProbe()
+	sessions := make([]*transport.Session, 0, wanted)
+	opened := make(chan bool, wanted)
+	var streams sync.WaitGroup
+	var startErr error
+	for range wanted {
+		session, err := r.connection.StartBeyond(ctx, r.command)
+		if err != nil {
+			startErr = err
+			break
+		}
+		sessions = append(sessions, session)
+		// The text is shorter than the buffer of a pipe. The input stays
+		// open: the script waits for its end.
+		streams.Go(func() { _, _ = io.Copy(session.Stdin(), probe.Input(nil)) })
+		streams.Go(func() {
+			var stderr capture
+			stderr.fill(session.Stderr())
+		})
+		streams.Go(func() {
+			var stdout capture
+			line := firstLine(session.Stdout())
+			_, isOpen := script.ParseProbe(line)
+			opened <- isOpen
+			// What follows is read to its end, so that the remote command
+			// never waits for a reader.
+			stdout.fill(session.Stdout())
+		})
+	}
+	count := 0
+	for range sessions {
+		if <-opened {
+			count++
+		}
+	}
+	// Every session that is open has printed its line by now, and every
+	// other has ended. The end of the input ends the open ones.
+	var lost error
+	for _, session := range sessions {
+		_ = session.Stdin().Close()
+	}
+	for _, session := range sessions {
+		var connection *transport.ConnectionLostError
+		if outcome := session.Wait(); errors.As(outcome, &connection) {
+			lost = outcome
+		}
+	}
+	drained := make(chan struct{})
+	go func() {
+		streams.Wait()
+		close(drained)
+	}()
+	settled(drained, drainLimit)
+	for _, session := range sessions {
+		_ = session.Close()
+	}
+	<-drained
+	switch {
+	case startErr != nil:
+		return 0, failure(ctx, r.server, probe.Name(), time.Now(), startErr)
+	case lost != nil:
+		return 0, lost
+	case ctx.Err() != nil:
+		return 0, fmt.Errorf("the sessions of the server %s were ended: %w", r.server, context.Cause(ctx))
+	}
+	return count, nil
+}
+
+// firstLine reads a stream up to its first line feed and returns the
+// line with it, or what the stream held when it ended before one. It
+// reads at most a few bytes beyond what the line of the probe holds.
+func firstLine(stream io.Reader) string {
+	const limit = 64
+	line := make([]byte, 0, limit)
+	one := make([]byte, 1)
+	for len(line) < limit {
+		n, err := stream.Read(one)
+		if n == 1 {
+			line = append(line, one[0])
+			if one[0] == '\n' {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return string(line)
 }
 
 // failure returns the error of a script of Run that did not end with a
