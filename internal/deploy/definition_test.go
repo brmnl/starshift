@@ -224,17 +224,59 @@ func TestDefinitionOf_Readiness(t *testing.T) {
 	}
 }
 
+// The container of a stateful service belongs to no release: its
+// definition names none, its create request holds no label and no variable
+// of one, and the procedures of an application service do not accept it.
+// A volume that is declared as external is known as such.
+//
+// Spec: DAT-001, DAT-023, SVC-007, SEC-022
+func TestDefinitionOf_Stateful(t *testing.T) {
+	const text = "version: 1\nproject: shop\nenvironments:\n  production: {}\nservers:\n  jobs1: {host: 203.0.113.10}\n" +
+		"services:\n  worker:\n    stateful: true\n    image: \"postgres:17\"\n    volumes:\n" +
+		"      - pgdata:/var/lib/postgresql/data\n      - {source: archive, target: /archive, external: true}\n"
+	c := render(t, text, rendered.Image{Reference: newImage})
+	d, err := DefinitionOf(c)
+	if err != nil {
+		t.Fatalf("DefinitionOf: got error %v, want a definition", err)
+	}
+	if d.Release != "" || d.Hash != c.Hash || d.Image != newImage {
+		t.Errorf("definition: got the release %q, the hash %q and the image %q, want no release, the hash %q and the image %q", d.Release, d.Hash, d.Image, c.Hash, newImage)
+	}
+	if err := d.complete("definition"); err != nil {
+		t.Errorf("complete: got %v, want a definition that a procedure of a stateful service accepts", err)
+	}
+	var refused *InputError
+	if err := d.validate("definition"); !errors.As(err, &refused) {
+		t.Errorf("validate: got %v, want an InputError: the definition names no release", err)
+	}
+	want := []Mount{
+		{Mount: engine.Mount{Type: engine.MountVolume, Source: "archive", Target: "/archive"}, External: true},
+		{Mount: engine.Mount{Type: engine.MountVolume, Source: "shop-production-pgdata", Target: "/var/lib/postgresql/data"}},
+	}
+	if !reflect.DeepEqual(d.Mounts, want) {
+		t.Errorf("mounts: got %+v, want %+v", d.Mounts, want)
+	}
+	spec := d.spec(Target{Namespace: namespace(t), Name: serviceName}, "shop-production-worker", operationOf(1))
+	if _, labelled := spec.Labels[LabelRelease]; labelled {
+		t.Errorf("labels: got %v, want none of a release", spec.Labels)
+	}
+	for _, label := range []string{LabelProject, LabelEnvironment, LabelService, LabelHash, LabelOperation} {
+		if spec.Labels[label] == "" {
+			t.Errorf("label %s: got no value, want one", label)
+		}
+	}
+	var names []string
+	for _, variable := range spec.Environment {
+		names = append(names, variable.Name)
+	}
+	if want := []string{"STARSHIFT_PROJECT", "STARSHIFT_ENVIRONMENT", "STARSHIFT_SERVICE", "STARSHIFT_SERVER", "STARSHIFT_IMAGE_DIGEST"}; !slices.Equal(names, want) {
+		t.Errorf("environment: got the variables %v, want %v: none of a release", names, want)
+	}
+}
+
 // What the procedures cannot create yet gives no definition.
 func TestDefinitionOf_Refused(t *testing.T) {
 	const inventory = "version: 1\nproject: shop\nenvironments:\n  production: {}\nservers:\n  jobs1: {host: 203.0.113.10}\n"
-	t.Run("stateful_service", func(t *testing.T) {
-		c := render(t, inventory+"services:\n  worker: {stateful: true, image: \"postgres:17\"}\n", rendered.Image{Reference: newImage})
-		_, err := DefinitionOf(c)
-		var refused *InputError
-		if !errors.As(err, &refused) || refused.Field != "definition" {
-			t.Errorf("DefinitionOf: got error %v, want an InputError for the definition", err)
-		}
-	})
 	t.Run("secret_in_the_environment", func(t *testing.T) {
 		text := inventory + "secrets:\n  token: {environment: SHOP_TOKEN}\nservices:\n  worker:\n    environment:\n      API_TOKEN: {secret: token}\n"
 		_, err := DefinitionOf(render(t, text, rendered.Image{Reference: newImage}))

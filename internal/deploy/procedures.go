@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/engine"
@@ -299,8 +300,10 @@ func (r *run) restore(ctx context.Context, obs *observation, service Service, fa
 // writing, where the mount is writable and not shared (design, section
 // 5.3, step 2; docs/spec/09-stateful-services-and-storage.md, DAT-028).
 // The daemon excludes none (F-539). A container counts when it runs, is
-// paused or restarts.
-func (r *run) exclusive(ctx context.Context, obs *observation, definition Definition, keep string) error {
+// paused or restarts. keep holds the identifiers of the containers that do
+// not count: the current container of the service, which the operation
+// replaces, and the leftovers that it removes first.
+func (r *run) exclusive(ctx context.Context, obs *observation, definition Definition, keep ...string) error {
 	var guarded []engine.Mount
 	for _, mount := range definition.Mounts {
 		storage := mount.Type == engine.MountVolume || mount.Type == engine.MountBind
@@ -321,7 +324,7 @@ func (r *run) exclusive(ctx context.Context, obs *observation, definition Defini
 		return r.notObserved(exit.Failed, err)
 	}
 	for _, c := range listed {
-		if c.ID == keep || (!runs(c.State) && c.State != engine.StatePaused) {
+		if slices.Contains(keep, c.ID) || (!runs(c.State) && c.State != engine.StatePaused) {
 			continue
 		}
 		for _, used := range c.Mounts {
