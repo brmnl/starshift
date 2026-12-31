@@ -1,0 +1,11 @@
+# Configuration of actionlint, which "make workflows" runs.
+#
+# The labels below are labels of hosted runners of GitHub that the list of
+# the pinned version of actionlint does not hold. actionlint takes further
+# labels only under this key. No self-hosted runner is registered. A label
+# is removed from this list when the pinned version knows it.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm
+    - xcode-27

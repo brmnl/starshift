@@ -1,0 +1,306 @@
+# Runner probe: prints the properties of the hosted runners that the test
+# jobs of proposal 0002 rely on and that the descriptions of the runner
+# images do not state. It is started by hand, once for a set of runner
+# images, and by no event of the repository. Every step only reads and
+# prints: it installs, changes and starts nothing, reaches nothing outside
+# its runner, raises no rights, and uses no action, no checkout and no
+# token. A command that fails is reported with its exit status and does not
+# fail the job.
+name: runner-probe
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: probe (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - ubuntu-26.04
+          - ubuntu-24.04-arm
+          - ubuntu-26.04-arm
+          - macos-26
+          - xcode-27
+    env:
+      LABEL: ${{ matrix.runner }}
+      LC_ALL: C
+      # The Go command and Homebrew are asked for their versions only. These
+      # settings keep both from a download.
+      GOTOOLCHAIN: local
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - name: Properties of a Linux runner
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # No command ends the step: each one is allowed to fail.
+          set +e
+          exec 2>&1
+
+          section() {
+            printf '\n==== %s ====\n' "$1"
+          }
+
+          # show prints a command and runs it. A program gets no input and
+          # at most 60 seconds.
+          show() {
+            printf '\n--> %s\n' "$*"
+            if [ "$(type -t "$1")" = file ] && command -v timeout >/dev/null; then
+              timeout 60 "$@" </dev/null
+            else
+              "$@" </dev/null
+            fi
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              printf '(exit status %s)\n' "$status"
+            fi
+            return 0
+          }
+
+          # have prints where each program is found.
+          have() {
+            printf '\n--> command -v %s\n' "$*"
+            for program in "$@"; do
+              if path=$(command -v "$program"); then
+                printf '%s: %s\n' "$program" "$path"
+              else
+                printf '%s: not found\n' "$program"
+              fi
+            done
+          }
+
+          # vars prints each environment variable with its length.
+          vars() {
+            printf '\n--> environment variables %s\n' "$*"
+            for name in "$@"; do
+              if value=$(printenv "$name"); then
+                printf '%s=%s (%s bytes)\n' "$name" "$value" "${#value}"
+              else
+                printf '%s is not set\n' "$name"
+              fi
+            done
+          }
+
+          # packages prints the version and the state of each package that
+          # matches a pattern.
+          packages() {
+            # shellcheck disable=SC2016
+            show dpkg-query -W -f '${Package} ${Version} ${db:Status-Status}\n' "$@"
+          }
+
+          section "Runner"
+          vars LABEL ImageOS ImageVersion RUNNER_OS RUNNER_ARCH RUNNER_ENVIRONMENT
+          vars HOME SHELL PATH TMPDIR XDG_RUNTIME_DIR XDG_STATE_HOME XDG_CACHE_HOME
+          show id
+
+          section "Kernel and distribution"
+          show uname -a
+          show cat /etc/os-release
+
+          section "Processors, memory and storage"
+          show nproc
+          show lscpu
+          show grep -E '^(MemTotal|MemAvailable|SwapTotal):' /proc/meminfo
+          show df -h /
+
+          section "Init system"
+          show ps -p 1 -o pid=,comm=,args=
+          show bash -c 'if [ -d /run/systemd/system ]; then echo "systemd is the init system: /run/systemd/system exists"; else echo "systemd is not the init system: /run/systemd/system does not exist"; fi'
+          show systemctl --version
+          show systemctl is-system-running
+          show systemctl --no-pager --failed
+
+          section "AppArmor"
+          show cat /sys/module/apparmor/parameters/enabled
+          show cat /sys/kernel/security/lsm
+          have aa-enabled aa-status aa-exec apparmor_parser
+          show aa-enabled
+          show systemctl is-active apparmor.service
+          show systemctl is-enabled apparmor.service
+          packages 'apparmor*'
+
+          section "KVM"
+          show ls -l /dev/kvm
+          show getent group kvm
+          show bash -c 'if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo "this account may open /dev/kvm for reading and writing"; else echo "this account may not open /dev/kvm for reading and writing"; fi'
+          show grep -c -E -w 'vmx|svm' /proc/cpuinfo
+
+          section "Packages of Docker, containerd and OpenSSH"
+          packages 'docker*' 'containerd*' 'moby*' runc 'openssh*' ssh
+
+          section "Docker"
+          have docker dockerd containerd runc
+          show docker version
+          show docker info
+          show docker info --format 'storage driver: {{.Driver}}; cgroup driver: {{.CgroupDriver}}; cgroup version: {{.CgroupVersion}}; security options: {{.SecurityOptions}}'
+          show docker buildx version
+          show systemctl is-active docker.service docker.socket containerd.service
+          show systemctl is-enabled docker.service docker.socket containerd.service
+          show ls -l /var/run/docker.sock
+          show cat /etc/docker/daemon.json
+          show stat -f -c %T /sys/fs/cgroup
+
+          section "SSH server and client"
+          show ssh -V
+          have ssh sshd
+          show ls -l /usr/sbin/sshd
+          show systemctl is-active ssh.service sshd.service ssh.socket
+          show systemctl is-enabled ssh.service sshd.service ssh.socket
+          show ss -l -t -n 'sport = :22'
+          show ss -l -t -n
+          show ls -l /etc/ssh
+
+          section "Shell and core utilities"
+          show bash --version
+          show ls -l /bin/sh
+          show mv --version
+          show date --version
+          show sync --version
+          show ls -l "$(command -v mv)" "$(command -v date)" "$(command -v sync)"
+          show flock --version
+          packages bash dash 'coreutils*' 'rust-coreutils*' 'gnu-coreutils*' util-linux
+
+          section "Firewall tools"
+          have nft iptables ip6tables iptables-nft iptables-legacy ufw firewall-cmd
+          show nft --version
+          show iptables --version
+          show ufw version
+          packages nftables iptables ufw firewalld
+
+          section "IPv6"
+          show cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+          show cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+          show ip -6 addr show dev lo
+          show ip -6 addr show scope global
+          show ip -6 route show default
+
+          section "Kernel modules for network emulation and a network file system server"
+          show modinfo -F filename sch_netem
+          show modinfo -F filename nfsd
+          show modinfo -F filename nfs
+          show grep -E '^CONFIG_(NET_SCH_NETEM|NFSD|NFSD_V4|NFS_FS)=' "/boot/config-$(uname -r)"
+          show grep -E -w 'nfsd|nfs|nfs4' /proc/filesystems
+          have tc exportfs rpc.nfsd
+
+          section "Limits of the job"
+          show ulimit -a
+          show cat /proc/self/cgroup
+
+          exit 0
+
+      - name: Properties of a macOS runner
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # No command ends the step: each one is allowed to fail.
+          set +e
+          exec 2>&1
+
+          section() {
+            printf '\n==== %s ====\n' "$1"
+          }
+
+          # show prints a command and runs it without input.
+          show() {
+            printf '\n--> %s\n' "$*"
+            "$@" </dev/null
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              printf '(exit status %s)\n' "$status"
+            fi
+            return 0
+          }
+
+          # have prints where each program is found.
+          have() {
+            printf '\n--> command -v %s\n' "$*"
+            for program in "$@"; do
+              if path=$(command -v "$program"); then
+                printf '%s: %s\n' "$program" "$path"
+              else
+                printf '%s: not found\n' "$program"
+              fi
+            done
+          }
+
+          # vars prints each environment variable with its length.
+          vars() {
+            printf '\n--> environment variables %s\n' "$*"
+            for name in "$@"; do
+              if value=$(printenv "$name"); then
+                printf '%s=%s (%s bytes)\n' "$name" "$value" "${#value}"
+              else
+                printf '%s is not set\n' "$name"
+              fi
+            done
+          }
+
+          section "Runner"
+          vars LABEL ImageOS ImageVersion RUNNER_OS RUNNER_ARCH RUNNER_ENVIRONMENT
+          vars HOME SHELL PATH XDG_RUNTIME_DIR XDG_STATE_HOME XDG_CACHE_HOME
+          show id
+
+          section "System and processor architecture"
+          show sw_vers
+          show uname -a
+          show uname -m
+          show sysctl machdep.cpu.brand_string hw.ncpu hw.memsize
+
+          section "OpenSSH client"
+          have ssh
+          show ssh -V
+
+          section "Bash and /bin/sh"
+          have bash sh
+          show bash --version
+          show ls -l /bin/sh /bin/bash /private/var/select/sh
+          show /bin/sh --version
+
+          section "TMPDIR"
+          vars TMPDIR
+          show getconf DARWIN_USER_TEMP_DIR
+          show ls -l -d "${TMPDIR:-/tmp}"
+
+          section "Docker"
+          have docker colima podman limactl
+
+          section "Checksum tools"
+          have shasum sha256sum
+          show shasum --version
+          show shasum --help
+          show bash -c 'if shasum --help 2>&1 | grep -q -e "--ignore-missing"; then echo "the help of shasum names --ignore-missing"; else echo "the help of shasum does not name --ignore-missing"; fi'
+
+          section "Remote Login (the SSH server)"
+          show ls -l /usr/sbin/sshd /System/Library/LaunchDaemons/ssh.plist
+          show systemsetup -getremotelogin
+          show bash -c 'launchctl print-disabled system | grep -i ssh'
+          show launchctl print system/com.openssh.sshd
+          show bash -c 'netstat -a -n -p tcp | grep LISTEN'
+
+          section "Go"
+          have go
+          show go version
+          show ls "${RUNNER_TOOL_CACHE:-/Users/runner/hostedtoolcache}/go"
+
+          section "Homebrew"
+          have brew
+          show brew --version
+
+          section "Other tools that the tests name"
+          have git gh flock cosign xattr codesign spctl
+          show git --version
+          show spctl --status
+
+          section "Limits of the job"
+          show ulimit -a
+
+          exit 0
