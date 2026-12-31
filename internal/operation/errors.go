@@ -479,8 +479,9 @@ func stateOf(err error) output.State {
 }
 
 // serviceOutcome returns the outcome of a service for its result in the
-// release record. A service whose procedure stopped without a result has
-// failed: its action was not carried out to its end.
+// release record. A service whose procedure stopped without a result was
+// being handled when its server was lost: what became of its action is
+// not known, and the outcome says so (CLI-023).
 func serviceOutcome(result string) output.ServiceOutcome {
 	switch result {
 	case state.ResultDone:
@@ -489,6 +490,8 @@ func serviceOutcome(result string) output.ServiceOutcome {
 		return output.ServiceStopped
 	case state.ResultNotStarted:
 		return output.ServiceNotStarted
+	case "":
+		return output.ServiceUnknown
 	default:
 		return output.ServiceFailed
 	}
