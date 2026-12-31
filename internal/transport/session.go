@@ -73,8 +73,11 @@ func (e *CommandError) Error() string {
 // of its connection from Start until its client process has ended.
 type Session struct {
 	connection *Connection
-	cmd        *exec.Cmd
-	cancel     context.CancelFunc
+	// placed states that the session holds one of the places of its
+	// connection.
+	placed bool
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
 	// forget ends the note of the client process as a child process of
 	// the invocation.
 	forget func()
@@ -127,7 +130,7 @@ func (c *Connection) Start(ctx context.Context, command Command) (*Session, erro
 	case <-c.lost:
 		return nil, &ConnectionLostError{Server: c.server}
 	}
-	session, err := c.start(ctx, command)
+	session, err := c.start(ctx, command, true)
 	if err != nil {
 		<-c.places
 		return nil, err
@@ -135,8 +138,31 @@ func (c *Connection) Start(ctx context.Context, command Command) (*Session, erro
 	return session, nil
 }
 
-// start starts the client process of a session. The caller holds a place.
-func (c *Connection) start(ctx context.Context, command Command) (*Session, error) {
+// StartBeyond runs a remote command as a session that takes none of the
+// eight places of the connection and waits for none. It exists for the
+// one check that counts how many sessions the SSH service of a server
+// permits on a connection, which opens more than eight at once
+// (docs/spec/02-servers-and-ssh.md, HST-044, ssh.sessions). Nothing else
+// uses it: the limit of HST-039 holds for every other session. A session
+// that the server refuses ends with the error of the code
+// ssh.session_limit, as a session of Start does.
+func (c *Connection) StartBeyond(ctx context.Context, command Command) (*Session, error) {
+	if command.text == "" {
+		return nil, errors.New("transport: the session has no remote command")
+	}
+	select {
+	case <-c.done:
+		return nil, ErrConnectionClosed
+	case <-c.lost:
+		return nil, &ConnectionLostError{Server: c.server}
+	default:
+	}
+	return c.start(ctx, command, false)
+}
+
+// start starts the client process of a session. placed states that the
+// caller holds a place for it, which the session gives back when it ends.
+func (c *Connection) start(ctx context.Context, command Command, placed bool) (*Session, error) {
 	// A master that has ended removes its socket. Without the socket the
 	// client would attempt a connection of its own.
 	if !c.dialer.runtime.has(c.name) {
@@ -168,6 +194,7 @@ func (c *Connection) start(ctx context.Context, command Command) (*Session, erro
 	}
 	session := &Session{
 		connection: c,
+		placed:     placed,
 		cmd:        cmd,
 		cancel:     cancel,
 		forget:     forget,
@@ -241,7 +268,9 @@ func (s *Session) run(ctx context.Context) {
 	c.mu.Lock()
 	delete(c.sessions, s)
 	c.mu.Unlock()
-	<-c.places
+	if s.placed {
+		<-c.places
+	}
 	close(s.ended)
 }
 

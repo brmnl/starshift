@@ -425,3 +425,44 @@ func TestStart_Places(t *testing.T) {
 		t.Errorf("places in use after every session has ended: got %d, want 0", got)
 	}
 }
+
+// A session of StartBeyond takes no place and waits for none: ten are
+// open at once on one connection, a session of Start still finds its
+// eight places, and the places are free when all have ended. The check
+// that counts the sessions a server permits opens them (ssh.sessions).
+//
+// Spec: HST-044
+func TestStartBeyond_TakesNoPlace(t *testing.T) {
+	f := newFake(t, behaviour{}, Settings{}, exampleServers(1))
+	connection := f.connect("web1")
+	const wanted = 10
+	open := make([]*Session, 0, wanted+MaxSessions)
+	for range wanted {
+		session, err := connection.StartBeyond(context.Background(), remoteCommand(t))
+		if err != nil {
+			t.Fatalf("StartBeyond: got the error %v, want none", err)
+		}
+		open = append(open, session)
+	}
+	if got := len(connection.places); got != 0 {
+		t.Errorf("places in use while ten sessions beyond the places are open: got %d, want 0", got)
+	}
+	for range MaxSessions {
+		session, err := connection.Start(context.Background(), remoteCommand(t))
+		if err != nil {
+			t.Fatalf("Start beside the sessions beyond the places: got the error %v, want none", err)
+		}
+		open = append(open, session)
+	}
+	for _, session := range open {
+		if err := session.Close(); err != nil {
+			t.Errorf("Close: got %v, want none", err)
+		}
+	}
+	if got := len(connection.places); got != 0 {
+		t.Errorf("places in use after every session has ended: got %d, want 0", got)
+	}
+	if session, err := connection.StartBeyond(context.Background(), Command{}); err == nil || session != nil {
+		t.Errorf("StartBeyond without a command: got %v and the error %v, want no session and an error", session, err)
+	}
+}
