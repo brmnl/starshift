@@ -59,7 +59,8 @@
 // A Monitor checks the invariants of docs/design/design.md, section 10,
 // while a run makes its requests and when it has ended. It also checks
 // the rules of the release records, which that section does not list
-// (design, section 3.3 and section 7.2, rule 2).
+// (design, section 3.3 and section 7.2, rule 2), and the rules of the
+// task containers (design, section 9.1).
 //
 // # Scenarios
 //
@@ -223,16 +224,19 @@ var (
 	ErrLockLost = errors.New("fault: a changing request was sent after the lock was lost")
 )
 
-// Violation is one breach of an invariant of the design, or of a rule of
-// the release records.
+// Violation is one breach of an invariant of the design, of a rule of the
+// release records, or of a rule of the task containers.
 type Violation struct {
 	// Invariant is the number of the invariant in docs/design/design.md,
-	// section 10. It is 0 for a breach of a rule of the release records,
-	// which that section does not list.
+	// section 10. It is 0 for a breach of a rule of the release records
+	// or of the task containers, which that section does not list.
 	Invariant int
 	// Rule names the rule of the release records that was broken, with
 	// the place that states it. It is empty for a breach of an invariant.
 	Rule string
+	// Task states that Rule is a rule of the task containers and none of
+	// the release records.
+	Task bool
 	// Server is the server on which it was found.
 	Server string
 	// Boundary is the number of the boundary at which it was found, or 0
@@ -248,7 +252,10 @@ func (v Violation) String() string {
 	if v.Boundary != 0 {
 		place = fmt.Sprintf("at boundary %d", v.Boundary)
 	}
-	if v.Invariant == 0 {
+	switch {
+	case v.Invariant == 0 && v.Task:
+		return fmt.Sprintf("rule of the task containers (%s) on %s %s: %s", v.Rule, v.Server, place, v.Message)
+	case v.Invariant == 0:
 		return fmt.Sprintf("rule of the release records (%s) on %s %s: %s", v.Rule, v.Server, place, v.Message)
 	}
 	return fmt.Sprintf("invariant %d on %s %s: %s", v.Invariant, v.Server, place, v.Message)
