@@ -24,16 +24,28 @@ Why: the manifest hash identifies the release; whether a container matches it is
 
 ### REL-002 Definition hash and matching
 **Tier:** Core
-Every application service of a release shall have a definition hash on each server on which it is placed. `starshift` computes it from the effective definition on that server, with the values of `server_environment` for that server resolved, and never from the output of Docker inspection; it is the value of the label `dev.starshift.config-hash`. It is written `<n>:<hex>`: `<n>` is the version of the hashing scheme, starting at `1`, and `<hex>` a SHA-256 digest in 64 lower-case hexadecimal characters. A container matches a release when its definition hash and its image digest are those of the release for that service on that server. Hashes of different scheme versions shall not be compared as they are. A hash of an earlier scheme version is computed again, from the recorded definition, with the current scheme, so that a new version of `starshift` alone never makes a container count as changed. A hash of a later scheme version than `starshift` knows is reported as "rendered by another version of `starshift`", and a deployment treats that service as changed. The documentation and the tests shall contain test vectors for both hashes: a definition in canonical serialisation with its manifest hash, its definition hash for each of two servers that receive different values from `server_environment`, and both hashes after a server has changed its group.
+Every application service of a release shall have a definition hash on each server on which it is placed. `starshift` computes it from the effective definition on that server, with the values of `server_environment` for that server resolved, and never from the output of Docker inspection; it is the value of the label `dev.starshift.config-hash`. It is written `<n>:<hex>`: `<n>` is the version of the hashing scheme, starting at `1`, and `<hex>` a SHA-256 digest in 64 lower-case hexadecimal characters. A container matches a release when its definition hash and its image digest are those of the release for that service on that server. Hashes of different scheme versions shall not be compared as they are. A hash of an earlier scheme version is computed again, from the recorded definition, with the current scheme, so that a new version of `starshift` alone never makes a container count as changed. A hash of a later scheme version than `starshift` knows is reported as "rendered by another version of `starshift`", and a deployment treats that service as changed. The digest is taken over the canonical serialisation of the definition, which the second table states for scheme 1; once a release record holds a hash of a scheme, that scheme never changes, and another form is a new scheme version. The hash needs no look at the image: it covers the settings of the readiness check as the configuration states them, not the check that follows from the image ([08-services.md](08-services.md), SVC-015). The documentation and the tests shall contain test vectors for both hashes: a definition in canonical serialisation with its manifest hash, its definition hash for each of two servers that receive different values from `server_environment`, and both hashes after a server has changed its group.
 
 | Included in the definition hash | Excluded |
 |---|---|
 | The image digest | Secret values |
-| `command` and `entrypoint` | The release identifier and the version |
+| `command`, `entrypoint` and `working_dir` | The release identifier and the version |
 | Names and values of environment variables that are not secrets, as in effect on the server | The operation identifier |
 | The names of the secrets that the service references and how each is delivered | The release metadata variables ([08-services.md](08-services.md), SVC-007) |
 | Volumes, provisioned files (by content digest) and networks, among them the ingress network, which a service has while it has a route ([11-networking.md](11-networking.md), NET-004) | Route definitions otherwise: they belong to the ingress configuration |
-| Published ports, the readiness check, the restart policy, stop settings, resource limits, safety settings, log settings and user labels | The name of the server, and values composed from it or from the release identifier, such as the container name and the host name |
+| Published ports, the settings of the readiness check, the restart policy, stop settings, `init`, resource limits, safety settings with the named exceptions (`exceptions`, [08-services.md](08-services.md), SVC-042), log settings and user labels | The name of the server, and values composed from it or from the release identifier, such as the container name |
+| The host name: the service name, or the value of `hostname` ([08-services.md](08-services.md), SVC-013) | `replacement`, `needs` and `port`: they state how a service is replaced, ordered and reached, and no setting of its container |
+
+| Canonical serialisation, scheme 1 | Rule |
+|---|---|
+| Form | The JSON form of the rendered definition, in UTF-8, without white space outside strings |
+| Objects | The members stand in the ascending order of the bytes of their names |
+| Strings | In double quotes. `"` and `\` have a `\` before them, a character below U+0020 is written `\u00` and two lower-case hexadecimal digits, and every other character is written as it is |
+| Numbers | Integers only, in decimal digits, with a minus sign before a negative one |
+| Durations | Strings in the form of the configuration, such as `"1m30s"` |
+| Lists | A list whose order decides nothing is sorted: environment variables by name, networks with the default network first and then by name, mounts by target, and capabilities, exceptions and network aliases by their bytes, each entry once. A list or map without content is written empty; `null` stands only where the image decides, as for a command that the configuration does not set |
+| Other values | `true`, `false` and `null` |
+| Hash | `1:` and the SHA-256 digest of this text in 64 lower-case hexadecimal characters |
 
 ### REL-003 New release or continuation
 **Tier:** Core
@@ -43,7 +55,7 @@ Why: a closed record never changes, so a release that succeeded on a server is n
 | Case | Result |
 |---|---|
 | `--recreate` is given | A new release. Exception: the newest record of a targeted server is a `pending` or `failed` record of the same manifest, of a release that was created with `--recreate`. That release is continued, whether `--recreate` is given again or not (REL-020) |
-| A targeted server holds a `succeeded` record of the release to continue, and the run would record another image, definition hash or route for a service there, for example after a run limited with `--services` or after a server changed its group | A new release |
+| A targeted server holds a `succeeded` record of the release to continue, and the run would record another image, definition hash or route for a service there, for example after a run limited with `--services` or after a server changed its group. Only the record of the current release of a server is compared: a `succeeded` record of the release that lies below a newer `succeeded` record is not read, the release is recorded there again, and every command takes the newest record of a release (REL-006, REL-038) | A new release |
 
 ### REL-004 Content of a release record
 **Tier:** Core
@@ -61,11 +73,11 @@ Every deployment and rollback shall leave on each server that it changes one rel
 | For each stateful service placed on the server | What the operation did with it, and the result. For information only: the authorised definition is the record of the stateful service ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-004) |
 | Operation identifier, operator, version of `starshift` | As declared by the operator machine |
 | Times of creation and of closing | Clock of the server, UTC, RFC 3339 |
-| Error, in a `failed` record | Phase, service where applicable, error class, redacted message |
+| Error, in a `failed` record | Phase, service where applicable, exit class and error code of the failure ([15-cli-and-output.md](15-cli-and-output.md), CLI-031), and its message: one redacted sentence of at most 512 bytes |
 
 ### REL-005 Life of a release record
 **Tier:** Core
-A record shall be written with the status `pending` before the first change on its server and closed once, as `succeeded` or `failed`. A closed record shall never change; it is deleted only by retention (REL-008), by `prune` and by `remove` ([14-operations.md](14-operations.md), OPR-036 and OPR-030), and it stays valid after every container of its release has been removed. Each record gets the next sequence number of its project and environment on that server, from 1, never reused; the order of releases on a server is the order of these numbers, never that of identifiers or times. Records exist per server only, and no pointer to a current release is stored.
+A record shall be written with the status `pending` before the first change on its server and closed once, as `succeeded` or `failed`. A closed record shall never change; it is deleted only by retention (REL-008), by `prune` and by `remove` ([14-operations.md](14-operations.md), OPR-036 and OPR-030), and it stays valid after every container of its release has been removed. Each record gets the next sequence number of its project and environment on that server, from 1, never reused; the order of releases on a server is the order of these numbers, never that of identifiers or times. A run that finds a `pending` record of its own release as the newest record of the server continues under that record and its sequence number; every other `pending` record that a run finds is closed as `failed` with the reason `superseded`, with the results of its services as the interrupted run left them, which can be none. Records exist per server only, and no pointer to a current release is stored.
 
 ### REL-006 Status of a record and derived states
 **Tier:** Core
@@ -75,7 +87,7 @@ A record shall have one of the three statuses of the first table. Every other st
 |---|---|
 | `pending` | A run for this release is open on this server, or was interrupted |
 | `succeeded` | Every selected service on this server was brought to the release. A service with the result `stopped` counts as brought to it |
-| `failed` | The run closed without that. The reason is `error`; `not_started` when the run ended before it handled a service of the server; `superseded` when a run of another release found the record `pending`; `aborted` when `recover --abort` closed it |
+| `failed` | The run closed without that. The reason is `error`; `not_started` when the run ended before it handled a service of the server; `superseded` when a later run found the record `pending` and did not continue under it (REL-005); `aborted` when `recover --abort` closed it |
 
 | Derived state | Derivation |
 |---|---|
@@ -162,17 +174,19 @@ The key `deploy` shall also accept the keys of the table; invalid values are han
 
 ### REL-013 The plan and its confirmation
 **Tier:** Core
-In the preflight phase, under the lock, `deploy` shall compute the plan from the configuration and from what it observes on each targeted server at that moment, never from a plan computed earlier, and shall print it before the `pre-deploy` hooks run. The plan states one action of the first table for every application service placed on a targeted server, and everything else that the operation will do there, as the second table lists. A plan with a `remove` action needs confirmation ([15-cli-and-output.md](15-cli-and-output.md), CLI-014): without `--yes`, `starshift` reads the targeted servers after the validate phase, without a lock, prints the plan and asks; a missing or declined confirmation ends the command with exit class 4 before a lock is taken. If the plan computed under the lock holds a `remove` action that was not confirmed, the command shall end with exit class 4 with nothing changed.
+In the preflight phase, under the lock, `deploy` shall compute the plan from the configuration and from what it observes on each targeted server at that moment, never from a plan computed earlier, and shall print it before the `pre-deploy` hooks run. The plan states one action of the first table for every application service placed on a targeted server, and everything else that the operation will do there, as the second table lists. A plan with a `remove` action needs confirmation ([15-cli-and-output.md](15-cli-and-output.md), CLI-014): without `--yes`, `starshift` reads the targeted servers after the validate phase, without a lock, because only what the servers hold shows whether the plan needs a confirmation, prints the plan and asks; a missing or declined confirmation ends the command with exit class 4 before a lock is taken. With `--yes` the servers are read under the lock only. If the plan computed under the lock holds a `remove` action that was not confirmed, the command shall end with exit class 4 with nothing changed. A deployment has no plan while a targeted server could not be observed: it ends with exit class 4 and the code `plan.not_observed`, names the server and the cause, and changes nothing; what a dry run shows then is stated in REL-043.
 
 | Action | Condition |
 |---|---|
 | `create` | The service has no current container on the server |
 | `replace` | The current container does not match the release (REL-002), or it does not run while the service is wanted running, or the service is to be recreated (REL-020) |
 | `routes` | The current container runs and matches the release and only the routes of the service differ: no container is replaced (REL-021) |
-| `record` | The service is stopped on purpose: no container is created and no readiness check is made, and the kept container is removed only when the definition of the service changed. The result is `stopped`. A run that finds the kept container running completes the stop ([08-services.md](08-services.md), SVC-051) |
+| `record` | The service is stopped on purpose: no container is created and no readiness check is made, and the kept container is removed only when the definition of the service changed. The result is `stopped`. A run that finds the kept container running completes the stop ([08-services.md](08-services.md), SVC-051). A service that is stopped on purpose is never shown as `unchanged`, also where it has reached the stopped state and the run changes nothing for it (REL-019): the reason of the action says which applies |
 | `unchanged` | The current container runs and matches the release, and the routes of the service are those of the release |
 | `remove` | The service has a container on the server and is no longer declared, or no longer placed there (REL-022) |
 | `not_selected` | `--services` was given and does not name the service |
+| `held` | The service is selected and is held back, because a service that it needs is left as it is and is not ready (REL-017, REL-023): its container is not touched, the plan names the service because of which it is held, and its result is `not_started` |
+| `unknown` | The plan cannot state what will change, because the server was not read: every service of an offline plan (REL-042) and of a server that a dry run could not observe (REL-043) |
 
 | The plan also states | Detail |
 |---|---|
@@ -203,7 +217,7 @@ An application service without a route shall be replaced with overlap unless it 
 
 ### REL-016 Stop-first replacement
 **Tier:** Core
-A service that is replaced stop-first ([08-services.md](08-services.md), SVC-023 and SVC-024) shall be observed in the steps of the table: two containers of the service never run at the same time, the service is interrupted from step 2 to step 5, and the plan shall say so. If the new container does not become ready and the former container was of another release, `starshift` shall create a container of that release in the same way; the service has failed in either case, with exit class 1 where that container serves. If no container becomes ready, or a removal is not confirmed, the service stays being replaced, without a container, and the message names `service start`, `rollback` and `recover`: exit class 5 when the former container was serving and nothing serves the service afterwards, and exit class 1 when nothing was serving before ([15-cli-and-output.md](15-cli-and-output.md), CLI-029; [08-services.md](08-services.md), SVC-050). The sequence of requests is in [design.md](../design/design.md), section 5.3.
+A service that is replaced stop-first ([08-services.md](08-services.md), SVC-023 and SVC-024) shall be observed in the steps of the table: two containers of the service never run at the same time, the service is interrupted from step 2 to step 5, and the plan shall say so. If the new container does not become ready and the former container was of another release, `starshift` shall create a container in the same way from the definition that the newest release record of the server holds for the service: this is the definition and the image of the former container, also where an earlier release than that of the record had created it, and the new container carries the release of that record (REL-007). The service has failed in either case, with exit class 1 where that container serves. If no container becomes ready, or a removal is not confirmed, the service stays being replaced, without a container, and the message names `service start`, `rollback` and `recover`: exit class 5 when the former container was serving and nothing serves the service afterwards, and exit class 1 when nothing was serving before ([15-cli-and-output.md](15-cli-and-output.md), CLI-029; [08-services.md](08-services.md), SVC-050). The sequence of requests is in [design.md](../design/design.md), section 5.3.
 
 | Step | Observed |
 |---|---|
@@ -248,7 +262,7 @@ A change of the configuration without a change of the source shall be deployed w
 
 ### REL-022 Services that are no longer declared
 **Tier:** Release 1
-An application service with the action `remove` shall be removed from a server after every other selected service there is complete: its routes are withdrawn, requests in progress drain up to the drain timeout, and its container is stopped with its stop timeout and removed. The removal needs confirmation (REL-013). A deployment shall delete no managed and no external volume; an anonymous volume is removed with its container ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-039 and DAT-029). A stateful service that is no longer declared shall never be removed by a deployment: the result names it and the command that removes it, `starshift remove <service>` ([14-operations.md](14-operations.md), OPR-030).
+An application service with the action `remove` shall be removed from a server after every other selected service there is complete: its routes are withdrawn, requests in progress drain up to the drain timeout, and its container is stopped with its stop timeout and removed. The removal needs confirmation (REL-013). A deployment shall delete no managed and no external volume; an anonymous volume is removed with its container ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-039 and DAT-029). A stateful service that is no longer declared shall never be removed by a deployment: the result names it and the command that removes it, `starshift remove <service>` ([14-operations.md](14-operations.md), OPR-030). An application service that is disabled for the environment ([01-configuration.md](01-configuration.md), CFG-028) and that a record of the server still names is not removed by a deployment or a rollback either: its container is left as it is, and the plan warns and names `starshift remove --services <service>`.
 
 ### REL-023 Stateful services in a deployment
 **Tier:** Core
@@ -271,20 +285,20 @@ With `--servers`, the phases from lock to finalise shall act on the named server
 
 ### REL-026 Limiting a deployment to services
 **Tier:** Release 1
-With `--services`, only the named application services shall be created or replaced. Every other service keeps its container and its routes and has the action `not_selected`, and services that are no longer declared are not removed (REL-022). The record of such a run has the scope of the selected services (REL-004), and `releases` marks the release as limited to services on the servers concerned.
+With `--services`, only the named application services shall be created or replaced. Every other service keeps its container and its routes and has the action `not_selected`, and services that are no longer declared are not removed (REL-022). A service that `--services` does not name and that no record of a server describes has no container there that a record could describe: it is left out of the run on that server, and the plan warns. The record of such a run has the scope of the selected services (REL-004), and `releases` marks the release as limited to services on the servers concerned.
 
 ## 4. Batches of servers
 
 ### REL-027 Rollout in batches
 **Tier:** Release 1
-In the rollout phase the targeted servers on which the plan holds a change shall be processed in batches; `unchanged` servers belong to no batch. The order of the servers and the batches follows the first table; it shall be computed in the validate phase and shown in every form of the plan. A combination of placement, dependencies and batch size that no order satisfies, because a group of servers that need each other is larger than a batch or because services on servers of one batch would wait for each other, is a configuration error: exit class 3, naming the services, the servers and the batch size ([08-services.md](08-services.md), SVC-032). Each batch runs the steps of the second table; the lock is held on all targeted servers from the lock phase to the finalise phase, not per batch.
+In the rollout phase the targeted servers on which the plan holds a change shall be processed in batches; `unchanged` servers belong to no batch. The order of the servers and the batches follows the first table; it shall be computed in the validate phase and shown in every form of the plan. A combination of placement, dependencies and batch size that no order satisfies, because a group of servers that need each other is larger than a batch or because services on servers of one batch would wait for each other, is a configuration error: exit class 3, naming the services, the servers and the batch size ([08-services.md](08-services.md), SVC-032). The batch size of this check is that of a rollout of all targeted servers (REL-010), so that the result does not depend on which servers have a change. Each batch runs the steps of the second table; the lock is held on all targeted servers from the lock phase to the finalise phase, not per batch.
 
 | Rule of the order | Detail |
 |---|---|
-| Dependencies first | A server that runs a service which another service needs comes no later than the first server that runs a service needing it: in an earlier batch or in the same one |
+| Dependencies first | For every service that another service needs, one server that runs it comes no later than the first server that runs a service needing it: in an earlier batch or in the same one. One such server is enough, as for the gate of [08-services.md](08-services.md) (SVC-032); further servers that run the needed service can follow later, so that two services which both run on every server are rolled out one server at a time |
 | Inventory order breaks ties | Where the dependencies leave the order of two servers open, the one that comes first in the inventory comes first |
 | Batches | Consecutive servers in this order form a batch of `deploy.batch_size` (REL-010) |
-| Groups | Servers that each run a service which the other needs are placed in one batch. A group is never split: a batch is closed early when the next group does not fit, and a batch is never smaller than the largest group in the rollout |
+| Groups | Servers that each run a service which the other needs are placed in one batch. A group is never split: a batch is closed early when the next group does not fit, and a batch is never smaller than the largest group in the rollout. Where only some of the targeted servers have a change, a batch size given as a percentage can come out smaller than a group of the rollout: the batches then hold as many servers as that group, and this is no error |
 
 | Step | For each batch |
 |---|---|
@@ -306,7 +320,7 @@ A refusal or failure before the first replacement of the rollout shall end the c
 | Phase | Condition | The message names | Exit class |
 |---|---|---|---|
 | validate | A usage error (REL-011) | The option | 2 |
-| validate | An invalid configuration | Every finding | 3 |
+| validate | An invalid configuration. This includes a combination of placement, dependencies and batch size that no order satisfies (REL-027), also where it is found only when the plan is computed under the lock: nothing was changed then | Every finding | 3 |
 | Before the lock | A confirmation is missing or declined; the version cannot be resolved | `--yes`; the version | 4 |
 | build, check, publish | The build fails, a `pre-build` or `post-build` entry fails, or the publication fails. After a failure in build or check nothing is published. The targeted servers may have been read for the plan (REL-013); none is changed | The step or the entry | 1 |
 | lock | A server cannot be reached, or its connection is lost in the lock or preflight phase (REL-032) | The server and `--servers` | 4 |
@@ -339,7 +353,7 @@ The failure of a later step, which is a step of the table, shall change neither 
 | The retirement of a former container after its service was made current (REL-014, step 4, and REL-015): its stop or its removal fails or is not confirmed. The container is a leftover, which the next run removes first |
 | The `post-batch` hooks of the last batch |
 | Retention of release records |
-| Closing the audit entry, or releasing a lock |
+| Closing the audit entry, or releasing a lock. Only after a command that had succeeded is the failure of one of them an error with exit class 6; after a command that did not succeed it is a warning and changes no exit class ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-011, STA-025) |
 | The `post-deploy` hooks |
 
 ### REL-032 Lost connection or lost lock
@@ -348,16 +362,17 @@ When the connection to a server or the lock on it is lost, `starshift` shall mak
 
 | When it is lost | Effect | Exit class |
 |---|---|---|
-| While `starshift` connects, or in the lock or preflight phase | Nothing on that server was changed; the locks on the other servers are released | 4 |
-| From the prepare phase on | The outcome of the server is `unknown`, and a `pending` record stays as it is | 5 |
+| While `starshift` connects, or in the lock or preflight phase | Nothing on that server was changed; the locks on the other servers are released | 4. One exception: a connection that is lost while the `start` entry of the audit log is appended gives exit class 1, as every `start` entry that cannot be appended ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025) |
+| From the prepare phase on, before the `pending` record of the server is written, so that certainly nothing was written there | The outcome of the server is `not_started`, and it has no record of the run | 4 while no server was changed, otherwise by the outcomes of the servers (REL-034) |
+| From the prepare phase on, in every other case | The outcome of the server is `unknown`, and a `pending` record stays as it is | 5 |
 
 ### REL-033 Interruption by a signal
 **Tier:** Core
-On the first interrupt or termination signal, `deploy` and `rollback` shall stop as [15-cli-and-output.md](15-cli-and-output.md) (CLI-032) states: no further service or batch begins, a new container that is not yet current is removed, and a service whose new container is current, or that is past its point of no return, is completed, so that the signal leaves no service being replaced. Every server is then closed as after a failure, and the command ends with exit class 130 or 143 after the `on-failure` and `finally` hooks ([13-hooks.md](13-hooks.md), HKS-014). After a second signal, `pending` records stay on the servers as an interrupted run ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-020).
+On the first interrupt or termination signal, `deploy` and `rollback` shall stop as [15-cli-and-output.md](15-cli-and-output.md) (CLI-032) states: no further service or batch begins, a new container that is not yet current is removed, and a service whose new container is current, or that is past its point of no return, is completed, so that the signal leaves no service being replaced. Every server is then closed as after a failure, and the command ends with exit class 130 or 143 after the `on-failure` and `finally` hooks ([13-hooks.md](13-hooks.md), HKS-014). A signal that leaves no step undone changes nothing: the command ends with the exit class of its result. A signal because of which only the retention of release records (REL-008) did not begin leaves the release live on every server, and the command ends with exit class 130 or 143, because its work was not completed. A confirmation that waits for its answer is ended by the first signal and by the limit of `--timeout`: nothing was changed, no lock was taken, and the command ends as [15-cli-and-output.md](15-cli-and-output.md) (CLI-014) states. After a second signal, `pending` records stay on the servers as an interrupted run ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-020).
 
 ### REL-034 Outcomes and exit class
 **Tier:** Core
-`deploy` and `rollback` shall give every targeted server one outcome of [00-overview.md](00-overview.md), section 7, as the table states, and shall end with the exit class that the precedence of [15-cli-and-output.md](15-cli-and-output.md) (CLI-029) gives for these outcomes and for what the command had changed. Only application services that were made current with the release of the run make a server `partial`; stateful services are reported apart (REL-035).
+`deploy` and `rollback` shall give every targeted server one outcome of [00-overview.md](00-overview.md), section 7, as the table states, and shall end with the exit class that the precedence of [15-cli-and-output.md](15-cli-and-output.md) (CLI-029) gives for these outcomes and for what the command had changed. Only application services that the run itself made current with its release make a server `partial`: a service that an earlier run of the release had made current does not, so a continued run that fails before it makes a service current leaves the server `failed`, and what served before the run serves. Stateful services are reported apart (REL-035).
 
 | Outcome of a server | Arises when | Record on the server |
 |---|---|---|
@@ -365,8 +380,8 @@ On the first interrupt or termination signal, `deploy` and `rollback` shall stop
 | `unchanged` | The plan held no change (REL-019) | None is written |
 | `failed` | A service failed, or was held back, before any service was made current with the release; what served before serves | `failed`, reason `error` |
 | `partial` | A service failed, or was held back, after one or more services were made current with the release, or a service whose container was serving is left being replaced (REL-016) | `failed`, reason `error` |
-| `not_started` | The run ended before it handled a service of the server | `failed`, reason `not_started`; none where the run ended before the prepare phase |
-| `unknown` | The connection or the lock was lost after the first change (REL-032) | Stays `pending` |
+| `not_started` | The run ended before it handled a service of the server | `failed`, reason `not_started`; none where the run ended before the `pending` record of the server was written |
+| `unknown` | The connection or the lock was lost when the `pending` record of the server was being written or after it (REL-032) | Stays `pending`, where it was written |
 
 ### REL-035 Result per server and report of a mixed state
 **Tier:** Core
@@ -475,7 +490,7 @@ A rollback shall restore, on each targeted server, what the record holds for the
 
 | Content of the offline plan |
 |---|
-| The result of the validation |
+| The result of the validation: every warning of the static validation of the configuration ([01-configuration.md](01-configuration.md), CFG-041), as `config validate` reports it. An error of the validation ends the command with exit class 3, and no plan is printed |
 | The targeted servers, their order and the batches (REL-027) |
 | Per server the services with their rendered definitions, their order and the replacement mode of each |
 | The hook points that would run |
@@ -503,6 +518,6 @@ A rollback shall restore, on each targeted server, what the record holds for the
 | Outcome | Exit class |
 |---|---|
 | The plan was printed, whatever it holds | 0 |
-| A targeted server cannot be read | 1 |
+| A targeted server cannot be read. The plan is printed for the other servers; it marks that server as not observed, with the cause, shows each of its services with the action `unknown`, and states that the decision on the release (REL-003) is not known | 1 |
 | Usage error | 2 |
 | Invalid configuration | 3 |

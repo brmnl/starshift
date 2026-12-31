@@ -325,6 +325,7 @@ Outcome names, the same in every output; "not known" is always `unknown`:
 | `failed` | The action failed |
 | `not_started` | The run ended before the service was handled |
 | `stopped` | The service is stopped on purpose; no container was created |
+| `unknown` | The connection or the lock was lost while the service was handled. Only the output of a command states it; a release record holds no such result |
 
 A task has the outcomes `exited`, `timed_out`, `cancelled`, `failed_to_start` and `unknown` (TSK-010). The states and roles that `status` shows are defined in OPR-002, OPR-003 and OPR-014.
 

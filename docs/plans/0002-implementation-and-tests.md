@@ -90,7 +90,7 @@ A dead process cannot be told from a cut connection by the server, so the death 
 2. For every boundary `k` from 1 to `N` and every interruption that applies: the starting state is set up again, the command runs and is interrupted at `k`.
 3. The invariants are checked on what is left (below).
 4. Where the process survived, its exit class and the outcome of each server are compared with CLI-029 and REL-034.
-5. The same command runs again without interruption. Its final state must equal the final state of step 1, apart from identifiers that are new by design: no leftover, no mark, every record final, the same current containers by definition hash and image.
+5. The same command runs again without interruption. Its final state must equal the final state of step 1, apart from identifiers that are new by design: no leftover, no mark, every record final, the same current containers by definition hash and image. The kept log tails are not compared: the second run can keep more tails than the run without an interruption, never fewer, and each belongs to a service that the run knows.
 6. For the procedures that offer them, `rollback` and `recover --abort` run in place of step 5 and must reach the previous release.
 
 A second interruption during step 5 is tested for pairs of boundaries in the nightly run, not on every pull request.

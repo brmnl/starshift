@@ -193,7 +193,7 @@ A named container that no longer exists counts as none. The current container ne
 **R2. Clear** a service: for every leftover with the labels of the project, environment and service and without the label `dev.starshift.run`:
 
 1. If it runs: send it the stop signal of its configuration and wait for its exit, at most for its stop timeout (R4, steps 3 and 4). Nothing is relied on from this step; a leftover that does not run goes to step 2 at once.
-2. Store the last 200 lines of its log, readable for a stopped container with the drivers `json-file` and `local` (F-673). A refusal (F-674, F-675) does not delay the removal.
+2. Store the last 200 lines of its log, readable for a stopped container with the drivers `json-file` and `local` (F-673). An empty log is not stored. A refusal (F-674, F-675) does not delay the removal.
 3. Remove it with `force=true` and `v=true`. This is the barrier. One request kills and removes; 204 means the container is gone (F-658). Every process in it ends, also one started by exec (F-665, F-701), and a start that arrives later fails (F-534). `v=true` removes only the anonymous volumes of the container (F-654). 404 counts as removed (F-656); "already in progress" is repeated (F-657).
 
 A removal that is not confirmed after three attempts fails the service; nothing is created for it.
@@ -201,7 +201,7 @@ A removal that is not confirmed after three attempts fails the service; nothing 
 **R3. Create** a container:
 
 1. Name: `<project>-<environment>-<service>-<release>-<suffix>` for an application service, where `<suffix>` is four characters, lower-case letters and digits, new for every creation; `<project>-<environment>-<service>` for a stateful service. Containers are found by their labels, never by parsing a name. A container name has no maximum length (F-718), but a DNS label is limited to 63 characters, so a longer name cannot be resolved (F-728), so the ingress never addresses a container by its name. Every container that has a route gets an **upstream alias** on the ingress network of its project and environment, set at creation (F-186) and registered as a DNS name (F-727), unique per container and at most 63 characters: `<service>-<release>-<suffix>` for an application container, `<service>-<suffix>` for a stateful one. Routes use the upstream alias, so every upstream name belongs to one container only. Other containers reach a service by its service name, which is also set as its host name, because the default host name is the short identifier (F-721); names and aliases are owned by `docs/spec/11-networking.md`.
-2. Create it with its restart policy, stop signal, stop timeout, labels and all its networks (F-175). A name in use answers 409 (F-116): a leftover of the service is cleared and the creation repeated; any other holder fails the service (`name.collision`). "No such image" (F-547) pulls the digest and repeats once; another project may have deleted the image (F-545).
+2. Create it with its restart policy, stop signal, stop timeout, labels and all its networks (F-175). A name in use answers 409 (F-116): a leftover of the service is cleared and the creation repeated; any other holder fails the service (`name.collision`). "No such image" (F-547) pulls the digest and repeats once; another project may have deleted the image (F-545). The pull has no deadline of its own: the end of the work of the invocation, by a signal or by the limit of `--timeout`, ends it.
 3. Check each file destination (F-076, F-077) and upload secret and provisioned files, which works before the first start (F-069). A destination through a symbolic link or into a mount fails (F-074).
 4. Start it, once, by the identifier of the create answer. Host ports are bound during the start (F-552); a port in use leaves the container `created` (F-558).
 5. Wait for readiness as the specification of services defines.
@@ -220,7 +220,7 @@ No container is renamed.
 
 ## 5. Procedures
 
-Each runs under the lock, for one service on one server. The current container changes in "make current", which promotes a successor, and, in a stop-first replacement, also at the point of no return, which sets the mark; a removal, and the taking out of a kept container (5.6), set it to none. Each of these changes is one durable write, complete before the next step.
+Each runs under the lock, for one service on one server. The current container changes in "make current", which promotes a successor, and, in a stop-first replacement, also at the point of no return, which sets the mark; a removal, and the taking out of a kept container (5.6), set it to none. Each of these changes is one durable write, complete before the next step. A write of these that fails or stays unanswered ends the procedure: no further change is made for the service.
 
 ### 5.1 Start-first, service with a route
 
@@ -244,10 +244,10 @@ A replacement that adds a route makes the new container current by the activatio
 For an application service that publishes a fixed port, has a writable volume that only one container may use, or declares stop-first.
 
 1. Observe, clear and compare as in section 5.1.
-2. **Check:** list the containers of any project that mount the same volume, or an overlapping bind source, for writing; the daemon excludes none (F-539). One that is not the current container refuses the service.
+2. **Check:** list the containers of any project that mount the same volume, or an overlapping bind source, for writing; the daemon excludes none (F-539). One that is not the current container refuses the service, with nothing changed for it (exit class 1).
 3. **Point of no return:** the mark is written. Without a route: the service record with `container` `null`, `replacing` `true` and the wanted release. With a route: an activation whose entry has `upstream` `null` and `replacing` `true`; its routes answer 503. A rejected activation ends the procedure with nothing changed.
 4. **Retire** the old container (R4).
-5. **Create** the new container (R3). If it fails and the release of the old container differs from the wanted one, create a container of that release in the same way; the service has failed (exit class 1 once that container serves).
+5. **Create** the new container (R3). If it fails and the old container was of another release than the wanted one, create a container in the same way from the definition that the newest release record of the server holds for the service; the service has failed (exit class 1 once that container serves). That definition is used where the old container was created by the release of that record, or has its definition hash and its image, as after later releases that left the service unchanged; the container carries the release of the record. Only the run that set the mark makes this fallback: a later run finds the mark without the old container and creates the wanted container only (section 5.7).
 6. **Make current** the container that became ready: the service record with `container`, or an activation with `upstream`; `replacing` is `false` in the same write.
 
 If a removal is not confirmed or no container becomes ready, the mark stays and the service has no container (exit class 5).
@@ -304,7 +304,7 @@ The kept container is removed when it ceases to be current:
 1. Observe and clear.
 2. Write the record with `wanted` `removed`; without a route with `container` `null` in the same write.
 3. With a route: an activation that drops the entry.
-4. Retire the former current container (R4).
+4. Retire the former current container (R4). A retirement that is not confirmed fails the removal with exit class 5: the service is recorded as removed, and its container may still run.
 5. Delete the record.
 
 ### 5.7 What the next run finds after an interruption

@@ -283,7 +283,7 @@ Inside an environment entry a null value (`null`, `~` or a key without a value) 
 
 ### CFG-028 Disabling a service in an environment
 **Tier:** Core
-Every service shall accept the key `enabled`, in the base configuration and in an environment entry. A service with `enabled: false` in the effective configuration is disabled for that environment, with the effects of the second table; an enabled service must resolve to a server ([08-services.md](08-services.md), SVC-010). Containers on servers of a service that has since been disabled are treated like those of a service that is no longer defined ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-022).
+Every service shall accept the key `enabled`, in the base configuration and in an environment entry. A service with `enabled: false` in the effective configuration is disabled for that environment, with the effects of the second table; an enabled service must resolve to a server ([08-services.md](08-services.md), SVC-010). A container of a service that has since been disabled keeps running until it is removed: a deployment and a rollback leave it as it is and say so ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-022), and the commands that accept a service which is no longer declared accept the disabled service in the same way, so that `status` shows the container and `remove` removes it ([15-cli-and-output.md](15-cli-and-output.md), CLI-007).
 
 | Key | Type | Default | Allowed values |
 |---|---|---|---|
@@ -294,7 +294,7 @@ Every service shall accept the key `enabled`, in the base configuration and in a
 | Validation | Its definition is validated like that of an enabled service |
 | Deployment | It is not part of one: no container is created or started for it and none of its routes is configured |
 | A reference to it from an enabled service, a task or any other part of the effective configuration | Error that names both |
-| A command that names it as its target | Refused with exit class 4; the message names the service and the environment |
+| A command that names it as its target | Refused with exit class 4; the message names the service and the environment. The exception is a command that accepts a service which is no longer declared, when a record on a targeted server names the service (CLI-007) |
 | `config show` | Lists it with `enabled: false` |
 
 ## 7. Order and precedence
