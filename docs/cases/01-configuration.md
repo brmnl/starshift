@@ -140,7 +140,7 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-036-3 | CFG-036 | A secret whose source is an environment variable that is not set: `config show` ends with exit class 0 and shows the secret as a reference. |
 | CFG-037-1 | CFG-037 | A readiness timeout left at its default and a new container that does not become ready: when the timeout expires during `deploy`, the message names the service, the server, the key of the readiness timeout, the value `30s` and that it is the default. |
 | CFG-037-2 | CFG-037 | A timeout key with the value `-5s`: an error names the key and the line. |
-| CFG-037-3 | CFG-037 | A valid configuration: `config show` shows the readiness, drain and stop timeout of each service with values. |
+| CFG-037-3 | CFG-037 | A valid configuration: `config show` shows the readiness timeout and the stop timeout of each service with values, and the drain timeout of each service with a route, which alone has one ([06-ingress.md](../spec/06-ingress.md), ING-032). |
 | CFG-038-1 | CFG-038 | A configuration in `/srv/app/starshift.yaml` with a path key set to `deploy/files/app.conf`, run from `/tmp` with `--config /srv/app/starshift.yaml`: the path resolves to `/srv/app/deploy/files/app.conf`. |
 | CFG-038-2 | CFG-038 | A path key set to `../shared/Dockerfile`: an error says that the path leaves the project root. |
 | CFG-038-3 | CFG-038 | A path key set to `certs/site.pem`, where `certs` is a symbolic link to `/etc/ssl/private`: `config validate` ends with exit class 3, and the error says that the path leaves the project root through a symbolic link and gives the named and the resolved path. |

@@ -29,8 +29,10 @@ func (i *Injector) Engine(server string, inner engine.Engine) engine.Engine {
 // request of the class late changes the server and may be carried out
 // after its client is gone (design, section 2, item 7): create and start
 // (F-514, F-513), kill, policy update and remove (F-511, F-519, F-515),
-// network connect and disconnect (F-518, F-519) and exec start (F-516).
-// A wait and a pull are cancelled with their client (F-512, F-517).
+// network connect and disconnect (F-518, F-519), exec start (F-516), an
+// archive upload that the daemon received in full (F-830) and the removal
+// of a volume (F-831). A wait and a pull are cancelled with their client
+// (F-512, F-517).
 const (
 	reads   = 0
 	changes = 1
@@ -142,7 +144,7 @@ func (w *wrapped) ContainerStatPath(ctx context.Context, id, path string) (engin
 }
 
 func (w *wrapped) ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error {
-	return sendOnly(ctx, w, w.request("ContainerUpload", changes, Call{Container: id}), func(ctx context.Context) error {
+	return sendOnly(ctx, w, w.request("ContainerUpload", late, Call{Container: id}), func(ctx context.Context) error {
 		return w.inner.ContainerUpload(ctx, id, path, archive)
 	})
 }
@@ -216,7 +218,7 @@ func (w *wrapped) VolumeList(ctx context.Context, labels map[string]string) ([]e
 }
 
 func (w *wrapped) VolumeRemove(ctx context.Context, name string) error {
-	return sendOnly(ctx, w, w.request("VolumeRemove", changes, Call{Volume: name}), func(ctx context.Context) error {
+	return sendOnly(ctx, w, w.request("VolumeRemove", late, Call{Volume: name}), func(ctx context.Context) error {
 		return w.inner.VolumeRemove(ctx, name)
 	})
 }

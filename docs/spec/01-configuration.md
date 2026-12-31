@@ -279,7 +279,7 @@ Inside an environment entry a null value (`null`, `~` or a key without a value) 
 |---|---|
 | The key holds a map | Everything below it is removed |
 | The key is an entry of a named collection, such as one service or one server | That entry is removed for the environment |
-| The base configuration does not contain the key | Error: there is nothing to remove |
+| The base configuration does not contain the key | Error: there is nothing to remove. It is found where the effective configuration of the environment is validated (CFG-032): by `config validate` for every declared environment, and by every other command for the selected environment only, so a mistyped removal in another environment does not stop it |
 | The removal leaves a required key without a value | Validation reports the missing key and names the line of the removal |
 | One entry of a list | Cannot be removed; the list is replaced (CFG-026) |
 | A null inside a value that the entry sets as a whole: a list, or a map that the base configuration does not hold | Error: there is nothing to remove at that place |
