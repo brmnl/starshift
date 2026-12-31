@@ -1,0 +1,21 @@
+{
+  "module": {
+    "line": 1,
+    "version": "1.0.0"
+  },
+  "app": "shop-production",
+  "service": "web",
+  "current": {
+    "id": "0123456789abcdef-2",
+    "upstream": "127.0.0.2",
+    "leases": 0
+  },
+  "replaced": null,
+  "draining": [
+    {
+      "id": "0123456789abcdef-1",
+      "upstream": "127.0.0.1",
+      "leases": 1
+    }
+  ]
+}

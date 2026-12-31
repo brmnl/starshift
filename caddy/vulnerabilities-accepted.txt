@@ -1,0 +1,30 @@
+# Findings of the vulnerability check that are accepted for the program of
+# the ingress image.
+#
+# The program is Caddy with the modules that Caddy requires, at the versions
+# that Caddy requires (DST-043). A finding in such a module is corrected by
+# the release of Caddy that requires a corrected version, and by nothing
+# else: the project raises no module of Caddy on its own. None of the
+# findings lies in the switch module. The official program of the same
+# version of Caddy holds the same modules (F-940).
+#
+# The check fails for a finding that is not listed here, and for a line that
+# names a finding which is no longer reported. The list applies to the
+# module in caddy/ only. The maintainer accepted it on 31 December 2026 as
+# an exception that is reviewed before the first release (plan 0001).
+#
+# The dependency review of pull requests names the same findings by the
+# identifiers of its own database. The job "dependency review" of
+# .github/workflows/ci.yml allows those identifiers; a line that leaves this
+# list takes its identifier out of that job.
+#
+# One finding on each line: identifier, date of acceptance, reason.
+
+GO-2026-6810 2026-12-31 in github.com/go-jose/go-jose/v3, which Caddy v2.11.9 requires; the database names no fixed version
+GO-2026-6811 2026-12-31 in github.com/go-jose/go-jose/v3, which Caddy v2.11.9 requires; the database names no fixed version
+GO-2026-6812 2026-12-31 in github.com/go-jose/go-jose/v3, which Caddy v2.11.9 requires; the database names no fixed version
+GO-2026-6813 2026-12-31 in github.com/go-jose/go-jose/v3, which Caddy v2.11.9 requires; the database names no fixed version
+GO-2026-6865 2026-12-31 in github.com/klauspost/compress, which Caddy v2.11.9 requires at v1.20.1; corrected with the release of Caddy that requires v1.20.2 or later
+GO-2026-6974 2026-12-31 in go.opentelemetry.io/otel, which Caddy v2.11.9 requires at v1.46.0; corrected with the release of Caddy that requires v1.47.0 or later
+GO-2026-6975 2026-12-31 in go.opentelemetry.io/otel, which Caddy v2.11.9 requires at v1.46.0; corrected with the release of Caddy that requires v1.47.0 or later
+GO-2026-7051 2026-12-31 in golang.org/x/net, which Caddy v2.11.9 requires at v0.60.0; corrected with the release of Caddy that requires v0.64.0 or later

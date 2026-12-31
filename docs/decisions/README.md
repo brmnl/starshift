@@ -71,3 +71,4 @@ An accepted record is never edited, apart from its status line. A decision is ch
 | [0021](0021-requirement-coverage-through-a-list-that-only-shrinks.md) | Requirement coverage is enforced through a list of incomplete requirements that only shrinks |
 | [0022](0022-moby-client-for-the-engine-api.md) | The Engine API is spoken with the Go client of the Moby project, `github.com/moby/moby/client` with `github.com/moby/moby/api`, which only one package below `internal/engine` imports |
 | [0023](0023-traffic-switch-by-a-module-in-the-ingress.md) | The traffic switch is made by a module of the project in Caddy, in an image of the ingress that the project publishes; a traffic switch is no activation |
+| [0024](0024-caddy-as-the-dependency-of-the-switch-module.md) | The switch module is a Go module of its own in the folder `caddy/`, whose direct requirements are Caddy and its logging package; the binary of `starshift` gains no dependency |

@@ -1,0 +1,6 @@
+# The configuration that the image starts with when no other is named. It
+# serves nothing: starshift mounts the directory of its own configuration
+# over /etc/caddy and names its own file.
+{
+	admin localhost:2019
+}

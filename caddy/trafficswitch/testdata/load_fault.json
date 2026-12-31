@@ -1,0 +1,10 @@
+{
+  "module": {
+    "line": 1,
+    "version": "1.0.0"
+  },
+  "error": {
+    "code": "pointer_missing",
+    "message": "pointer file blog-production/web: the directory of the application does not exist"
+  }
+}

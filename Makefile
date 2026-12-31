@@ -15,31 +15,55 @@ TOOL := go tool -modfile=tools/go.mod
 # Time for each fuzz test of "make fuzz".
 FUZZTIME ?= 30s
 
+# The Go modules that hold code: the command-line tool at the root, and in
+# caddy/ the switch module for Caddy with the program of the ingress image.
+# Each is checked alone, with the linter configuration of its own folder. No
+# workspace file joins them: a requirement of Caddy must never choose the
+# version of a dependency of the command-line tool.
+MODULES := . caddy
+
+# The local name of the image that "make ingress-image" builds.
+INGRESS_IMAGE ?= starshift-ingress:local
+
 .PHONY: check
 check: fmt-check lint test vuln modules speccheck
 
 .PHONY: fmt-check
 fmt-check: $(GOLANGCI_LINT)
-	$(GOLANGCI_LINT) fmt --diff
+	@set -e; for module in $(MODULES); do \
+		echo "golangci-lint fmt --diff, in $$module"; \
+		(cd $$module && $(CURDIR)/$(GOLANGCI_LINT) fmt --diff); \
+	done
 
 .PHONY: lint
 lint: $(GOLANGCI_LINT)
-	$(GOLANGCI_LINT) run
+	@set -e; for module in $(MODULES); do \
+		echo "golangci-lint run, in $$module"; \
+		(cd $$module && $(CURDIR)/$(GOLANGCI_LINT) run); \
+	done
 
 .PHONY: test
 test:
-	go test -race ./...
+	@set -e; for module in $(MODULES); do \
+		echo "go -C $$module test -race ./..."; \
+		go -C $$module test -race ./...; \
+	done
 
 .PHONY: vuln
 vuln:
-	$(TOOL) govulncheck ./...
+	@echo "govulncheck ./..."
+	@$(TOOL) govulncheck ./...
+	@echo "vulncheck -module caddy -accepted caddy/vulnerabilities-accepted.txt"
+	@go run ./internal/tools/vulncheck -module caddy -accepted caddy/vulnerabilities-accepted.txt
 
 .PHONY: modules
 modules:
-	go mod tidy -diff
-	go mod verify
-	go -C tools mod tidy -diff
-	go -C tools mod verify
+	@set -e; for module in $(MODULES) tools; do \
+		echo "go -C $$module mod tidy -diff"; \
+		go -C $$module mod tidy -diff; \
+		echo "go -C $$module mod verify"; \
+		go -C $$module mod verify; \
+	done
 
 .PHONY: speccheck
 speccheck:
@@ -47,11 +71,20 @@ speccheck:
 
 .PHONY: fmt
 fmt: $(GOLANGCI_LINT)
-	$(GOLANGCI_LINT) fmt
+	@set -e; for module in $(MODULES); do \
+		(cd $$module && $(CURDIR)/$(GOLANGCI_LINT) fmt); \
+	done
 
 .PHONY: build
 build:
 	CGO_ENABLED=0 go build -trimpath -o bin/starshift ./cmd/starshift
+
+# The image of the ingress for the architecture of this machine, under a
+# local name. Nothing is published. The measurement of the traffic switch
+# with the mechanism "module" runs against this image. Needs Docker.
+.PHONY: ingress-image
+ingress-image:
+	docker build --tag $(INGRESS_IMAGE) caddy
 
 # Needs Docker.
 .PHONY: integration
@@ -88,14 +121,16 @@ integration-long:
 interruptions-full:
 	go test -race -count=1 -timeout 170m ./internal/deploy ./internal/operation -full
 
-# Runs every fuzz test for FUZZTIME.
+# Runs every fuzz test of every module for FUZZTIME.
 .PHONY: fuzz
 fuzz:
 	@set -e; \
-	for package in $$(go list ./...); do \
-		for name in $$(go test -list '^Fuzz' "$$package" | grep '^Fuzz' || true); do \
-			echo "fuzz $$package $$name"; \
-			go test -run '^$$' -fuzz "^$$name\$$" -fuzztime $(FUZZTIME) "$$package"; \
+	for module in $(MODULES); do \
+		for package in $$(go -C $$module list ./...); do \
+			for name in $$(go -C $$module test -list '^Fuzz' "$$package" | grep '^Fuzz' || true); do \
+				echo "fuzz $$package $$name"; \
+				go -C $$module test -run '^$$' -fuzz "^$$name\$$" -fuzztime $(FUZZTIME) "$$package"; \
+			done; \
 		done; \
 	done
 

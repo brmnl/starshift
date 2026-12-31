@@ -42,6 +42,12 @@ const (
 	// byRelayAll is byRelay with a second instance that buffers the body of
 	// a request and also tries POST requests again.
 	byRelayAll mechanism = "relay-post"
+	// byModule runs the image of the ingress with the switch module of the
+	// folder caddy. A switch replaces the pointer file of a site by a rename
+	// and asks the module to load it; the module admits each request to the
+	// current container and answers exactly whether the former one still
+	// serves a request (ING-030, ING-032, ING-049). Nothing is reloaded.
+	byModule mechanism = "module"
 )
 
 const (
@@ -64,11 +70,34 @@ const (
 	// grace period is longer than the slowest response of the load.
 	shutdownDelay = "2s"
 	gracePeriod   = "15s"
+
+	// envImage names the image of the ingress for the mechanism byModule.
+	// The image must exist on the Docker Engine of the test. Without the
+	// variable the harness builds moduleImage from moduleDir: the build
+	// cache of Docker makes a repeated build short, and the image is kept
+	// for later runs.
+	envImage    = "STARSHIFT_SWITCHTEST_IMAGE"
+	moduleImage = "starshift-ingress:local"
+	moduleDir   = "../../../caddy"
+	// buildTimeout is the time in which the image must be built. The first
+	// build downloads the base images and the modules of Caddy.
+	buildTimeout = 20 * time.Minute
+	// moduleApp is the application of the sites for the switch module: the
+	// pointer file of a site is upstreams/switchtest/<name>.
+	moduleApp = "switchtest"
+	// moduleLine is the line of the switch module that the generations
+	// name.
+	moduleLine = 1
+	// loadTimeout is the time in which the module must confirm a switch
+	// (ING-030), and idleWait the longest wait of one question whether a
+	// container is idle.
+	loadTimeout = 60 * time.Second
+	idleWait    = 5 * time.Second
 )
 
 // mechanisms lists the values of the variable that selects the mechanism.
 func mechanisms() []mechanism {
-	return []mechanism{byReload, byDelayedReload, byAdmin, byFile, byRelay, byRelayAll}
+	return []mechanism{byReload, byDelayedReload, byAdmin, byFile, byRelay, byRelayAll, byModule}
 }
 
 // String describes the switch of the mechanism for the result.
@@ -84,6 +113,8 @@ func (m mechanism) String() string {
 		return "a reload behind a second instance that tries GET requests again"
 	case byRelayAll:
 		return "a reload behind a second instance that tries GET and POST requests again"
+	case byModule:
+		return "the replacement of a pointer file and its load by the switch module"
 	default:
 		return "a reload"
 	}
@@ -97,10 +128,16 @@ func (m mechanism) relayed() bool {
 // options returns the options that the mechanism adds to the global section
 // of every generation.
 func (m mechanism) options() []string {
-	if m == byDelayedReload {
+	switch m {
+	case byDelayedReload:
 		return []string{"shutdown_delay " + shutdownDelay, "grace_period " + gracePeriod}
+	case byModule:
+		// The place of the handler and the line of the module, as the main
+		// file of docs/design/ingress.md, section 2, names them.
+		return []string{"order starshift before reverse_proxy", fmt.Sprintf("starshift {\n\t\tline %d\n\t}", moduleLine)}
+	default:
+		return nil
 	}
-	return nil
 }
 
 // pointerPath returns the path, in the ingress container, of the file that
@@ -124,6 +161,12 @@ func (s *server) siteText(n int, entry site) string {
 		// gives an address without a port the port 80 (F-320).
 		return heading + fmt.Sprintf("%s {\n\ttls %s/tls/cert.pem %s/tls/key.pem\n\treverse_proxy {file.%s}:%d\n}\n",
 			entry.host, configDir, configDir, pointerPath(entry.name), appPort)
+	case s.mechanism == byModule:
+		// The module admits the request and names the container of the
+		// admission. The pointer file holds the alias and the site file
+		// the port.
+		return heading + fmt.Sprintf("%s {\n\ttls %s/tls/cert.pem %s/tls/key.pem\n\tstarshift %s %s\n\treverse_proxy {starshift.upstream}:%d\n}\n",
+			entry.host, configDir, configDir, moduleApp, entry.name, appPort)
 	default:
 		return heading + fmt.Sprintf("%s {\n\ttls %s/tls/cert.pem %s/tls/key.pem\n\treverse_proxy %s\n}\n",
 			entry.host, configDir, configDir, entry.upstream)
@@ -146,6 +189,22 @@ func (s *server) change(ctx context.Context, sites []site) (time.Time, error) {
 			}
 			if err := s.point(entry); err != nil {
 				return time.Time{}, fmt.Errorf("upstream file of %s: %w", entry.name, err)
+			}
+		}
+	case s.mechanism == byModule:
+		for i, entry := range sites {
+			if served && entry.upstream == s.sites[i].upstream {
+				continue
+			}
+			if err := s.point(entry); err != nil {
+				return time.Time{}, fmt.Errorf("pointer file of %s: %w", entry.name, err)
+			}
+			// The module reads the file of a site that it does not serve
+			// yet when the configuration with the site is loaded.
+			if served {
+				if err := s.load(ctx, entry); err != nil {
+					return time.Time{}, fmt.Errorf("load of the pointer file of %s: %w", entry.name, err)
+				}
 			}
 		}
 	case s.mechanism == byAdmin && served:
@@ -181,6 +240,9 @@ func (s *server) point(entry site) error {
 		return err
 	}
 	name := filepath.Join(pointerDir, entry.name)
+	if s.mechanism == byModule {
+		name = filepath.Join(pointerDir, moduleApp, entry.name)
+	}
 	if err := s.config.WriteFile(name+".new", []byte(alias+"\n"), 0o600); err != nil {
 		return err
 	}
