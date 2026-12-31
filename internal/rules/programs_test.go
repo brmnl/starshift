@@ -58,7 +58,8 @@ func startSites() []startSite {
 			function: "command",
 			program:  fromConstant,
 			reason: "the shell of a secret command: SCT-004 names /bin/sh, and the command string of the loaded configuration is its one argument after -c, unchanged; " +
-				"the environment is the one of SCT-005 and nothing else of the environment of starshift",
+				"the environment is the one of SCT-005 and nothing else of the environment of starshift; " +
+				"internal/subprocess starts the command, in a session of its own and as a child process of the invocation (internal/stop)",
 		},
 		{
 			pkg:      "internal/transport",
@@ -662,9 +663,10 @@ func shells() []string {
 }
 
 // shellPlaces returns the packages that may name a shell as a program
-// and hold the text of a script: the three places of rule 2. Of the three
-// only internal/script exists when this is written; the other two are
-// named so that the rule holds from their first file on.
+// and hold the text of a script: the three places of rule 2. What hook
+// entries and secret commands share lies in internal/subprocess, which is
+// no place of the table: it starts the command that a place created and
+// names no program itself.
 func shellPlaces() []place {
 	return []place{
 		{pkg: "internal/hook", reason: "hook entries: the text of a declared command is passed to sh as it is written (HKS-005)"},

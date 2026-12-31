@@ -12,6 +12,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/duration"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/subprocess"
 )
 
 // shell is the program that runs a secret command: SCT-004 names it by
@@ -20,11 +21,7 @@ const shell = "/bin/sh"
 
 // killDelay is the time between the SIGTERM and the SIGKILL that end the
 // process group of a secret command (SCT-004).
-const killDelay = 5 * time.Second
-
-// groupPoll is the interval at which the process group of a command that
-// is being ended is looked at.
-const groupPoll = 10 * time.Millisecond
+const killDelay = subprocess.KillDelay
 
 // errCommandTimeout is the cause with which the run of a command ends
 // when its own timeout has passed.
@@ -44,11 +41,12 @@ type captured struct {
 
 // command returns a secret command that is ready to start: the shell with
 // the command string as its one argument after "-c", unchanged, the given
-// environment and nothing else of the environment of starshift, the
-// folder of the configuration file as its working directory, and a new
-// session, so that it has no terminal and leads a process group of its
-// own (SCT-004). Its standard input and its standard error are the null
-// device.
+// environment and nothing else of the environment of starshift, and the
+// folder of the configuration file as its working directory (SCT-004).
+// Its standard input and its standard error are the null device.
+// runCommand starts it in a new session, so that it has no terminal and
+// leads a process group of its own, as a child process of the invocation
+// that is ended when the invocation ends at once.
 //
 // The command is not ended through ctx by the package os/exec, which
 // would signal the shell alone: runCommand ends the whole process group.
@@ -56,7 +54,6 @@ func command(ctx context.Context, text, directory string, environment []string) 
 	cmd := exec.CommandContext(ctx, shell, "-c", text) //nolint:gosec // A secret command is a declared command: its text is passed to the shell as the loaded configuration writes it (SCT-004, SEC-015).
 	cmd.Env = environment
 	cmd.Dir = directory
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd
 }
 
@@ -90,14 +87,14 @@ func (r *Resolver) runCommand(ctx context.Context, definition Definition) ([]byt
 	}
 	cmd := command(context.WithoutCancel(ctx), definition.Source, r.options.Root, r.commandEnvironment(definition))
 	cmd.Stdout = writer
-	err = cmd.Start()
+	group, err := subprocess.Start(ctx, cmd)
 	// The command holds its own end of the pipe.
 	_ = writer.Close()
 	if err != nil {
 		_ = reader.Close()
 		return nil, notStarted(definition, err), nil
 	}
-	group := -cmd.Process.Pid
+	defer group.Leave()
 
 	output := make(chan captured, 1)
 	go func() {
@@ -107,8 +104,6 @@ func (r *Resolver) runCommand(ctx context.Context, definition Definition) ([]byt
 		}
 		output <- result
 	}()
-	exited := make(chan error, 1)
-	wait := func() { exited <- cmd.Wait() }
 
 	var result captured
 	var waitErr error
@@ -116,26 +111,24 @@ func (r *Resolver) runCommand(ctx context.Context, definition Definition) ([]byt
 	select {
 	case result = <-output:
 		complete = true
-		go wait()
 		select {
-		case waitErr = <-exited:
+		case <-group.Done():
+			waitErr = group.Wait()
 		case <-run.Done():
 			select {
-			case waitErr = <-exited:
+			case <-group.Done():
+				waitErr = group.Wait()
 			default:
 				ended = true
 				// The shell closed its output and still runs.
-				_ = syscall.Kill(group, syscall.SIGTERM)
-				waitErr = r.endGroup(group, exited)
+				waitErr = group.End(r.killDelay)
 			}
 		}
 	case <-run.Done():
 		ended = true
 		// The shell is not waited for yet, so its process group cannot
 		// be that of another process.
-		_ = syscall.Kill(group, syscall.SIGTERM)
-		go wait()
-		waitErr = r.endGroup(group, exited)
+		waitErr = group.End(r.killDelay)
 	}
 	// The reader ends at the end of the output or when the pipe is
 	// closed.
@@ -155,41 +148,6 @@ func (r *Resolver) runCommand(ctx context.Context, definition Definition) ([]byt
 		return nil, nil, ctx.Err()
 	}
 	return result.content, nil, nil
-}
-
-// endGroup ends the process group of a command that received SIGTERM: it
-// waits for the group to disappear and sends SIGKILL where the group
-// still exists after the kill delay. It returns the result of the wait
-// for the shell, which exited receives.
-func (r *Resolver) endGroup(group int, exited <-chan error) error {
-	timer := time.NewTimer(r.killDelay)
-	defer timer.Stop()
-	var waitErr error
-	select {
-	case waitErr = <-exited:
-	case <-timer.C:
-		// The shell is not waited for yet, so the group is still its
-		// own.
-		_ = syscall.Kill(group, syscall.SIGKILL)
-		return <-exited
-	}
-	// The shell has ended. A process that it started can remain in its
-	// group, which exists for as long as it has a member.
-	poll := time.NewTicker(groupPoll)
-	defer poll.Stop()
-	for syscall.Kill(group, 0) == nil {
-		select {
-		case <-timer.C:
-			// The group is looked at again directly before the signal,
-			// so that the signal reaches the group of the command only.
-			if syscall.Kill(group, 0) == nil {
-				_ = syscall.Kill(group, syscall.SIGKILL)
-			}
-			return waitErr
-		case <-poll.C:
-		}
-	}
-	return waitErr
 }
 
 // readOutput reads the standard output of a command up to the limit.
@@ -258,7 +216,8 @@ func commandFault(ctx, run context.Context, definition Definition, timeout time.
 
 // notStarted returns the fault of a command that could not be started.
 // The cause is the message of the operating system, which names the
-// shell or the working directory and nothing of the command.
+// shell or the working directory and nothing of the command, or the
+// statement that the invocation has ended at once.
 func notStarted(definition Definition, err error) *fault {
 	return &fault{
 		code:   exit.SecretCommandFailed,

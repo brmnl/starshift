@@ -119,7 +119,7 @@ HKS-001 partial
 HKS-002 partial
 HKS-003
 HKS-004
-HKS-005
+HKS-005 partial
 HKS-006 partial
 HKS-007
 HKS-008 partial
