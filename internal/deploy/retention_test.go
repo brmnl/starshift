@@ -146,12 +146,24 @@ func reversed(records []state.Release) []state.Release {
 
 // Spec: OPR-028
 func TestSurplusTails(t *testing.T) {
+	// of returns the name of the tail that was kept of a container at
+	// the given second.
+	of := func(second int, service string, container int) string {
+		return fmt.Sprintf("20261229T1430%02dZ-%s-%012x.log", second, service, container)
+	}
+	// name returns the name of the tail of a container of its own.
 	name := func(second int, service string) string {
-		return fmt.Sprintf("20261229T1430%02dZ-%s-0123456789ab.log", second, service)
+		return of(second, service, second)
 	}
 	var many []string
 	for second := range 23 {
 		many = append(many, name(second, "web"))
+	}
+	// A leftover that is never removed got a tail in each of 25 runs,
+	// after two other containers had failed.
+	stuck := []string{name(1, "web"), name(2, "worker")}
+	for second := 10; second < 35; second++ {
+		stuck = append(stuck, of(second, "web", 0xabc))
 	}
 	tests := []struct {
 		name  string
@@ -168,6 +180,22 @@ func TestSurplusTails(t *testing.T) {
 			name: "same_second", limit: 1,
 			names: []string{name(5, "worker"), name(5, "web"), name(4, "web")},
 			want:  []string{name(4, "web"), name(5, "web")},
+		},
+		{
+			// Case OPR-028-8: of the tails of one container only the
+			// newest stays, also below the limit, so that it never pushes
+			// out the tail of another container.
+			name: "many_tails_of_one_container", names: stuck, limit: 20, want: stuck[2:26],
+		},
+		{
+			name: "tails_of_one_container_given_from_the_newest", names: reversedNames(stuck), limit: 20, want: stuck[2:26],
+		},
+		{
+			// The same identifier under another service is another
+			// container.
+			name: "same_identifier_of_two_services", limit: 20,
+			names: []string{of(1, "web", 7), of(2, "worker", 7), of(3, "web", 7)},
+			want:  []string{of(1, "web", 7)},
 		},
 		{
 			// A file that is no kept log tail is never deleted, and does not

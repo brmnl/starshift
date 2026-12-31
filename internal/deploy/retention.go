@@ -126,18 +126,23 @@ func expired(records []state.Release, named map[string]bool, keep int) []state.R
 	return gone
 }
 
-// surplusTails returns the names of the kept log tails beyond the limit,
-// the oldest first: every tail but the newest ones. A name that is not
+// surplusTails returns the names of the kept log tails that retention
+// deletes, the oldest first. Of the tails of one container only the
+// newest counts and stays: a leftover whose removal is never confirmed
+// gets a tail from every run that tries to clear it, and these tails
+// must not push out those of other containers. Of what remains, every
+// tail beyond the limit goes, the newest ones stay. A name that is not
 // that of a kept log tail is never returned.
 func surplusTails(names []string, limit int) []string {
 	type tail struct {
-		at   int64
-		name string
+		at        int64
+		name      string
+		container string
 	}
 	var tails []tail
 	for _, name := range names {
-		if at, _, _, ok := state.ParseLogFile(name); ok {
-			tails = append(tails, tail{at: at.Unix(), name: name})
+		if at, service, container, ok := state.ParseLogFile(name); ok {
+			tails = append(tails, tail{at: at.Unix(), name: name, container: service + "/" + container})
 		}
 	}
 	slices.SortFunc(tails, func(a, b tail) int {
@@ -149,13 +154,19 @@ func surplusTails(names []string, limit int) []string {
 		}
 		return strings.Compare(a.name, b.name)
 	})
-	if len(tails) <= limit {
-		return nil
+	// From the newest to the oldest, a tail stays while its container has
+	// none yet and the limit is not reached.
+	seen := map[string]bool{}
+	var surplus []string
+	for i := len(tails) - 1; i >= 0; i-- {
+		t := tails[i]
+		if seen[t.container] || len(seen) >= limit {
+			surplus = append(surplus, t.name)
+			continue
+		}
+		seen[t.container] = true
 	}
-	surplus := make([]string, 0, len(tails)-limit)
-	for _, t := range tails[:len(tails)-limit] {
-		surplus = append(surplus, t.name)
-	}
+	slices.Reverse(surplus)
 	return surplus
 }
 

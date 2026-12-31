@@ -1469,9 +1469,9 @@ func TestStop_ContainerThatCannotBeStopped(t *testing.T) {
 
 // A leftover whose removal is never confirmed gets one more kept log tail
 // from every run that tries to clear it, because the name of a tail holds
-// the time at which it was kept. The test states what the procedures do
-// today. Whether a container should have one tail only is a question on
-// the layout of the design, section 3.1.
+// the time at which it was kept. Retention keeps the newest of them only
+// (design, section 3.3), so that they do not push out the tails of other
+// containers.
 func TestClear_LeftoverThatIsNotRemovedGetsATailInEveryRun(t *testing.T) {
 	requireTools(t)
 	t.Parallel()
