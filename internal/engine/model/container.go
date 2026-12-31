@@ -205,7 +205,7 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 	// An explicit host name of more than 64 bytes fails the creation
 	// (F-722) with the status 400 (F-793).
 	if len(spec.Hostname) > maxHostname {
-		return "", &engine.ResponseError{Status: 400, Message: "hostname \"" + spec.Hostname + "\" is too long (maximum 64 bytes)"}
+		return "", &engine.ResponseError{Status: 400, Message: "hostname " + strconv.Quote(spec.Hostname) + " is too long (maximum 64 bytes)"}
 	}
 	// The policy on-failure takes a limit of restarts (F-089). No fact
 	// states what the restart manager does at the limit, or what the
