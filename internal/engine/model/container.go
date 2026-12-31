@@ -237,7 +237,7 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 		definition:  kept(spec),
 		networks:    networks,
 		ports:       slices.Clone(spec.Ports),
-		program:     img.definition.Process,
+		program:     img.definition.processOf(spec.Command),
 		paths:       img.definition.Paths,
 		state:       engine.StateCreated,
 		health:      engine.HealthStarting,
