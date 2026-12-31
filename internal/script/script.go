@@ -90,6 +90,22 @@
 // utilities of the fixed scripts, the socket of the engine, the state
 // directory and the names of the server. It starts no program and
 // changes nothing.
+//
+// # The survey of a server and the probe of a session
+//
+// Two further scripts serve "server check" and "server setup". One
+// prints the survey of a server, and ReadSurvey drives it: the account,
+// the platform, the packages that concern Docker Engine and what the
+// setup script would find present. One states that its session is open
+// and waits for the end of its input, and Probe drives it: it shows what
+// a session prints by itself, and a caller that keeps the input open
+// counts the sessions that a server permits. Neither changes anything.
+//
+// # The shell as root
+//
+// RootCommand is the one command line that raises rights: the shell of
+// the fixed scripts under "sudo -n". Only "server setup --apply" uses
+// it, for the setup script and for the probe.
 package script
 
 import (
@@ -151,7 +167,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe())
 }
 
 // changeScripts returns the scripts that change a file of the state
