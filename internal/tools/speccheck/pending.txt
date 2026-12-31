@@ -115,7 +115,7 @@ DST-034
 DST-035
 DST-038
 DST-040
-DST-043
+DST-043 partial
 DST-044
 HKS-001 partial
 HKS-002 partial
