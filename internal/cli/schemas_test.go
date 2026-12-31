@@ -37,10 +37,15 @@ const (
 // TestMain adds the flag -update to the tests of this package. When the
 // test binary was started under the name of the OpenSSH client, it acts
 // as a stand-in for the client instead: no test starts the client of the
-// machine.
+// machine. Under the name of another program that a check looks for, it
+// only records that it was started.
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == clientProgram {
+	switch name := filepath.Base(os.Args[0]); name {
+	case clientProgram:
 		standIn()
+		return
+	case programDocker, programGit:
+		standInStarted(name)
 		return
 	}
 	flag.Bool(updateFlag, false, "write the schema files in "+jsonschema.Directory+" again from the declaration of the documents")
@@ -105,7 +110,17 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, entry := range entryStates() {
 		entries = append(entries, string(entry))
 	}
+	var findings, findingLevels []string
+	for _, result := range findingResults() {
+		findings = append(findings, string(result))
+	}
+	for _, severity := range findingSeverities() {
+		findingLevels = append(findingLevels, string(severity))
+	}
 	return map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[findingID]():                 jsonschema.Open("identifiers of findings"),
+		reflect.TypeFor[findingResult]():             jsonschema.Closed(findings...),
+		reflect.TypeFor[findingSeverity]():           jsonschema.Closed(findingLevels...),
 		reflect.TypeFor[output.Timestamp]():          jsonschema.DateTime(),
 		reflect.TypeFor[output.Outcome]():            jsonschema.Closed(outcomes...),
 		reflect.TypeFor[exit.Code]():                 jsonschema.Open("error codes"),
@@ -191,7 +206,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaLockStatus), string(schemaReleases), string(schemaServerTrust)}
+	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(schemaServerTrust)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -267,6 +282,7 @@ func TestDocuments_Declaration(t *testing.T) {
 	wantByCommand := map[string][]output.Schema{
 		commandConfigShow:     {"config-show/v1"},
 		commandConfigValidate: {"config-validate/v1"},
+		commandDoctor:         {"doctor/v1"},
 		commandLockStatus:     {"lock-status/v1"},
 		commandReleases:       {"releases/v1"},
 		commandServerTrust:    {"server-trust/v1"},
@@ -462,6 +478,10 @@ func TestSchemaFiles_FollowTheConventions(t *testing.T) {
 // the configuration, seen from this package.
 const configurationSpecification = "../../docs/spec/01-configuration.md"
 
+// operationsSpecification is the document that defines the findings and
+// the command doctor.
+const operationsSpecification = "../../docs/spec/14-operations.md"
+
 // specificationTable returns the rows of one table of a requirement of the
 // document of the command line, each as its cells: the table whose first
 // heading is the given one.
@@ -627,6 +647,59 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// releases that the servers record and the limit of the list, the
 	// servers, and the release that its first table shows in detail.
 	further[schemaReleases] = []string{"state", "recorded", "limit", "releases", "servers", "detail"}
+	// OPR-023 names the one member of the document of doctor, and its
+	// second table the members of a finding.
+	further[schemaDoctor] = []string{"findings"}
+	t.Run("finding_of_doctor", func(t *testing.T) {
+		members := propertiesOf(t, schemaOf(t, schemaDoctor))
+		entry, _ := members["findings"]["items"].(map[string]any)
+		properties := propertiesOf(t, entry)
+		var got, want []string
+		for name := range properties {
+			got = append(got, name)
+		}
+		for _, row := range tableOf(t, operationsSpecification, "OPR-023", "Member of a finding") {
+			want = append(want, codeNames(row[0])...)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) || len(want) == 0 {
+			t.Errorf("members of a finding:\n got %q\nwant those of OPR-023, %q", got, want)
+		}
+		// The values of the result and of the severity, as the table of
+		// the members states them.
+		for _, row := range tableOf(t, operationsSpecification, "OPR-023", "Member of a finding") {
+			member := codeNames(row[0])[0]
+			if member != "result" && member != "severity" {
+				continue
+			}
+			var values []any
+			for _, name := range codeNames(row[1]) {
+				values = append(values, name)
+			}
+			if got := properties[member]["enum"]; !reflect.DeepEqual(got, values) {
+				t.Errorf("values of %s:\n got %v\nwant those of OPR-023, %v", member, got, values)
+			}
+		}
+		var results []string
+		for _, row := range tableOf(t, operationsSpecification, "OPR-023", "Result") {
+			results = append(results, codeNames(row[0])...)
+		}
+		var declared []string
+		for _, result := range findingResults() {
+			declared = append(declared, string(result))
+		}
+		if !slices.Equal(declared, results) {
+			t.Errorf("results of a check: got %q, want those of the table of OPR-023, %q", declared, results)
+		}
+		if _, closed := properties["id"]["enum"]; closed {
+			t.Errorf("identifier of a finding: got a closed enumeration, want an open one (CLI-024)")
+		}
+		scope := propertiesOf(t, properties["scope"])
+		if _, server := scope["server"]; len(scope) != 2 || !server {
+			t.Errorf("scope of a finding: got %v, want the members server and service", scope)
+		}
+	})
 	t.Run("diagnostic_of_config-validate", func(t *testing.T) {
 		members := propertiesOf(t, schemaOf(t, static.SchemaConfigValidate))
 		entry, _ := members["diagnostics"]["items"].(map[string]any)
@@ -736,6 +809,7 @@ func writtenDocuments(t *testing.T) []written {
 	}
 	all = append(all, trustDocuments(t)...)
 	all = append(all, releasesDocuments(t)...)
+	all = append(all, doctorDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},

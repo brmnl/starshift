@@ -110,6 +110,30 @@ func pathSites() []pathSite {
 			reason: "the runtime directory that XDG_RUNTIME_DIR names, an absolute path of the environment of the operator; only kind, owner and mode are read, " +
 				"and everything below it is reached through an os.Root",
 		},
+		{
+			pkg: "internal/cli", function: "workTree", call: "os.Lstat",
+			reason: "the check local.git of doctor (OPR-024): looks from the project root upwards for the fixed name of the folder of Git, " +
+				"to tell whether the project lies in a Git working tree without starting Git (SEC-014); " +
+				"the name is a constant of the program, only its existence is read, and nothing is opened",
+		},
+		{
+			pkg: "internal/hook", function: "fileProblem", call: "os.Stat",
+			reason: "the check local.hook_files of doctor (OPR-024): the run of a local hook entry that is one word with a slash, the path of a program or script; " +
+				"the shell starts the file by this path, resolved against the folder of the configuration file, and follows a link in it, " +
+				"which an os.Root would refuse, so the check looks at the same path; the path comes from the configuration of the operator machine and never from a server; " +
+				"only existence, kind and mode are read, and the file is neither opened nor started",
+		},
+		{
+			pkg: "internal/output", function: "logFolderInfo", call: "os.Stat",
+			reason: "the check local.log_directory of doctor (OPR-024): the base of the local log files, the state directory that XDG_STATE_HOME or HOME names, " +
+				"or the parent of the directory that STARSHIFT_LOG_DIR names, and the directories that lead to it; an absolute path of the environment of the operator, " +
+				"not of the project or of a server; only kind and mode are read, and nothing is created or opened",
+		},
+		{
+			pkg: "internal/output", function: "logFolderInfo", call: "os.Lstat",
+			reason: "the same check: a folder of starshift below that base, which is no symbolic link; only kind and mode are read, " +
+				"and nothing is created or opened, because doctor changes nothing on the operator machine",
+		},
 	}
 }
 

@@ -28,6 +28,7 @@ func main() {
 		Args:             os.Args[1:],
 		Getenv:           os.Getenv,
 		LookupEnv:        os.LookupEnv,
+		Environ:          os.Environ,
 		Stdin:            os.Stdin,
 		Stdout:           os.Stdout,
 		Stderr:           os.Stderr,

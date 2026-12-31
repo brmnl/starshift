@@ -3,7 +3,7 @@ exit class: 4
 --- standard output ---
 --- standard error ---
 Error: the program ssh was not found (ssh.client_missing)
-  Cause:     no absolute entry of PATH holds an executable file named ssh; relative and empty entries of PATH are not searched
+  Cause:     no absolute entry of PATH holds an executable file named ssh; relative and empty entries of PATH are not searched; the command contacts servers, which needs the OpenSSH client
   Observed:  no connection was opened and no server was changed
   Next:      install the OpenSSH client, version 8.9 or later, or add its folder to PATH
 --- no .starshift/known_hosts ---

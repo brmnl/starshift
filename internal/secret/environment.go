@@ -17,14 +17,20 @@ const hookMark = "secret"
 func (r *Resolver) readVariable(definition Definition) ([]byte, *fault) {
 	value, set := r.lookup(definition.Source)
 	if !set {
-		return nil, &fault{
-			code:   exit.SecretSourceMissing,
-			reason: definition.origin() + " is not set",
-			cause:  "the source environment takes the value that the variable has for the starshift process when the secret is resolved",
-			next:   []exit.Action{{Action: "set the variable " + definition.Source + " in the environment in which starshift runs"}},
-		}
+		return nil, notSet(definition)
 	}
 	return []byte(value), nil
+}
+
+// notSet returns the fault of a source environment whose variable is not
+// set.
+func notSet(definition Definition) *fault {
+	return &fault{
+		code:   exit.SecretSourceMissing,
+		reason: definition.origin() + " is not set",
+		cause:  "the source environment takes the value that the variable has for the starshift process when the secret is resolved",
+		next:   []exit.Action{{Action: "set the variable " + definition.Source + " in the environment in which starshift runs"}},
+	}
 }
 
 // lookup returns the value of a variable of the starshift process and

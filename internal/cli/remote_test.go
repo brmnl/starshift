@@ -54,8 +54,10 @@ const (
 // standInBehaviour is what a stand-in for the client does when it is
 // started.
 type standInBehaviour struct {
-	// Version is what the stand-in writes for -V.
-	Version string `json:"version"`
+	// Version is what the stand-in writes for -V. With VersionHangs it
+	// stays until it is killed instead, as Hang of a server does.
+	Version      string `json:"version"`
+	VersionHangs bool   `json:"version_hangs"`
 	// Hosts states, by its address, what each server does. A server
 	// without an entry refuses the connection.
 	Hosts map[string]standInHost `json:"hosts"`
@@ -150,6 +152,9 @@ func standIn() {
 		panic(err)
 	}
 	if slices.Equal(arguments, []string{"-V"}) {
+		if b.VersionHangs {
+			hang(directory, "version")
+		}
 		if _, err := fmt.Fprint(os.Stderr, b.Version); err != nil {
 			panic(err)
 		}
@@ -726,8 +731,15 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			return env[name]
 		},
 		LookupEnv: lookupIn(env),
-		Stdout:    out,
-		Stderr:    stderr,
+		Environ: func() []string {
+			var entries []string
+			for _, name := range slices.Sorted(maps.Keys(env)) {
+				entries = append(entries, name+"="+env[name])
+			}
+			return entries
+		},
+		Stdout: out,
+		Stderr: stderr,
 		Now: func() time.Time {
 			clock.Lock()
 			defer clock.Unlock()

@@ -98,8 +98,9 @@ func (r *remote) knownHostsFile() string {
 //     --timeout and the value of the variable STARSHIFT_KNOWN_HOSTS.
 //  4. It generates the SSH configuration, which validates every value of
 //     the servers.
-//  5. It finds the OpenSSH client and reads its version, before any other
-//     work.
+//  5. It checks the prerequisites of an operation that contacts servers
+//     (checkPrerequisites): it finds the OpenSSH client and reads its
+//     version, before any other work.
 //  6. It creates the runtime directory, prepares the trust sources and
 //     builds the dialer.
 //
@@ -209,10 +210,14 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 	_ = a.messages.Detail(fmt.Sprintf("SSH profile: %s.", settings.Profile))
 
 	environment := transport.NewEnvironment(a.inv.Getenv)
-	client, err := transport.FindClient(ctx, environment)
+	found, missing, err := checkPrerequisites(ctx, environment, operation{servers: true})
 	if err != nil {
 		return nil, stopped(ctx, err, "", "the version of the OpenSSH client was being read", "no server was contacted, and nothing was changed")
 	}
+	if len(missing) > 0 {
+		return nil, missing[0]
+	}
+	client := found.client
 	_ = a.messages.Debug(fmt.Sprintf("OpenSSH client: %s, version %s.", client.Path, client.Version))
 
 	if err := transport.RemoveStaleRuntimeDirs(environment); err != nil {

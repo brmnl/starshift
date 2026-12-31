@@ -101,8 +101,8 @@ DST-010
 DST-011
 DST-015
 DST-016 partial
-DST-017
-DST-018
+DST-017 partial
+DST-018 partial
 DST-019
 DST-020
 DST-021
@@ -297,8 +297,8 @@ OPR-018
 OPR-019
 OPR-020
 OPR-021
-OPR-023
-OPR-024
+OPR-023 partial
+OPR-024 partial
 OPR-027 partial
 OPR-028 partial
 OPR-029 partial

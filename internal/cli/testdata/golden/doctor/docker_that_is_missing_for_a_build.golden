@@ -1,0 +1,45 @@
+$ starshift doctor
+exit class: 7
+--- standard output ---
+Local checks:
+  pass     local.config_found
+      observed:     the configuration file starshift.yaml
+  pass     local.config_valid
+      observed:     starshift.yaml is valid for the environment default of the project myapp
+  pass     local.config_references
+      observed:     the static validation found no such error
+  pass     local.tool_version
+      observed:     version 1.4.2 of starshift; the configuration states no minimum_tool_version
+  pass     local.route_conflicts
+      observed:     the static validation found no such error
+  pass     local.hook_files
+      observed:     no hook entry is declared
+  pass     local.secret_sources
+      observed:     no secret is declared
+  pass     ssh.client_missing
+      observed:     the program <client>/ssh
+  pass     ssh.client_unsupported
+      observed:     OpenSSH 9.9
+  pass     local.known_servers
+      observed:     a host key is recorded for every server that was checked: 1 server
+  fail     local.docker_client
+      observed:     the program docker was not found in an absolute entry of PATH; the configuration builds the image of the service web
+      expected:     Docker with Buildx, where the configuration builds an image or delivers through the local registry
+      remediation:  install Docker with Buildx, or add its folder to PATH
+  pass     local.builder
+      observed:     the configuration names no builder and builds for one platform, linux/amd64
+  pass     local.git
+      observed:     the program <client>/tools/git; the project lies in the Git working tree <dir>; the build takes its source from the commit that is checked out (build.source: commit)
+  pass     local.log_directory
+      observed:     the directory <home>/state/starshift/logs does not exist and can be created
+  pass     local.environment_variables
+      observed:     no such variable is set
+Results: 14 pass, 0 warn, 1 fail, 0 skipped, 0 unknown.
+--- standard error ---
+Error: the checks found 1 blocking finding (findings.blocking)
+  Cause:     these checks failed, or their result could not be established: local.docker_client
+  Observed:  the operator machine and the configuration were checked; no server was contacted, and nothing was changed
+  Next:      follow the remediation of each blocking finding, then run the checks again
+               starshift doctor
+--- .starshift/known_hosts ---
+192.0.2.11 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

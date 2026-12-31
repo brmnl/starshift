@@ -99,6 +99,44 @@ func TestNewProjectTrust(t *testing.T) {
 	}
 }
 
+// The project file holds a key for a lookup name when a line with a key
+// names it, as the OpenSSH client decides it: in clear text, by a
+// pattern, by a hashed name or by the line of a certificate authority. A
+// line that revokes a key holds none.
+//
+// Spec: HST-023, OPR-024
+func TestProjectTrust_Holds(t *testing.T) {
+	first, second := exampleKey(t, 1), exampleKey(t, 2)
+	project, root := newProject(t)
+	names := []string{"192.0.2.11", "[192.0.2.12]:2222", "db1.example.com", "WEB3.example.com", "tools.example.com", "192.0.2.12"}
+
+	got, err := project.Holds(names)
+	if err != nil || slices.Contains(got, true) || len(got) != len(names) {
+		t.Fatalf("Holds of a project without a file: got %v and the error %v, want no name held", got, err)
+	}
+	if _, exists := readProjectFile(t, root); exists || len(entries(t, root)) != 0 {
+		t.Errorf("after Holds: got a folder of the project, want nothing created")
+	}
+
+	writeProjectFile(t, root, "# keys of the project\n"+
+		"192.0.2.11 ssh-ed25519 "+first.Encoded()+" web1\n"+
+		"[192.0.2.12]:2222 ssh-ed25519 "+second.Encoded()+" web2\n"+
+		"@cert-authority *.example.com,!tools.example.com ssh-ed25519 "+first.Encoded()+" authority\n"+
+		"@revoked tools.example.com ssh-ed25519 "+second.Encoded()+"\n"+
+		"not a line of a known hosts file\n")
+	before, _ := readProjectFile(t, root)
+	got, err = project.Holds(names)
+	if err != nil {
+		t.Fatalf("Holds: got the error %v, want none", err)
+	}
+	if want := []bool{true, true, true, true, false, false}; !slices.Equal(got, want) {
+		t.Errorf("Holds(%q): got %v, want %v", names, got, want)
+	}
+	if after, _ := readProjectFile(t, root); after != before {
+		t.Errorf("project file after Holds: got\n%s\nwant it unchanged", after)
+	}
+}
+
 // Spec: HST-023, CFG-004
 func TestProjectTrust_Add(t *testing.T) {
 	ctx := context.Background()

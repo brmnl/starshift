@@ -100,6 +100,27 @@ func (r *Resolver) identity(definition Definition) string {
 // has at most 1 MiB. A relative path is opened through the project root,
 // which it does not leave, also not through a symbolic link.
 func (r *Resolver) readFile(definition Definition) ([]byte, *fault) {
+	file, failed := r.openFile(definition)
+	if failed != nil {
+		return nil, failed
+	}
+	defer func() { _ = file.Close() }()
+	content, err := io.ReadAll(io.LimitReader(file, maxContent+1))
+	switch {
+	case err != nil:
+		clear(content)
+		return nil, unreadable(definition, err)
+	case len(content) > maxContent:
+		clear(content)
+		return nil, tooLarge(definition)
+	}
+	return content, nil
+}
+
+// openFile opens the source file for reading, after the checks of
+// readFile that need no content: the path, the kind, the permission bits
+// and the size of the file. It reads nothing. The caller closes the file.
+func (r *Resolver) openFile(definition Definition) (*os.File, *fault) {
 	where, failed := r.locate(definition)
 	if failed != nil {
 		return nil, failed
@@ -132,24 +153,16 @@ func (r *Resolver) readFile(definition Definition) ([]byte, *fault) {
 	if err != nil {
 		return nil, unreadable(definition, err)
 	}
-	defer func() { _ = file.Close() }()
 	info, err = file.Stat()
 	if err != nil {
+		_ = file.Close()
 		return nil, unreadable(definition, err)
 	}
 	if failed := checkFile(definition, where, info); failed != nil {
+		_ = file.Close()
 		return nil, failed
 	}
-	content, err := io.ReadAll(io.LimitReader(file, maxContent+1))
-	switch {
-	case err != nil:
-		clear(content)
-		return nil, unreadable(definition, err)
-	case len(content) > maxContent:
-		clear(content)
-		return nil, tooLarge(definition)
-	}
-	return content, nil
+	return file, nil
 }
 
 // checkFile checks the kind, the permission bits and the size of the file
