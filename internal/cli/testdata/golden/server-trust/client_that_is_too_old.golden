@@ -3,7 +3,7 @@ exit class: 4
 --- standard output ---
 --- standard error ---
 Error: the OpenSSH client is too old: version 8.4 was found, version 8.9 or later is needed (ssh.client_unsupported)
-  Cause:     "<client>/ssh" reports OpenSSH 8.4
+  Cause:     "<client>/ssh" reports OpenSSH 8.4; the command contacts servers, which needs the OpenSSH client
   Observed:  no connection was opened and no server was changed
   Next:      install the OpenSSH client, version 8.9 or later, and place its folder first in PATH
 --- no .starshift/known_hosts ---
