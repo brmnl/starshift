@@ -646,7 +646,7 @@ func (d *RollbackDraft) restore(s *site, past Past) *restoring {
 		case declared && !held.Enabled:
 			part.warnings = append(part.warnings, Warning{
 				Condition: warnDisabledKept, Server: name, Service: service,
-				Message: service + " is disabled in the environment, and the record of release " + target + " on " + name + " holds it; the rollback does not restore it and leaves it as it is",
+				Message: service + " is disabled in the environment, and the record of release " + target + " on " + name + " holds it; the rollback does not restore it and leaves it as it is, and starshift remove --services " + service + " removes it",
 			})
 			continue
 		}
@@ -1265,7 +1265,7 @@ func (d *RollbackDraft) remarks(plan *Plan) {
 		for _, service := range s.disabled {
 			plan.Warnings = append(plan.Warnings, Warning{
 				Condition: warnDisabledKept, Server: name, Service: service,
-				Message: service + " is disabled in the environment, and the records of " + name + " name it; the rollback leaves it as it is",
+				Message: service + " is disabled in the environment, and the records of " + name + " name it; the rollback leaves it as it is, and starshift remove --services " + service + " removes it",
 			})
 		}
 	}

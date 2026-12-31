@@ -158,18 +158,46 @@ func TestSelectServices_Refused(t *testing.T) {
 		!strings.Contains(e.Message, "names nosuch, which is no service of the configuration and is named by no record of the targeted servers") {
 		t.Errorf("SelectServices(nosuch) with the record of old: got %v, want usage.unknown_target that names nosuch", e)
 	}
-	// A disabled service is refused, also when a record names it.
-	_, err = inv.SelectServices([]string{"demo"}, []string{"demo"})
-	if err == nil {
-		t.Fatalf("SelectServices(demo) with the record of demo: got no error")
+	// CLI-007-7: a disabled service that a record names is accepted by a
+	// command that reads the records, and stated as disabled. A container
+	// of it can still run, and the command shows or removes it.
+	got, err := inv.SelectServices([]string{"web,demo"}, []string{"old", "demo"})
+	if err != nil {
+		t.Fatalf("SelectServices(web,demo) with the record of demo: got error %v, want a selection", err)
 	}
-	if e := structured(t, err); e.Class != exit.Refused || e.Code != exit.ServiceDisabled {
-		t.Errorf("SelectServices(demo) with the record of demo: got %v, want service.disabled", e)
+	if !reflect.DeepEqual(serviceNames(got.Services), []string{"web"}) || !reflect.DeepEqual(got.Disabled, []string{"demo"}) || len(got.Undeclared) != 0 {
+		t.Errorf("SelectServices(web,demo) with the record of demo: got %v, disabled %v, undeclared %v, want web and the disabled demo", serviceNames(got.Services), got.Disabled, got.Undeclared)
+	}
+	// The word all and a pattern select enabled services only, also when
+	// a record names the disabled one.
+	got, err = inv.SelectServices([]string{"all"}, []string{"demo"})
+	if err != nil || len(got.Disabled) != 0 {
+		t.Errorf("SelectServices(all) with the record of demo: got disabled %v and %v, want none", got.Disabled, err)
+	}
+	// Without a record of it, nothing of the service is deployed: it is
+	// refused, as in every command that reads no record.
+	for _, recorded := range [][]string{nil, {}, {"old"}} {
+		_, err = inv.SelectServices([]string{"demo"}, recorded)
+		if err == nil {
+			t.Fatalf("SelectServices(demo) with the records %v: got no error", recorded)
+		}
+		e := structured(t, err)
+		if e.Class != exit.Refused || e.Code != exit.ServiceDisabled {
+			t.Errorf("SelectServices(demo) with the records %v: got %v, want service.disabled", recorded, e)
+		}
+		// A command that reads no record names the commands that do.
+		names := false
+		for _, action := range e.Next {
+			names = names || action.Command == "starshift remove --services demo"
+		}
+		if names != (recorded == nil) {
+			t.Errorf("SelectServices(demo) with the records %v: next actions %v name starshift remove: %t, want %t", recorded, e.Next, names, recorded == nil)
+		}
 	}
 }
 
-// Spec: CLI-007
-func TestUndeclaredServices(t *testing.T) {
+// Spec: CLI-007, CFG-028
+func TestRecordedServices(t *testing.T) {
 	tests := []struct {
 		name string
 		line string
@@ -177,7 +205,8 @@ func TestUndeclaredServices(t *testing.T) {
 	}{
 		{name: "option_not_given"},
 		{name: "declared_names", line: "web,db,-worker"},
-		{name: "disabled_service_is_declared", line: "demo"},
+		// A disabled service is selectable only when a record names it.
+		{name: "disabled_service", line: "web,demo", want: []string{"demo"}},
 		{name: "all_and_patterns", line: "all,x*,-o?d"},
 		// CLI-007-4, CLI-007-5.
 		{name: "undeclared_name", line: "db,old", want: []string{"old"}},
@@ -186,18 +215,18 @@ func TestUndeclaredServices(t *testing.T) {
 	inv := load(t, project, "")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := inv.UndeclaredServices(values(tt.line))
+			got, err := inv.RecordedServices(values(tt.line))
 			if err != nil || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("UndeclaredServices(%q): got %v, %v, want %v and no error", tt.line, got, err, tt.want)
+				t.Errorf("RecordedServices(%q): got %v, %v, want %v and no error", tt.line, got, err, tt.want)
 			}
 		})
 	}
-	_, err := inv.UndeclaredServices([]string{"old,,web"})
+	_, err := inv.RecordedServices([]string{"old,,web"})
 	if err == nil {
-		t.Fatalf("UndeclaredServices of a malformed selection: got no error")
+		t.Fatalf("RecordedServices of a malformed selection: got no error")
 	}
 	if e := structured(t, err); e.Code != exit.UsageInvalidValue || !strings.Contains(e.Message, "term 2 is empty") {
-		t.Errorf("UndeclaredServices of a malformed selection: got %v, want usage.invalid_value for term 2", e)
+		t.Errorf("RecordedServices of a malformed selection: got %v, want usage.invalid_value for term 2", e)
 	}
 }
 

@@ -22,6 +22,14 @@ type ServiceSelection struct {
 	// The output or the plan of the command states that such a service is
 	// not in the configuration.
 	Undeclared []string
+	// Disabled holds the selected names of services that are disabled in
+	// the environment and that a record names, in the order of the
+	// configuration. Only a command that accepts a service which is no
+	// longer declared selects one: a container of such a service keeps
+	// running until it is removed, and the output or the plan of the
+	// command states that the service is disabled
+	// (docs/spec/01-configuration.md, CFG-028).
+	Disabled []string
 }
 
 // SelectServices returns the services that the values of --services
@@ -34,15 +42,18 @@ type ServiceSelection struct {
 // targeted servers name, for a command that accepts a service that the
 // configuration no longer declares; every other command passes nil. A
 // name that is written in full, is not declared and is recorded is
-// selected and returned in Undeclared. UndeclaredServices tells such a
-// command, before it reads a server, whether it needs the records.
+// selected and returned in Undeclared. A name that is written in full,
+// is disabled in the environment and is recorded is selected and
+// returned in Disabled. RecordedServices tells such a command, before it
+// reads a server, whether it needs the records.
 //
 // An error is a *exit.StructuredError. The errors of the exit class 2
 // are those of SelectServers, with usage.unknown_target for a name that
 // neither the configuration nor the records know. A selection that
 // selects a service that is disabled in the environment is refused with
-// the exit class 4 and the code service.disabled; the exclusion of such a
-// service is accepted and removes nothing.
+// the exit class 4 and the code service.disabled, unless the records
+// given name the service; the exclusion of such a service is accepted
+// and removes nothing.
 func (inv *Inventory) SelectServices(values, recorded []string) (ServiceSelection, error) {
 	terms, fault := parse(ofServices(), values)
 	if fault != nil {
@@ -73,7 +84,14 @@ func (inv *Inventory) SelectServices(values, recorded []string) (ServiceSelectio
 		}
 		service := inv.Services[origin[place]]
 		if !service.Enabled {
-			return ServiceSelection{}, inv.disabled(service.Name)
+			// Only a name that is written in full selects a disabled
+			// service. Where a record names it, something of it can
+			// still be on a server.
+			if !slices.Contains(recorded, service.Name) {
+				return ServiceSelection{}, inv.disabled(service.Name, recorded != nil)
+			}
+			selection.Disabled = append(selection.Disabled, service.Name)
+			continue
 		}
 		selection.Services = append(selection.Services, service)
 		if slices.Contains(full, service.Name) {
@@ -83,21 +101,23 @@ func (inv *Inventory) SelectServices(values, recorded []string) (ServiceSelectio
 	return selection, nil
 }
 
-// UndeclaredServices returns the names that the values of --services
-// write in full and that the configuration does not declare, each once,
-// in the order typed. A command that accepts a service that only a record
-// names calls it first: for a selection without such a name it evaluates
-// the selection before it contacts a server, and otherwise it reads the
-// targeted servers and passes the names of their records to
-// SelectServices. An error is that of a term that is empty or malformed.
-func (inv *Inventory) UndeclaredServices(values []string) ([]string, error) {
+// RecordedServices returns the names that the values of --services write
+// in full and that only a record can make selectable, each once, in the
+// order typed: a name that the configuration does not declare, and the
+// name of a service that is disabled in the environment. A command that
+// accepts a service that only a record names calls it first: for a
+// selection without such a name it evaluates the selection before it
+// contacts a server, and otherwise it reads the targeted servers and
+// passes the names of their records to SelectServices. An error is that
+// of a term that is empty or malformed.
+func (inv *Inventory) RecordedServices(values []string) ([]string, error) {
 	terms, fault := parse(ofServices(), values)
 	if fault != nil {
 		return nil, fault
 	}
 	var names []string
 	for _, name := range named(terms, true) {
-		if _, declared := inv.servicePlaces[name]; !declared {
+		if place, declared := inv.servicePlaces[name]; !declared || !inv.Services[place].Enabled {
 			names = append(names, name)
 		}
 	}

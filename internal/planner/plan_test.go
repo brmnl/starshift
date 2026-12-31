@@ -298,6 +298,47 @@ func TestPlan_ServiceThatIsNotPlanned(t *testing.T) {
 	}
 }
 
+// A service that is disabled for the environment and that a record of a
+// server still names is not removed by a deployment: its container is
+// left as it is, and a warning names the command that removes it.
+//
+// Spec: REL-022, CFG-028
+func TestPlan_DisabledServiceIsKept(t *testing.T) {
+	// Case REL-022-3.
+	const shopReportsDisabled = shopReports + "    enabled: false\n"
+	before := history(t, shopReports)
+	disabled := later(t, before, shopReportsDisabled, nil, nil)
+	disabled.Release.ManifestHash = manifestTwo
+	draft, computed := planned(t, disabled)
+
+	for _, server := range computed.Servers {
+		for _, step := range server.Steps {
+			if step.Service == "reports" {
+				t.Errorf("step of reports on %s: got %+v, want none: the service is neither deployed nor removed", server.Name, step)
+			}
+		}
+	}
+	if run := draft.Runs[0]; len(run.Removals) != 0 {
+		t.Errorf("run of web1: got the removals %+v, want none", run.Removals)
+	}
+	if impact := computed.Impact(); impact.Needed {
+		t.Errorf("impact: got a needed confirmation, want none: nothing is removed")
+	}
+	warned := false
+	for _, warning := range computed.Warnings {
+		if warning.Condition != warnDisabledKept {
+			continue
+		}
+		warned = true
+		if warning.Server != "web1" || warning.Service != "reports" || !strings.Contains(warning.Message, "starshift remove --services reports") {
+			t.Errorf("warning: got %+v, want reports on web1 and the command that removes it", warning)
+		}
+	}
+	if !warned {
+		t.Errorf("warnings: got %+v, want one with the condition %s", computed.Warnings, warnDisabledKept)
+	}
+}
+
 // A plan with a remove action needs confirmation, and a plan that was
 // computed under the lock must not remove or interrupt what the confirmed
 // plan did not show.
