@@ -78,12 +78,12 @@ Marker `activation.json`:
 |---|---|---|
 | Exec `caddy reload --config /etc/caddy/gen/<n>/Caddyfile --adapter caddyfile` | Loads generation `n`, possibly after its client is gone | Only while the marker is `started` |
 | Exec `caddy adapt` | None: it converts and reports errors without provisioning (F-335) | Step A6 |
-| Exec `cmp`, `sync` with operands, `wget` of `http://localhost:2019/reverse_proxy/upstreams` | None that can harm when it runs late | Sections 6 and 8 |
+| Exec `cmp`, `sync` with operands, `wget` of `http://127.0.0.1:2019/reverse_proxy/upstreams` | None that can harm when it runs late | Sections 6 and 8 |
 | Archive upload | A new file under a new identifier | Section 6 |
 | Network connect | An attachment | Section 7.5 |
 | Network disconnect | Detaches the container, possibly after its client is gone (F-519) | Only while the marker is `started` (section 7.5) |
 
-Every request names the container by identifier (R1). The exit status of an exec is read from its inspection after the stream ended (F-662). If it cannot be read, for example because the record went with the container (F-663), the outcome is unknown.
+The request to the admin endpoint names the address `127.0.0.1`, never the name `localhost`: in the container the name also stands for the IPv6 loopback address, the endpoint listens on one address only, and `wget` tries one address (F-884). Every request names the container by identifier (R1). The exit status of an exec is read from its inspection after the stream ended (F-662). If it cannot be read, for example because the record went with the container (F-663), the outcome is unknown.
 
 ## 4. Activation
 
