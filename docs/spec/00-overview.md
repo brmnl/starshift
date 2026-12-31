@@ -229,7 +229,7 @@ When an application service with a route is replaced with overlap (REL-014, ING-
 - a route points only to a container that has passed its readiness check;
 - requests in progress on the old container may finish, up to the drain timeout;
 - every request is served entirely by the old release or entirely by the new one;
-- the ingress accepts new requests throughout;
+- the ingress listens throughout and accepts new requests; a request that it accepted and has not yet passed to an upstream at the moment of a change can fail (section 6.2; ING-035, limit 2);
 - if the new container does not become ready, the old container keeps serving untouched, and the new container is removed and its log tail kept.
 
 The guarantee covers a request that the ingress has passed to an upstream, the container that a route points to (ING-023).
@@ -287,10 +287,12 @@ After `starshift` is killed or the connection is lost, the lock is normally free
 7. Processes started by `exec`, and tasks whose `run` lost its connection, keep running on the server (TSK-026, TSK-018).
 8. The deletion of an interrupted `volume remove`, which ends with exit class 5, can be carried out late; it then deletes a volume created meanwhile under the same name that no container uses (DAT-040).
 9. An acknowledged change is not durable across a power failure of the server: afterwards a removed container can exist again or a new one be missing, and `status` shows it until a run corrects it.
-10. The check for another writer to a volume is made within one project: two projects that declare the same external volume and are deployed at the same moment are not excluded from each other (DAT-028).
+10. The check for another writer to a volume looks at the containers of every project on the server, and it is made under the lock of one project: two projects that declare the same external volume and are deployed at the same moment are not excluded from each other (DAT-028).
 11. `prune` and retention delete images only on a server with the containerd image store (IMG-044, OPR-036).
 12. An image for several platforms at once, or with an attestation, needs the containerd image store on the operator machine (IMG-019).
 13. Delivery through the local registry needs remote forwarding on the SSH server, a Docker Engine on both sides that accepts a registry on `127.0.0.1`, and a connection that lasts for the whole pull; during the pull the forwarded port is open to every local user of the server (IMG-034, IMG-036, IMG-039).
+
+The numbers of this list are permanent, and a reference to one of them names this section. The design keeps a list of its own, with numbers of its own, for the limits that follow from its mechanisms ([design.md](../design/design.md), section 11); that list names for each of its limits the number here.
 
 ## 7. Exit classes
 

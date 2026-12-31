@@ -333,8 +333,8 @@ No other case exists, because the current container changes by one durable write
 | `service restart` | Unchanged; refused for a stopped service | The lock | The procedure of the service without the comparison; resolves the secrets |
 | `service update` | `current` of the record | The lock; for a first creation on every server of the inventory | Section 5.5 |
 | `run` | None | The lock while the container is created and started | Section 9.1 |
-| `exec` | None | None; a freeze does not apply | One exec in the current container; the process can outlive the command (F-516). Nothing in the state directory changes but the audit log; what a person changes through it is drift (limit 7). |
-| `server exec`, `server shell` | None | None; a freeze does not apply | A command or a shell of the account on the server, with two audit entries. Nothing else in the state directory changes; what a person changes through them is a change made outside `starshift`: drift (limit 7). |
+| `exec` | None | None; a freeze does not apply | One exec in the current container; the process can outlive the command (F-516). Nothing in the state directory changes but the audit log; what a person changes through it is drift (section 11, limit 7). |
+| `server exec`, `server shell` | None | None; a freeze does not apply | A command or a shell of the account on the server, with two audit entries. Nothing else in the state directory changes; what a person changes through them is a change made outside `starshift`: drift (section 11, limit 7). |
 | `maintenance on`, `off` | `maintenance` of the entries | The lock; server-wide lock | One activation ([ingress.md](ingress.md), section 9) |
 | `ingress setup`, `upgrade`, `remove` | The ingress container and its settings | Server-wide lock for the whole work on a server | [ingress.md](ingress.md), section 7 |
 | `ingress setup --certificates` | Delivered files of the project | The lock; server-wide lock | One activation |
@@ -449,21 +449,21 @@ Without `VERSION` every other changing command is refused and names `server setu
 
 ## 11. Accepted limits
 
-No mechanism exists for these.
+No mechanism exists for these. The numbers of the table are permanent and are those of this document: a reference to one of them names this section. The overview numbers the limits that it states for users separately ([00-overview.md](../spec/00-overview.md), section 6.5), and the last column gives the place of each limit there.
 
-| No. | Limit | What a user sees |
-|---|---|---|
-| 1 | After a run that died following a traffic switch, the former container is retired by the next run without the drain. | Requests still open on it get the stop timeout to finish. `status` shows the leftover until then. |
-| 2 | A request that the proxy accepted before a switch and has not yet passed to an upstream can fail: the drain counts only requests on their way to an upstream (F-631, F-628), and such a request keeps its old upstream (F-627). A reload closes the proxied WebSocket connections on the server (F-310). | A rare 502 during a replacement. WebSocket connections through the ingress of the server, of any project, are closed after a reload; clients reconnect. |
-| 3 | After an activation with unknown outcome the ingress container is replaced. | Requests to all projects on that server are refused for the seconds this takes; open requests are cut. |
-| 4 | The hook gate is recorded on the servers a run targets; a later run that targets only other servers does not see a completion recorded elsewhere. | The plan of a run on a subset of the inventory warns that `pre-switch` entries may run a second time. |
-| 5 | A stateful service is checked for a second instance only on the servers of the current inventory. | A server that left the inventory can still run the service; nothing reports it. |
-| 6 | The design assumes that a daemon which has received a request carries it out or rejects it without unbounded delay, and that forced removal ends what was pending for a container. It claims no more. | Nothing, while the assumption holds |
-| 7 | Containers started or changed outside `starshift` are reported as drift and are not protected against. | A finding in `status` |
-| 8 | A new container that a run started before it died keeps running until the next run clears it. | A service without a route has two instances for that time. `status` shows the leftover. |
-| 9 | The deletion request of an interrupted `volume remove` can be carried out late. A volume created under the same name meanwhile, and referenced by no container at that moment, is deleted with its data. | Such a `volume remove` ends with exit class 5 and warns against using the name before the command was run again and answered. Nothing enforces it. |
-| 10 | An acknowledgement of Docker is not durable across a power failure. A container removed just before one can exist afterwards and run until the next run clears it; for a stop-first or stateful service that means two instances. A container that was created or started just before one, and is current, can be missing or down afterwards. | After the restart of the server `status` shows a leftover, or a service as `down` or `no container`; the routes of such a service fail until a run creates its container. |
-| 11 | The check of section 5.3, step 2, is made under the lock of one project. | Two projects that declare the same external volume and are deployed at the same moment are not excluded from each other. |
+| No. | Limit | What a user sees | In the overview |
+|---|---|---|---|
+| 1 | After a run that died following a traffic switch, the former container is retired by the next run without the drain. | Requests still open on it get the stop timeout to finish. `status` shows the leftover until then. | Section 6.5, No. 1 |
+| 2 | A request that the proxy accepted before a switch and has not yet passed to an upstream can fail: the drain counts only requests on their way to an upstream (F-631, F-628), and such a request keeps its old upstream (F-627). A reload closes the proxied WebSocket connections on the server (F-310). | A rare 502 during a replacement. WebSocket connections through the ingress of the server, of any project, are closed after a reload; clients reconnect. | Section 6.2 |
+| 3 | After an activation with unknown outcome the ingress container is replaced. | Requests to all projects on that server are refused for the seconds this takes; open requests are cut. | Section 6.5, No. 3 |
+| 4 | The hook gate is recorded on the servers a run targets; a later run that targets only other servers does not see a completion recorded elsewhere. | The plan of a run on a subset of the inventory warns that `pre-switch` entries may run a second time. | Section 6.5, No. 4 |
+| 5 | A stateful service is checked for a second instance only on the servers of the current inventory. | A server that left the inventory can still run the service; nothing reports it. | Section 6.5, No. 5 |
+| 6 | The design assumes that a daemon which has received a request carries it out or rejects it without unbounded delay, and that forced removal ends what was pending for a container. It claims no more. | Nothing, while the assumption holds | None: no user sees it |
+| 7 | Containers started or changed outside `starshift` are reported as drift and are not protected against. | A finding in `status` | Section 6.5, No. 6 |
+| 8 | A new container that a run started before it died keeps running until the next run clears it. | A service without a route has two instances for that time. `status` shows the leftover. | Section 6.5, No. 2 |
+| 9 | The deletion request of an interrupted `volume remove` can be carried out late. A volume created under the same name meanwhile, and referenced by no container at that moment, is deleted with its data. | Such a `volume remove` ends with exit class 5 and warns against using the name before the command was run again and answered. Nothing enforces it. | Section 6.5, No. 8 |
+| 10 | An acknowledgement of Docker is not durable across a power failure. A container removed just before one can exist afterwards and run until the next run clears it; for a stop-first or stateful service that means two instances. A container that was created or started just before one, and is current, can be missing or down afterwards. | After the restart of the server `status` shows a leftover, or a service as `down` or `no container`; the routes of such a service fail until a run creates its container. | Section 6.5, No. 9 |
+| 11 | The check of section 5.3, step 2, is made under the lock of one project. | Two projects that declare the same external volume and are deployed at the same moment are not excluded from each other. | Section 6.5, No. 10 |
 
 ## 12. What the specification must state
 
