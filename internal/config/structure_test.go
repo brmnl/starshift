@@ -221,10 +221,22 @@ func TestStructure_CompleteConfigurations(t *testing.T) {
 		{name: "every_key_of_the_core_tier", file: "complete-core.yaml", tier: core},
 		{name: "every_key_of_the_release_1_tier", file: "complete-release1.yaml", tier: release1},
 	}
+	// A key that the index marks as one of the Release 1 tier stands in the
+	// table of a Core requirement, so either configuration may hold it.
+	anywhere := map[string]bool{}
+	for _, tt := range tests {
+		used, _ := keysUsed(t, tt.file)
+		for path := range used {
+			anywhere[path] = true
+		}
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			used, golden := keysUsed(t, tt.file)
 			for _, k := range index() {
+				if k.later != "" {
+					used[k.path] = anywhere[k.path]
+				}
 				if !k.implied && k.tier == tt.tier && !used[k.path] {
 					t.Errorf("%s: got no key %s, want every key of the tier %s", tt.file, k.path, tt.tier)
 				}

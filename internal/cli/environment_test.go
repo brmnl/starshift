@@ -33,23 +33,26 @@ func TestVariables_AreThoseOfTheSpecification(t *testing.T) {
 	type row struct {
 		name         string
 		conventional bool
+		given        bool
 	}
 	name := regexp.MustCompile("`([A-Z][A-Z_]*)`")
 	var want []row
-	conventional := false
+	conventional, given := false, false
 	for _, line := range strings.Split(requirement, "\n") {
 		cells := strings.Split(line, "|")
 		if len(cells) < 3 {
 			continue
 		}
-		switch first := strings.TrimSpace(cells[1]); first {
-		case "Variable":
-			conventional = false
-		case "Conventional variable":
-			conventional = true
+		switch first := strings.TrimSpace(cells[1]); {
+		case first == "Variable":
+			conventional, given = false, false
+		case first == "Conventional variable":
+			conventional, given = true, false
+		case strings.HasPrefix(first, "Variable that "):
+			conventional, given = false, true
 		default:
 			for _, m := range name.FindAllStringSubmatch(first, -1) {
-				want = append(want, row{name: m[1], conventional: conventional})
+				want = append(want, row{name: m[1], conventional: conventional, given: given})
 			}
 		}
 	}
@@ -59,7 +62,7 @@ func TestVariables_AreThoseOfTheSpecification(t *testing.T) {
 
 	var got []row
 	for _, v := range variables() {
-		got = append(got, row{name: v.name, conventional: v.conventional})
+		got = append(got, row{name: v.name, conventional: v.conventional, given: v.given})
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("recognised variables:\n got %v\nwant those of CLI-010, %v", got, want)
@@ -143,6 +146,14 @@ func TestEnvironment_Values(t *testing.T) {
 		{variable: "SSH_AUTH_SOCK", value: "no/such/socket"},
 		{variable: "PATH", value: "relative"},
 		{variable: "HOME", value: "relative"},
+		{variable: "USER", value: "no such account"},
+		{variable: "LOGNAME", value: "no such account"},
+		{variable: "TMPDIR", value: "relative/tmp"},
+
+		// A variable that starshift gives to hooks is no error either,
+		// and one of the two alone marks nothing.
+		{variable: "STARSHIFT_HOOK", value: "no-such-hook-point"},
+		{variable: "STARSHIFT_OPERATION_ID", value: "not an identifier"},
 	}
 	recognised := map[string]bool{}
 	for _, v := range variables() {
@@ -462,6 +473,11 @@ func validEnvironment() map[string]string {
 		"SSH_AUTH_SOCK":              "/run/user/1000/ssh-agent.socket",
 		"PATH":                       "/usr/bin:/bin",
 		"HOME":                       "/home/operator",
+		"USER":                       "operator",
+		"LOGNAME":                    "operator",
+		"TMPDIR":                     "/tmp",
+		"STARSHIFT_HOOK":             "pre-deploy",
+		"STARSHIFT_OPERATION_ID":     "5c1e9a0b-3f9a-4c2d-8b1f-4e7a0d4e5f6c",
 	}
 }
 

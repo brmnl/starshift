@@ -39,6 +39,16 @@ type Shown struct {
 	Entries []ShownEntry
 	// Items holds the items of a list.
 	Items []Shown
+	// InWords holds, for a map, the keys that it does not hold and whose
+	// default is no value of the key, each with what applies, in the
+	// order of the index. Output states them as comments.
+	InWords []ShownDefault
+}
+
+// ShownDefault is a default that is no value of its key, in words.
+type ShownDefault struct {
+	Key   string
+	Words string
 }
 
 // ShownEntry is one entry of a map of a Shown value.
@@ -70,13 +80,21 @@ func (c *Config) Display(e *Effective) Shown {
 	if index == nil {
 		index = newSchema()
 	}
-	return show(top(e.Document), index.top, false)
+	d := &displayer{inWords: defaultsInWords()}
+	return d.show(top(e.Document), index.top, false)
+}
+
+// displayer turns an effective configuration into what output shows.
+type displayer struct {
+	// inWords holds the rows of the keys whose default is no value of the
+	// key, by the key path.
+	inWords map[string]builtin
 }
 
 // show returns a value as output shows it. f is the form of the key that
 // holds the value, or nil where the index states none, and named is true
 // for the value of a key that is a name chosen by the user.
-func show(v value, f *form, named bool) Shown {
+func (d *displayer) show(v value, f *form, named bool) Shown {
 	if f != nil && f.narrow != nil {
 		if narrowed := f.narrow(v.effectivePath()); narrowed != nil {
 			f = narrowed
@@ -87,8 +105,9 @@ func show(v value, f *form, named bool) Shown {
 		shown := Shown{Kind: KindMap, Entries: make([]ShownEntry, 0, len(n.Entries))}
 		for _, e := range n.Entries {
 			child, isName := memberForm(f, e.Key)
-			shown.Entries = append(shown.Entries, ShownEntry{Key: e.Key, Value: show(v.member(e), child, isName)})
+			shown.Entries = append(shown.Entries, ShownEntry{Key: e.Key, Value: d.show(v.member(e), child, isName)})
 		}
+		shown.InWords = d.defaultsOf(n, f)
 		return shown
 	case KindList:
 		var element *form
@@ -97,12 +116,39 @@ func show(v value, f *form, named bool) Shown {
 		}
 		shown := Shown{Kind: KindList, Items: make([]Shown, 0, len(n.Items))}
 		for i := range n.Items {
-			shown.Items = append(shown.Items, show(v.item(i), element, false))
+			shown.Items = append(shown.Items, d.show(v.item(i), element, false))
 		}
 		return shown
 	default:
 		return showScalar(v, f, named)
 	}
+}
+
+// defaultsOf returns the defaults in words of the keys that a map of the
+// form f does not hold.
+func (d *displayer) defaultsOf(n *Node, f *form) []ShownDefault {
+	m := alternativeOf(f, formMap)
+	if m == nil {
+		return nil
+	}
+	var defaults []ShownDefault
+	for _, listed := range m.members {
+		if listed.form == nil || listed.form.key == nil {
+			continue
+		}
+		if _, held := n.Entry(listed.name); held {
+			continue
+		}
+		row, stated := d.inWords[listed.form.key.path]
+		if !stated {
+			continue
+		}
+		if _, beside := n.Entry(row.beside); row.beside != "" && !beside {
+			continue
+		}
+		defaults = append(defaults, ShownDefault{Key: listed.name, Words: row.words})
+	}
+	return defaults
 }
 
 // alternativeOf returns the form among those of f that takes a value of

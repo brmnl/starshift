@@ -8,20 +8,32 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-001-2 | CLI-001 | `starshift stat` is not treated as `status`: the error names the unknown command and the exit class is 2. |
 | CLI-001-3 | CLI-001 | `--services web --services worker` selects `web` and `worker`, as `--services web,worker` does. |
 | CLI-001-4 | CLI-001 | `--output text --output json` on any command: exit class 2. |
+| CLI-001-5 | CLI-001 | `--timeout 10m --timeout 600s` on a command that accepts the option: exit class 2 with `usage.conflicting_options`, because the values are compared as typed; `--timeout 10m --timeout 10m` is accepted. |
+| CLI-001-6 | CLI-001 | `--servers web,,db1`: the empty value stays in the list, and the check of the selection reports the second term as empty; exit class 2. `--servers web,web` selects the servers of `web` once and is no error. |
 | CLI-002-1 | CLI-002 | In a directory without a configuration file and without a network connection, `starshift deploy --help` prints the help of `deploy` with at least two examples to standard output; exit class 0. |
 | CLI-002-2 | CLI-002 | `starshift remove --yes --help` prints only the help, and nothing is removed. |
 | CLI-002-3 | CLI-002 | `starshift` without arguments: the usage text is on standard error, standard output is empty, exit class 2. |
 | CLI-002-4 | CLI-002 | With a configuration file that has a syntax error, or a template with an unset variable, `starshift --help` prints the overview without aliases and one line on standard error that names the reason; exit class 0. |
+| CLI-002-5 | CLI-002 | `starshift frobnicate --help`, where `frobnicate` is no command: the overview is printed to standard output; exit class 0. |
+| CLI-002-6 | CLI-002 | `starshift config --help` lists the subcommands of `config`, one line each, and the overview lists `config validate` and `config show` as two lines. |
+| CLI-002-7 | CLI-002 | `STARSHIFT_OUTPUT=xml`: `starshift --help` and `starshift version --help` print the help; exit class 0. |
 | CLI-003-1 | CLI-003 | `starshift deplyo`: the message says that `deplyo` is unknown and suggests `deploy`; exit class 2. |
 | CLI-003-2 | CLI-003 | `starshift logs --tial 50`: the message suggests `--tail` and shows the synopsis of `logs`; exit class 2. |
 | CLI-003-3 | CLI-003 | `starshift logs --tail` without a value: the message names the missing value; exit class 2. |
 | CLI-003-4 | CLI-003 | In a directory without a configuration file, `starshift ship`: the message says that `ship` is not a command; exit class 2. |
 | CLI-003-5 | CLI-003 | With a configuration file that has a syntax error, `starshift ship` ends with exit class 3, and `starshift version` does not read the file and ends with exit class 0. |
-| CLI-004-1 | CLI-004 | The commands and options in the complete help output of every command equal the set that the program accepts. |
+| CLI-003-6 | CLI-003 | `starshift` without arguments and `starshift config` without a subcommand: the error has the code `usage.missing_command`; `starshift version extra`: the code `usage.unexpected_argument`; exit class 2 each. |
+| CLI-003-7 | CLI-003 | `STARSHIFT_OUTPUT=xml`, `STARSHIFT_LOG_FILES=maybe` and `starshift versoin`: three errors are reported, the two variables first in the order of CLI-010; exit class 2. |
+| CLI-004-1 | CLI-004 | The commands and options in the complete help output of every command equal the set that the program accepts, apart from the request for completion candidates of a version that has the command `completion`. |
+| CLI-004-2 | CLI-004 | A version without the command `completion`: a command line whose first word starts with two underscores, such as `starshift __complete version`, is an unknown command; exit class 2. |
 | CLI-005-1 | CLI-005 | With the alias `wipe: "volume remove uploads"` and no terminal, `starshift wipe` ends with exit class 4 and `confirmation.required`; `starshift wipe --yes` is confirmed by the typed option. |
 | CLI-005-2 | CLI-005 | The help of `server trust` and of `recover` marks `--fingerprint` and `--hooks` as options that count only when typed; a configuration with the alias `settle: "recover --hooks completed"` is invalid (exit class 3), and the message names the alias and the option. |
 | CLI-006-1 | CLI-006 | With the environments `staging` and `production`, `starshift status --environment staging --output json` describes `staging`, and standard output holds one JSON document. |
 | CLI-006-2 | CLI-006 | `starshift config validate --config deploy/app.yaml` validates the file `deploy/app.yaml`. |
+| CLI-006-3 | CLI-006 | `--timeout 1m30s` and `--timeout 100h` are accepted on a command that takes the option; `--timeout 0s` and `--lock-wait 0s` are usage errors with exit class 2. |
+| CLI-006-4 | CLI-006 | `--connect-parallel 08` is accepted as 8, and `--connect-parallel +8` and `--connect-parallel 0x8` are usage errors. |
+| CLI-006-5 | CLI-006 | `-vvv` on any command selects the debug level, as `-vv` does. |
+| CLI-006-6 | CLI-006 | `config show --config ""` ends with exit class 3 and says that the path is empty; `config show --environment ""` ends with exit class 2 and `usage.unknown_environment`. |
 | CLI-007-1 | CLI-007 | Inventory `web-1`, `web-2`: `starshift status --servers web-9` lists `web-1` and `web-2`, contacts no server and ends with exit class 2. |
 | CLI-007-2 | CLI-007 | `worker` runs only on `web-2`: `starshift logs --servers web-1 --services worker` says that the selection is empty; exit class 2. |
 | CLI-007-3 | CLI-007 | `starshift status --servers web-2,web-1` lists `web-1` before `web-2`, as in the inventory. |
@@ -32,6 +44,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-008-2 | CLI-008 | `starshift status --yes`: no server is contacted; exit class 2. |
 | CLI-008-3 | CLI-008 | `starshift deploy --quiet --verbose`: nothing is built or deployed; exit class 2. |
 | CLI-008-4 | CLI-008 | `starshift status --skip-hook notify` ends with exit class 2 and contacts no server; `starshift ingress upgrade --skip-hook pre-batch` accepts the option. |
+| CLI-008-5 | CLI-008 | `starshift version --short --output json`: exit class 2 with `usage.conflicting_options`. With `STARSHIFT_OUTPUT=json` and no `--output`, `starshift version --short` prints the version number and a line feed; exit class 0. |
 | CLI-009-1 | CLI-009 | `starshift deploy --timeout 10m` with a build that still runs after 10 minutes: the build is stopped, no server was changed, the error has the code `timeout.invocation` and names the phase `build`; exit class 1. |
 | CLI-009-2 | CLI-009 | A server does not answer: `starshift status --connect-timeout 5s` reports it as unreachable after about 5 seconds, with the reason "connection timed out after 5s". |
 | CLI-009-3 | CLI-009 | A readiness timeout of `30s` expires: the error names the readiness timeout, its value `30s` and the key that sets it. |
@@ -42,9 +55,13 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-010-3 | CLI-010 | `STARSHIFT_LOG_FILES=off`: `starshift deploy` writes no local log file. |
 | CLI-010-4 | CLI-010 | `STARSHIFT_HOOK` and `STARSHIFT_OPERATION_ID` set by hand in a shell: `starshift prune --yes` is refused with exit class 4 and deletes nothing; `starshift status` works as usual. |
 | CLI-010-5 | CLI-010 | `STARSHIFT_OUTPUT=` set to the empty string: `starshift status` prints text, as without the variable; `STARSHIFT_CONFIG=` set to the empty string: the candidate in the current directory is used. |
-| CLI-010-6 | CLI-010 | `STARSHIFT_OUTPUT=made-up-credential-7Qx2`: `starshift version` ends with exit class 2, names `STARSHIFT_OUTPUT` and the values `text` and `json`, and neither standard error nor the JSON document of `--output json` holds any part of the value. |
+| CLI-010-6 | CLI-010 | `STARSHIFT_OUTPUT=xml`: `starshift version --output text` and `starshift config validate` both end with exit class 2 and name the variable, although neither uses its value. |
+| CLI-010-7 | CLI-010 | `STARSHIFT_LOG_DIR=logs`, a relative path: every command ends with exit class 2 and names the variable. `STARSHIFT_LOG_DIR=/nonexistent/logs`: `starshift version` ends with exit class 0. |
+| CLI-010-8 | CLI-010 | `CI=FALSE` on a terminal selects plain line output, and `TERM=DUMB` selects nothing. With `TERM` not set, a terminal shows live progress and colour. |
+| CLI-010-9 | CLI-010 | `STARSHIFT_OUTPUT=made-up-credential-7Qx2`: `starshift version` ends with exit class 2, names `STARSHIFT_OUTPUT` and the values `text` and `json`, and neither standard error nor the JSON document of `--output json` holds any part of the value. |
 | CLI-011-1 | CLI-011 | `STARSHIFT_OUTPUT=json`: `starshift status --output text` prints text. |
 | CLI-011-2 | CLI-011 | `STARSHIFT_OUTPUT=json`: `starshift status --verbose` states on standard error that the output form was taken from `STARSHIFT_OUTPUT`. |
+| CLI-011-3 | CLI-011 | `STARSHIFT_CONFIG=missing.yaml`: `starshift config validate --verbose` states that the configuration file was taken from `STARSHIFT_CONFIG` before it reports that the file does not exist. |
 | CLI-012-1 | CLI-012 | Environments `staging` and `production`, `STARSHIFT_ENVIRONMENT=production`: `starshift deploy` without `--environment` ignores the variable, and the environment is selected by the rules of the configuration alone. |
 | CLI-012-2 | CLI-012 | `STARSHIFT_YES=1` and no terminal: `starshift remove` removes nothing; exit class 4. |
 | CLI-013-1 | CLI-013 | In a CI job whose standard input is not a terminal, every command ends without waiting for input. |
@@ -63,11 +80,14 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-016-1 | CLI-016 | `starshift deploy > result.txt` on a terminal: progress is visible on the terminal, and `result.txt` holds only the final summary. |
 | CLI-016-2 | CLI-016 | `starshift status --output json 2>/dev/null`: standard output parses as one JSON document. |
 | CLI-016-3 | CLI-016 | `starshift status \| head -n 1`: when the reader closes the pipe, `starshift` ends without writing an error. |
+| CLI-016-4 | CLI-016 | `starshift version --output json --servers web-1`: the error is on standard error as text, and standard output holds one document of the kind `error` with the same error. |
 | CLI-017-1 | CLI-017 | A deployment to two servers on a terminal, in the rollout phase: one line for each service being replaced shows the server, the service, the current step and the time elapsed in that step. |
 | CLI-017-2 | CLI-017 | While later phases run, the line of a finished phase still shows its final state and duration. |
 | CLI-018-1 | CLI-018 | `starshift deploy 2> deploy.log`: `deploy.log` contains no control sequence, and every line starts with a timestamp. |
 | CLI-018-2 | CLI-018 | On a terminal with `CI=true`, `starshift deploy` uses plain line output. |
 | CLI-018-3 | CLI-018 | A build that runs for 2 minutes without output: with plain line output, at least 3 lines about the build are written in that time. |
+| CLI-018-4 | CLI-018 | Plain line output without `--verbose`: the end of each step on each server is one line with its duration, and no line holds a colour sequence. |
+| CLI-018-5 | CLI-018 | A deployment with plain line output that ends with a warning and an error: every line of both starts with a timestamp. A usage error of `starshift version` has none. |
 | CLI-019-1 | CLI-019 | The progress output of a deployment, captured in any state, contains no percentage of the whole deployment and no estimated time of completion. |
 | CLI-019-2 | CLI-019 | A rollout over 5 servers of which 2 are finished shows "2 of 5 servers". |
 | CLI-019-3 | CLI-019 | The connection is lost while a container is being stopped: the step is shown as `unknown`, not as done. |
@@ -78,9 +98,12 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-021-2 | CLI-021 | `starshift deploy --quiet` that fails: the error is on standard error with cause, scope, observed state and next action. |
 | CLI-021-3 | CLI-021 | `starshift deploy -v` shows each command run on a server, and no secret value appears in it. |
 | CLI-021-4 | CLI-021 | The same deployment run with `--quiet` and with `-v -v`: both local log files record the same types of event at the same level of detail. |
+| CLI-021-5 | CLI-021 | A deployment that succeeds: the final summary names the local log file with `--verbose` and not without it; nothing else on standard output differs. |
+| CLI-021-6 | CLI-021 | On a terminal, `starshift remove --quiet` prints the impact and asks its question. |
 | CLI-022-1 | CLI-022 | `--no-color`, or `NO_COLOR=1`, on a terminal: the output of `starshift status` contains no colour sequence. |
 | CLI-022-2 | CLI-022 | `starshift status` with output redirected to a file: the file contains no colour sequence. |
 | CLI-022-3 | CLI-022 | A failed phase shown on a terminal with colour carries the word `failed` in addition to the colour. |
+| CLI-022-4 | CLI-022 | `--no-color` on a terminal: live progress is shown without colour. An error on a terminal with colour: only the word `Error` is coloured. |
 | CLI-023-1 | CLI-023 | `starshift deploy --output json` fails in the rollout phase while the previous release still serves: one JSON document with `"outcome": "failed"`, `"exit_class": 1`, `"state_after": "unchanged"` and one entry in `errors`; the process ends with exit class 1. |
 | CLI-023-2 | CLI-023 | `starshift status --output json --servers web-9` with an unknown server: a document with `"schema": "error/v1"`, `"outcome": "usage_error"` and `"exit_class": 2`. |
 | CLI-023-3 | CLI-023 | A configuration with two errors: `starshift config validate --output json` writes its validation result with `valid: false` and two diagnostics, not a document of the kind `error`, exit class 3; `starshift deploy --output json` writes a document with `"schema": "error/v1"` and `"outcome": "invalid_configuration"`. |
@@ -89,10 +112,12 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-023-6 | CLI-023 | In every JSON document of `starshift`, `exit_class` equals the exit status of the process. |
 | CLI-023-7 | CLI-023 | Two candidate configuration files in the current directory: `starshift config validate --output json` writes a document with `"schema": "error/v1"`, `"outcome": "invalid_configuration"` and `"exit_class": 3`, not a validation result. |
 | CLI-024-1 | CLI-024 | Every JSON document that `starshift` can write is valid against the published JSON Schema file of its `schema` value. |
-| CLI-024-2 | CLI-024 | Two releases of `starshift` within one major version: every member of a document of the older release exists, for the same schema identifier, in the document of the newer release with the same type. |
+| CLI-024-2 | CLI-024 | From the second release on, the release pipeline compares each schema file of the source tree with the file of the same name at the tag of the previous release of the same major version: every member of the older file exists in the newer one with the same type, and no value was added to a closed enumeration; otherwise the pipeline fails. |
 | CLI-024-3 | CLI-024 | `starshift run --list --output json` writes a document whose `schema` is `runs/v1`. |
+| CLI-024-4 | CLI-024 | Every schema file is named `<kind>-v<major>.schema.json`, declares draft 2020-12, has no `$id` and accepts a document of its kind with a member that the schema does not name, at the top level and in a nested object. |
 | CLI-025-1 | CLI-025 | `starshift deploy --log-file deploy.jsonl`: every line is a valid JSON object, the first has the type `log.header` with `"schema": "operation-log/v1"`, the last the type `operation.finished`, and `seq` increases by 1 from 1. |
 | CLI-025-2 | CLI-025 | A deployment that delivers a secret to a service: the value is found neither in the operation log nor in the local log file; the name of the secret is. |
+| CLI-025-3 | CLI-025 | A deployment with a build, a notice and one service: the log holds each line of the build as a `step.output` event with `line`, the notice as a `notice` event, and the outcome of the service as a `service.finished` event with `outcome` and `duration_ms`; none of them has the type `debug`. |
 | CLI-026-1 | CLI-026 | A hook prints the value of a secret it was given, and the deployment runs with `-v -v`: the terminal output and the local log file show the redaction marker in place of the value. |
 | CLI-026-2 | CLI-026 | The help of every command contains no option that turns redaction off. |
 | CLI-027-1 | CLI-027 | A script that uses only commands, options, exit classes and JSON members keeps working without change after an upgrade of `starshift` within one major version. |
@@ -128,14 +153,19 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-030-1 | CLI-030 | Every error of every command has a non-empty `code`, `cause` and `observed.summary`, and at least one entry in `next`. |
 | CLI-030-2 | CLI-030 | The same failure with text output and with `--output json`: code, scope, cause, observed state and next actions are the same. |
 | CLI-030-3 | CLI-030 | A failed build, an error that concerns no single server: in JSON, `scope.server` is `null` and `scope.phase` is `build`. |
-| CLI-031-1 | CLI-031 | Two releases of `starshift` within one major version: every code of the older published list is in the newer list with the same class. |
+| CLI-031-1 | CLI-031 | From the second release on, the release pipeline compares the published list of error codes of the source tree with the list at the tag of the previous release of the same major version: every code of the older list is in the newer one with the same classes; otherwise the pipeline fails. |
+| CLI-031-2 | CLI-031 | Every error that the program can create has a code of the published list, and the list holds no code that no part of the program reports. |
 | CLI-032-1 | CLI-032 | SIGINT during the build phase of a deployment: the build process is stopped, no server was changed, the summary says so; exit class 130. |
 | CLI-032-2 | CLI-032 | SIGINT while a deployment waits for the new container of `web` on `web-1` to become ready: the wait ends, the new container is removed and its log tail kept, the previous release still serves, `web-1` has the outcome `failed`, the lock is released; exit class 130. |
 | CLI-032-3 | CLI-032 | SIGTERM just after the new container of `web` on `web-1` was made current, with `web-2` still to come: the replacement on `web-1` is completed and recorded, `web-2` is not started, the summary shows `web-1` on the new release and `web-2` on the previous one, `state_after` is `partial`; exit class 143. |
 | CLI-032-4 | CLI-032 | SIGINT after a command printed its final summary and before the process ends: the exit class is that of the summary. |
 | CLI-032-5 | CLI-032 | SIGINT during a stop-first replacement of `worker` on `web-1`, after the former container was removed and while the new container waits for readiness with `20s` of its readiness timeout left: the wait is not cancelled and the new container is not removed; it becomes ready within the `20s` and is made current, no further service or server begins, the summary shows `worker` on the new release; exit class 130. |
 | CLI-032-6 | CLI-032 | The same signal, and the new container of `worker` does not become ready within the rest of its readiness timeout: the service fails as without a signal, a container of the previous release is created and serves; exit class 130. |
+| CLI-032-7 | CLI-032 | SIGINT while `starshift config show` or `starshift version` writes its result: the command ends at once with exit class 130, and standard error holds no line about stopping. |
+| CLI-032-8 | CLI-032 | SIGINT while `server trust` reads the host keys of five servers: one error with the code `interrupted.signal` names the servers whose work was ended and those that were not started, and the report still holds one result for every server. |
 | CLI-033-1 | CLI-033 | A deployment that is stopping after a first SIGINT and waits for a hook receives a second SIGINT: the process ends within `2s`, the hook process is killed, one line on standard error names the operation identifier, `status` and `recover`; exit class 130. |
+| CLI-033-2 | CLI-033 | A command that is stopping after a first SIGINT receives SIGHUP: it ends at once with exit class 130, the class of the first signal, and its runtime directory is removed. |
+| CLI-033-3 | CLI-033 | A command that changes no server, such as `releases`, receives a second SIGINT while it stops: the one line on standard error says that the command changes no server and names running it again, and it names neither `status` nor `recover`. |
 | CLI-034-1 | CLI-034 | `XDG_STATE_HOME` unset: `starshift deploy` creates a file named after the start time, `deploy` and the operation identifier in `~/.local/state/starshift/logs`, with mode `0600`. |
 | CLI-034-2 | CLI-034 | `XDG_STATE_HOME=/data/state`: the file of `starshift deploy` is in `/data/state/starshift/logs`. |
 | CLI-034-3 | CLI-034 | A log directory that cannot be written to: `starshift deploy` prints one warning and runs to its end; the exit class is that of the deployment. |
@@ -147,6 +177,7 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-035-4 | CLI-035 | A secret command fails and writes a token to its standard error: the token is not in the local log file; the name of the secret and the exit status of the command are. |
 | CLI-035-5 | CLI-035 | 1,000 hook entries print `1 MiB` each: the local log file is not larger than `50 MiB`, and its last line is `operation.finished` with `omitted_events` greater than 0. |
 | CLI-036-1 | CLI-036 | The process of a deployment is killed with SIGKILL during the rollout: every complete line of the local log file is a valid JSON object, the events of every phase before the rollout are present, and the step in progress has a `step.started` event without a `step.finished` event. |
+| CLI-036-2 | CLI-036 | The connection is lost while a container is being stopped, and the process lives on: the log holds the `step.started` event of the step and a `step.progress` event with the outcome `unknown`, and no `step.finished` event for it. |
 | CLI-037-1 | CLI-037 | A log directory with 100 log files and `STARSHIFT_LOG_MAX_FILES` unset: `starshift deploy` deletes the oldest file, and the directory holds 100 files after the run. |
 | CLI-037-2 | CLI-037 | A log file that is 45 days old is deleted by the next `starshift deploy`. |
 | CLI-037-3 | CLI-037 | A file `notes.txt` in the log directory is unchanged after `starshift deploy`. |
@@ -165,4 +196,5 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-041-3 | CLI-041 | `starshift version --output json` lists `status/v1` in `schemas`. |
 | CLI-041-4 | CLI-041 | `starshift version` states `29.8.2` as the minimum Docker Engine version, in the text form and in `minimum_engine_version`. |
 | CLI-041-5 | CLI-041 | `starshift version --output json` names the repository `ghcr.io/brmnl/starshift-ingress` and the line 1 in `ingress`, and no digest. |
+| CLI-041-6 | CLI-041 | A release binary: `built_at` is the time of the commit of its tag. A build that recorded no revision: `revision` and `built_at` are `null`, and the text form says `not recorded`. |
 | CLI-042-1 | CLI-042 | Every command of the index prints its help with exit class 0, and `starshift plan` is an unknown command with exit class 2. |

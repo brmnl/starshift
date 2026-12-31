@@ -41,6 +41,7 @@ exit class: 0
   "log_file": null,
   "file": "starshift.yaml",
   "template": false,
+  "server": null,
   "config": 8080
 }
 --- standard error ---

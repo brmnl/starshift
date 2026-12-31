@@ -45,7 +45,7 @@ Further commitments:
 | [17-distribution-and-compatibility.md](17-distribution-and-compatibility.md) | Release artefacts, supported platforms and versions, compatibility |
 | [18-deferred-and-excluded.md](18-deferred-and-excluded.md) | What is not part of Release 1; it has no requirements |
 
-**Scope.** A document states what a user can observe, each rule once, in its owning document; other documents link to the requirement. How the engine achieves it is in `docs/design/`: [design.md](../design/design.md), [locking.md](../design/locking.md), [ingress.md](../design/ingress.md) and [assumptions.md](../design/assumptions.md).
+**Scope.** A document states what a user can observe, each rule once, in its owning document; other documents link to the requirement. How the engine achieves it is in `docs/design/`: [design.md](../design/design.md), [locking.md](../design/locking.md), [ingress.md](../design/ingress.md), the threat model and the security design in [threat-model.md](../design/threat-model.md), and the facts about external components in [assumptions.md](../design/assumptions.md).
 
 **Requirements** have this form; a table directly below belongs to the requirement:
 

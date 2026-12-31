@@ -2,7 +2,7 @@ $ starshift config validate
 exit class: 3
 --- standard output ---
 --- standard error ---
-Error: the configuration file is ambiguous: <dir> holds starshift.yaml and starshift.yml (config.invalid)
+Error: the configuration file is ambiguous: <dir> holds starshift.yaml and starshift.yml (config.ambiguous)
   Cause:     a project root holds exactly one of starshift.yaml, starshift.yml, starshift.yaml.tmpl and starshift.yml.tmpl
   Observed:  no configuration was loaded and nothing was changed
   Next:      remove all but one of the files, or name one with --config

@@ -96,8 +96,11 @@ func dataMembers() map[string][]string {
 		logPhaseFinished:     span,
 		logServerStarted:     span,
 		logServerFinished:    span,
+		logServiceStarted:    span,
+		logServiceFinished:   span,
 		logStepStarted:       step,
 		logStepProgress:      step,
+		logStepOutput:        {"line"},
 		logStepFinished:      step,
 		logHookStarted:       hook,
 		logHookOutput:        hook,
@@ -105,6 +108,7 @@ func dataMembers() map[string][]string {
 		logContainerOutput:   {"container", "stream", "line"},
 		logConfirmation:      {"question", "answer"},
 		logSignal:            {"signal", "count"},
+		logNotice:            {},
 		logWarning:           {"code"},
 		logError:             {"class", "code", "message", "scope", "cause", "observed", "next"},
 		logOperationFinished: {"outcome", "exit_class", "state_after", "duration_ms", "omitted_events"},
@@ -611,7 +615,8 @@ func TestOperationLog_Parts(t *testing.T) {
 		}
 	}
 
-	// The second part: no debug event and no output, the other events.
+	// The second part: no debug event and no output, the other events. A
+	// notice is one of the other events.
 	run.Emit(Diagnostic{Place: place, Text: text})
 	run.Emit(Notice{Place: place, Text: text})
 	run.Emit(StepProgress{Place: place, Step: StepPullImage, Detail: text})
@@ -620,10 +625,10 @@ func TestOperationLog_Parts(t *testing.T) {
 	run.Emit(StepStarted{Place: place, Step: StepPullImage})
 	run.Emit(Warned{Place: place, Code: "sample.warning", Message: text})
 	after := decodeLog(t, log.String())[len(events):]
-	if len(after) != 2 || after[0].Type != logStepStarted || after[1].Type != logWarning {
-		t.Fatalf("events after the first limit: got %d, want the start of the step and the warning only", len(after))
+	if len(after) != 3 || after[0].Type != logNotice || after[1].Type != logStepStarted || after[2].Type != logWarning {
+		t.Fatalf("events after the first limit: got %d, want the notice, the start of the step and the warning only", len(after))
 	}
-	written := len(events) + 2
+	written := len(events) + 3
 	for log.Len() < int(limits.cut)-1200 {
 		run.Emit(Warned{Place: place, Code: "sample.warning", Message: text})
 		written++
@@ -727,7 +732,7 @@ func TestOperationLog_LongLastLine(t *testing.T) {
 	if cut < 0 || len(events) != cut+3 {
 		t.Fatalf("events at the end of the step: got %d after log.output_cut, want the kept end and step.finished", len(events)-cut-1)
 	}
-	kept, _ := events[cut+1].data(t)["detail"].(string)
+	kept, _ := events[cut+1].data(t)["line"].(string)
 	if len(kept) != limits.tail-1 || !strings.HasSuffix(kept, "the end") {
 		t.Errorf("kept end: got %d bytes that end in %q, want %d bytes that end in \"the end\"", len(kept), kept[max(len(kept)-7, 0):], limits.tail-1)
 	}
@@ -766,7 +771,7 @@ func TestOperationLog_DestinationThatFails(t *testing.T) {
 		t.Errorf("summary: got the class %d and the warnings %v, want the class 0 and the one warning", summary.Class, summary.Warnings)
 	}
 	types := strings.Join(eventTypes(t, log.String()), " ")
-	if want := "log.header debug debug warning debug debug debug operation.finished"; types != want {
+	if want := "log.header notice notice warning notice notice notice operation.finished"; types != want {
 		t.Errorf("other destination: got the events %q, want %q", types, want)
 	}
 }
@@ -855,5 +860,61 @@ func TestOperationLog_StatusOfAHookEntry(t *testing.T) {
 				t.Errorf("standard error: got %q, want a line that holds %q", stderr.String(), tt.wantText)
 			}
 		})
+	}
+}
+
+// The output of a step, a notice and the outcome of a service each have an
+// event type of their own, at the level info, so that a reader of the log
+// finds them by their type and the size limits keep the notice and the
+// outcome.
+//
+// Spec: CLI-025
+func TestOperationLog_TypesOfOutputNoticesAndServices(t *testing.T) {
+	var log bytes.Buffer
+	run := NewRun(RunSetup{
+		Header: sampleHeader(), Settings: Settings{Level: Quiet, Progress: PlainLines}, Now: sampleStart,
+		Logs: []LogSink{{Name: "log", Writer: &log}},
+	})
+	build := Place{Phase: PhaseBuild}
+	web := Place{Phase: PhaseRollout, Server: "web-1", Service: "web"}
+	db := Place{Phase: PhaseRollout, Server: "web-1", Service: "db"}
+	run.Emit(Notice{Text: "the plan holds 2 services"})
+	run.Emit(StepStarted{Place: build, Step: "build_image"})
+	run.Emit(StepOutput{Place: build, Step: "build_image", Line: "#5 DONE 1.2s"})
+	run.Emit(StepFinished{Place: build, Step: "build_image", State: StateDone})
+	run.Emit(ServiceStarted{Place: web})
+	run.Emit(ServiceFinished{Place: web, Outcome: ServiceDone})
+	run.Emit(StatefulFinished{Place: db, Outcome: "created"})
+
+	events := decodeLog(t, log.String())
+	found := map[string]loggedEvent{}
+	outcomes := map[string]bool{}
+	for _, event := range events {
+		if _, seen := found[event.Type]; !seen {
+			found[event.Type] = event
+		}
+		if event.Type == logServiceFinished {
+			outcome, _ := event.data(t)["outcome"].(string)
+			outcomes[outcome] = true
+		}
+	}
+	for _, typ := range []string{logNotice, logStepOutput, logServiceStarted, logServiceFinished} {
+		event, written := found[typ]
+		if !written {
+			t.Errorf("event of the type %s: got none, want one", typ)
+			continue
+		}
+		if event.Level != levelInfo {
+			t.Errorf("level of %s: got %s, want info", typ, event.Level)
+		}
+	}
+	if got := found[logNotice].Message; got != "the plan holds 2 services" {
+		t.Errorf("message of the notice: got %q, want the text of the notice", got)
+	}
+	if got := found[logStepOutput].data(t)["line"]; got != "#5 DONE 1.2s" {
+		t.Errorf("line of step.output: got %v, want the line of the build", got)
+	}
+	if !outcomes[string(ServiceDone)] || !outcomes["created"] {
+		t.Errorf("outcomes of service.finished: got %v, want done for web and created for the stateful service", outcomes)
 	}
 }

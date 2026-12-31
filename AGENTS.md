@@ -26,12 +26,14 @@ Read the relevant file before changing that area.
 - `docs/open-decisions.md`: questions that wait for the maintainer. A new question is entered there, and the work continues with the nearest reading.
 - `docs/proposals/`: changes in behaviour, written before the code.
 
-## Rules that tools do not enforce
+## Rules of the project
+
+The tests of `internal/rules` check the first four rules on the source code, as far as the syntax shows them. They stay a subject of review, and no tool checks the last two.
 
 - No value is interpolated into a shell command line. Start programs with `exec.CommandContext` and an argument slice.
 - Docker Engine on a server is reached only through the interface in `internal/engine`. The `docker` program on the operator machine is started only by `internal/localdocker`. Test fixtures are the one other place that starts `docker`.
 - Secrets use the `secret.Value` type. Never log, print or format one.
-- `internal/planner` performs no input or output.
+- `internal/planner` performs no input or output. It reaches the package `os` only through `internal/config`, whose types it uses.
 - A change in behaviour changes the specification in the same pull request.
 - Every test of a requirement carries a `// Spec: XXX-000` comment.
 

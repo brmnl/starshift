@@ -75,11 +75,13 @@ func Locate(dir, explicit string) (Source, error) {
 			Template: strings.HasSuffix(found[0], templateSuffix),
 		}, nil
 	default:
-		return Source{}, sourceError(
+		ambiguous := sourceError(
 			fmt.Sprintf("the configuration file is ambiguous: %s holds %s", absolute(dir), list(found)),
 			"a project root holds exactly one of "+list(candidates()),
 			"remove all but one of the files, or name one with --config",
 		)
+		ambiguous.Kind = SourceAmbiguous
+		return Source{}, ambiguous
 	}
 }
 
@@ -99,7 +101,9 @@ func locateExplicit(dir, explicit string) (Source, error) {
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return Source{}, sourceError(fmt.Sprintf("the configuration file %s does not exist", explicit), err.Error(), next)
+		missing := sourceError(fmt.Sprintf("the configuration file %s does not exist", explicit), err.Error(), next)
+		missing.Kind = SourceNotFound
+		return Source{}, missing
 	case err != nil:
 		return Source{}, sourceError(fmt.Sprintf("the configuration file %s cannot be read", explicit), err.Error(), next)
 	case info.IsDir():
@@ -125,6 +129,7 @@ func notFound(dir string) *SourceError {
 		"the directory holds none of "+list(candidates())+"; parent directories are not searched",
 		"run the command in the project root, or name the file with --config or STARSHIFT_CONFIG",
 	)
+	err.Kind = SourceNotFound
 	if hint := inParent(dir); hint != "" {
 		err.Observed = "a parent directory holds " + hint + ", which was not used; " + err.Observed
 	}

@@ -29,6 +29,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-006-1 | TSK-006 | A base service on `app1`, `app2` and `app3`, `run migrate`: one container is created, on `app1`, and none on `app2` or `app3`. |
 | TSK-006-2 | TSK-006 | The same service, `run migrate --servers app2`: the only container is on `app2`. |
 | TSK-006-3 | TSK-006 | `app1` cannot be reached, `run migrate`: no container is created on any server, and the command ends with exit class 4. |
+| TSK-006-4 | TSK-006 | The same service and a server `db1` on which it does not run: `run migrate --servers app2,db1` ends with exit class 2 and `usage.unknown_target`, names `db1` and the servers `app1`, `app2` and `app3`, and creates no container, also not on `app2`. |
 | TSK-007-1 | TSK-007 | A base service on `app1` and `app2`, `run web --servers all -- bin/clear-cache`: one container runs on each server, the output lines carry the prefixes `app1` and `app2`, and the result shows two outcomes. |
 | TSK-007-2 | TSK-007 | The same run with exit status 0 on `app1` and 3 on `app2`: the result names both statuses, and the exit class is 1. |
 | TSK-007-3 | TSK-007 | `run web --servers all --raw -- cat /etc/hostname`: exit class 2. |

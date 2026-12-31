@@ -8,7 +8,7 @@ The public source repository is `github.com/brmnl/starshift`. `<version>` stands
 
 ### DST-001 Self-contained binaries
 **Tier:** Core
-`starshift` shall be released as one executable file per platform of the table. A binary needs no language runtime and no further file of its own at run time: the configuration schema and the fixed scripts for servers are contained in it. The Linux binaries shall be statically linked; the macOS binary, which cannot be, shall be built without cgo and linked only against the system libraries that the Go toolchain links into such a build. The release pipeline shall fail when an uncompressed binary exceeds 32 MiB, when `starshift version` takes longer than 50 ms, or when a binary is linked against a library that this requirement does not allow.
+`starshift` shall be released as one executable file per platform of the table. A binary needs no language runtime and no further file of its own at run time: the configuration schema and the fixed scripts for servers are contained in it. The Linux binaries shall be statically linked; the macOS binary, which cannot be, shall be built without cgo and linked only against the system libraries that the Go toolchain links into such a build. The release pipeline shall fail when an uncompressed binary exceeds 32 MiB, when the median of 20 consecutive starts of `starshift version` on the hosted runner of the platform, after one start that is not counted, exceeds 50 ms, or when a binary is linked against a library that this requirement does not allow.
 
 | Operating system | Architectures | Minimum |
 |---|---|---|
@@ -29,6 +29,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 | One `<artefact>.spdx.json` per archive and package | Software bill of materials (DST-005) |
 | Build provenance per archive and package | Attestation (DST-006) |
 | The schema of each supported configuration format version | JSON Schema (DST-036) |
+| `<kind>-v<major>.schema.json` for each kind and major version of the JSON documents that the release writes | JSON Schema ([15-cli-and-output.md](15-cli-and-output.md), CLI-024) |
 
 ### DST-003 Checksums
 **Tier:** Core

@@ -457,7 +457,7 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			in:         "app",
 			args:       []string{"config", "validate", "--output", "json"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.not_found",
 			wantStdout: []string{`"schema": "error/v1"`},
 		},
 		{
@@ -510,15 +510,15 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			files:      map[string]string{"starshift.yaml": minimalConfiguration},
 			args:       []string{"config", "validate", "--config", "missing.yaml"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
-			wantStderr: []string{"Error: the configuration file missing.yaml does not exist (config.invalid)\n"},
+			wantCode:   "config.not_found",
+			wantStderr: []string{"Error: the configuration file missing.yaml does not exist (config.not_found)\n"},
 		},
 		{
 			name:       "explicit_path_that_is_a_directory",
 			files:      map[string]string{"deploy/app.yaml": minimalConfiguration},
 			args:       []string{"config", "validate", "--config", "deploy"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.unreadable",
 			wantStderr: []string{"the path deploy of the configuration file is a directory"},
 		},
 		{
@@ -527,7 +527,7 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			args:       []string{"config", "validate"},
 			env:        map[string]string{"STARSHIFT_CONFIG": "missing.yaml"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.not_found",
 			wantStderr: []string{"the configuration file missing.yaml does not exist"},
 		},
 		{
@@ -543,7 +543,7 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			files:      map[string]string{"starshift.yaml": minimalConfiguration},
 			args:       []string{"config", "validate", "--config", ""},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.not_found",
 			wantStderr: []string{"the path of the configuration file, given with --config, is empty"},
 		},
 		{
@@ -552,7 +552,7 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			files:      map[string]string{"starshift.yaml": minimalConfiguration, "starshift.yml": minimalConfiguration},
 			args:       []string{"config", "validate"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.ambiguous",
 			wantStderr: []string{"the configuration file is ambiguous", "starshift.yaml and starshift.yml"},
 		},
 		{
@@ -561,7 +561,7 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			files:      map[string]string{"starshift.yaml": minimalConfiguration, "starshift.yml": minimalConfiguration},
 			args:       []string{"config", "validate", "--output", "json"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.ambiguous",
 			wantStdout: []string{`"schema": "error/v1"`, `"outcome": "invalid_configuration"`, `"exit_class": 3`, "starshift.yaml and starshift.yml"},
 		},
 		{
@@ -576,7 +576,7 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			files:      map[string]string{"starshift.yaml.tmpl": minimalConfiguration},
 			args:       []string{"config", "validate"},
 			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.invalid",
+			wantCode:   "config.unreadable",
 			wantStderr: []string{"starshift.yaml.tmpl is a template file"},
 		},
 		{
@@ -628,8 +628,8 @@ func TestConfigValidate_NoCandidate(t *testing.T) {
 			t.Chdir(tt.in)
 			for _, form := range []string{"text", "json"} {
 				got := run(t, nil, "config", "validate", "--output", form)
-				if got.class != exit.InvalidConfiguration || codeOf(got.err) != "config.invalid" {
-					t.Errorf("result with %s output: got the exit class %d and the code %q, want 3 and config.invalid", form, got.class, codeOf(got.err))
+				if got.class != exit.InvalidConfiguration || codeOf(got.err) != "config.not_found" {
+					t.Errorf("result with %s output: got the exit class %d and the code %q, want 3 and config.not_found", form, got.class, codeOf(got.err))
 				}
 				wants := []string{
 					"no configuration file was found in " + dir,

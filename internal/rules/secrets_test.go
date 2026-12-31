@@ -34,7 +34,7 @@ func secretRule() rule {
 		text: "a secret is a value of the type secret.Value; no code formats, logs, serialises or converts such a value, " +
 			"puts it into an error message or passes it to a program as an argument, and none does so with the bytes that Reveal returns; " +
 			"only the methods of the type itself are outside the rule, because they give the fixed text for each of these uses",
-		written:   "CONTRIBUTING.md, \"Rules specific to this project\", rule 4; AGENTS.md, \"Rules that tools do not enforce\"; docs/spec/12-secrets.md, SCT-027 and SCT-030",
+		written:   "CONTRIBUTING.md, \"Rules specific to this project\", rule 4; AGENTS.md, \"Rules of the project\"; docs/spec/12-secrets.md, SCT-027 and SCT-030",
 		exception: "none: pass the value on as a secret.Value, and call Reveal only where the secret is handed to its consumer",
 	}
 }

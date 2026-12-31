@@ -9,4 +9,4 @@ Error: "environments" is not a key path of the effective configuration (usage.in
                starshift config show
              see the help of the command
                starshift config show --help
-Usage: starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]
+Usage: starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]

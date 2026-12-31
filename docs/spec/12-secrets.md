@@ -168,7 +168,7 @@ Each failure to resolve a secret shall be reported, in the terminal output and i
 | Code | Meaning |
 |---|---|
 | `secret.source_missing` | The environment variable is not set, or the file does not exist or cannot be read |
-| `secret.source_invalid` | The path does not refer to a regular file |
+| `secret.source_invalid` | The path does not refer to a regular file, or a relative path leaves the project root when it is resolved, through a symbolic link ([01-configuration.md](01-configuration.md), CFG-038) |
 | `secret.file_permissions` | The file is accessible to the group or to others |
 | `secret.command_failed` | The command ended with a status other than 0, or could not be started |
 | `secret.command_timeout` | The command did not end within its timeout |

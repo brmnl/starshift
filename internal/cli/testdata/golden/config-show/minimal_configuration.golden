@@ -12,6 +12,7 @@ servers:
     groups: []
     platform: linux/amd64
     allow_unmanaged_firewall: false
+    # port: 22, or with the operator profile the port that the SSH configuration of the operator sets
 services:
   web:
     enabled: true
@@ -21,6 +22,10 @@ services:
       disable: false
       stable_period: 10s
       readiness_timeout: 30s
+      # interval: that of the health check of the image, where the image declares one
+      # timeout: that of the health check of the image, where the image declares one
+      # retries: that of the health check of the image, where the image declares one
+      # start_period: that of the health check of the image, where the image declares one
     replacement: overlap
     stop_timeout: 30s
     init: false
@@ -45,6 +50,9 @@ services:
     network:
       aliases: []
       external: []
+    # stop_signal: the stop signal of the image, otherwise SIGTERM
+    # mem_limit: unlimited
+    # cpus: unlimited
 image: myapp
 registry:
   additional: {}
@@ -62,6 +70,7 @@ build:
   cache_from: []
   cache_to: []
   sbom: false
+  # platforms: the platforms of the servers that run the image
 hooks:
   pre-build: []
   post-build: []
