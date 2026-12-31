@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/lock"
 	runner "github.com/brmnl/starshift/internal/remote"
 	"github.com/brmnl/starshift/internal/script"
@@ -310,6 +311,58 @@ func TestIntegrationLockStatus(t *testing.T) {
 		}
 		if got := status(t, s, exit.Success, ""); got.stdout != free {
 			t.Errorf("standard output after the release: got %q, want %q", got.stdout, free)
+		}
+	})
+
+	// The reach of an operation gives it the engine of the server and the
+	// runner of the fixed scripts over one shared connection.
+	//
+	// Spec: HST-032
+	t.Run("reach_of_an_operation", func(t *testing.T) {
+		within, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		entry := inventory.Server{Name: "web1", Host: server.Address, User: server.Account, Port: server.Port}
+		r := newReach([]*contact{{server: entry, started: true, connection: holding}})
+		link, err := r.Server(within, entry)
+		if err != nil {
+			t.Fatalf("Server: got error %v, want the link of the server", err)
+		}
+		if link.Account != server.Account || link.Root != "" {
+			t.Errorf("link: got the account %q and the state directory %q, want the account %q and the default directory", link.Account, link.Root, server.Account)
+		}
+		info, err := link.Engine.Info(within)
+		if err != nil || info.ID == "" || info.Version != testserver.EngineMinimum {
+			t.Errorf("Info through the link: got %+v and error %v, want the engine of the test server at %s", info, err, testserver.EngineMinimum)
+		}
+		operation, err := lock.NewOperation()
+		if err != nil {
+			t.Fatalf("NewOperation: got error %v, want an identifier", err)
+		}
+		request := lock.Request{
+			Operation: operation, Namespace: namespace, Kind: "deploy", Release: "20261229-143015-3f9a1c2b",
+			Operator: "ana@laptop", Started: time.Date(2026, time.December, 29, 14, 30, 20, 0, time.UTC), ToolVersion: "1.0.0",
+		}
+		set, err := lock.Take(within, request, []lock.Server{{Name: "web1", Account: link.Account, Runner: link.Runner}})
+		if err != nil {
+			t.Fatalf("Take through the runner of the link: got error %v, want the lock", err)
+		}
+		// A request to the engine while the lock session holds its place
+		// on the same connection.
+		if _, err := link.Engine.ContainerList(within, nil); err != nil {
+			t.Errorf("ContainerList while the lock is held: got error %v, want the containers", err)
+		}
+		if err := set.Release(within); err != nil {
+			t.Errorf("Release: got error %v, want none", err)
+		}
+		again, err := r.Server(within, entry)
+		if err != nil || again.Engine != link.Engine {
+			t.Errorf("Server a second time: got error %v and another engine, want the same link", err)
+		}
+		if err := r.close(); err != nil {
+			t.Errorf("close: got error %v, want none", err)
+		}
+		if _, err := link.Engine.Info(within); err == nil {
+			t.Errorf("Info after close: got no error, want the engine closed")
 		}
 	})
 
