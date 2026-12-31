@@ -21,21 +21,31 @@ The packages below are the intended structure. Each carries one of the project r
 | Package | Content | Rule it carries |
 |---|---|---|
 | `internal/cli` | Grammar of the command line, help, commands | A command ends through the error type that carries the exit class |
+| `internal/cli/static` | The work of the commands that contact no server: `version`, `config validate`, `config show`, and the loading of the configuration | It imports no package that contacts a server |
 | `internal/exit`, `internal/version` | Exit classes, the structured error and the declaration of the error codes; build information | |
 | `internal/duration` | The durations of the command line and of the configuration (CFG-008) | |
-| `internal/output` | Progress, plain line output, JSON documents, the operation log, local log files, redaction | Results to standard output, diagnostics to standard error |
+| `internal/output` | Progress, plain line output, JSON documents, the operation log, local log files | Results to standard output, diagnostics to standard error |
 | `internal/config` | Loading, substitution, environments, validation, the index of keys | Loading has no side effects |
-| `internal/secret` | The secret value type, sources, resolution | Secrets are a distinct type that redacts itself |
+| `internal/inventory` | The typed inventory of an environment and the selection of servers and services | No input or output |
+| `internal/definition` | From the effective configuration of a service to the definition of its container, and the definition hash | No input or output |
+| `internal/secret` | The secret value type, sources, resolution, and the filter for known values in output | Secrets are a distinct type that redacts itself |
+| `internal/subprocess` | The start and the end of a declared command in a process group of its own, shared by secret commands and hook entries | |
+| `internal/stop` | The reason of an early end of an invocation and its child processes | |
 | `internal/transport` | The OpenSSH client: generated configuration, the shared connection, sessions, host keys | No value in a shell command line |
 | `internal/script` | The fixed scripts sent to servers | One of the three places that use a shell |
+| `internal/remote` | The fixed scripts and the lock sessions over a shared connection | The remote command is the constant of `internal/script` |
 | `internal/engine` | The one interface to Docker Engine, and its implementation over the engine stream | All Docker access goes through one interface |
 | `internal/state` | The files of the state directory and their formats | Every state file is replaced durably |
 | `internal/lock` | Lock sessions, heartbeats, the check of every file change | |
+| `internal/audit` | The audit log of a server: its entries, the append and the reader | No entry holds a secret, a command, an argument or output |
 | `internal/planner` | From configuration and observed state to the plan | No input or output |
+| `internal/handoff` | The conversions between the planner and the packages that act | It decides nothing |
 | `internal/deploy` | The procedures of [docs/design/design.md](../design/design.md), section 5, and the run of section 7 | |
 | `internal/ingress` | The operations of the traffic switch behind one internal interface ([docs/design/ingress.md](../design/ingress.md), section 4) | The mechanism can be replaced without changing its callers |
 | `internal/build` | Version, build, check, publish, delivery through the local registry | |
 | `internal/hook` | Hook entries and the gate | One of the three places that use a shell |
+| `internal/rules` | Tests that enforce the rules of this table on the source code of the module | |
+| `internal/testserver` | The test server of the integration tests | Used by tests only |
 
 Dependencies that the facts F-446 to F-456 of the assumptions prepare, each with the milestone that needs it first: a terminal library (M1), a YAML library (M2), the Go client of the Moby project (M3), a parser of image references (M5). With cobra these are five of at most eight direct runtime dependencies. Each is asked for and recorded before it is added.
 
@@ -281,3 +291,5 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 **30 December 2026.** Task S2 is done (#48). The harness of task S1 measured other mechanisms for the traffic switch, in the short form with `20ms` of latency. The reload lost 86, 90 and 91 requests before an upstream in 10 switches. A change of one address through the administration endpoint is a reload of the whole configuration and lost 97, 96 and 93. A shutdown delay is not applied on a reload, and a grace period changes nothing: 83, 89 and 93. A second instance in front of the ingress lost none only when it also sends POST requests again with buffered bodies. The name resolution of Docker cannot move an alias without disconnecting the container. An upstream address that Caddy reads from a file for each request lost none of 240,429 requests in five runs and closed no WebSocket connection, because a switch is the rename of that file and nothing is reloaded. [Proposal 0001](../proposals/0001-traffic-switch-by-upstream-file.md) makes it the mechanism of the traffic switch; it waits for the maintainer (open decision D-076). The facts are F-732 to F-739.
 
 **30 December 2026.** Milestone M2 has its loader complete up to semantic validation (#15); the commands (#16) and the fuzz test (#17) remain. Of M3, the shared connection, the trust sources and the host key checks are done (#23, #24); `server trust` (#25), the inventory (#26), the Engine API over the engine stream (#27) and the identity checks (#66) remain. Of M4, the formats, the fixed scripts and the locks are done (#30 to #32). The engine interface, the model server and the fault-injection wrapper exist (#36): a small procedure in the test code passes 59 interrupted runs, and four wrong variants of it are each found. The package `internal/rules` enforces nine project rules on the source code (#28). The first issue of M5 is the procedures on one server (#64), and the secret value type of M7 is brought forward (#65), because the rule on secrets needs it. The questions that this work met are open decisions D-117 to D-132.
+
+**31 December 2026.** Three commands exist beside `version`: `config validate` and `config show` (#16, with the built-in defaults of #73), `server trust` (#25, #86) and `lock status` (#33). Milestone M2 has no open issue. Of M3, the inventory (#26) and the identity checks (#66) are done; the Engine API over the engine stream (#27) and the contract tests (#29) wait for open decision D-010. Of M4, the audit log (#34) and the setup script (part of #35) are done; `server check` and `server setup` need the Engine API. Of M5, these parts exist and pass their scenarios against the model server: the procedures of a service without a route (#64), the definition of a container and its hash (#79), the run of a release on one server with the scripts that read state files (#80), the planner (#95), the output of a run (#72) and signals (#87); the run of a deployment across servers (#98) and `releases` (#102) are in work. Brought forward because they are independent of servers: the secret value type, the filter and the sources of secrets of M7 (#65, #84), and the hook entries on the operator machine of M9 (#92). The package table above names the packages that this work added. The open decisions stand at D-243; those that block further work are D-010, D-037, D-076 and D-157.
