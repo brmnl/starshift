@@ -409,7 +409,7 @@ func (d *deployRun) run(ctx context.Context) error {
 		command: commandDeploy,
 		skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish},
 		run: func(ctx context.Context, s *session) finished {
-			return a.ended(operations.Deploy(ctx, operations.Request{
+			return a.operated(operations.Deploy(ctx, operations.Request{
 				Operation: s.operation,
 				Plan: planner.Request{
 					Effective: r.effective,

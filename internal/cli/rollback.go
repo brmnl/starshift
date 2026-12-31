@@ -165,7 +165,7 @@ func runRollback(a *app, cmd *cobra.Command) error {
 		return a.operate(ctx, r, operating{
 			command: commandRollback,
 			run: func(ctx context.Context, s *session) finished {
-				return a.ended(operations.Rollback(ctx, operations.RollbackRequest{
+				return a.operated(operations.Rollback(ctx, operations.RollbackRequest{
 					Operation: s.operation,
 					Plan: planner.RollbackRequest{
 						Effective:        r.effective,

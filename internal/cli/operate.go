@@ -53,8 +53,8 @@ type finished struct {
 	err error
 }
 
-// ended returns how a deployment or a rollback ended.
-func (a *app) ended(result operations.Result) finished {
+// operated returns how a deployment or a rollback ended.
+func (a *app) operated(result operations.Result) finished {
 	return finished{
 		final: result.Final(),
 		document: func(summary output.Summary) any {
