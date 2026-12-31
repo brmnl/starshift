@@ -93,11 +93,13 @@ States of a server as `starshift` sees it during an operation:
 |---|---|---|---|
 | The session reports the lock as acquired | `locked`; heartbeats start | Not possible: a session acquires once | Not possible: a lost session is not used |
 | The session reports held, frozen, or step lock not obtained | `none`; the locks on the other servers are released; exit class 4, or a new attempt with `--lock-wait` | Not possible: the lock is held | Not possible: no new attempt is made |
-| A changing request is about to be sent | Not possible: none is sent without the lock | Sent if a heartbeat was answered at most `20s` ago; otherwise after the answer to a new one | `lost`; not sent |
+| A changing request is about to be sent | Not possible: none is sent without the lock | Sent if the last answered heartbeat was sent at most `20s` ago; otherwise after the answer to a new one | `lost`; not sent |
 | No answer within `20s`, the session ends, a fixed script reports the lock as lost, or a fixed script or the start of a session fails because the connection to the server has ended | Not possible: no session exists | `lost`; no further changing request to this server. Every lock session of the operation on this server is ended at once, by the end of its input, so that a lock it still holds becomes free. After the end of the connection the server is lost at once, not only when the next heartbeat fails, because the sessions ran over that connection and end with it; the change that met the end has an unknown outcome | `lost`; no action |
 | The operation ends on this server | `none`; no action | `none`; release | `none`; nothing to release |
 
 The check before a changing request proves nothing about requests already sent.
+
+The `20s` of that check count from the sending of the heartbeat, not from the arrival of its answer. The session counts its `lifetime` of `30s` from the arrival of a heartbeat, which is no earlier than its sending, so a changing request is sent only while the session has at least `10s` of its lifetime left, however slow the answer was. Counted from the answer, a request could be sent up to about `39s` after the session last received a heartbeat, when the lock may be free. A measurement on a path that stopped passing data found the lock free `27.8s` to `28.0s` after the cut, at the moment at which the operation knew of the loss: the rule has no time to spare. The acquisition counts like a heartbeat that was sent when the session was started, because the moment at which the session took the lock is not known: after an acquisition that lasted longer than `20s`, the first changing request follows the answer to a heartbeat.
 
 ## 5. The check of every file change
 

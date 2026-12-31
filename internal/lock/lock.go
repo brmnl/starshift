@@ -50,8 +50,10 @@ const (
 	// session.
 	HeartbeatInterval = 10 * time.Second
 	// AnswerLimit is the time within which a heartbeat must be answered,
-	// and the greatest age of the last answer at which a changing request
-	// is sent.
+	// and the greatest age of the last answered heartbeat, counted from
+	// its sending, at which a changing request is sent. It is shorter than
+	// Lifetime by 10 seconds, the time that a request has to arrive while
+	// the lock is held.
 	AnswerLimit = 20 * time.Second
 	// Lifetime is the time without a heartbeat after which a lock session
 	// ends itself.

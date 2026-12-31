@@ -68,9 +68,15 @@ type held struct {
 	serverWide bool
 	lock       script.Lock
 	session    *script.Session
-	// answered is the time of the acquisition or of the last answered
-	// heartbeat. The mutex of the Guard guards it.
-	answered time.Time
+	// sent is the time at which the last heartbeat that was answered was
+	// sent, and before the first one the time at which the session was
+	// started. The session was alive at that time or later, and it counts
+	// its lifetime from the arrival of a heartbeat, so the lock is held
+	// for the lifetime after sent at the least. The time of an answer says
+	// less: an answer that was slow would count as a sign of life from a
+	// moment at which the session may be about to end. The mutex of the
+	// Guard guards it.
+	sent time.Time
 	// kick asks for a heartbeat at once.
 	kick chan struct{}
 	// stop ends the goroutine of the heartbeats, and done is closed when
@@ -121,6 +127,10 @@ func (g *Guard) acquire(ctx context.Context, serverWide bool, repeat time.Durati
 	request.Lock = script.Lock{File: files.File, StepFile: files.StepFile, HolderFile: files.HolderFile}
 	request.EvictFile = files.EvictFile
 
+	// When the session takes the lock between its start and its report is
+	// not known, so the acquisition counts like a heartbeat that was sent
+	// at the start.
+	begun := g.t.now()
 	session, err := script.StartSession(ctx, g.server.Runner, request)
 	if err != nil {
 		return err
@@ -139,7 +149,7 @@ func (g *Guard) acquire(ctx context.Context, serverWide bool, repeat time.Durati
 		serverWide: serverWide,
 		lock:       request.Lock,
 		session:    session,
-		answered:   g.t.now(),
+		sent:       begun,
 		kick:       make(chan struct{}, 1),
 		stop:       stop,
 		done:       make(chan struct{}),
@@ -214,7 +224,7 @@ func (g *Guard) beat(ctx context.Context, h *held) {
 			return
 		}
 		g.mu.Lock()
-		h.answered = now
+		h.sent = sent
 		g.notify()
 		g.mu.Unlock()
 		timer.Reset(max(0, g.t.beat-elapsed(sent, now)))
@@ -289,9 +299,12 @@ func (g *Guard) sever(err error) bool {
 
 // Check answers the question that an operation asks before every changing
 // request to the server: may the request be sent? It returns nil when the
-// operation holds its locks and a heartbeat of each was answered at most
-// 20 seconds ago. When the last answer is older, Check sends a heartbeat
-// and waits for its answer. It returns a *LostError when the server is
+// operation holds its locks and the last answered heartbeat of each was
+// sent at most 20 seconds ago. When it was sent earlier, Check sends a
+// heartbeat and waits for its answer. The age counts from the sending and
+// not from the arrival of the answer, so that a request is sent only
+// while the lock session has 10 seconds of its lifetime left, however
+// slow the answer was. It returns a *LostError when the server is
 // lost, a *NotLockedError when the operation holds no lock on the server,
 // and the error of ctx when ctx ends first.
 //
@@ -312,7 +325,7 @@ func (g *Guard) Check(ctx context.Context) error {
 		fresh := true
 		now := g.t.now()
 		for _, h := range g.held {
-			if elapsed(h.answered, now) > g.t.answer {
+			if elapsed(h.sent, now) > g.t.answer {
 				fresh = false
 				select {
 				case h.kick <- struct{}{}:
