@@ -58,6 +58,15 @@
 // have the same hash, whatever the order in which the configuration
 // writes its maps.
 //
+// # Tasks
+//
+// BuildTask returns the definition of the container of one run of a task
+// or of an ad hoc command (docs/spec/10-tasks-and-commands.md, TSK-002
+// and TSK-003): the definition that Build renders for the base service,
+// with the command of the task and with what a task does not take over
+// left out. PlaceTask states the base service, the default server and the
+// time limit of a task before a server is asked for the image.
+//
 // # What is not built yet
 //
 // Build refuses a service that uses a key whose part of the definition is
@@ -65,7 +74,9 @@
 // the ingress network and the HTTP probe; secrets, the secrets that are
 // delivered as files; files; assets; publish. Spec refuses a definition
 // whose environment refers to a secret, because nothing resolves a secret
-// yet. No key is left out silently.
+// yet. No key is left out silently. BuildTask refuses a task that would
+// receive secret files or provisioned files; routes, assets and published
+// ports of its base service are not taken over and do not refuse it.
 //
 // The package is pure: it reads no file and no environment variable,
 // starts no program and opens no connection.

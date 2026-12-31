@@ -32,13 +32,20 @@ func (e *InputError) Error() string {
 type UnsupportedError struct {
 	// Service is the name of the service.
 	Service string
+	// Task is the name of the task that would receive what the key
+	// states, with Service as its base service. It is empty for the
+	// container of a service and for an ad hoc command.
+	Task string
 	// Key is the key of the service, such as "routes".
 	Key string
 	// Requirement names the requirement that owns what is missing.
 	Requirement string
 }
 
-// Error names the service, the key and the requirement.
+// Error names the service or the task, the key and the requirement.
 func (e *UnsupportedError) Error() string {
+	if e.Task != "" {
+		return fmt.Sprintf("definition: the task %s, based on the service %s, uses the key %s, which is not supported yet (%s)", e.Task, e.Service, e.Key, e.Requirement)
+	}
 	return fmt.Sprintf("definition: the service %s uses the key %s, which is not supported yet (%s)", e.Service, e.Key, e.Requirement)
 }

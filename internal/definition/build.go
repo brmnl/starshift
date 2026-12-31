@@ -78,6 +78,15 @@ func unsupported() [][2]string {
 // key whose part of the definition is not built yet, and otherwise an
 // error that wraps ErrNotValid.
 func Build(request Request) (Container, error) {
+	return build(request, false)
+}
+
+// build returns the definition as Build does. For the base service of a
+// task it does not refuse a key whose part of the definition is not built
+// yet: a task takes over none of these keys as the service holds it
+// (docs/spec/10-tasks-and-commands.md, TSK-002), and BuildTask refuses
+// those that the task itself would receive.
+func build(request Request, base bool) (Container, error) {
 	if request.Effective == nil || request.Effective.Document == nil || request.Inventory == nil {
 		return Container{}, &InputError{Field: "configuration", Problem: "the effective configuration or the inventory is missing"}
 	}
@@ -126,7 +135,7 @@ func Build(request Request) (Container, error) {
 		return Container{}, r.invalid("", "is no map")
 	}
 	for _, key := range unsupported() {
-		if held := child(service, key[0]); held != nil && (len(held.Items) > 0 || len(held.Entries) > 0 || held.Kind == config.KindScalar) {
+		if held := child(service, key[0]); !base && held != nil && (len(held.Items) > 0 || len(held.Entries) > 0 || held.Kind == config.KindScalar) {
 			return Container{}, &UnsupportedError{Service: request.Service, Key: key[0], Requirement: key[1]}
 		}
 	}

@@ -481,11 +481,11 @@ TLS-029 partial
 TLS-030
 TLS-032
 TSK-001 partial
-TSK-002
-TSK-003
+TSK-002 partial
+TSK-003 partial
 TSK-004
-TSK-005
-TSK-006
+TSK-005 partial
+TSK-006 partial
 TSK-008
 TSK-009
 TSK-010

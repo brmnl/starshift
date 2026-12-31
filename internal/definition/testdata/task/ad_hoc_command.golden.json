@@ -1,0 +1,161 @@
+{
+  "Task": "-",
+  "Service": "web",
+  "Server": "app-1",
+  "Timeout": "10m",
+  "Hash": "1:025b6a0123b598897dff4709a2051fcbf8a15916d15093a7e8cc9fb419fd9607",
+  "BaseHash": "1:5447a63b10d9de39bae9be425ff6997f5da156846853942c8f1c564000f3333b",
+  "Mounts": [
+    {
+      "type": "bind",
+      "source": "/srv/shop/config",
+      "target": "/app/config",
+      "read_only": true,
+      "shared": false,
+      "external": false,
+      "size": 0,
+      "Granted": false
+    },
+    {
+      "type": "volume",
+      "source": "shop-default-uploads",
+      "target": "/app/uploads",
+      "read_only": false,
+      "shared": false,
+      "external": false,
+      "size": 0,
+      "Granted": false
+    }
+  ],
+  "Secrets": [
+    {
+      "Name": "db_password",
+      "Granted": false
+    }
+  ],
+  "Mode": "",
+  "Readiness": {
+    "Check": "",
+    "Timeout": 0,
+    "StablePeriod": 0
+  },
+  "Definition": {
+    "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "entrypoint": [
+      "/usr/bin/tini",
+      "--"
+    ],
+    "command": [
+      "sh",
+      "-c",
+      "echo $HOME; ls /tmp"
+    ],
+    "working_dir": "/app",
+    "environment": [
+      {
+        "name": "DATABASE_PASSWORD",
+        "value": "",
+        "secret": "db_password"
+      },
+      {
+        "name": "RAILS_ENV",
+        "value": "production",
+        "secret": ""
+      }
+    ],
+    "user": "1000:1000",
+    "hostname": "",
+    "labels": {
+      "com.example.team": "shop"
+    },
+    "init": true,
+    "health": {
+      "command": null,
+      "shell": false,
+      "disable": true,
+      "interval": "0s",
+      "timeout": "0s",
+      "retries": 0,
+      "start_period": "0s",
+      "start_interval": "0s",
+      "stable_period": "0s",
+      "readiness_timeout": "0s"
+    },
+    "restart": {
+      "policy": "no",
+      "retries": 0
+    },
+    "stop": {
+      "signal": "SIGQUIT",
+      "timeout": "45s"
+    },
+    "resources": {
+      "memory": 536870912,
+      "nano_cpus": 1500000000,
+      "pids_limit": 4096
+    },
+    "safety": {
+      "no_new_privileges": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "cap_add": [
+        "NET_BIND_SERVICE"
+      ],
+      "read_only": true,
+      "privileged": false,
+      "pid": "",
+      "exceptions": []
+    },
+    "logging": {
+      "driver": "json-file",
+      "options": {
+        "max-file": "5",
+        "max-size": "10m"
+      }
+    },
+    "networks": [
+      {
+        "name": "shop-default-default",
+        "aliases": [],
+        "gateway_priority": 100
+      },
+      {
+        "name": "metrics",
+        "aliases": [],
+        "gateway_priority": 0
+      }
+    ],
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/srv/shop/config",
+        "target": "/app/config",
+        "read_only": true,
+        "shared": false,
+        "external": false,
+        "size": 0
+      },
+      {
+        "type": "volume",
+        "source": "shop-default-uploads",
+        "target": "/app/uploads",
+        "read_only": false,
+        "shared": false,
+        "external": false,
+        "size": 0
+      },
+      {
+        "type": "tmpfs",
+        "source": "",
+        "target": "/tmp",
+        "read_only": false,
+        "shared": false,
+        "external": false,
+        "size": 0
+      }
+    ]
+  },
+  "Spec": null,
+  "NoSpec": "definition: the service web uses the key environment.DATABASE_PASSWORD, which is not supported yet (SCT-016: a secret as an environment variable)"
+}
