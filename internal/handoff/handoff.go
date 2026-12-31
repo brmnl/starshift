@@ -1,0 +1,169 @@
+// Package handoff converts between the planner and the packages that a
+// command acts with. The planner performs no input or output, so it
+// imports neither the run of a release on a server nor the output of a
+// command: it takes and returns plain values of its own. A command hands
+// what it observed to the planner, and what the planner returned to the
+// run of each server and to the output, through the functions of this
+// package. Each of them is a conversion and decides nothing.
+//
+// A deployment calls them in this order, for every targeted server:
+//
+//   - Observation, with what deploy.Server.Records returned under the
+//     lock, for the request of planner.Prepare.
+//   - Services, with a run of the draft, for the wanted state of each
+//     selected service that deploy.Server.Compare takes, and Compared
+//     with what it returned, for planner.Draft.Plan.
+//   - Notice and Confirmation, with the plan, for the text that the
+//     command shows and the question that it asks.
+//   - Plan, with the run of a server on which the plan holds a change, for
+//     deploy.Server.Open.
+package handoff
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/brmnl/starshift/internal/deploy"
+	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/planner"
+	"github.com/brmnl/starshift/internal/state"
+)
+
+// Observation returns what the planner takes of the release records of
+// one server.
+func Observation(records deploy.Records) planner.Observation {
+	return planner.Observation{Records: planner.Records(records)}
+}
+
+// Compared returns what the planner takes of the comparison of one
+// service on one server.
+func Compared(comparison deploy.Comparison) planner.Compared {
+	return planner.Compared{Action: string(comparison.Action), Leftovers: comparison.Leftovers}
+}
+
+// NotBuiltError reports a run that the planner returned and that the run
+// of a server cannot carry out yet. Nothing was changed.
+type NotBuiltError struct {
+	// Server is the name of the server.
+	Server string
+	// Parts names what the run of a server has no place for.
+	Parts []string
+}
+
+// Error names the server and what is not built.
+func (e *NotBuiltError) Error() string {
+	return "handoff: the run of " + e.Server + " cannot be carried out yet: " + strings.Join(e.Parts, "; ")
+}
+
+// service returns the wanted state of a member on its server.
+func service(namespace state.Namespace, member planner.Member) (deploy.Service, error) {
+	definition, err := deploy.DefinitionOf(member.Container)
+	if err != nil {
+		return deploy.Service{}, err
+	}
+	wanted := deploy.Service{
+		Target:     deploy.Target{Namespace: namespace, Name: member.Name},
+		Mode:       deploy.Mode(member.Container.Mode),
+		Definition: definition,
+		Recreate:   member.Recreate,
+	}
+	if member.Former != nil {
+		former, err := deploy.DefinitionOf(*member.Former)
+		if err != nil {
+			return deploy.Service{}, err
+		}
+		wanted.Former = &former
+	}
+	return wanted, nil
+}
+
+// Services returns the wanted state of each selected member of a run, in
+// the order in which the run handles them: what the comparison of a
+// service takes.
+func Services(run planner.Run) ([]deploy.Service, error) {
+	plan, err := convert(run)
+	if err != nil {
+		return nil, err
+	}
+	var services []deploy.Service
+	for _, name := range run.Order {
+		for _, member := range plan.Members {
+			if member.Service.Name == name && !member.NotSelected {
+				services = append(services, member.Service)
+			}
+		}
+	}
+	return services, nil
+}
+
+// Plan returns the plan of the run of a release on one server. It
+// returns a *NotBuiltError for a run that holds a service which is not
+// planned yet or a removal: the run of a server has no place for either.
+func Plan(run planner.Run) (deploy.Plan, error) {
+	var parts []string
+	for _, skipped := range run.Unplanned {
+		parts = append(parts, "the service "+skipped.Service+" uses the key "+skipped.Key+" ("+skipped.Feature+")")
+	}
+	for _, removal := range run.Removals {
+		parts = append(parts, "the removal of the service "+removal.Service)
+	}
+	if len(parts) > 0 {
+		return deploy.Plan{}, &NotBuiltError{Server: run.Server, Parts: parts}
+	}
+	return convert(run)
+}
+
+// convert returns the plan of a run without the check of what is not
+// built.
+func convert(run planner.Run) (deploy.Plan, error) {
+	namespace, err := state.NewNamespace(run.Project, run.Environment)
+	if err != nil {
+		return deploy.Plan{}, err
+	}
+	if !state.ValidRelease(run.Release) {
+		return deploy.Plan{}, errors.New("handoff: the release identifier of the run has not its form")
+	}
+	plan := deploy.Plan{
+		Namespace: namespace,
+		Release: deploy.Release{
+			ID:           run.Release,
+			ManifestHash: run.ManifestHash,
+			Version:      run.Version,
+			Operator:     run.Operator,
+			ToolVersion:  run.ToolVersion,
+		},
+		Limited: run.Limited,
+	}
+	for _, member := range run.Members {
+		wanted, err := service(namespace, member)
+		if err != nil {
+			return deploy.Plan{}, err
+		}
+		plan.Members = append(plan.Members, deploy.Member{
+			Service:     wanted,
+			Needs:       member.Needs,
+			NotSelected: member.NotSelected,
+			Platform:    member.Platform,
+			Rendered:    member.Rendered,
+			Files:       member.Files,
+			Assets:      member.Assets,
+			Routes:      member.Routes,
+		})
+	}
+	for _, stateful := range run.Stateful {
+		plan.Stateful = append(plan.Stateful, deploy.Stateful{Name: stateful.Name, Action: stateful.Action, Left: stateful.Left})
+	}
+	return plan, nil
+}
+
+// Confirmation returns the confirmation of a plan (CLI-014). preset
+// states that the option --yes was given.
+func Confirmation(impact planner.Impact, preset bool) output.Confirmation {
+	return output.Confirmation{Impact: impact.Lines, Question: impact.Question, Preset: preset}
+}
+
+// Notice returns the event that a command shows a plan with, in the
+// preflight phase.
+func Notice(plan *planner.Plan) output.Notice {
+	return output.Notice{Place: output.Place{Phase: output.PhasePreflight}, Text: plan.Text()}
+}

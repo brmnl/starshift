@@ -621,6 +621,11 @@ func notYetReachable() map[exit.Code]string {
 		exit.RetentionFailed:     "#80",
 		exit.RolloutHeldBack:     "#80",
 		exit.StateRecordTooLarge: "#80",
+		// internal/planner reports these codes for the plan of a
+		// deployment. The first command that computes such a plan reaches
+		// them.
+		exit.PlanNotConfirmed: "#95",
+		exit.PlanNotObserved:  "#95",
 		// internal/output reports the code for the folder of the local
 		// log files. The first command that writes a local log file
 		// reaches it.

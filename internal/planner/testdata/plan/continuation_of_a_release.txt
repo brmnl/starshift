@@ -1,0 +1,48 @@
+Plan of the deployment: project shop, environment default
+Version: 9d0e3b7
+Release: 20261230-091500-7c4d2e9a, the continuation of a release (the newest record of web1, web2 names the release and carries the manifest hash of the run)
+Manifest hash: sha256:7c4d2e9a00000000000000000000000000000000000000000000000000000002
+Services: web, worker
+Servers: web1 (deploy@203.0.113.11), web2 (deploy@203.0.113.12), web3 (deploy@203.0.113.13)
+Order of the servers: web1, web2, web3
+Batches: 1 batch of up to 2 servers each (deploy.batch_size: 100%), no pause between batches, the services of a server one after another
+  batch 1: web2, web3
+
+web1: unchanged, current release 20261230-091500-7c4d2e9a, the release of the run; no record is written
+  1. web     unchanged: the current container runs and matches the release
+  2. worker  unchanged: the current container runs and matches the release; needs web
+
+web2: batch 1, current release 20261229-143015-3f9a1c2b
+  1. web     unchanged: the current container runs and matches the release
+  2. worker  replace (stop-first): these settings differ from the recorded definition: image_digest; needs web
+             image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+
+web3: batch 1, current release 20261229-143015-3f9a1c2b
+  1. web     replace (overlap): these settings differ from the recorded definition: image_digest
+             image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+  2. worker  replace (stop-first): these settings differ from the recorded definition: image_digest; needs web
+             image registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222
+
+Impact:
+  Removed: none
+  Interrupted by a stop-first replacement: worker on web2, worker on web3
+  Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected
+
+Notices:
+  - web has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice
+  - worker is replaced stop-first (replacement: stop-first): the service is interrupted on a server from the stop of its former container until the new container is ready
+
+Safety exceptions:
+  - web: default safety settings
+  - worker: default safety settings
+
+Not planned yet:
+  - routes and the ingress (M6): no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes
+  - secrets delivered to servers (M7): no secret is resolved or delivered; a service that refers to a secret is not planned
+  - stateful services (M8): the stateful services of a server are listed and left as they are; none is created or updated, and no warning is given for a volume path that an image declares
+  - hooks (M9): the hook points that have entries are listed; no entry runs, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries
+  - builds (M10): the version is an existing one; nothing is built, checked or published
+  - removal of services that are no longer declared (Release 1): the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal
+  - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another
+  - check of needed services that a run does not replace (Release 1): a needed service that is not selected, is stopped on purpose or is stateful is not checked for readiness; only a stateful service that is stated as left holds services back
+  - further content of the observed dry run (Release 1): the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan

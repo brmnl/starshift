@@ -26,6 +26,8 @@ const (
 	LogDirectoryNotPrivate          Code = "log.directory_not_private"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
+	PlanNotConfirmed                Code = "plan.not_confirmed"
+	PlanNotObserved                 Code = "plan.not_observed"
 	RetentionFailed                 Code = "retention.failed"
 	RolloutCreateFailed             Code = "rollout.create_failed"
 	RolloutHeldBack                 Code = "rollout.held_back"
@@ -197,6 +199,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial},
 			Meaning: "An object without the labels of the project and environment holds a name that `starshift` needs. The class is 5 when a stop-first replacement had retired the container that was serving",
 			Next:    "Remove or rename the named object, then run the command again",
+		},
+		{
+			Code:    PlanNotConfirmed,
+			Classes: []Class{Refused},
+			Meaning: "The plan that was computed under the lock holds a removal or an interruption of a service that the confirmed plan did not show. Nothing was changed",
+			Next:    "Read the plan that the command printed and run the command again",
+		},
+		{
+			Code:    PlanNotObserved,
+			Classes: []Class{Refused},
+			Meaning: "The plan of a deployment cannot be computed, because a targeted server could not be observed. Nothing was changed",
+			Next:    "Make the server reachable, or limit the command to the other servers with `--servers`",
 		},
 		{
 			Code:    RetentionFailed,

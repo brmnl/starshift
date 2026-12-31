@@ -18,6 +18,11 @@ type quiet struct {
 	// permitted holds the packages that forbidden covers and that are
 	// allowed all the same.
 	permitted []string
+	// within holds, by a package of the module that the package reaches,
+	// the packages that forbidden covers and that this one package may
+	// import all the same. The same import in any other package that is
+	// reached stays a finding.
+	within map[string][]string
 	// modules holds the beginnings of the import paths of the other
 	// modules that the package may reach. Every other module is refused,
 	// because the check does not read the source of another module.
@@ -26,8 +31,6 @@ type quiet struct {
 }
 
 // quietPackages returns the packages that must not reach code that acts.
-// internal/planner does not exist when this is written; it is named so
-// that the rule holds from its first file on.
 func quietPackages() []quiet {
 	// What starts a process, handles signals, loads code or opens a
 	// connection.
@@ -75,8 +78,16 @@ func quietPackages() []quiet {
 			pkg:       "internal/planner",
 			forbidden: append(slices.Clone(acts), "io/ioutil", "log", "log/", "os", "os/"),
 			permitted: []string{"net/netip"},
+			// The planner builds the definition of a container from the
+			// effective configuration, and the configuration package reads
+			// the file. No other package on the way may import os.
+			within:  map[string][]string{"internal/config": {"os"}},
+			modules: []string{"go.yaml.in/yaml/"},
 			reason: "the planner turns configuration and observed state into a list of operations and performs no input or output (rule 5): " +
-				"it reads no file, writes no log, starts no process and opens no connection",
+				"it reads no file, writes no log, starts no process and opens no connection; " +
+				"it reaches internal/config, internal/inventory and internal/definition for the effective configuration and the definitions, " +
+				"so the package os is allowed in internal/config alone, which reads the file, and the YAML library reads the text of the file; " +
+				"the package itself and every other package that it reaches import neither",
 		},
 	}
 }
@@ -148,7 +159,7 @@ func checkQuiet(files []*source, packages []quiet) []finding {
 							findings = append(findings, file.at(spec, "got an import of the module package %s, which %s reaches (%s), want only the modules that quietPackages() allows",
 								imported, q.pkg, chain(via, current)))
 						}
-					case covers(q.forbidden, imported) && !covers(q.permitted, imported):
+					case covers(q.forbidden, imported) && !covers(q.permitted, imported) && !covers(q.within[current], imported):
 						findings = append(findings, file.at(spec, "got an import of %s, which %s reaches (%s), want no package that the entry of quietPackages() forbids",
 							imported, q.pkg, chain(via, current)))
 					}
@@ -199,7 +210,9 @@ func TestCheckQuiet(t *testing.T) {
 		},
 		{
 			pkg:       "internal/planner",
-			forbidden: []string{"os", "os/"},
+			forbidden: []string{"log", "net", "os", "os/", "syscall"},
+			within:    map[string][]string{"internal/config": {"os"}},
+			modules:   []string{"go.yaml.in/yaml/"},
 			reason:    "the sample",
 		},
 	}
@@ -283,9 +296,14 @@ import "example.test/app/internal/config"
 
 import "github.com/moby/moby/client" // finding
 `,
+				// The module that the planner reaches through the
+				// configuration is allowed, and no other.
 				"internal/planner/plan.go": `package planner
 
-import "go.yaml.in/yaml/v4" // finding
+import (
+	"go.yaml.in/yaml/v4"
+	"golang.org/x/term" // finding
+)
 `,
 			},
 		},
@@ -298,6 +316,84 @@ import (
 	"io/fs"
 	"os" // finding
 	"os/user" // finding
+)
+`,
+			},
+		},
+		{
+			name: "planner_that_reaches_os_through_the_configuration",
+			texts: map[string]string{
+				"internal/planner/plan.go": `package planner
+
+import (
+	"example.test/app/internal/config"
+	"example.test/app/internal/definition"
+	"example.test/app/internal/inventory"
+)
+`,
+				"internal/config/load.go": `package config
+
+import (
+	"os"
+
+	"go.yaml.in/yaml/v4"
+)
+`,
+				"internal/inventory/inventory.go": `package inventory
+
+import "example.test/app/internal/config"
+`,
+				"internal/definition/build.go": `package definition
+
+import (
+	"example.test/app/internal/config"
+	"example.test/app/internal/inventory"
+)
+`,
+			},
+		},
+		{
+			name: "planner_that_reaches_os_by_another_way",
+			texts: map[string]string{
+				"internal/planner/plan.go": `package planner
+
+import (
+	"example.test/app/internal/config"
+	"example.test/app/internal/definition"
+	"example.test/app/internal/deploy"
+)
+`,
+				// The configuration package may import os, and nothing
+				// else that the planner must not reach.
+				"internal/config/load.go": `package config
+
+import (
+	"log" // finding
+	"os"
+	"os/user" // finding
+	"syscall" // finding
+)
+`,
+				// The same import in another package on the way stays a
+				// finding.
+				"internal/definition/build.go": `package definition
+
+import (
+	"os" // finding
+
+	"example.test/app/internal/config"
+)
+`,
+				"internal/deploy/run.go": `package deploy
+
+import "example.test/app/internal/engine"
+`,
+				"internal/engine/engine.go": `package engine
+
+import (
+	"net" // finding
+	"os" // finding
+	"os/exec" // finding
 )
 `,
 			},

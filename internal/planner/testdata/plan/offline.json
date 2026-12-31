@@ -1,0 +1,312 @@
+{
+  "mode": "offline",
+  "observed": false,
+  "version": "4f2a91c",
+  "release": {
+    "id": null,
+    "manifest_hash": "sha256:3f9a1c2b00000000000000000000000000000000000000000000000000000001",
+    "kind": "unknown",
+    "recreate": false,
+    "reason_code": null,
+    "reason": null,
+    "decided_without": []
+  },
+  "limited_to_servers": true,
+  "limited_to_services": false,
+  "not_targeted": [
+    "web2",
+    "web3"
+  ],
+  "services": [
+    "web",
+    "worker"
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "host": "203.0.113.11",
+      "account": "deploy",
+      "status": "offline",
+      "batch": 1,
+      "first_deployment": null,
+      "record_only": null,
+      "interrupted": null,
+      "current_release": "unknown",
+      "unreadable_records": [],
+      "cause": null,
+      "order": [
+        "web",
+        "worker"
+      ],
+      "stages": [],
+      "services": [
+        {
+          "name": "web",
+          "action": "unknown",
+          "reason_code": "offline",
+          "reason": "no server was read",
+          "replacement": "overlap",
+          "place": 1,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "definition_hash": "1:ef989d1ad0f8fc3bcd9f92d045fd6a3fd7dea718bdba2830b3fcec88a4f015ab",
+          "needs": [],
+          "changes": [],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": {
+            "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "entrypoint": null,
+            "command": [
+              "bin/web"
+            ],
+            "working_dir": "",
+            "environment": [],
+            "user": "",
+            "hostname": "web",
+            "labels": {},
+            "init": false,
+            "health": {
+              "command": null,
+              "shell": false,
+              "disable": false,
+              "interval": "0s",
+              "timeout": "0s",
+              "retries": 0,
+              "start_period": "0s",
+              "start_interval": "0s",
+              "stable_period": "10s",
+              "readiness_timeout": "30s"
+            },
+            "restart": {
+              "policy": "unless-stopped",
+              "retries": 0
+            },
+            "stop": {
+              "signal": "",
+              "timeout": "30s"
+            },
+            "resources": {
+              "memory": 0,
+              "nano_cpus": 0,
+              "pids_limit": 4096
+            },
+            "safety": {
+              "no_new_privileges": true,
+              "cap_drop": [
+                "ALL"
+              ],
+              "cap_add": [],
+              "read_only": false,
+              "privileged": false,
+              "pid": "",
+              "exceptions": []
+            },
+            "logging": {
+              "driver": "local",
+              "options": {
+                "compress": "true",
+                "max-file": "5",
+                "max-size": "20m"
+              }
+            },
+            "networks": [
+              {
+                "name": "shop-default-default",
+                "aliases": [
+                  "web"
+                ],
+                "gateway_priority": 100
+              }
+            ],
+            "mounts": []
+          }
+        },
+        {
+          "name": "worker",
+          "action": "unknown",
+          "reason_code": "offline",
+          "reason": "no server was read",
+          "replacement": "stop-first",
+          "place": 2,
+          "stage": null,
+          "image": "unresolved",
+          "definition_hash": null,
+          "needs": [
+            "web"
+          ],
+          "changes": [],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": {
+            "image_digest": "unresolved",
+            "entrypoint": null,
+            "command": [
+              "bin/worker"
+            ],
+            "working_dir": "",
+            "environment": [],
+            "user": "",
+            "hostname": "worker",
+            "labels": {},
+            "init": false,
+            "health": {
+              "command": null,
+              "shell": false,
+              "disable": false,
+              "interval": "0s",
+              "timeout": "0s",
+              "retries": 0,
+              "start_period": "0s",
+              "start_interval": "0s",
+              "stable_period": "10s",
+              "readiness_timeout": "30s"
+            },
+            "restart": {
+              "policy": "unless-stopped",
+              "retries": 0
+            },
+            "stop": {
+              "signal": "",
+              "timeout": "30s"
+            },
+            "resources": {
+              "memory": 0,
+              "nano_cpus": 0,
+              "pids_limit": 4096
+            },
+            "safety": {
+              "no_new_privileges": true,
+              "cap_drop": [
+                "ALL"
+              ],
+              "cap_add": [],
+              "read_only": false,
+              "privileged": false,
+              "pid": "",
+              "exceptions": []
+            },
+            "logging": {
+              "driver": "local",
+              "options": {
+                "compress": "true",
+                "max-file": "5",
+                "max-size": "20m"
+              }
+            },
+            "networks": [
+              {
+                "name": "shop-default-default",
+                "aliases": [
+                  "worker"
+                ],
+                "gateway_priority": 100
+              }
+            ],
+            "mounts": []
+          }
+        }
+      ],
+      "stateful": []
+    }
+  ],
+  "order": [
+    "web1"
+  ],
+  "batches": {
+    "configured": "100%",
+    "size": 1,
+    "pause_ms": 0,
+    "parallel_services": false,
+    "list": [
+      {
+        "number": 1,
+        "servers": [
+          "web1"
+        ]
+      }
+    ]
+  },
+  "unchanged": false,
+  "confirmation": {
+    "needed": false,
+    "impact": [
+      "Project shop, environment default, version 4f2a91c, no release decided",
+      "Servers: web1",
+      "Removed: none",
+      "Interrupted by a stop-first replacement: none",
+      "Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected"
+    ]
+  },
+  "warnings": [],
+  "notices": [
+    {
+      "code": "runs_twice",
+      "service": "web",
+      "text": "web has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice"
+    },
+    {
+      "code": "interrupted",
+      "service": "worker",
+      "text": "worker is replaced stop-first (replacement: stop-first): the service is interrupted on a server from the stop of its former container until the new container is ready"
+    }
+  ],
+  "safety": [
+    {
+      "service": "web",
+      "exceptions": []
+    },
+    {
+      "service": "worker",
+      "exceptions": []
+    }
+  ],
+  "hooks": [],
+  "not_planned": [
+    {
+      "feature": "routes and the ingress",
+      "milestone": "M6",
+      "detail": "no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes"
+    },
+    {
+      "feature": "secrets delivered to servers",
+      "milestone": "M7",
+      "detail": "no secret is resolved or delivered; a service that refers to a secret is not planned"
+    },
+    {
+      "feature": "stateful services",
+      "milestone": "M8",
+      "detail": "the stateful services of a server are listed and left as they are; none is created or updated, and no warning is given for a volume path that an image declares"
+    },
+    {
+      "feature": "hooks",
+      "milestone": "M9",
+      "detail": "the hook points that have entries are listed; no entry runs, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries"
+    },
+    {
+      "feature": "builds",
+      "milestone": "M10",
+      "detail": "the version is an existing one; nothing is built, checked or published"
+    },
+    {
+      "feature": "removal of services that are no longer declared",
+      "milestone": "Release 1",
+      "detail": "the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal"
+    },
+    {
+      "feature": "parallel replacement of the services of one server",
+      "milestone": "Release 1",
+      "detail": "with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another"
+    },
+    {
+      "feature": "check of needed services that a run does not replace",
+      "milestone": "Release 1",
+      "detail": "a needed service that is not selected, is stopped on purpose or is stateful is not checked for readiness; only a stateful service that is stated as left holds services back"
+    },
+    {
+      "feature": "further content of the observed dry run",
+      "milestone": "Release 1",
+      "detail": "the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan"
+    }
+  ]
+}

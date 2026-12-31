@@ -1,0 +1,65 @@
+// Package planner turns the configuration and what was observed on the
+// servers into the plan of a deployment
+// (docs/spec/04-deployment-and-releases.md, REL-013): what the operation
+// will do for every application service on every targeted server, in
+// which order, and in which batches.
+//
+// # No input and no output
+//
+// The planner performs no input or output: it reads no file, writes no
+// log, starts no process and opens no connection. Everything that it
+// needs is in the Request, as plain values, and everything that it
+// returns is a plain value. It never guesses: where a server could not be
+// observed, the plan says so and states nothing about that server.
+//
+// The package imports the configuration, the inventory and the
+// definition of a container, and the formats of the state directory. It
+// does not import the packages that act: the run of a release on a
+// server, the engine and the output of a command. The package handoff
+// converts between the values of the planner and the values of those
+// packages.
+//
+// # The steps of a command
+//
+// A deployment computes its plan in the preflight phase, under the lock:
+//
+//   - It reads the release records of every targeted server and calls
+//     Prepare. Prepare decides whether the run creates a new release or
+//     continues one (REL-003), builds the definition of every selected
+//     service on every server, and computes the order of the services on
+//     each server (docs/spec/08-services.md, SVC-031) and the order of the
+//     servers (REL-027). The result is a Draft with one Run for each
+//     observed server.
+//   - It compares every selected member of every run with what its server
+//     holds, and calls Draft.Plan with the results. The plan states one
+//     action with its reason for every application service on every
+//     server, the servers that are unchanged (REL-019), and the batches of
+//     the other servers (REL-010, REL-027).
+//   - It shows Plan.Text, asks with Plan.Impact where the plan needs a
+//     confirmation (docs/spec/15-cli-and-output.md, CLI-014), and writes
+//     Plan.Document as the member plan of its JSON document (CLI-023).
+//   - It gives Plan.Run of each server on which the plan holds a change
+//     to the run of that server.
+//
+// A command that asked for a confirmation before it took the lock
+// computes the plan a second time under the lock and calls Confirmed with
+// both plans. Offline returns the plan of deploy --dry-run --offline
+// (REL-042), for which no server is read.
+//
+// # What is not planned yet
+//
+// The planner covers application services without a route and an
+// existing version. Every plan names what it does not plan in
+// Plan.NotPlanned, each with the milestone that builds it: routes and the
+// ingress, secrets delivered to servers, stateful services, hooks and
+// builds, and of the Release 1 tier the removal of a service that is no
+// longer declared, the parallel replacement of the services of one
+// server, the check of needed services that a run does not replace, and
+// the further content of the observed dry run. A service that uses a key
+// of one of these features has the action not_planned, and its server
+// has no run. The stateful services of a server are listed and left as
+// they are. A service that the records of a server name and that the
+// configuration no longer places there has the action remove, as REL-022
+// states, and its run names the removal; the run of a server carries out
+// none yet.
+package planner

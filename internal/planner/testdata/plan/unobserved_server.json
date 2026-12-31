@@ -1,0 +1,313 @@
+{
+  "mode": "dry_run",
+  "observed": true,
+  "version": "9d0e3b7",
+  "release": {
+    "id": "20261230-091500-7c4d2e9a",
+    "manifest_hash": "sha256:7c4d2e9a00000000000000000000000000000000000000000000000000000002",
+    "kind": "new",
+    "recreate": false,
+    "reason_code": "no_record_of_the_manifest",
+    "reason": "the newest record of no targeted server carries the manifest hash of the run",
+    "decided_without": [
+      "web3"
+    ]
+  },
+  "limited_to_servers": false,
+  "limited_to_services": false,
+  "not_targeted": [],
+  "services": [
+    "web",
+    "worker"
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "host": "203.0.113.11",
+      "account": "deploy",
+      "status": "rollout",
+      "batch": 1,
+      "first_deployment": false,
+      "record_only": false,
+      "interrupted": false,
+      "current_release": "20261229-143015-3f9a1c2b",
+      "unreadable_records": [],
+      "cause": null,
+      "order": [
+        "web",
+        "worker"
+      ],
+      "stages": [],
+      "services": [
+        {
+          "name": "web",
+          "action": "replace",
+          "reason_code": "definition_changed",
+          "reason": "these settings differ from the recorded definition: image_digest",
+          "replacement": "overlap",
+          "place": 1,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "definition_hash": "1:f033e70f89648c007a3c427eb9d3a211fdcc537710546af1c068b96ec05054e1",
+          "needs": [],
+          "changes": [
+            "image_digest"
+          ],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        },
+        {
+          "name": "worker",
+          "action": "replace",
+          "reason_code": "definition_changed",
+          "reason": "these settings differ from the recorded definition: image_digest",
+          "replacement": "stop-first",
+          "place": 2,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "definition_hash": "1:f9f132798f2d296ab32552738104f464a0a8840d126ca9368f4e92a112c63dd6",
+          "needs": [
+            "web"
+          ],
+          "changes": [
+            "image_digest"
+          ],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        }
+      ],
+      "stateful": []
+    },
+    {
+      "name": "web2",
+      "host": "203.0.113.12",
+      "account": "deploy",
+      "status": "rollout",
+      "batch": 1,
+      "first_deployment": false,
+      "record_only": false,
+      "interrupted": false,
+      "current_release": "20261229-143015-3f9a1c2b",
+      "unreadable_records": [],
+      "cause": null,
+      "order": [
+        "web",
+        "worker"
+      ],
+      "stages": [],
+      "services": [
+        {
+          "name": "web",
+          "action": "replace",
+          "reason_code": "definition_changed",
+          "reason": "these settings differ from the recorded definition: image_digest",
+          "replacement": "overlap",
+          "place": 1,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "definition_hash": "1:f033e70f89648c007a3c427eb9d3a211fdcc537710546af1c068b96ec05054e1",
+          "needs": [],
+          "changes": [
+            "image_digest"
+          ],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        },
+        {
+          "name": "worker",
+          "action": "replace",
+          "reason_code": "definition_changed",
+          "reason": "these settings differ from the recorded definition: image_digest",
+          "replacement": "stop-first",
+          "place": 2,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "definition_hash": "1:f9f132798f2d296ab32552738104f464a0a8840d126ca9368f4e92a112c63dd6",
+          "needs": [
+            "web"
+          ],
+          "changes": [
+            "image_digest"
+          ],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        }
+      ],
+      "stateful": []
+    },
+    {
+      "name": "web3",
+      "host": "203.0.113.13",
+      "account": "deploy",
+      "status": "unobserved",
+      "batch": null,
+      "first_deployment": null,
+      "record_only": null,
+      "interrupted": null,
+      "current_release": null,
+      "unreadable_records": [],
+      "cause": "the connection to 203.0.113.13 timed out",
+      "order": [
+        "web",
+        "worker"
+      ],
+      "stages": [],
+      "services": [
+        {
+          "name": "web",
+          "action": "unknown",
+          "reason_code": "server_not_observed",
+          "reason": "the server was not observed",
+          "replacement": "overlap",
+          "place": 1,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "definition_hash": "1:f033e70f89648c007a3c427eb9d3a211fdcc537710546af1c068b96ec05054e1",
+          "needs": [],
+          "changes": [],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        },
+        {
+          "name": "worker",
+          "action": "unknown",
+          "reason_code": "server_not_observed",
+          "reason": "the server was not observed",
+          "replacement": "stop-first",
+          "place": 2,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "definition_hash": "1:f9f132798f2d296ab32552738104f464a0a8840d126ca9368f4e92a112c63dd6",
+          "needs": [
+            "web"
+          ],
+          "changes": [],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        }
+      ],
+      "stateful": []
+    }
+  ],
+  "order": [
+    "web1",
+    "web2",
+    "web3"
+  ],
+  "batches": {
+    "configured": "100%",
+    "size": 2,
+    "pause_ms": 0,
+    "parallel_services": false,
+    "list": [
+      {
+        "number": 1,
+        "servers": [
+          "web1",
+          "web2"
+        ]
+      }
+    ]
+  },
+  "unchanged": false,
+  "confirmation": {
+    "needed": false,
+    "impact": [
+      "Project shop, environment default, version 9d0e3b7, release 20261230-091500-7c4d2e9a",
+      "Servers: web1, web2, web3",
+      "Removed: none",
+      "Interrupted by a stop-first replacement: worker on web1, worker on web2",
+      "Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected"
+    ]
+  },
+  "warnings": [
+    {
+      "code": "plan.release_not_final",
+      "message": "the release was decided without web3, which could not be observed; it can differ once every server is read",
+      "server": null,
+      "service": null
+    },
+    {
+      "code": "plan.server_not_observed",
+      "message": "web3 could not be observed (the connection to 203.0.113.13 timed out); the plan states nothing about it",
+      "server": "web3",
+      "service": null
+    }
+  ],
+  "notices": [
+    {
+      "code": "runs_twice",
+      "service": "web",
+      "text": "web has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice"
+    },
+    {
+      "code": "interrupted",
+      "service": "worker",
+      "text": "worker is replaced stop-first (replacement: stop-first): the service is interrupted on a server from the stop of its former container until the new container is ready"
+    }
+  ],
+  "safety": [
+    {
+      "service": "web",
+      "exceptions": []
+    },
+    {
+      "service": "worker",
+      "exceptions": []
+    }
+  ],
+  "hooks": [],
+  "not_planned": [
+    {
+      "feature": "routes and the ingress",
+      "milestone": "M6",
+      "detail": "no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes"
+    },
+    {
+      "feature": "secrets delivered to servers",
+      "milestone": "M7",
+      "detail": "no secret is resolved or delivered; a service that refers to a secret is not planned"
+    },
+    {
+      "feature": "stateful services",
+      "milestone": "M8",
+      "detail": "the stateful services of a server are listed and left as they are; none is created or updated, and no warning is given for a volume path that an image declares"
+    },
+    {
+      "feature": "hooks",
+      "milestone": "M9",
+      "detail": "the hook points that have entries are listed; no entry runs, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries"
+    },
+    {
+      "feature": "builds",
+      "milestone": "M10",
+      "detail": "the version is an existing one; nothing is built, checked or published"
+    },
+    {
+      "feature": "removal of services that are no longer declared",
+      "milestone": "Release 1",
+      "detail": "the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal"
+    },
+    {
+      "feature": "parallel replacement of the services of one server",
+      "milestone": "Release 1",
+      "detail": "with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another"
+    },
+    {
+      "feature": "check of needed services that a run does not replace",
+      "milestone": "Release 1",
+      "detail": "a needed service that is not selected, is stopped on purpose or is stateful is not checked for readiness; only a stateful service that is stated as left holds services back"
+    },
+    {
+      "feature": "further content of the observed dry run",
+      "milestone": "Release 1",
+      "detail": "the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan"
+    }
+  ]
+}

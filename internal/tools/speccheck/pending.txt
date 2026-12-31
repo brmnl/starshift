@@ -321,7 +321,7 @@ REL-007 partial
 REL-008 partial
 REL-009 partial
 REL-011
-REL-012
+REL-012 partial
 REL-013 partial
 REL-014
 REL-015 partial
@@ -329,10 +329,10 @@ REL-016 partial
 REL-017 partial
 REL-019 partial
 REL-020 partial
-REL-021
+REL-021 partial
 REL-023 partial
 REL-024 partial
-REL-025
+REL-025 partial
 REL-029 partial
 REL-030 partial
 REL-031 partial
@@ -346,7 +346,7 @@ REL-038
 REL-039
 REL-040
 REL-041
-REL-042
+REL-042 partial
 SCT-001 partial
 SCT-002 partial
 SCT-003 partial
@@ -455,7 +455,7 @@ SVC-025 partial
 SVC-026 partial
 SVC-027 partial
 SVC-028 partial
-SVC-029
+SVC-029 partial
 SVC-030 partial
 SVC-031 partial
 SVC-034 partial
