@@ -23,6 +23,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
 	"github.com/brmnl/starshift/internal/version"
 )
@@ -730,6 +731,11 @@ type invocation struct {
 	// limitReached makes the limit of the orderly stop pass at the moment
 	// at which the first write to standard output stays.
 	limitReached bool
+	// limitHeld makes the limit of --timeout pass at the moment at which a
+	// stand-in that hangs has been started, and not on the clock. The
+	// limit then ends the step that the test means, however long the
+	// steps before it take.
+	limitHeld bool
 	// queryLimit is the time that a query of the docker program has for
 	// its answer. Without it a query has the default.
 	queryLimit time.Duration
@@ -836,6 +842,21 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 	if in.limitReached {
 		inv.hooks.after = func(time.Duration) <-chan time.Time { return limit }
 	}
+	held := make(chan *heldLimit, 1)
+	if in.limitHeld {
+		if at(whenClientHangs) {
+			s.t.Fatalf("invocation of the test: got the limit of --timeout and signals at the start of a stand-in that hangs, want one of them")
+		}
+		inv.hooks.timeLimit = func(ctx context.Context, duration time.Duration, text string) (context.Context, context.CancelFunc) {
+			h, cancel := newHeldLimit(ctx, duration, text)
+			select {
+			case held <- h:
+			default:
+				s.t.Errorf("limit of --timeout: got a second context of the work, want one")
+			}
+			return h, cancel
+		}
+	}
 	switch {
 	case at(whenAsked):
 		inv.Terminals = output.Terminals{Stdin: true, Stdout: true, Stderr: true}
@@ -874,6 +895,20 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			select {
 			case <-in.signals.ready:
 				sendSignals(false)
+			case <-ended:
+			}
+		})
+	case in.limitHeld:
+		pipe := s.listen()
+		stopListening = func() { _ = pipe.Close() }
+		listening.Go(func() {
+			if n, _ := pipe.Read(make([]byte, 1)); n != 1 {
+				return
+			}
+			// The context of the limit exists before a stand-in starts.
+			select {
+			case h := <-held:
+				h.reach()
 			case <-ended:
 			}
 		})
@@ -953,6 +988,92 @@ func lockedWithin(file *os.File, limit time.Duration) error {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// heldLimit is the context of the work of an invocation whose limit of
+// --timeout passes when the test says so, and not on the clock. It ends
+// as the context of stop.WithTimeout ends at the limit: Err returns
+// context.DeadlineExceeded, the cause is the reason of the stop, and the
+// contexts below it end with both. Deadline returns the moment at which
+// the limit passes on the clock, as for the context of the limit.
+type heldLimit struct {
+	// value, err and cause are those of a context that the reason of the
+	// stop cancels. The values of heldLimit are its values, so that
+	// context.Cause finds the reason through them.
+	value  func(key any) any
+	err    func() error
+	cause  func() error
+	cancel context.CancelCauseFunc
+	reason *stop.EndError
+	// deadline is the moment at which the limit passes on the clock.
+	deadline time.Time
+	// done is closed when that context has ended. It is a channel of its
+	// own, so that a context below heldLimit takes its error from
+	// heldLimit and not from that context.
+	done chan struct{}
+
+	mu      sync.Mutex
+	reached bool
+}
+
+// newHeldLimit returns a heldLimit for the limit of --timeout and the
+// text of its value, and the function that releases it.
+func newHeldLimit(parent context.Context, limit time.Duration, text string) (*heldLimit, context.CancelFunc) {
+	inner, cancel := context.WithCancelCause(parent)
+	h := &heldLimit{
+		value:    inner.Value,
+		err:      inner.Err,
+		cause:    func() error { return context.Cause(inner) },
+		cancel:   cancel,
+		reason:   &stop.EndError{Limit: limit, LimitText: text},
+		deadline: time.Now().Add(limit),
+		done:     make(chan struct{}),
+	}
+	go func() {
+		<-inner.Done()
+		close(h.done)
+	}()
+	return h, func() {
+		cancel(nil)
+		<-h.done
+	}
+}
+
+// reach makes the limit pass, unless the context has ended already.
+func (h *heldLimit) reach() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.err() != nil {
+		return
+	}
+	h.cancel(h.reason)
+	h.reached = errors.Is(h.cause(), h.reason)
+}
+
+func (h *heldLimit) Deadline() (time.Time, bool) {
+	return h.deadline, true
+}
+
+func (h *heldLimit) Done() <-chan struct{} {
+	return h.done
+}
+
+func (h *heldLimit) Err() error {
+	select {
+	case <-h.done:
+	default:
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.reached {
+		return context.DeadlineExceeded
+	}
+	return h.err()
+}
+
+func (h *heldLimit) Value(key any) any {
+	return h.value(key)
 }
 
 // lockedBuffer is a standard stream that keeps what was written to it.

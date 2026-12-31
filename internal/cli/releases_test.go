@@ -1315,7 +1315,7 @@ func TestSignal_OrderlyEndOfReleases(t *testing.T) {
 		},
 		{
 			name: "limit_of_the_invocation", hosts: reading,
-			in:            invocation{args: []string{"releases", "--servers", "web1", "--timeout", "1s"}, clock: true},
+			in:            invocation{args: []string{"releases", "--servers", "web1", "--timeout", "1s"}, clock: true, limitHeld: true},
 			wantClass:     exit.Failed,
 			wantCode:      exit.TimeoutInvocation,
 			wantContacted: []string{addressWeb1},
