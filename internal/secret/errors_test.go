@@ -16,7 +16,10 @@ import (
 func TestWithCode(t *testing.T) {
 	reported := 0
 	for _, declared := range exit.Codes() {
-		if !strings.HasPrefix(string(declared.Code), "secret.") {
+		// secret.not_deliverable is the code of a consumer of a value
+		// (SCT-016): the package that delivers a secret reports it, and
+		// no read of a source does.
+		if !strings.HasPrefix(string(declared.Code), "secret.") || declared.Code == exit.SecretNotDeliverable {
 			continue
 		}
 		reported++

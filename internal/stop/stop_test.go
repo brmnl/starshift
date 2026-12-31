@@ -1,11 +1,14 @@
 package stop
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -18,7 +21,18 @@ import (
 // process that it did not start.
 const childVariable = "STARSHIFT_STOP_TEST_CHILD"
 
+// leaderMode is the value of childVariable for a child that starts a
+// second child, a member of its process group, before it stays.
+const leaderMode = "leader"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(childVariable) == leaderMode {
+		if err := startMember(); err != nil {
+			panic(err)
+		}
+		time.Sleep(time.Minute)
+		return
+	}
 	if os.Getenv(childVariable) != "" {
 		// The child states that it runs and then stays.
 		if _, err := os.Stdout.WriteString("running\n"); err != nil {
@@ -28,6 +42,98 @@ func TestMain(m *testing.M) {
 		return
 	}
 	m.Run()
+}
+
+// startMember starts the test binary once more, as a child of a leader,
+// and states the process identifier of that member. The member states
+// itself that it runs.
+func startMember() error {
+	program, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	member := exec.CommandContext(context.Background(), program) //nolint:gosec // The program is the test binary itself.
+	member.Env = []string{childVariable + "=member"}
+	member.Stdout = os.Stdout
+	if err := member.Start(); err != nil {
+		return err
+	}
+	_, err = os.Stdout.WriteString("member " + strconv.Itoa(member.Process.Pid) + "\n")
+	return err
+}
+
+// startGroup starts the test binary as the leader of a session and of a
+// process group of its own, noted as a group of the invocation of ctx,
+// and waits until the leader and the member that it starts run. It
+// returns the leader, the process identifier of the member and the
+// function that forgets the group.
+func startGroup(ctx context.Context, t *testing.T) (*exec.Cmd, int, func()) {
+	t.Helper()
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatalf("find the test binary: got error %v, want none", err)
+	}
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), program) //nolint:gosec // The program is the test binary itself.
+	cmd.Env = []string{childVariable + "=" + leaderMode}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	stated, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("open the output of the leader: got error %v, want none", err)
+	}
+	forget, err := StartGroup(ctx, func() (*os.Process, error) {
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		return cmd.Process, nil
+	})
+	if err != nil {
+		t.Fatalf("StartGroup: got error %v, want the leader", err)
+	}
+	member, running := 0, false
+	lines := bufio.NewScanner(stated)
+	for (member == 0 || !running) && lines.Scan() {
+		if number, found := strings.CutPrefix(lines.Text(), "member "); found {
+			if member, err = strconv.Atoi(number); err != nil {
+				t.Fatalf("line %q of the leader: got error %v, want a process identifier", lines.Text(), err)
+			}
+		}
+		running = running || lines.Text() == "running"
+	}
+	if member == 0 || !running {
+		t.Fatalf("output of the group: got its end, want the member and the line that states that it runs")
+	}
+	return cmd, member, forget
+}
+
+// gone reports whether a process no longer runs: it does not exist, or
+// it has ended and only waits to be collected by its parent.
+func gone(pid int) bool {
+	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		return true
+	}
+	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	// The state follows the name of the program, which stands in
+	// brackets.
+	_, rest, found := strings.Cut(string(stat), ") ")
+	return found && strings.HasPrefix(rest, "Z")
+}
+
+// wantGone waits for a process to end and fails the test for one that
+// still runs after a generous time.
+func wantGone(t *testing.T, pid int) {
+	t.Helper()
+	const limit = 10 * time.Second
+	deadline := time.Now().Add(limit)
+	for !gone(pid) {
+		if time.Now().After(deadline) {
+			t.Errorf("process %d: got a process that still runs after %s, want none", pid, limit)
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // startChild starts the test binary as a child process of the invocation
@@ -202,6 +308,45 @@ func TestControl_EndAtOnceEndsTheChildProcesses(t *testing.T) {
 	}
 	// A second end does nothing.
 	control.EndAtOnce()
+}
+
+// An invocation that ends at once ends every process of a noted process
+// group, not its leader alone: no process of a hook entry or of a secret
+// command remains.
+//
+// Spec: CLI-033
+// Spec: HKS-014
+func TestControl_EndAtOnceEndsAProcessGroup(t *testing.T) {
+	ctx, control := NewContext(context.Background())
+	leader, member, forget := startGroup(ctx, t)
+	control.EndAtOnce()
+	if got := endedBy(t, leader.Wait()); got != syscall.SIGKILL {
+		t.Errorf("end of the leader: got the signal %v, want SIGKILL", got)
+	}
+	wantGone(t, member)
+	forget()
+}
+
+// A process group that was forgotten is not ended: the end at once sends
+// it no signal.
+//
+// Spec: CLI-033
+func TestControl_ForgottenGroupIsNotEnded(t *testing.T) {
+	ctx, control := NewContext(context.Background())
+	leader, member, forget := startGroup(ctx, t)
+	forget()
+	control.EndAtOnce()
+	if gone(member) {
+		t.Errorf("member of a forgotten group after the end at once: got none, want it to run on")
+	}
+	// The group still runs. The test ends it itself.
+	if err := syscall.Kill(-leader.Process.Pid, syscall.SIGTERM); err != nil {
+		t.Fatalf("end the group of the test: got error %v, want the group still running", err)
+	}
+	if got := endedBy(t, leader.Wait()); got != syscall.SIGTERM {
+		t.Errorf("end of the leader: got the signal %v, want SIGTERM, which the test sent", got)
+	}
+	wantGone(t, member)
 }
 
 // A child process that was waited for is forgotten: the end at once sends

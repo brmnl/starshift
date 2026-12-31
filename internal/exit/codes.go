@@ -17,6 +17,8 @@ const (
 	ContainerNotRemoved             Code = "container.not_removed"
 	ContainerNotStopped             Code = "container.not_stopped"
 	EngineRequestFailed             Code = "engine.request_failed"
+	HookFailed                      Code = "hook.failed"
+	HookTimedOut                    Code = "hook.timed_out"
 	InternalUnexpected              Code = "internal.unexpected"
 	InterruptedSignal               Code = "interrupted.signal"
 	LockChangeInProgress            Code = "lock.change_in_progress"
@@ -39,6 +41,7 @@ const (
 	SecretFieldMissing              Code = "secret.field_missing"
 	SecretFieldNotString            Code = "secret.field_not_string"
 	SecretFilePermissions           Code = "secret.file_permissions"
+	SecretNotDeliverable            Code = "secret.not_deliverable"
 	SecretSourceInvalid             Code = "secret.source_invalid"
 	SecretSourceMissing             Code = "secret.source_missing"
 	SecretTooLarge                  Code = "secret.too_large"
@@ -145,6 +148,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused},
 			Meaning: "Docker Engine answered a request that observes a server with an error. The class is 4 when nothing was changed on the server before",
 			Next:    "Check the server with `starshift server check`, then run the command again",
+		},
+		{
+			Code:    HookFailed,
+			Classes: []Class{Failed, Partial, LiveWithFailures},
+			Meaning: "A hook entry ended with a status other than 0, was ended by a signal or could not be started. No further entry of its hook point ran, and the command did not continue past a hook point up to `post-batch`. The class follows the hook point and what the command had changed: 1 when nothing that is being served changed, 5 when targeted servers are left on different releases, and 6 when every targeted server serves the new release",
+			Next:    "Correct the command of the entry, or what it needs to run without input and without a terminal, then run the command again",
+		},
+		{
+			Code:    HookTimedOut,
+			Classes: []Class{Failed, Partial, LiveWithFailures},
+			Meaning: "A hook entry did not end within its `timeout`, or within a shorter limit that the message names. The entry and the processes that it started were ended. The class follows the hook point and what the command had changed, as for `hook.failed`",
+			Next:    "Make sure that the entry needs no input and no terminal, or give it a longer `timeout`, then run the command again",
 		},
 		{
 			Code:    InternalUnexpected,
@@ -277,6 +292,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The permission bits of the file of a secret grant access to the group or to others",
 			Next:    "Limit the access to the owner with the command that the error names",
+		},
+		{
+			Code:    SecretNotDeliverable,
+			Classes: []Class{Refused},
+			Meaning: "The value of a secret cannot be delivered in the form that a consumer declares. As an environment variable, a value is valid UTF-8, holds no NUL byte and has at most 64 KiB",
+			Next:    "Give the secret a value that meets the conditions, or deliver it in another form",
 		},
 		{
 			Code:    SecretSourceInvalid,

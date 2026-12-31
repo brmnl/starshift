@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/subprocess"
 )
 
 // Spec: SCT-002
@@ -114,8 +115,8 @@ func TestCommand_Environment_Rows(t *testing.T) {
 		"XDG_CONFIG_HOME": p.home + "/config", "XDG_DATA_HOME": p.home + "/data", "XDG_STATE_HOME": p.home + "/state",
 		"XDG_CACHE_HOME": p.home + "/cache", "XDG_RUNTIME_DIR": p.home + "/run", "CI": "true",
 	}
-	if len(fixed) != len(inherited()) {
-		t.Fatalf("variables of the first row in the test: got %d, want %d", len(fixed), len(inherited()))
+	if len(fixed) != len(subprocess.Inherited()) {
+		t.Fatalf("variables of the first row in the test: got %d, want %d", len(fixed), len(subprocess.Inherited()))
 	}
 	for name, value := range fixed {
 		p.set(name, value)
@@ -160,7 +161,7 @@ func TestCommand_Environment_Rows(t *testing.T) {
 func TestCommand_Environment_OnlyIfSet(t *testing.T) {
 	p := newProject(t)
 	got := environmentOf(t, p, Definition{PassEnvironment: []string{"SECRET_STORE_TOKEN", "AWS_*"}})
-	for _, name := range inherited() {
+	for _, name := range subprocess.Inherited() {
 		_, set := got[name]
 		if want := name == "PATH" || name == "HOME"; set != want {
 			t.Errorf("variable %s of the command: got set %t, want %t, because the test sets PATH and HOME only", name, set, want)
@@ -313,31 +314,4 @@ func TestResolver_WithoutLookup(t *testing.T) {
 		t.Errorf("commandEnvironment: got %q, want %q", got, want)
 	}
 	wantFailure(t, r, "api_key", exit.SecretSourceMissing, "PATH")
-}
-
-func TestIsVariableName(t *testing.T) {
-	tests := []struct {
-		name string
-		text string
-		want bool
-	}{
-		{name: "one_letter", text: "A", want: true},
-		{name: "underscore", text: "_", want: true},
-		{name: "lower_case_and_digit", text: "a_1", want: true},
-		{name: "upper_case", text: "MYAPP_API_KEY", want: true},
-		{name: "empty", text: ""},
-		{name: "digit_first", text: "1A"},
-		{name: "hyphen", text: "A-B"},
-		{name: "space", text: "A B"},
-		{name: "equals_sign", text: "A="},
-		{name: "not_ascii", text: "Ä"},
-		{name: "asterisk", text: "A*"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isVariableName(tt.text); got != tt.want {
-				t.Errorf("isVariableName(%q): got %t, want %t", tt.text, got, tt.want)
-			}
-		})
-	}
 }

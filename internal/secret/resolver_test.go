@@ -222,8 +222,10 @@ func TestResolve_ReportsEveryFailure(t *testing.T) {
 		seen[failure.Err.Code] = true
 	}
 	// Every code of the table of SCT-014 that a resolution reports.
+	// secret.not_deliverable is the code of a consumer of a value
+	// (SCT-016), which no read of a source reports.
 	for _, declared := range exit.Codes() {
-		if strings.HasPrefix(string(declared.Code), "secret.") && !seen[declared.Code] {
+		if strings.HasPrefix(string(declared.Code), "secret.") && declared.Code != exit.SecretNotDeliverable && !seen[declared.Code] {
 			t.Errorf("code %s: got no failure with it, want one in this test", declared.Code)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/stop"
 )
 
 // commandOf returns the definition of a secret with a command.
@@ -486,6 +487,53 @@ func TestResolve_Command_Cancelled(t *testing.T) {
 	all := readPids(t, pids, 4)
 	for _, pid := range all[2:] {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+}
+
+// A secret command is a child process of the invocation: when the
+// invocation ends at once, the command is killed with every process that
+// it started, without the kill delay, also where it ignores SIGTERM.
+//
+// Spec: SCT-004, CLI-033
+func TestResolve_Command_InvocationEndsAtOnce(t *testing.T) {
+	p := newProject(t)
+	pids := filepath.Join(p.home, "pids")
+	p.set("PIDS", pids)
+	p.script("trap '' TERM\nsleep 30 >/dev/null 2>&1 &\necho $! >>\"$PIDS\"\necho $$ >>\"$PIDS\"\nwait")
+	definition := commandOf("db_password", "fetch-secret")
+	definition.Timeout = 10 * time.Minute
+	definition.PassEnvironment = []string{"PIDS"}
+	r := p.resolver(definition)
+	// Only the end at once ends the command: no test waits for this
+	// kill delay.
+	r.killDelay = time.Hour
+
+	ctx, control := stop.NewContext(t.Context())
+	var report Report
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		report, err = r.Resolve(ctx, "db_password")
+	}()
+	started := readPids(t, pids, 2)
+	control.EndAtOnce()
+	<-done
+	if err != nil || len(report.Failures) != 1 {
+		t.Fatalf("Resolve: got %+v and the error %v, want one failure of the command that was killed", report.Failures, err)
+	}
+	checkFailure(t, report.Failures[0].Err, exit.SecretCommandFailed, "db_password", "the command fetch-secret", "signal 9")
+	waitGone(t, started...)
+
+	// Nothing is started afterwards.
+	later := commandOf("later", "fetch-secret")
+	later.PassEnvironment = []string{"PIDS"}
+	again := p.resolver(later)
+	if report, err := again.Resolve(ctx, "later"); err != nil || len(report.Failures) != 1 {
+		t.Errorf("Resolve after the end at once: got %+v and the error %v, want a command that was not started", report.Failures, err)
+	}
+	if got := len(readPids(t, pids, 2)); got != 2 {
+		t.Errorf("processes that the commands started: got %d, want the 2 of the first command", got)
 	}
 }
 
