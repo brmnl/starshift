@@ -327,6 +327,10 @@ type site struct {
 	name     string
 	host     string
 	upstream string
+	// fromFile gives the site the form of the mechanism byFile, whatever
+	// the mechanism of the run: Caddy reads the upstream address from the
+	// file of the site for each request.
+	fromFile bool
 }
 
 // write writes generation n with the given sites and options of the

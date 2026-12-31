@@ -35,6 +35,9 @@ const (
 	eventsPath = "/events"
 	socketPath = "/socket"
 
+	// readyBody is the body of the response to a passed readiness check.
+	readyBody = "ok\n"
+
 	// appPort is the port on which an application listens.
 	appPort = 8080
 
@@ -105,7 +108,7 @@ func (a *app) ready(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	// A failed write shows in the check of the caller.
-	_, _ = io.WriteString(w, "ok\n")
+	_, _ = io.WriteString(w, readyBody)
 }
 
 // work answers a request of the load: it records the identifier, reads

@@ -119,7 +119,7 @@ func (s *server) siteText(n int, entry site) string {
 		// The second instance holds the certificate. The ingress serves
 		// the host name without TLS on a port of its own.
 		return heading + fmt.Sprintf("http://%s:%d {\n\treverse_proxy %s\n}\n", entry.host, relayPort, entry.upstream)
-	case s.mechanism == byFile:
+	case s.mechanism == byFile || entry.fromFile:
 		// The file holds the alias and the site file the port: the adapter
 		// gives an address without a port the port 80 (F-320).
 		return heading + fmt.Sprintf("%s {\n\ttls %s/tls/cert.pem %s/tls/key.pem\n\treverse_proxy {file.%s}:%d\n}\n",
