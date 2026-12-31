@@ -148,7 +148,7 @@ func (r *Result) fail(interruption Interruption, run int, format string, argumen
 //
 //  1. The command runs without an interruption. Its boundaries are
 //     counted, the invariants are checked, nothing may be left open
-//     (Settled), and the final state is kept (Snapshot).
+//     (SettledAfter), and the final state is kept (Snapshot).
 //  2. For every boundary and every kind of interruption that applies to
 //     it, the starting state is set up again and the command runs with
 //     that interruption.
@@ -345,13 +345,13 @@ type end struct {
 	failed   map[string]int
 }
 
-// final returns what is left open on the servers of a stage and their
-// final state. history states how the release records are described
-// (Scenario.History).
-func final(ctx context.Context, stage Stage, history bool) (open []string, state end, err error) {
+// final returns what is left open on the servers of a stage after a run
+// of the command that the options state, and their final state. history
+// states how the release records are described (Scenario.History).
+func final(ctx context.Context, stage Stage, options Options, history bool) (open []string, state end, err error) {
 	state.tails, state.failed = map[string]int{}, map[string]int{}
 	for _, target := range stage.Targets {
-		left, err := Settled(ctx, target.Engine, target.Files)
+		left, err := SettledAfter(ctx, target.Engine, target.Files, options)
 		if err != nil {
 			return nil, end{}, fmt.Errorf("%s: %w", target.Name, err)
 		}
@@ -397,7 +397,7 @@ func (s Scenario) reference(ctx context.Context, tb testing.TB) (Result, end, bo
 	if !observed {
 		return result, end{}, false
 	}
-	open, state, err := final(ctx, stage, s.History)
+	open, state, err := final(ctx, stage, s.Options, s.History)
 	if err != nil {
 		result.fail(none, 1, "observe the final state: %v", err)
 		return result, end{}, false
@@ -480,7 +480,7 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 	if !observed {
 		return boundaries
 	}
-	problems, err := converged(ctx, stage, reference, s.History)
+	problems, err := s.converged(ctx, stage, reference)
 	if err != nil {
 		result.fail(interruption, 2, "observe the final state: %v", err)
 		return boundaries
@@ -505,7 +505,7 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 	if !observed {
 		return boundaries
 	}
-	problems, err = converged(ctx, stage, reference, s.History)
+	problems, err = s.converged(ctx, stage, reference)
 	if err != nil {
 		result.fail(interruption, 3, "observe the final state: %v", err)
 	}
@@ -517,9 +517,10 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 
 // converged compares the state of a stage with the final state of the run
 // without an interruption. It returns what is left open and what differs.
-// history states how the release records are compared (Scenario.History).
-func converged(ctx context.Context, stage Stage, reference end, history bool) ([]string, error) {
-	open, state, err := final(ctx, stage, history)
+// The options of the scenario state what the command is, and its field
+// History how the release records are compared.
+func (s Scenario) converged(ctx context.Context, stage Stage, reference end) ([]string, error) {
+	open, state, err := final(ctx, stage, s.Options, s.History)
 	if err != nil {
 		return nil, err
 	}

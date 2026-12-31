@@ -67,7 +67,9 @@ type Options struct {
 //     service is started only when it was created from the definition
 //     that the record authorises. For a service that is wanted stopped no
 //     container is created or started, and only "service start" sets it
-//     to wanted running.
+//     to wanted running. Only an explicit update opens an update in a
+//     record, and only an explicit update and "service start" close one
+//     and create a container while one is open (design, section 5.4).
 //   - Invariant 8. No volume is deleted by a request, except in "volume
 //     remove".
 //
@@ -354,6 +356,12 @@ func (m *Monitor) Before(_ context.Context, call Call) {
 		if key, ok := keyOf(call.Labels); ok {
 			m.clearedFirst(call, key)
 			m.notStopped(call, key)
+			// Invariant 7: a service with an open update is left as it is
+			// by every command but an explicit update and "service start"
+			// (design, section 5.4).
+			if r := m.records[key]; r.stateful && r.updating && !m.options.StatefulUpdate && !m.options.ServiceStart {
+				m.violate(7, call, "ContainerCreate for the stateful service %s while its update is open", key)
+			}
 		}
 	case "ContainerStart":
 		// Invariant 2: a run starts only its own container (rules R1 and
@@ -595,6 +603,15 @@ func (m *Monitor) recordChanged(ctx context.Context, call Call) {
 	// changes only through an explicit update.
 	if existed && before.stateful && after.stateful && before.hash != after.hash && !m.options.StatefulUpdate {
 		m.violate(7, call, "the definition in the record of the stateful service %s changes without an explicit update", key)
+	}
+	// Invariant 7: an update is opened only by an explicit update, never by
+	// a first creation, and an open update is closed only by an explicit
+	// update and by "service start" (design, sections 3.3 and 5.4).
+	switch {
+	case after.stateful && after.updating && !before.updating && !m.options.StatefulUpdate:
+		m.violate(7, call, "the record of the stateful service %s shows an open update that no explicit update has opened", key)
+	case existed && before.stateful && after.stateful && before.updating && !after.updating && !m.options.StatefulUpdate && !m.options.ServiceStart:
+		m.violate(7, call, "the open update of the stateful service %s is closed by a run that is neither an explicit update nor \"service start\"", key)
 	}
 	// Invariant 7: a service wanted stopped is started by nothing but
 	// "service start", which alone writes running over stopped.

@@ -557,7 +557,7 @@ func TestConverged_KeptLogTails(t *testing.T) {
 		}
 		return Stage{Targets: []Target{w.target()}}
 	}
-	_, reference, err := final(ctx, stage(2), false)
+	_, reference, err := final(ctx, stage(2), Options{}, false)
 	if err != nil {
 		t.Fatalf("final: got %v, want no error", err)
 	}
@@ -573,7 +573,7 @@ func TestConverged_KeptLogTails(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := converged(ctx, stage(test.tails), reference, false)
+			got, err := Scenario{}.converged(ctx, stage(test.tails), reference)
 			if err != nil {
 				t.Fatalf("converged: got %v, want no error", err)
 			}

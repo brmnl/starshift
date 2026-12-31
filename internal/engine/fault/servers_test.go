@@ -381,11 +381,11 @@ func TestConverged_History(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, reference, err := final(ctx, history(t, test.reference...), !test.strict)
+			_, reference, err := final(ctx, history(t, test.reference...), Options{}, !test.strict)
 			if err != nil {
 				t.Fatalf("final: got %v, want no error", err)
 			}
-			got, err := converged(ctx, history(t, test.got...), reference, !test.strict)
+			got, err := Scenario{History: !test.strict}.converged(ctx, history(t, test.got...), reference)
 			if err != nil {
 				t.Fatalf("converged: got %v, want no error", err)
 			}
@@ -420,7 +420,7 @@ func TestFewerFailed(t *testing.T) {
 // history as without it, so that it is never lost from a comparison.
 func TestConverged_History_UnreadableRecord(t *testing.T) {
 	ctx := context.Background()
-	_, reference, err := final(ctx, history(t, "1:old:succeeded"), true)
+	_, reference, err := final(ctx, history(t, "1:old:succeeded"), Options{}, true)
 	if err != nil {
 		t.Fatalf("final: got %v, want no error", err)
 	}
@@ -429,7 +429,7 @@ func TestConverged_History_UnreadableRecord(t *testing.T) {
 	w.put(w.releaseFile(1, oldRelease), encode(t, releaseRecordOf(1, oldRelease, state.StatusSucceeded, 0)))
 	w.put(w.releaseFile(2, newRelease), []byte("{"))
 	stage.Targets = []Target{w.target()}
-	got, err := converged(ctx, stage, reference, true)
+	got, err := Scenario{History: true}.converged(ctx, stage, reference)
 	if err != nil {
 		t.Fatalf("converged: got %v, want no error", err)
 	}

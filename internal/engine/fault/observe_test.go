@@ -278,6 +278,51 @@ func TestSettled(t *testing.T) {
 	}
 }
 
+// The mark of a stateful service with an open update is no sign of a run
+// that has not completed, for a command that leaves such a service as it
+// is. For a command that continues the update it is one, and the mark of
+// a creation is one for every command.
+func TestSettledAfter_OpenUpdate(t *testing.T) {
+	ctx := context.Background()
+	const mark = "mark: shop/production/db is being replaced"
+	tests := []struct {
+		name     string
+		updating bool
+		options  Options
+		want     []string
+	}{
+		{name: "open_update_after_a_deployment", updating: true, options: Options{Release: true}},
+		{name: "open_update_after_a_command_without_options", updating: true},
+		{name: "open_update_after_an_update", updating: true, options: Options{StatefulUpdate: true}, want: []string{mark}},
+		{name: "open_update_after_service_start", updating: true, options: Options{ServiceStart: true}, want: []string{mark}},
+		{name: "mark_of_a_creation_after_a_deployment", options: Options{Release: true}, want: []string{mark}},
+		{name: "mark_of_a_creation_after_a_command_without_options", want: []string{mark}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			w := serving(ctx, t, 1)
+			record := dbRecord(oldImage, oldHash, "", "")
+			record.Updating = test.updating
+			w.put(w.dbFile(), encode(t, record))
+			open, err := SettledAfter(ctx, w.server, w.server.Files(), test.options)
+			if err != nil {
+				t.Fatalf("SettledAfter: got %v, want no error", err)
+			}
+			if !slices.Equal(open, test.want) {
+				t.Errorf("SettledAfter: got %q, want %q", open, test.want)
+			}
+			// Settled leaves nothing out.
+			strict, err := Settled(ctx, w.server, w.server.Files())
+			if err != nil {
+				t.Fatalf("Settled: got %v, want no error", err)
+			}
+			if !slices.Equal(strict, []string{mark}) {
+				t.Errorf("Settled: got %q, want %q", strict, []string{mark})
+			}
+		})
+	}
+}
+
 // The difference of two snapshots counts equal lines.
 func TestDiff(t *testing.T) {
 	tests := []struct {
