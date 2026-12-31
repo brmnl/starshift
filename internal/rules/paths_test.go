@@ -51,12 +51,19 @@ func pathSites() []pathSite {
 		},
 		{
 			pkg: "internal/transport", function: "Trust.content", call: "os.Stat",
-			reason: "a known hosts file of the operator, by the absolute path under which the OpenSSH client named it in its own messages; " +
+			reason: "a known hosts file of the operator or of the system, by the absolute path under which the OpenSSH client named it in its effective configuration or in its own messages; " +
 				"the path comes from the client configuration of the operator, not from the project or a server; only its kind is read",
 		},
 		{
 			pkg: "internal/transport", function: "Trust.content", call: "os.Open",
-			reason: "the same file, read up to a size limit to list the recorded keys of a host in a diagnostic; nothing is written",
+			reason: "the same file, read up to a size limit to list the keys that it holds for a host, for the decision of server trust and for a diagnostic; " +
+				"the client reads the file by this path and follows a link in it; nothing is written",
+		},
+		{
+			pkg: "internal/transport", function: "spacedPath", call: "os.Lstat",
+			reason: "a path that consecutive entries of a list of known hosts files of the effective configuration of the OpenSSH client form when spaces join them; " +
+				"the entries come from the client configuration of the operator, not from the project or a server; only the existence is read, " +
+				"to refuse a list that can be read in two ways, and nothing is opened",
 		},
 		{
 			pkg: "internal/config", function: "locateExplicit", call: "os.Stat",

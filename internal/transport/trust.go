@@ -45,6 +45,9 @@ type Trust struct {
 	// the value of the variable. It is empty when the variable is not set.
 	variable string
 	runtime  *RuntimeDir
+	// system holds the system-wide known hosts files, which the client is
+	// given with the operator profile. Tests name files of their own.
+	system []string
 }
 
 // NewTrust prepares the trust sources of an invocation. The project may
@@ -59,7 +62,7 @@ func NewTrust(project *ProjectTrust, knownHosts string, runtime *RuntimeDir) (*T
 	if runtime == nil {
 		return nil, errors.New("transport: the trust sources have no runtime directory")
 	}
-	trust := &Trust{project: project, runtime: runtime}
+	trust := &Trust{project: project, runtime: runtime, system: systemKnownHosts()}
 	if project != nil {
 		// The file is read once here, so that a file that leads outside the
 		// project is refused before the client is given its path.
@@ -133,7 +136,7 @@ func (t *Trust) arguments(profile Profile) []string {
 	files := t.files()
 	var arguments []string
 	if profile == ProfileOperator {
-		files = append(files, systemKnownHosts()...)
+		files = append(files, t.system...)
 	} else {
 		arguments = append(arguments, "-o", "UserKnownHostsFile=none")
 	}
@@ -203,37 +206,6 @@ func (k RecordedKey) Holds(key HostKey) bool {
 	return !key.IsZero() && k.Type == key.keyType && k.Fingerprint == key.fingerprint
 }
 
-// OperatorKnownHosts returns the known hosts files that the OpenSSH
-// client reads with the operator profile when the SSH configuration of
-// the operator names no other: known_hosts and known_hosts2 in the folder
-// .ssh of the home directory of the account, and the system-wide files.
-// The home directory is the one of the account and not the value of the
-// variable HOME; without it the files of the system are returned alone.
-func OperatorKnownHosts(home string) []string {
-	var files []string
-	if filepath.IsAbs(home) {
-		files = append(files, filepath.Join(home, ".ssh", "known_hosts"), filepath.Join(home, ".ssh", "known_hosts2"))
-	}
-	return append(files, systemKnownHosts()...)
-}
-
-// Recorded returns the keys that the trust sources hold for a lookup
-// name, in the order of the sources and of their lines: every key line
-// without a marker whose names hold the name, in the project file, in
-// the value of the variable STARSHIFT_KNOWN_HOSTS and in the further
-// files given, which are the known hosts files of the operator with the
-// operator profile and none with the isolated profile. A name is matched
-// as OpenSSH matches it, also against a pattern and a hashed name.
-//
-// A further file that does not exist or cannot be read holds no key, as
-// for the client. A name that is no lookup name has no keys.
-func (t *Trust) Recorded(name string, operatorFiles []string) []RecordedKey {
-	if !validLookupName(name) {
-		return nil
-	}
-	return t.recorded(name, operatorFiles)
-}
-
 // recorded returns the keys that the trust sources hold for the lookup
 // name: every key line without a marker whose names hold the name, in the
 // files that starshift supplies and in the further files given, which are
@@ -278,10 +250,19 @@ func (t *Trust) lineKey(file string, number int) (RecordedKey, bool) {
 	return RecordedKey{Type: key.keyType, Fingerprint: key.fingerprint, Source: t.source(file), Line: number}, true
 }
 
+// The reasons why a known hosts file that exists holds no content that
+// can be read.
+var (
+	errNoRegularFile    = errors.New("transport: a known hosts file is no regular file")
+	errKnownHostsTooBig = errors.New("transport: a known hosts file is larger than the limit")
+)
+
 // content returns the content of a known hosts file: the project file
 // through the project root, the file of the variable from the runtime
 // directory, and a file of the operator by the absolute path under which
-// the client named it.
+// the client named it. For a file of the operator that does not exist,
+// the error wraps fs.ErrNotExist; a file that is larger than the limit is
+// not read in part.
 func (t *Trust) content(file string) ([]byte, error) {
 	switch {
 	case t.project != nil && file == t.project.File():
@@ -293,13 +274,23 @@ func (t *Trust) content(file string) ([]byte, error) {
 	}
 	// Only a regular file is opened: another kind of file could keep the
 	// reader waiting.
-	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
-		return nil, errors.Join(err, errors.New("transport: a known hosts file is no regular file"))
+	info, err := os.Stat(file)
+	switch {
+	case err != nil:
+		return nil, err
+	case !info.Mode().IsRegular():
+		return nil, errNoRegularFile
 	}
 	opened, err := os.Open(file) //nolint:gosec // The path is the one under which the OpenSSH client named a known hosts file of the operator. The file is only read.
 	if err != nil {
 		return nil, err
 	}
-	content, err := io.ReadAll(io.LimitReader(opened, maxKnownHostsSize))
-	return content, errors.Join(err, opened.Close())
+	content, err := io.ReadAll(io.LimitReader(opened, maxKnownHostsSize+1))
+	if err = errors.Join(err, opened.Close()); err != nil {
+		return nil, err
+	}
+	if len(content) > maxKnownHostsSize {
+		return nil, errKnownHostsTooBig
+	}
+	return content, nil
 }

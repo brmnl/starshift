@@ -67,6 +67,12 @@ func keyFile(t *testing.T) string {
 // name the texts of a test that are written as placeholders.
 func goldenError(t *testing.T, name string, e *exit.StructuredError, pairs ...string) {
 	t.Helper()
+	golden(t, "identity/"+name+".golden", errorText(e, pairs...))
+}
+
+// errorText returns a structured error as the text of a golden file. The
+// pairs name the texts of a test that are written as placeholders.
+func errorText(e *exit.StructuredError, pairs ...string) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "class: %d\ncode: %s\nserver: %s\nmessage: %s\ncause: %s\nobserved: %s\n", e.Class, e.Code, e.Scope.Server, e.Message, e.Cause, e.Observed)
 	for _, action := range e.Next {
@@ -75,7 +81,7 @@ func goldenError(t *testing.T, name string, e *exit.StructuredError, pairs ...st
 			fmt.Fprintf(&b, "command: %s\n", action.Command)
 		}
 	}
-	golden(t, "identity/"+name+".golden", []byte(strings.NewReplacer(pairs...).Replace(b.String())))
+	return []byte(strings.NewReplacer(pairs...).Replace(b.String()))
 }
 
 // withGenerated returns the starts of the stand-in that carry the
@@ -642,10 +648,23 @@ func TestParseEffective(t *testing.T) {
 		"identityfile %d/.ssh/tok_%h\n" +
 		"canonicaldomains none\n" +
 		"certificatefile ~/.ssh/other-cert.pub\n" +
+		"knownhostscommand /usr/local/bin/host-keys \"quoted argument\" %H\n" +
 		"globalknownhostsfile /etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2\n" +
+		"userknownhostsfile /home/operator/.ssh/known_hosts /home/operator/keys of web/known_hosts\n" +
 		"canonicalizePermittedcnames none\n" +
 		"ipqos ef cs0\n"
 	got := parseEffective(output)
+	// The values of the settings that list known hosts files are kept as
+	// the client prints them, each line as one value.
+	if want := []string{"/home/operator/.ssh/known_hosts /home/operator/keys of web/known_hosts"}; !slices.Equal(got.userKnownHosts, want) {
+		t.Errorf("known hosts files of the user: got %q, want %q", got.userKnownHosts, want)
+	}
+	if want := []string{"/etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2"}; !slices.Equal(got.globalKnownHosts, want) {
+		t.Errorf("global known hosts files: got %q, want %q", got.globalKnownHosts, want)
+	}
+	if !got.knownHostsCommand {
+		t.Errorf("program for known host keys: got none, want the one that the output names")
+	}
 	wantFiles := []string{"~/keys/deploy key 100%%", "~/.ssh/other", "/keys/with space/k 100%%", "none", "%d/.ssh/tok_%h"}
 	if !slices.Equal(got.identityFiles, wantFiles) {
 		t.Errorf("identity files: got %q, want %q", got.identityFiles, wantFiles)
@@ -666,11 +685,23 @@ func TestParseEffective(t *testing.T) {
 	}
 
 	t.Run("values_that_are_not_read", func(t *testing.T) {
-		for _, text := range []string{"", "identityfile", "identityfile \n", "hostname -oProxyCommand=id\nport 0\nport 70000\nport x\n", "IdentityFiles /keys/a\n", " identityfile /keys/a\n"} {
+		for _, text := range []string{
+			"", "identityfile", "identityfile \n", "hostname -oProxyCommand=id\nport 0\nport 70000\nport x\n", "IdentityFiles /keys/a\n", " identityfile /keys/a\n",
+			"userknownhostsfile\nglobalknownhostsfile \nknownhostscommand\n", "knownhostscommand none\nknownhostscommand NONE\n", "userknownhostsfiles /a\nhashknownhosts yes\n",
+		} {
 			got := parseEffective(text)
-			if len(got.identityFiles) != 0 || len(got.certificateFiles) != 0 || got.hostName != "" || got.port != "" {
+			if len(got.identityFiles) != 0 || len(got.certificateFiles) != 0 || got.hostName != "" || got.port != "" || len(got.userKnownHosts) != 0 || len(got.globalKnownHosts) != 0 || got.knownHostsCommand {
 				t.Errorf("parseEffective(%q): got %+v, want nothing read", text, got)
 			}
+		}
+	})
+
+	// A keyword is read in any case, and every line of a setting is kept:
+	// nothing that could name a trust source is passed over.
+	t.Run("settings_of_the_known_host_keys", func(t *testing.T) {
+		got := parseEffective("UserKnownHostsFile /a\nuserknownhostsfile none\nGLOBALKNOWNHOSTSFILE /b /c\nknownhostscommand none\nKnownHostsCommand /bin/program\n")
+		if !slices.Equal(got.userKnownHosts, []string{"/a", "none"}) || !slices.Equal(got.globalKnownHosts, []string{"/b /c"}) || !got.knownHostsCommand {
+			t.Errorf("parseEffective: got %+v, want the two values of the files of the user, the value of the global files and a program", got)
 		}
 	})
 

@@ -1,0 +1,15 @@
+$ starshift server trust --servers web1 --accept-new
+exit class: 4
+--- standard output ---
+web1: not trusted (trust.known_hosts_command)
+  offered   ssh-ed25519  SHA256:baqJQcVDEweKmw1OiZxGooCG2MGxYtwsQQzzOstxmiA
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Error: the SSH configuration of the operator names a program for the host keys of the server web1 (trust.known_hosts_command)
+  Scope:     server web1
+  Cause:     with the operator profile, the effective configuration of the OpenSSH client holds the setting KnownHostsCommand for the server web1, looked up under 192.0.2.11; the program is a trust source that is not started here, so the keys that it holds are not known, and no trust source that was read holds a key that the server offers
+  Observed:  nothing was recorded for the server, and no server was changed
+  Next:      run the command with --ssh-profile isolated, which does not read the SSH configuration of the operator; a key in the project file is accepted with both profiles
+             or remove the setting KnownHostsCommand that applies to the host 192.0.2.11 from the SSH configuration of the operator
+--- no .starshift/known_hosts ---

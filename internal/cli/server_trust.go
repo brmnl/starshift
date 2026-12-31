@@ -346,6 +346,11 @@ type hopTrust struct {
 	err *exit.StructuredError
 }
 
+// offer returns what the server offered, as the transport returned it.
+func (h *hopTrust) offer() transport.HostKeyOffer {
+	return transport.HostKeyOffer{Server: h.server.Name, Name: h.name, Keys: h.offered}
+}
+
 // where states where the hop is, for a sentence: the server name with the
 // address and the port of its lookup name.
 func (h *hopTrust) where() string {
@@ -455,7 +460,10 @@ func (t *trusting) decide(ctx context.Context, hop *hopTrust) {
 	if hop.err != nil || hop.stopped {
 		return
 	}
-	hop.known = t.r.trust.Recorded(hop.name, t.r.operatorFiles)
+	// The transport reads every active trust source of the profile. Its
+	// error states that the keys of the server must not be recorded.
+	known, refusal := t.r.dialer.RecordedKeys(ctx, hop.offer())
+	hop.known = known
 	var inProject, elsewhere []transport.RecordedKey
 	for _, key := range hop.known {
 		if key.InProjectFile() {
@@ -465,12 +473,14 @@ func (t *trusting) decide(ctx context.Context, hop *hopTrust) {
 		}
 	}
 	switch {
-	case len(held(hop.offered, inProject)) > 0:
+	case refusal == nil && len(held(hop.offered, inProject)) > 0:
 		// The project file trusts the hop. Its keys are neither replaced
 		// nor added to, whatever the options.
 		hop.trusted = true
 	case ctx.Err() != nil:
 		t.fail(ctx, hop, ctx.Err(), "the host keys of the server %s waited for their confirmation")
+	case refusal != nil:
+		t.fail(ctx, hop, refusal, "the trust sources of the server %s were being read")
 	case len(inProject) > 0, len(elsewhere) > 0 && len(held(hop.offered, elsewhere)) == 0:
 		t.changed(ctx, hop)
 	default:
@@ -648,7 +658,11 @@ func (t *trusting) record(ctx context.Context, hop *hopTrust, keys []transport.H
 	case errors.As(err, &others):
 		// Another invocation recorded other keys for the server since the
 		// project file was read. The keys are read again for the error.
-		hop.known = t.r.trust.Recorded(hop.name, t.r.operatorFiles)
+		known, refusal := t.r.dialer.RecordedKeys(ctx, hop.offer())
+		if hop.known = known; refusal != nil {
+			t.fail(ctx, hop, refusal, "the trust sources of the server %s were being read")
+			return false
+		}
 		hop.err = keyChanged(hop)
 		return false
 	case err != nil:

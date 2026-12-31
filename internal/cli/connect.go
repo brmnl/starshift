@@ -49,11 +49,6 @@ type remote struct {
 	trust   *transport.Trust
 	// dialer reaches the servers. It owns the runtime directory.
 	dialer *transport.Dialer
-	// operatorFiles holds the known hosts files of the operator that are
-	// trust sources besides the project file and the variable: those of
-	// the account and of the system with the operator profile, and none
-	// with the isolated profile.
-	operatorFiles []string
 	// closed states that the command has closed the connections itself.
 	closed bool
 	// forget ends the note that removes the runtime directory when the
@@ -186,9 +181,6 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		unsupported: map[string]*exit.StructuredError{},
 		profile:     settings.Profile,
 		forget:      func() {},
-	}
-	if settings.Profile == transport.ProfileOperator {
-		r.operatorFiles = transport.OperatorKnownHosts(a.inv.AccountHome)
 	}
 	var reached []transport.Server
 	for _, server := range servers {

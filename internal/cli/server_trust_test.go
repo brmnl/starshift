@@ -42,8 +42,15 @@ type trustCase struct {
 	recorded string
 	// operator is the content of the file .ssh/known_hosts of the account.
 	operator string
-	hosts    map[string]standInHost
-	in       invocation
+	// knownHosts holds the lines of the effective configuration of the
+	// client that state where it looks known host keys up, and home the
+	// content of further files of the home directory of the account, by
+	// their names. In both, "<home>" stands for that directory. Without
+	// knownHosts the client states the files that it reads by default.
+	knownHosts string
+	home       map[string]string
+	hosts      map[string]standInHost
+	in         invocation
 	// wantClass is the exit class, and wantCode the code of the error with
 	// which the run ends.
 	wantClass exit.Class
@@ -55,6 +62,10 @@ type trustCase struct {
 	// wantContacted holds the addresses of the servers that were
 	// contacted.
 	wantContacted []string
+	// wantResolved holds the addresses of the servers for which the
+	// client printed its effective configuration, in ascending order. It
+	// is compared when it is not nil.
+	wantResolved []string
 	// want holds texts of the output.
 	wantStdout []string
 	wantStderr []string
@@ -75,6 +86,12 @@ func (c trustCase) run(t *testing.T, golden goldenFiles) {
 	s := newSite(t, files, c.hosts)
 	if c.operator != "" {
 		s.write(s.home, ".ssh/known_hosts", c.operator)
+	}
+	for name, content := range c.home {
+		s.write(s.home, name, strings.ReplaceAll(content, "<home>", s.home))
+	}
+	if c.knownHosts != "" {
+		s.behave(standInBehaviour{Version: clientVersion, Hosts: c.hosts, KnownHosts: strings.ReplaceAll(c.knownHosts, "<home>", s.home)})
 	}
 	got := s.run(c.in)
 	golden.check(t, c.name+".golden", s.transcript(c.in, got))
@@ -111,6 +128,35 @@ func (c trustCase) run(t *testing.T, golden goldenFiles) {
 		}
 		if n := len(start.Args); start.Args[0] != "-F" || start.Args[n-2] != "--" || !strings.HasPrefix(start.Dir, s.runtime) {
 			t.Errorf("start of the client: got %q in %s, want the generated file first, -- before the address and the runtime directory as the working directory", start.Args, start.Dir)
+		}
+	}
+	// The effective configuration is printed once for a server at most,
+	// from the generated file, without an agent and without an option
+	// that names a trust source.
+	var resolved []string
+	for _, start := range s.resolutions() {
+		n := len(start.Args)
+		if start.Args[1] != "-F" || start.Args[n-2] != "--" || !strings.HasPrefix(start.Dir, s.runtime) ||
+			slices.ContainsFunc(start.Args, func(argument string) bool {
+				return strings.Contains(argument, "KnownHostsFile=") || strings.Contains(argument, "KnownHostsCommand=")
+			}) ||
+			slices.ContainsFunc(start.Env, func(variable string) bool { return strings.HasPrefix(variable, "SSH_AUTH_SOCK=") }) {
+			t.Errorf("start of the client for its effective configuration: got %q in %s with %q, want the generated file, no trust source, no agent, -- before the address and the runtime directory as the working directory", start.Args, start.Dir, start.Env)
+		}
+		if address := start.Args[n-1]; slices.Contains(resolved, address) || !slices.Contains(c.wantContacted, address) {
+			t.Errorf("starts of the client for its effective configuration: got a second one, or one for a server whose keys were not read, for %s after %q", address, resolved)
+		}
+		resolved = append(resolved, start.Args[n-1])
+	}
+	slices.Sort(resolved)
+	if c.wantResolved != nil && !slices.Equal(resolved, c.wantResolved) {
+		t.Errorf("servers whose effective configuration was printed: got %q, want %q", resolved, c.wantResolved)
+	}
+	// Nothing writes a file of the operator.
+	for name, content := range c.home {
+		file := filepath.Join(s.home, filepath.FromSlash(name))
+		if after, err := os.ReadFile(file); err != nil || string(after) != strings.ReplaceAll(content, "<home>", s.home) { //nolint:gosec // The file lies in a temporary directory of the test.
+			t.Errorf("file %s of the operator after the run: got %q and the error %v, want it as it was written", name, after, err)
 		}
 	}
 }

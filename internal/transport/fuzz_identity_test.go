@@ -2,6 +2,7 @@ package transport
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,8 @@ func FuzzParseEffective(f *testing.F) {
 		"IdentityFile /keys/deploy\nidentityfile\nidentityfile \nidentityfile  \n",
 		"hostname -oProxyCommand=id\nport 0\nport 99999999999999999999\n",
 		"identityfile /keys/deploy\r\nidentityfile /keys/a\x00b",
+		"knownhostscommand /bin/prog %H %t\nglobalknownhostsfile ~/g1 %d/g2 ${HOME}/g3 /g/%h rel/g /g space/x\nuserknownhostsfile /home/operator/kh1 /with space/x\n",
+		"globalknownhostsfile none\nuserknownhostsfile none\nknownhostscommand none\nKnownHostsCommand NONE \n",
 	} {
 		f.Add(seed, "/keys/deploy", "/home/operator")
 	}
@@ -40,6 +43,25 @@ func FuzzParseEffective(f *testing.F) {
 			if entry == "" || !containsLine(lines, keywordCertificateFile, entry) {
 				t.Fatalf("parseEffective(%q): got the certificate file %q, want a value of a line of the text", output, entry)
 			}
+		}
+		for _, value := range got.userKnownHosts {
+			if value == "" || !containsLine(lines, keywordUserKnownHosts, value) {
+				t.Fatalf("parseEffective(%q): got the known hosts files of the user %q, want a value of a line of the text", output, value)
+			}
+		}
+		for _, value := range got.globalKnownHosts {
+			if value == "" || !containsLine(lines, keywordGlobalKnownHosts, value) {
+				t.Fatalf("parseEffective(%q): got the global known hosts files %q, want a value of a line of the text", output, value)
+			}
+		}
+		// A program for known host keys is read exactly when a line names
+		// one, so that none is passed over.
+		named := slices.ContainsFunc(lines, func(line string) bool {
+			first, rest, found := strings.Cut(line, " ")
+			return found && strings.ToLower(first) == keywordKnownHostsCommand && rest != "" && !strings.EqualFold(rest, noKnownHosts)
+		})
+		if got.knownHostsCommand != named {
+			t.Fatalf("parseEffective(%q): got a program for known host keys: %t, want %t", output, got.knownHostsCommand, named)
 		}
 		if got.hostName != "" && !validHost(got.hostName) {
 			t.Fatalf("parseEffective(%q): got the address %q, want a valid one or none", output, got.hostName)
