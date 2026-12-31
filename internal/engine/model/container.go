@@ -146,6 +146,7 @@ func (s *Server) ContainerInspect(ctx context.Context, id string) (engine.Contai
 		Health:        c.healthAt(s.clock.Now()),
 		ExitCode:      c.exitCode,
 		StartedAt:     c.startedAt,
+		FinishedAt:    c.finishedAt,
 		RestartPolicy: c.policy,
 		StopSignal:    c.stopSignal,
 		StopTimeout:   c.stopTimeout,

@@ -85,6 +85,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-017-2 | TSK-017 | `run migrate` that exits with 1: the container exists, and `run --logs <id>` prints its output. |
 | TSK-017-3 | TSK-017 | 25 finished task containers on a server, then a further `run` there: the 5 oldest are removed and 20 remain. |
 | TSK-017-4 | TSK-017 | A task container that mounted the managed volume `uploads` is removed: the volume and its data are unchanged. |
+| TSK-017-5 | TSK-017 | A server that keeps 20 exited task containers, of which the one that was started first ran for an hour and finished last: the next `run` removes the container that finished first, and the one that was started first is kept. |
 | TSK-018-1 | TSK-018 | `run migrate` and a network failure longer than the reconnection limit: exit class 5, the final line says `outcome unknown`, the run identifier is printed, and the task container still runs on the server. |
 | TSK-018-2 | TSK-018 | That task then exits with 0, and `run --status <id>` runs after the network is back: the state is `exited` with status 0. |
 | TSK-018-3 | TSK-018 | A connection that is restored within the limit, after which the task exits with 0: `run` ends with exit status 0, and the task ran once. |

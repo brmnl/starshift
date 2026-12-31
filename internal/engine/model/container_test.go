@@ -100,8 +100,8 @@ func TestContainerCreate_Properties(t *testing.T) {
 	if c.State != engine.StateCreated {
 		t.Errorf("state after an hour: got %q, want %q", c.State, engine.StateCreated)
 	}
-	if !c.StartedAt.IsZero() {
-		t.Errorf("start time: got %v, want the zero time", c.StartedAt)
+	if !c.StartedAt.IsZero() || !c.FinishedAt.IsZero() {
+		t.Errorf("start time and finish time: got %v and %v, want the zero time for both", c.StartedAt, c.FinishedAt)
 	}
 	if got := c.Labels["dev.starshift.service"]; got != "web" {
 		t.Errorf("label: got %q, want %q", got, "web")
@@ -389,6 +389,14 @@ func TestContainerInspect_StateAndHealth(t *testing.T) {
 			}
 			if exit := test.process.Exit; exit != nil && (c.State != engine.StateExited || c.ExitCode != exit.Code) {
 				t.Errorf("state and exit status: got %q and %d, want exited and %d", c.State, c.ExitCode, exit.Code)
+			}
+			// F-121: an exited container states when its process ended, and
+			// a container whose process runs states no such time.
+			switch exit := test.process.Exit; {
+			case exit != nil && !c.FinishedAt.Equal(started.Add(exit.After)):
+				t.Errorf("finish time: got %v, want %v", c.FinishedAt, started.Add(exit.After))
+			case exit == nil && !c.FinishedAt.IsZero():
+				t.Errorf("finish time of a container that runs: got %v, want the zero time", c.FinishedAt)
 			}
 		})
 	}
