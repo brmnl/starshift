@@ -46,14 +46,16 @@ Test cases for the requirements of [../spec/02-servers-and-ssh.md](../spec/02-se
 | HST-009-1 | HST-009 | The `ssh` of the operator machine reports OpenSSH 8.4: `server check` ends with exit class 4, says that 8.4 was found and 8.9 is needed, and opens no connection. |
 | HST-009-2 | HST-009 | No `ssh` on `PATH`: `deploy` ends with exit class 4 before the build phase starts and names the missing program. |
 | HST-009-3 | HST-009 | No `ssh` on `PATH`: `config validate` on a valid configuration ends with exit class 0, and a process monitor sees no `ssh` process during `config render`. |
+| HST-009-4 | HST-009 | On the macOS runner, with the OpenSSH client that the operating system ships and no other client installed: the client passes the version check of a command that will contact servers. |
 | HST-010-1 | HST-010 | The SSH configuration of the operator defines the alias `prod-web1` with `HostName`, `User` and a `ProxyCommand`, and a server entry has `host: prod-web1`: `server check` connects through that proxy command as that user. |
 | HST-010-2 | HST-010 | `STARSHIFT_SSH_PROFILE=isolated` and a `~/.ssh/config` with a `ProxyCommand` for all servers: `server check` does not run the proxy command and says that the isolated profile is in use. |
 | HST-010-3 | HST-010 | `server check --ssh-profile isolated` for a server whose host key is recorded only in `~/.ssh/known_hosts` of the operator: the connection is refused with `ssh.host_key_unknown`. |
 | HST-010-4 | HST-010 | `STARSHIFT_SSH_PROFILE=private`: a command that contacts servers ends with exit class 2 and names the two accepted values. |
 | HST-011-1 | HST-011 | An invocation that contacts a server through one jump server: every `ssh` process on the operator machine, including the one started for the jump server, carries `-F` with the path of the generated file. |
-| HST-011-2 | HST-011 | An invocation that is ended by `SIGTERM`: the runtime directory no longer exists afterwards. |
+| HST-011-2 | HST-011 | An invocation that is ended by `SIGTERM`, on Linux and on macOS: the runtime directory no longer exists afterwards. |
 | HST-011-3 | HST-011 | The project configuration has `user: deploy` for a server and the SSH configuration of the operator has `User admin` for it: `starshift` logs in as `deploy`. |
 | HST-011-4 | HST-011 | Three server entries whose `host` values are aliases that exist only in the SSH configuration of the operator, each with its own `HostName` and `User`, and the operator profile: `server check` reaches all three at those addresses and with those accounts, whatever their order in the inventory. |
+| HST-011-5 | HST-011 | With `XDG_RUNTIME_DIR` unset and `TMPDIR` set to an absolute path, an invocation that prepares a connection to a server: its runtime directory lies under the directory that `TMPDIR` names. |
 | HST-012-1 | HST-012 | The SSH configuration of the operator sets `StrictHostKeyChecking no` for all servers, the operator profile, and a server with an unknown host key: the connection is refused with `ssh.host_key_unknown`. |
 | HST-012-2 | HST-012 | The SSH configuration of the operator has `ForwardAgent yes` and `LocalForward 8080 localhost:80` for a server: no agent is forwarded and no local port 8080 is opened. |
 | HST-012-3 | HST-012 | The SSH configuration of the operator has `PermitLocalCommand yes` and a `LocalCommand` for a server: the local command does not run. |
@@ -79,6 +81,7 @@ Test cases for the requirements of [../spec/02-servers-and-ssh.md](../spec/02-se
 | HST-017-1 | HST-017 | A deployment to one server with a key that needs a passphrase, in a terminal: the passphrase is asked for once, and the authentication log of the server shows one login for the deployment. |
 | HST-017-2 | HST-017 | The SSH configuration of the operator has `ControlMaster auto` and `ControlPath ~/.ssh/cm-%C`, and a connection of the operator to the server exists: `starshift` opens its own connection, and the socket `~/.ssh/cm-*` is neither used nor changed. |
 | HST-017-3 | HST-017 | A `starshift` process that is ended with `SIGKILL` during a deployment: after `60s` no `ssh` process started by it remains on the operator machine. |
+| HST-017-4 | HST-017 | A runtime directory whose path has 90 bytes: the shared connection to a server is established. |
 | HST-018-1 | HST-018 | A server with `host: "2001:db8::20"` and no IPv4 address, and an operator machine with IPv6 connectivity: `server check` connects and shows that IPv6 was used. |
 | HST-018-2 | HST-018 | The same server and an operator machine without IPv6 connectivity: `ssh.connection` has the result `fail` with `ssh.unreachable` naming the IPv6 address, and `server check` ends with exit class 7. |
 | HST-019-1 | HST-019 | A server entry with `identity.file` and a server that accepts that key: `server check` shows the method and the type and SHA-256 fingerprint of that identity. |
@@ -181,6 +184,8 @@ Test cases for the requirements of [../spec/02-servers-and-ssh.md](../spec/02-se
 | HST-037-3 | HST-037 | A server whose SSH service has the SFTP subsystem disabled: `deploy` succeeds. |
 | HST-037-4 | HST-037 | A server whose `bash` is version 3.2: `server check` reports `platform.tools` with the result `fail` and names Bash 4.0, and `deploy` ends with exit class 4 in the preflight phase. |
 | HST-037-5 | HST-037 | A server whose state directory exists without its version file, and one whose version file names another engine: `server check` reports `state.directory` with the result `fail`, and `deploy` ends with exit class 4, changes nothing and names `starshift server setup`. |
+| HST-037-6 | HST-037 | Every fixed script is run on a server with the userspace of Ubuntu 26.04 LTS: each gives the results that it gives on a server with GNU coreutils. |
+| HST-037-7 | HST-037 | A server with Bash 4.0 and GNU coreutils 8.24: `server check` reports `platform.tools` with the result `pass`, and `deploy` succeeds. |
 | HST-038-1 | HST-038 | A server address that drops all packets: each connection attempt of `server check` ends after `15s`, and the diagnostic is `ssh.timeout`. |
 | HST-038-2 | HST-038 | `--connect-timeout 3s` and an address that drops all packets: a connection attempt ends after `3s`. |
 | HST-038-3 | HST-038 | An established connection whose network path stops passing packets in both directions: after `45s` the connection counts as lost, and HST-041 applies. |
