@@ -74,9 +74,11 @@ type record struct {
 	container string
 	replacing bool
 	// hash and image are the definition hash and the image of the
-	// authorised definition of a stateful service.
-	hash  string
-	image string
+	// authorised definition of a stateful service, and updating states
+	// that its record shows an open update.
+	hash     string
+	image    string
+	updating bool
 	// release is the release that the record of an application service
 	// states.
 	release string
@@ -301,7 +303,7 @@ func (o *observation) readFile(namespace state.Namespace, kind state.Kind, file,
 		}
 		r := record{
 			file: file, stateful: true, wanted: decoded.Wanted, replacing: decoded.Replacing,
-			hash: decoded.Current.DefinitionHash, image: decoded.Current.Image,
+			hash: decoded.Current.DefinitionHash, image: decoded.Current.Image, updating: decoded.Updating,
 		}
 		if decoded.Container != nil {
 			r.container = decoded.Container.ID
@@ -352,18 +354,40 @@ func (o observation) leftovers() []engine.ContainerSummary {
 // record that is pending, and a state file that cannot be parsed. After a
 // command that ran to its end without an interruption it returns nothing
 // (plan 0002, "The test of one scenario", step 5).
+//
+// It is SettledAfter for a command that continues the open update of a
+// stateful service: nothing is left out.
 func Settled(ctx context.Context, eng engine.Engine, files Files) ([]string, error) {
+	return SettledAfter(ctx, eng, files, Options{StatefulUpdate: true})
+}
+
+// SettledAfter reports what shows that a run of a command has not
+// completed on a server, as Settled does, with one exception that follows
+// from what the command is.
+//
+// The mark of a stateful service whose record shows an open update is no
+// sign of a run that has not completed, unless the command is an explicit
+// update or "service start": every other command leaves such a service as
+// it is, and only those two continue its update (design, sections 5.4 and
+// 5.7, row 3). After a deployment that ran to its end the mark is
+// therefore still there, as it was before. The mark of a creation, whose
+// record shows no open update, is reported for every command. That a run
+// which is no update opens none, closes none and creates no container
+// while one is open is checked by the Monitor (invariant 7), so the
+// exception cannot hide a mark that the run itself has set.
+func SettledAfter(ctx context.Context, eng engine.Engine, files Files, options Options) ([]string, error) {
 	o, err := observe(ctx, eng, files)
 	if err != nil {
 		return nil, err
 	}
+	continues := options.StatefulUpdate || options.ServiceStart
 	var open []string
 	for _, c := range o.leftovers() {
 		key, _ := keyOf(c.Labels)
 		open = append(open, fmt.Sprintf("leftover: the container %s of %s, %s", c.Name, key, c.State))
 	}
 	for key, r := range o.records {
-		if r.replacing {
+		if r.replacing && (continues || !r.stateful || !r.updating) {
 			open = append(open, fmt.Sprintf("mark: %s is being replaced", key))
 		}
 	}

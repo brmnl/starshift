@@ -269,6 +269,40 @@ func scenarios() map[string]func(t *testing.T) *Plan {
 			_, plan := planned(t, r)
 			return plan
 		},
+		"stateful_services_created": func(t *testing.T) *Plan {
+			t.Helper()
+			// A first deployment to a server that holds an external volume
+			// and nothing else: every stateful service is created.
+			created := func(volumes ...Volume) Compared {
+				return Compared{Action: statefulCreate, Stateful: &Found{State: foundNotDeployed, Volumes: volumes}}
+			}
+			r := withStateful(load(t, shopStorage).request(t, nil, nil), digestDatabase)
+			_, plan := plannedWith(t, r, map[string]Compared{
+				"db": created(newVolumes()...), "search": created(), "queue": created(), "cache": created(),
+			})
+			return plan
+		},
+		"stateful_services_found": func(t *testing.T) *Plan {
+			t.Helper()
+			// A later deployment finds each stateful service in another
+			// state: the container of db is gone, the update of search was
+			// interrupted, the container of queue has exited, and the stop
+			// of cache was interrupted. The image of each has a newer
+			// digest by now.
+			first := withStateful(load(t, shopStorage).request(t, nil, nil), digestDatabase)
+			_, plan := plannedWith(t, first, map[string]Compared{"db": running(), "search": running(), "queue": running(), "cache": running()})
+			r := withStateful(newVersion(later(t, Request{Observed: deployed(first, plan)}, shopStorage, nil, nil)), digestLater)
+			_, plan = plannedWith(t, r, map[string]Compared{
+				"db": {Action: statefulFromRecord, Leftovers: 1, Stateful: &Found{
+					State: foundNoContainer, Differs: []string{"definition", "image"},
+					Volumes: []Volume{{Name: "legacy_reports", External: true, Exists: true}, {Name: "shop-default-pgdata", Exists: true}},
+				}},
+				"search": {Action: statefulNone, Stateful: &Found{State: foundUpdate, Left: true, Differs: []string{"image"}}},
+				"queue":  {Action: statefulNone, Stateful: &Found{State: foundDown, Differs: []string{"image"}}},
+				"cache":  {Action: statefulStop, Stateful: &Found{State: foundStopped, Differs: []string{"image"}}},
+			})
+			return plan
+		},
 		"service_with_a_secret": func(t *testing.T) *Plan {
 			t.Helper()
 			_, plan := planned(t, load(t, shopSealed).request(t, nil, nil))
@@ -317,8 +351,8 @@ func continuation(t *testing.T) *Plan {
 // The text and the JSON form of the plans of recorded observations,
 // against the stored expected plans.
 //
-// Spec: REL-003, REL-010, REL-013, REL-015, REL-016, REL-017, REL-018, REL-019, REL-020, REL-021, REL-022, REL-024, REL-025, REL-026, REL-027, REL-037, REL-042, REL-043
-// Spec: SVC-023, SVC-029, SVC-031, SVC-032, SVC-043, CLI-014, CLI-023
+// Spec: REL-003, REL-010, REL-013, REL-015, REL-016, REL-017, REL-018, REL-019, REL-020, REL-021, REL-022, REL-023, REL-024, REL-025, REL-026, REL-027, REL-037, REL-042, REL-043
+// Spec: SVC-023, SVC-029, SVC-031, SVC-032, SVC-043, CLI-014, CLI-023, DAT-007, DAT-008
 func TestPlan_Golden(t *testing.T) {
 	for name, build := range scenarios() {
 		t.Run(name, func(t *testing.T) {

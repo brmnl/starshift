@@ -77,15 +77,15 @@ CLI-041 partial
 CLI-042 partial
 DAT-001 partial
 DAT-002 partial
-DAT-003
-DAT-004
-DAT-007
-DAT-008
+DAT-003 partial
+DAT-004 partial
+DAT-007 partial
+DAT-008 partial
 DAT-021 partial
-DAT-022
-DAT-023
+DAT-022 partial
+DAT-023 partial
 DAT-024
-DAT-025
+DAT-025 partial
 DAT-026 partial
 DAT-027 partial
 DAT-028 partial

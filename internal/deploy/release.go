@@ -86,6 +86,15 @@ type Stateful struct {
 	// are held back, and the others proceed (design, section 7.2, rule
 	// 6).
 	Left bool
+	// Service is the wanted state of the service on the server, or nil.
+	// With it the run handles the service in its prepare phase, by
+	// DeployStateful: Action is then what the plan states, and the record
+	// holds what the run did. Without it the run only lists the service
+	// with its action.
+	Service *StatefulService
+	// Needs names the stateful services that the service needs. They are
+	// handled before it (docs/spec/08-services.md, SVC-030).
+	Needs []string
 }
 
 // Plan is what a run does for one release on one server.
@@ -190,6 +199,11 @@ type Report struct {
 	// apart: the retirement of a former container after its service was
 	// made current (REL-031).
 	Later []*exit.StructuredError
+	// Stateful holds the stateful services of the server in the order in
+	// which the run handles them, once its prepare phase has handled them.
+	// They are reported apart: none of them changes the outcome of the
+	// server unless its creation failed (REL-034 and REL-035).
+	Stateful []StatefulReport
 }
 
 // Rollout is the run of one release on one server, from the pending
@@ -211,6 +225,14 @@ type Rollout struct {
 	record   state.Release
 	report   Report
 	closed   bool
+	// stateful holds the names of the stateful services of the plan in
+	// the order in which they are handled, and prepared states that they
+	// were handled.
+	stateful []string
+	prepared bool
+	// earlier holds, for each stateful service, the action that the
+	// record of an interrupted run states which the run takes over.
+	earlier map[string]string
 }
 
 // The bounds of what the error of a failed record holds: the bytes of
@@ -286,6 +308,8 @@ func (p Plan) validate() error {
 			return &InputError{Field: field, Problem: "the plan holds the service twice"}
 		case stateful.Action == "":
 			return &InputError{Field: field, Problem: "the action is empty"}
+		case stateful.Service != nil && (stateful.Service.Name != stateful.Name || stateful.Service.Namespace != p.Namespace):
+			return &InputError{Field: field, Problem: "the wanted state is that of another service, project or environment"}
 		}
 		names[stateful.Name] = true
 	}
@@ -412,10 +436,15 @@ func (s *Server) Open(ctx context.Context, plan Plan, records Records) (*Rollout
 	if err != nil {
 		return nil, err
 	}
+	stateful, err := plan.statefulOrder()
+	if err != nil {
+		return nil, err
+	}
 	r := &Rollout{
 		server:   s,
 		plan:     plan,
 		order:    order,
+		stateful: stateful,
 		members:  map[string]Member{},
 		held:     plan.heldBack(order, needs),
 		recreate: kept(records, plan.Release.ID),
@@ -545,9 +574,17 @@ func (r *Rollout) pending(records Records, takeover *state.Release) state.Releas
 		}
 		record.Services[name] = member.entry(base[name], recreate)
 	}
+	// The entry of a stateful service keeps the members that this version
+	// does not know, and the creation that the interrupted run of the
+	// record states.
+	earlier := record.Stateful
 	record.Stateful = map[string]state.ReleaseStateful{}
+	r.earlier = map[string]string{}
 	for _, stateful := range plan.Stateful {
-		record.Stateful[stateful.Name] = state.ReleaseStateful{Action: stateful.Action}
+		entry := earlier[stateful.Name]
+		r.earlier[stateful.Name] = entry.Action
+		entry.Action, entry.Result = continued(entry.Action, stateful.Action), nil
+		record.Stateful[stateful.Name] = entry
 	}
 	record.Operation = r.server.Operation
 	record.Operator, record.ToolVersion = plan.Release.Operator, plan.Release.ToolVersion
@@ -609,6 +646,7 @@ func (r *Rollout) close(record state.Release, status, reason string, result func
 		services[name] = entry
 	}
 	record.Services = services
+	record.Stateful = r.statefulEntries(record.Stateful)
 	if failure != nil {
 		encoded, err := json.Marshal(failure)
 		if err != nil {
@@ -677,6 +715,9 @@ const phaseRollout = "rollout"
 //     closed as after a failure (REL-033), or as NotStarted closes it
 //     when no service was handled yet.
 //
+// A run whose stateful services Prepare has not handled handles them
+// first, as Prepare does.
+//
 // The error is nil for the outcome succeeded. For failed and partial it
 // is the error of the service that failed, an *exit.StructuredError that
 // names the services that were held back, or the error of the end of the
@@ -686,13 +727,21 @@ func (r *Rollout) Run(ctx context.Context) (Report, error) {
 	if r.closed {
 		return r.report, &InputError{Field: "rollout", Problem: "the run has ended already"}
 	}
+	if !r.prepared {
+		// The stateful services come before every application service.
+		if report, err := r.prepare(ctx); err != nil {
+			return report, err
+		}
+	}
 	r.closed = true
 	// The record is closed whatever becomes of ctx.
 	work := context.WithoutCancel(ctx)
 	var failure error
 	failed, current, handled := "", false, 0
 	results := map[string]string{}
-	var heldBack []string
+	// A stateful service that was held back counts with the members that
+	// are.
+	heldBack := r.heldStateful()
 	for _, name := range r.order {
 		service := ServiceReport{Name: name}
 		if reason := halted(ctx); failure == nil && reason != nil {
@@ -742,7 +791,7 @@ func (r *Rollout) Run(ctx context.Context) (Report, error) {
 	if failure == nil && len(heldBack) == 0 {
 		return r.finish(work, state.StatusSucceeded, "", ServerSucceeded, results, nil, nil)
 	}
-	if handled == 0 {
+	if handled == 0 && failure != nil {
 		// The work ended before a service of the server was handled.
 		return r.finish(work, state.StatusFailed, state.ReasonNotStarted, ServerNotStarted, results, errorOf(phaseRollout, "", failure), failure)
 	}
@@ -797,6 +846,7 @@ func (r *Rollout) NotStarted(ctx context.Context, cause *exit.StructuredError) (
 	r.closed = true
 	// The record is closed whatever becomes of ctx.
 	ctx = context.WithoutCancel(ctx)
+	r.notPrepared()
 	results := map[string]string{}
 	for _, name := range r.order {
 		results[name] = state.ResultNotStarted

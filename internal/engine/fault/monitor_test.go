@@ -100,6 +100,20 @@ func TestMonitor(t *testing.T) {
 		b.w.put(b.w.dbFile(), encode(b.t, dbRecord(oldImage, oldHash, "", "")))
 	}
 
+	// updating sets up the stateful service "db" with a record that shows
+	// an open update: no container, the mark, and the update.
+	updating := func(_ context.Context, b *bench) {
+		record := dbRecord(oldImage, oldHash, "", "")
+		record.Updating = true
+		b.w.put(b.w.dbFile(), encode(b.t, record))
+	}
+	// open returns the record of "db" with an open update.
+	open := func(image, hash string) state.Stateful {
+		record := dbRecord(image, hash, "", "")
+		record.Updating = true
+		return record
+	}
+
 	// released sets up release records of the starting state, each with
 	// its sequence number, its release and its status.
 	type recorded struct {
@@ -417,6 +431,33 @@ func TestMonitor(t *testing.T) {
 		}},
 		{name: "first_record_of_a_stateful_service", setup: func(context.Context, *bench) {}, run: func(ctx context.Context, b *bench) {
 			b.write(ctx, b.w.dbFile(), dbRecord(newImage, newHash, "", ""))
+		}},
+		{name: "update_opened_without_an_update", setup: database, want: []int{7}, run: func(ctx context.Context, b *bench) {
+			b.write(ctx, b.w.dbFile(), open(oldImage, oldHash))
+		}},
+		{name: "update_opened_in_an_update", setup: database, options: Options{StatefulUpdate: true}, run: func(ctx context.Context, b *bench) {
+			b.write(ctx, b.w.dbFile(), open(newImage, newHash))
+		}},
+		{name: "first_record_with_an_open_update", setup: func(context.Context, *bench) {}, want: []int{7}, run: func(ctx context.Context, b *bench) {
+			b.write(ctx, b.w.dbFile(), open(newImage, newHash))
+		}},
+		{name: "record_with_an_open_update_written_again", setup: updating, run: func(ctx context.Context, b *bench) {
+			b.write(ctx, b.w.dbFile(), open(oldImage, oldHash))
+		}},
+		{name: "open_update_closed_without_an_update", setup: updating, want: []int{7}, run: func(ctx context.Context, b *bench) {
+			b.write(ctx, b.w.dbFile(), dbRecord(oldImage, oldHash, "", ""))
+		}},
+		{name: "creation_while_an_update_is_open", setup: updating, want: []int{7}, run: func(ctx context.Context, b *bench) {
+			id, _ := b.create(ctx, "db", oldImage, oldHash)
+			b.must(b.eng.ContainerRemove(ctx, id, force))
+		}},
+		{name: "open_update_closed_by_service_start", setup: updating, options: Options{ServiceStart: true}, run: func(ctx context.Context, b *bench) {
+			id, name := b.create(ctx, "db", oldImage, oldHash)
+			b.must(b.eng.ContainerStart(ctx, id))
+			b.write(ctx, b.w.dbFile(), dbRecord(oldImage, oldHash, id, name))
+		}},
+		{name: "record_with_an_open_update_deleted", setup: updating, run: func(ctx context.Context, b *bench) {
+			b.must(b.directory.RemoveFile(ctx, b.w.dbFile()))
 		}},
 		{name: "gate_beside_the_record_of_a_stateful_service", setup: database, run: func(ctx context.Context, b *bench) {
 			gate := state.Gate{Format: state.Format, Subject: newHash, Servers: []string{serverName}, Entries: []state.GateEntry{}}

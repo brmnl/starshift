@@ -92,6 +92,9 @@ const (
 	failedCollision
 	failedRemoval
 	failedHalted
+	// failedVolume is a volume that a container needs and that does not
+	// exist.
+	failedVolume
 )
 
 // failure states why a step of a rule failed, before the procedure that

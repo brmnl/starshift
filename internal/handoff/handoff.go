@@ -13,6 +13,9 @@
 //   - Services, with a run of the draft, for the wanted state of each
 //     selected service that deploy.Server.Compare takes, and Compared
 //     with what it returned, for planner.Draft.Plan.
+//   - Stateful, with the same run, for the wanted state of each stateful
+//     service that deploy.Server.CompareStateful takes, and
+//     ComparedStateful with what it returned, for planner.Draft.Plan.
 //   - Notice and Confirmation, with the plan, for the text that the
 //     command shows and the question that it asks.
 //   - Plan, with the run of a server on which the plan holds a change, for
@@ -151,9 +154,51 @@ func convert(run planner.Run) (deploy.Plan, error) {
 		})
 	}
 	for _, stateful := range run.Stateful {
-		plan.Stateful = append(plan.Stateful, deploy.Stateful{Name: stateful.Name, Action: stateful.Action, Left: stateful.Left})
+		entry := deploy.Stateful{Name: stateful.Name, Action: stateful.Action, Left: stateful.Left, Needs: stateful.Needs}
+		if stateful.Container != nil {
+			// The run handles the service in its prepare phase.
+			entry.Service = &deploy.StatefulService{
+				Target:    deploy.Target{Namespace: namespace, Name: stateful.Name},
+				Container: *stateful.Container,
+				Platform:  stateful.Platform,
+				Operator:  run.Operator,
+			}
+		}
+		plan.Stateful = append(plan.Stateful, entry)
 	}
 	return plan, nil
+}
+
+// Stateful returns the wanted state of each stateful service that a run
+// handles, in the order of the run: what the comparison of a stateful
+// service takes. A stateful service whose definition the run does not
+// hold is left out: the run lists it and leaves it as it is.
+func Stateful(run planner.Run) ([]deploy.StatefulService, error) {
+	plan, err := convert(run)
+	if err != nil {
+		return nil, err
+	}
+	var services []deploy.StatefulService
+	for _, stateful := range plan.Stateful {
+		if stateful.Service != nil {
+			services = append(services, *stateful.Service)
+		}
+	}
+	return services, nil
+}
+
+// ComparedStateful returns what the planner takes of the comparison of
+// one stateful service on its server.
+func ComparedStateful(comparison deploy.StatefulComparison) planner.Compared {
+	found := &planner.Found{
+		State:   string(comparison.State),
+		Left:    comparison.Left,
+		Differs: comparison.Differs,
+	}
+	for _, volume := range comparison.Volumes {
+		found.Volumes = append(found.Volumes, planner.Volume(volume))
+	}
+	return planner.Compared{Action: string(comparison.Action), Leftovers: comparison.Leftovers, Stateful: found}
 }
 
 // Confirmation returns the confirmation of a plan (CLI-014). preset

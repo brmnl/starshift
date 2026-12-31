@@ -1,0 +1,249 @@
+{
+  "mode": "deploy",
+  "observed": true,
+  "version": "4f2a91c",
+  "release": {
+    "id": "20261229-143015-3f9a1c2b",
+    "manifest_hash": "sha256:3f9a1c2b00000000000000000000000000000000000000000000000000000001",
+    "kind": "new",
+    "recreate": false,
+    "reason_code": "no_record_of_the_manifest",
+    "reason": "the newest record of no targeted server carries the manifest hash of the run",
+    "decided_without": []
+  },
+  "limited_to_servers": false,
+  "limited_to_services": false,
+  "not_targeted": [],
+  "services": [
+    "web",
+    "worker"
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "host": "203.0.113.11",
+      "account": "deploy",
+      "status": "rollout",
+      "batch": 1,
+      "first_deployment": true,
+      "record_only": false,
+      "interrupted": false,
+      "current_release": null,
+      "unreadable_records": [],
+      "cause": null,
+      "order": [
+        "web",
+        "worker"
+      ],
+      "stages": [],
+      "services": [
+        {
+          "name": "web",
+          "action": "create",
+          "reason_code": "first_deployment",
+          "reason": "nothing of the project and environment is deployed on the server yet",
+          "replacement": "overlap",
+          "place": 1,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "definition_hash": "1:ef989d1ad0f8fc3bcd9f92d045fd6a3fd7dea718bdba2830b3fcec88a4f015ab",
+          "needs": [
+            "db"
+          ],
+          "changes": [],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        },
+        {
+          "name": "worker",
+          "action": "create",
+          "reason_code": "first_deployment",
+          "reason": "nothing of the project and environment is deployed on the server yet",
+          "replacement": "overlap",
+          "place": 2,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "definition_hash": "1:c8700a090efa29f717b337e065e8b541a6898623a32c20a18e8f82419ee3d1d1",
+          "needs": [
+            "search"
+          ],
+          "changes": [],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        }
+      ],
+      "stateful": [
+        {
+          "name": "search",
+          "action": "create",
+          "reason_code": "first_creation",
+          "reason": "the server holds neither a record nor a container of the service",
+          "planned": true,
+          "left": false,
+          "image": "registry.example.com/library/search@sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "definition_hash": "1:baa43d670dac4e66d9d2eced163964869fa10c75659d0caea66452b5d6ab2163",
+          "not_applied": [],
+          "volumes": [],
+          "needs": [
+            "db"
+          ],
+          "leftovers": 0
+        },
+        {
+          "name": "db",
+          "action": "create",
+          "reason_code": "first_creation",
+          "reason": "the server holds neither a record nor a container of the service",
+          "planned": true,
+          "left": false,
+          "image": "registry.example.com/library/db@sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "definition_hash": "1:839a8d1330d48ca0cce1f025fda16ccff0eb737e6c3103faffa08d725adb3235",
+          "not_applied": [],
+          "volumes": [
+            {
+              "name": "legacy_reports",
+              "external": true,
+              "exists": true
+            },
+            {
+              "name": "shop-default-pgdata",
+              "external": false,
+              "exists": false
+            }
+          ],
+          "needs": [],
+          "leftovers": 0
+        },
+        {
+          "name": "queue",
+          "action": "create",
+          "reason_code": "first_creation",
+          "reason": "the server holds neither a record nor a container of the service",
+          "planned": true,
+          "left": false,
+          "image": "registry.example.com/library/queue@sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "definition_hash": "1:14925a9695fab29ef0f9723e5c837e9632a07da8ff98cbd66e7243cbd1456b4f",
+          "not_applied": [],
+          "volumes": [],
+          "needs": [],
+          "leftovers": 0
+        },
+        {
+          "name": "cache",
+          "action": "create",
+          "reason_code": "first_creation",
+          "reason": "the server holds neither a record nor a container of the service",
+          "planned": true,
+          "left": false,
+          "image": "registry.example.com/library/cache@sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "definition_hash": "1:22f6b81bc934f41caff4f02183b958b3c027715d52df05a5aa3472dcaee1635e",
+          "not_applied": [],
+          "volumes": [],
+          "needs": [],
+          "leftovers": 0
+        }
+      ]
+    }
+  ],
+  "order": [
+    "web1"
+  ],
+  "batches": {
+    "configured": "100%",
+    "size": 1,
+    "pause_ms": 0,
+    "parallel_services": false,
+    "list": [
+      {
+        "number": 1,
+        "servers": [
+          "web1"
+        ]
+      }
+    ]
+  },
+  "unchanged": false,
+  "confirmation": {
+    "needed": false,
+    "impact": [
+      "Project shop, environment default, version 4f2a91c, release 20261229-143015-3f9a1c2b",
+      "Servers: web1",
+      "Removed: none",
+      "Interrupted by a stop-first replacement: none",
+      "Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected"
+    ]
+  },
+  "warnings": [],
+  "notices": [
+    {
+      "code": "empty_volume",
+      "service": "db",
+      "text": "db is created on web1 with new, empty storage (shop-default-pgdata): data that the service wrote on another server is not there, and a server that left the inventory is not checked for an earlier instance of the service"
+    }
+  ],
+  "safety": [
+    {
+      "service": "web",
+      "exceptions": []
+    },
+    {
+      "service": "worker",
+      "exceptions": []
+    }
+  ],
+  "hooks": [],
+  "not_planned": [
+    {
+      "feature": "routes and the ingress",
+      "milestone": "M6",
+      "detail": "no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes"
+    },
+    {
+      "feature": "secrets delivered to servers",
+      "milestone": "M7",
+      "detail": "no secret is resolved or delivered; a service that refers to a secret is not planned"
+    },
+    {
+      "feature": "stateful services",
+      "milestone": "Release 1",
+      "detail": "a stateful service that a server lacks is created where the command gave its image by its digest, and every other one is left as it is; no update is planned, and no other server of the inventory is checked for a second instance of a service that is created"
+    },
+    {
+      "feature": "warnings about volume paths of images",
+      "milestone": "M8",
+      "detail": "no warning is given for a volume path that an image declares and that no volume covers"
+    },
+    {
+      "feature": "hooks",
+      "milestone": "M9",
+      "detail": "the hook points that have entries are listed; no entry runs, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries"
+    },
+    {
+      "feature": "builds",
+      "milestone": "M10",
+      "detail": "the version is an existing one; nothing is built, checked or published"
+    },
+    {
+      "feature": "removal of services that are no longer declared",
+      "milestone": "Release 1",
+      "detail": "the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal"
+    },
+    {
+      "feature": "parallel replacement of the services of one server",
+      "milestone": "Release 1",
+      "detail": "with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another"
+    },
+    {
+      "feature": "check of needed services that a run does not replace",
+      "milestone": "Release 1",
+      "detail": "a needed service that is not selected, is stopped on purpose or is stateful is not checked for readiness; only a stateful service that is stated as left holds services back"
+    },
+    {
+      "feature": "further content of the observed dry run",
+      "milestone": "Release 1",
+      "detail": "the findings of the server checks, the holder of a lock and the records that retention would delete are not part of the plan"
+    }
+  ]
+}

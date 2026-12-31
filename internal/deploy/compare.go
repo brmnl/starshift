@@ -87,9 +87,10 @@ func (s *Server) Compare(ctx context.Context, service Service) (Comparison, erro
 // comparison of every selected service of the plan, by its name. Such a
 // server takes no part in the run and gets no record (REL-012).
 //
-// The conditions on routes, on stateful services and on services to
-// remove are those of the caller: this package has no procedure for them
-// yet.
+// The conditions on routes and on services to remove are those of the
+// caller: this package has no procedure for them yet. The condition on a
+// stateful service is that of the caller as well: its comparison is
+// settled (StatefulComparison.Settled).
 func (p Plan) Unchanged(records Records, comparisons map[string]Comparison) bool {
 	current, known := records.CurrentRelease()
 	if !known || current != p.Release.ID {

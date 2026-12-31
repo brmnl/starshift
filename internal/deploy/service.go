@@ -78,6 +78,10 @@ type Mount struct {
 	// DAT-026). Without it a writable volume or bind mount is exclusive
 	// to one container.
 	Shared bool
+	// External states that the mount is a volume that exists independently
+	// of starshift, which never creates, labels or deletes it (DAT-023).
+	// A volume without it is a managed volume (DAT-022).
+	External bool
 }
 
 // Definition is what a container of a service is created from: the
@@ -150,14 +154,14 @@ type Definition struct {
 // a procedure adds the name of the container and the labels of the
 // namespace dev.starshift. only.
 //
-// An error is an *InputError for the container of a stateful service,
-// whose procedures are not built yet, and the error of the definition for
-// one whose environment refers to a secret: nothing resolves a secret
-// yet.
+// The container of a stateful service belongs to no release: its
+// definition names none, its container carries no label of a release, and
+// its environment holds no variable of one (docs/spec/08-services.md,
+// SVC-007). Its procedures take it in a StatefulService.
+//
+// An error is the error of the definition for a container whose
+// environment refers to a secret: nothing resolves a secret yet.
 func DefinitionOf(c rendered.Container) (Definition, error) {
-	if c.Stateful {
-		return Definition{}, &InputError{Field: "definition", Problem: "the service " + c.Service + " is stateful, and the procedures of a stateful service are not built yet"}
-	}
 	spec, err := c.Spec()
 	if err != nil {
 		return Definition{}, err
@@ -193,12 +197,15 @@ func DefinitionOf(c rendered.Container) (Definition, error) {
 	case rendered.CheckRunning:
 		d.Readiness.Check = CheckRunning
 	}
-	// A mount is shared where the definition says so (DAT-026).
+	// A mount is shared, and a volume external, where the definition says
+	// so (DAT-023, DAT-026).
 	for _, mount := range spec.Mounts {
-		shared := slices.ContainsFunc(c.Definition.Mounts, func(m rendered.Mount) bool {
-			return m.Shared && m.Type == string(mount.Type) && m.Source == mount.Source && m.Target == mount.Target
-		})
-		d.Mounts = append(d.Mounts, Mount{Mount: mount, Shared: shared})
+		same := func(m rendered.Mount) bool {
+			return m.Type == string(mount.Type) && m.Source == mount.Source && m.Target == mount.Target
+		}
+		shared := slices.ContainsFunc(c.Definition.Mounts, func(m rendered.Mount) bool { return m.Shared && same(m) })
+		external := slices.ContainsFunc(c.Definition.Mounts, func(m rendered.Mount) bool { return m.External && same(m) })
+		d.Mounts = append(d.Mounts, Mount{Mount: mount, Shared: shared, External: external})
 	}
 	return d, nil
 }
@@ -275,12 +282,20 @@ func (s Service) validate() error {
 	return nil
 }
 
-// validate checks a definition. field names it in the error.
+// validate checks the definition of an application service. field names
+// it in the error.
 func (d Definition) validate(field string) error {
+	if !state.ValidRelease(d.Release) {
+		return &InputError{Field: field, Problem: "the release identifier has not its form"}
+	}
+	return d.complete(field)
+}
+
+// complete checks what the definition of every service holds, whatever
+// its kind. field names the definition in the error.
+func (d Definition) complete(field string) error {
 	problem := ""
 	switch {
-	case !state.ValidRelease(d.Release):
-		problem = "the release identifier has not its form"
 	case d.Image == "":
 		problem = "the image reference is empty"
 	case d.Hash == "":
@@ -328,7 +343,12 @@ func (d Definition) spec(target Target, name, operation string) engine.Container
 	for key, value := range target.selection() {
 		labels[key] = value
 	}
-	labels[LabelRelease] = d.Release
+	// A label that does not apply is absent (docs/spec/00-overview.md,
+	// section 4.4): the container of a stateful service names no release.
+	delete(labels, LabelRelease)
+	if d.Release != "" {
+		labels[LabelRelease] = d.Release
+	}
 	labels[LabelHash] = d.Hash
 	labels[LabelOperation] = operation
 

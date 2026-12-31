@@ -31,10 +31,12 @@
 //     servers (REL-027). The result is a Draft with one Run for each
 //     observed server.
 //   - It compares every selected member of every run with what its server
-//     holds, and calls Draft.Plan with the results. The plan states one
-//     action with its reason for every application service on every
-//     server, the servers that are unchanged (REL-019), and the batches of
-//     the other servers (REL-010, REL-027).
+//     holds, and every stateful service of the run whose definition the
+//     run holds, and calls Draft.Plan with the results. The plan states
+//     one action with its reason for every application service on every
+//     server, what the run does for every stateful service (REL-023), the
+//     servers that are unchanged (REL-019), and the batches of the other
+//     servers (REL-010, REL-027).
 //   - It shows Plan.Text, asks with Plan.Impact where the plan needs a
 //     confirmation (docs/spec/15-cli-and-output.md, CLI-014), and writes
 //     Plan.Document as the member plan of its JSON document (CLI-023).
@@ -48,17 +50,24 @@
 //
 // # What is not planned yet
 //
-// The planner covers application services without a route and an
-// existing version. Every plan names what it does not plan in
-// Plan.NotPlanned, each with the milestone that builds it: routes and the
-// ingress, secrets delivered to servers, stateful services, hooks and
-// builds, and of the Release 1 tier the removal of a service that is no
-// longer declared, the parallel replacement of the services of one
-// server, the check of needed services that a run does not replace, and
-// the further content of the observed dry run. A service that uses a key
-// of one of these features has the action not_planned, and its server
-// has no run. The stateful services of a server are listed and left as
-// they are. A service that the records of a server name and that the
+// The planner covers application services without a route, the creation
+// of stateful services, and an existing version. Every plan names what it
+// does not plan in Plan.NotPlanned, each with the milestone that builds
+// it: routes and the ingress, secrets delivered to servers, the warnings
+// about volume paths of images, hooks and builds, and of the Release 1
+// tier the update of a stateful service and the check for a second
+// instance of one, the removal of a service that is no longer declared,
+// the parallel replacement of the services of one server, the check of
+// needed services that a run does not replace, and the further content of
+// the observed dry run. A service that uses a key of one of these
+// features has the action not_planned, and its server has no run.
+//
+// A stateful service is created where its server lacks it, created again
+// from its record where its container is gone, and otherwise left as it
+// is: what differs in the configuration is listed as not applied. A run
+// handles a stateful service only where the command gave its image by its
+// digest and compared the service; every other one is listed and left as
+// it is. A service that the records of a server name and that the
 // configuration no longer places there has the action remove, as REL-022
 // states, and its run names the removal; the run of a server carries out
 // none yet.

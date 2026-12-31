@@ -2,7 +2,9 @@
 // on one server, as docs/design/design.md, section 5, states them: the
 // replacement of the container of a service without a route, start-first
 // (section 5.2) and stop-first (section 5.3), and the stop and the removal
-// of a service (section 5.6). On top of them it holds the run of a release
+// of a service (section 5.6). It holds what a deployment does for a
+// stateful service on its server: the creation of section 5.4, and nothing
+// for a service that exists. On top of them it holds the run of a release
 // on one server with its release record (section 7), and the retention of
 // a server.
 //
@@ -48,9 +50,15 @@
 //   - Compare observes one service and states what Deploy would do for
 //     it. A server on which the plan holds no change takes no part in the
 //     run and gets no record (Plan.Unchanged).
+//   - CompareStateful observes one stateful service and states what
+//     DeployStateful would do for it, with the checks of the preflight
+//     phase for a service that will be created.
 //   - Open writes the pending release record before the first change, in
 //     the prepare phase. A pending record of another release is closed
 //     first, and a pending record of the release itself is taken over.
+//   - Rollout.Prepare handles the stateful services, each by
+//     DeployStateful: a missing one is created before any application
+//     service is touched, and every other one is left as it is.
 //   - Rollout.Run handles the selected services one after another in the
 //     order of their dependencies, each by Deploy, and closes the record
 //     as succeeded or failed. Rollout.NotStarted closes the record of a
@@ -74,24 +82,29 @@
 //
 // # Not in this package yet
 //
-// The procedures for a service with a route and for a stateful service
-// (design, sections 5.1, 5.4 and 5.5), the files of a container (R3, step
-// 3), the removal of a service that is no longer declared within a run,
-// the hook entries of a command (design, section 7.1), and the retention
-// of images (section 7.2, rule 5). The phases of a command across its
-// servers are in package operation. Of a task: the files of its
-// container, an interactive run with a terminal, and output while the
-// task runs, for which the engine interface has no request.
+// The procedure for a service with a route (design, section 5.1), the
+// update of a stateful service (section 5.5) with "service start" and
+// "service restart" of one, the check for a second instance of a stateful
+// service on another server (docs/design/locking.md, section 6), the
+// check of the volume paths that an image declares (section 5.4, step 2),
+// the check that the source of a bind mount exists, the files of a
+// container (R3, step 3), the removal of a service that is no longer
+// declared within a run, the hook entries of a command (design, section
+// 7.1), and the retention of images (section 7.2, rule 5). The phases of a
+// command across its servers are in package operation. Of a task: the
+// files of its container, an interactive run with a terminal, and output
+// while the task runs, for which the engine interface has no request.
 //
 // # When the work of the invocation ends
 //
 // A signal and the limit of the option --timeout end the context of the
 // work of an invocation (package stop). A procedure then stops in an
-// orderly way (design, section 7.2, rule 4): Rollout.Run begins no
-// further service, and Deploy brings the service in hand to a defined
-// end. No request that was sent and no write of the state directory is
-// cut off by the end of that context: each has a deadline of its own.
-// Only a wait and a transfer end with it.
+// orderly way (design, section 7.2, rule 4): Rollout.Prepare and
+// Rollout.Run begin no further service, and Deploy and DeployStateful
+// bring the service in hand to a defined end. No request that was sent
+// and no write of the state directory is cut off by the end of that
+// context: each has a deadline of its own. Only a wait and a transfer end
+// with it.
 package deploy
 
 import (

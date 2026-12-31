@@ -775,6 +775,11 @@ func notYetReachable() map[exit.Code]string {
 		exit.TaskOutcomeUnknown:   "#106",
 		exit.TaskStorageMissing:   "#106",
 		exit.TaskTimedOut:         "#106",
+		// internal/deploy reports these codes for the procedure of a
+		// stateful service on its server. The first command that deploys a
+		// release with a stateful service reaches them.
+		exit.ServiceKindChanged: "#105",
+		exit.VolumeMissing:      "#105",
 		// internal/planner reports these codes for the plan of a
 		// deployment. The first command that computes such a plan reaches
 		// them.

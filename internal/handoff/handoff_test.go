@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,9 +15,12 @@ import (
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/deploy"
+	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
+	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -54,11 +58,18 @@ services:
 // the tests, for the values of --services and for what the servers hold.
 func request(t *testing.T, services []string, observed map[string]planner.Observation) planner.Request {
 	t.Helper()
+	return requestOf(t.Context(), t, shop, services, observed)
+}
+
+// requestOf returns the request of a deployment of a configuration, with
+// the image of the tests for every service.
+func requestOf(ctx context.Context, t *testing.T, text string, services []string, observed map[string]planner.Observation) planner.Request {
+	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "starshift.yaml"), []byte(shop), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "starshift.yaml"), []byte(text), 0o600); err != nil {
 		t.Fatalf("write the configuration: %v", err)
 	}
-	cfg, err := config.Load(context.Background(), config.Options{Dir: dir, ToolVersion: "1.0.0"})
+	cfg, err := config.Load(ctx, config.Options{Dir: dir, ToolVersion: "1.0.0"})
 	if err != nil {
 		t.Fatalf("Load: got error %v, want a configuration", err)
 	}
@@ -327,5 +338,239 @@ func TestConfirmationAndNotice(t *testing.T) {
 	}
 	if got := Compared(deploy.Comparison{Action: deploy.ActionStop, Leftovers: 2, Current: &state.Container{ID: "c1", Name: "shop-default-web"}}); got != (planner.Compared{Action: "stop", Leftovers: 2}) {
 		t.Errorf("Compared: got %+v, want the action and the leftovers", got)
+	}
+}
+
+// shopDatabase is a configuration with a stateful service that web needs.
+const shopDatabase = `version: 1
+project: shop
+servers:
+  web1: {host: 203.0.113.11}
+services:
+  web:
+    command: [bin/web]
+    needs: [db]
+  search:
+    stateful: true
+    image: "search:9"
+    needs: [db]
+  db:
+    stateful: true
+    image: "postgres:17"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+`
+
+// A run hands its stateful services to their comparison and to the run of
+// its server: each with the definition that the configuration renders,
+// which names no release, and each comparison goes back to the planner as
+// it was made.
+//
+// Spec: REL-013, REL-023, DAT-007
+func TestStateful(t *testing.T) {
+	r := requestOf(t.Context(), t, shopDatabase, nil, nothing("web1"))
+	draft, err := planner.Prepare(r)
+	if err != nil {
+		t.Fatalf("Prepare: got error %v, want a draft", err)
+	}
+	wanted, err := Stateful(draft.Runs[0])
+	if err != nil || len(wanted) != 2 || wanted[0].Name != "search" || wanted[1].Name != "db" {
+		t.Fatalf("Stateful: got %+v and error %v, want the two stateful services in the order of the run", wanted, err)
+	}
+	for _, service := range wanted {
+		c := service.Container
+		if !c.Stateful || c.Service != service.Name || c.Server != "web1" || c.Release != "" || c.Image != image || service.Operator != "ana@laptop" ||
+			service.Namespace.Project() != "shop" || service.Namespace.Environment() != config.DefaultEnvironment {
+			t.Errorf("wanted state of %s: got %+v, want the definition of the configuration without a release, for the project and environment", service.Name, service)
+		}
+	}
+
+	comparison := deploy.StatefulComparison{
+		Action: deploy.ActionCreate, State: deploy.StatefulNotDeployed, Leftovers: 1, Left: true, Differs: []string{deploy.DiffersImage},
+		Volumes: []deploy.VolumeUse{{Name: "shop-default-pgdata", Exists: true}, {Name: "legacy", External: true}},
+	}
+	compared := ComparedStateful(comparison)
+	if compared.Action != "create" || compared.Leftovers != 1 || compared.Stateful == nil || compared.Stateful.State != "not_deployed" || !compared.Stateful.Left ||
+		!slices.Equal(compared.Stateful.Differs, []string{"image"}) ||
+		!slices.Equal(compared.Stateful.Volumes, []planner.Volume{{Name: "shop-default-pgdata", Exists: true}, {Name: "legacy", External: true}}) {
+		t.Errorf("ComparedStateful: got %+v with %+v, want every field of the comparison", compared, compared.Stateful)
+	}
+
+	// The plan of the run of the server names the wanted state of each
+	// stateful service with the action of the plan.
+	created := ComparedStateful(deploy.StatefulComparison{Action: deploy.ActionCreate, State: deploy.StatefulNotDeployed})
+	plan, err := draft.Plan(map[string]map[string]planner.Compared{"web1": {
+		"web": {Action: "create"}, "db": created, "search": created,
+	}})
+	if err != nil {
+		t.Fatalf("Plan: got error %v, want a plan", err)
+	}
+	run, runs := plan.Run("web1")
+	if !runs {
+		t.Fatalf("run of web1: got none, want one")
+	}
+	converted, err := Plan(run)
+	if err != nil || len(converted.Stateful) != 2 {
+		t.Fatalf("Plan: got %+v and error %v, want the plan of the run with two stateful services", converted.Stateful, err)
+	}
+	search, db := converted.Stateful[0], converted.Stateful[1]
+	if search.Name != "search" || search.Action != "create" || search.Service == nil || search.Service.Name != "search" || !slices.Equal(search.Needs, []string{"db"}) ||
+		db.Name != "db" || db.Service == nil || db.Left || len(db.Needs) != 0 {
+		t.Errorf("stateful services of the plan: got %+v and %+v, want search, which needs db, and db, each with its wanted state", search, db)
+	}
+
+	// A stateful service whose image the command did not give is listed
+	// and not handled.
+	delete(r.Release.Images, "db")
+	draft, err = planner.Prepare(r)
+	if err != nil {
+		t.Fatalf("Prepare: got error %v, want a draft", err)
+	}
+	if wanted, err := Stateful(draft.Runs[0]); err != nil || len(wanted) != 1 || wanted[0].Name != "search" {
+		t.Errorf("Stateful without the image of db: got %+v and error %v, want search alone", wanted, err)
+	}
+	converted, err = Plan(draft.Runs[0])
+	if err != nil || len(converted.Stateful) != 2 || converted.Stateful[1].Name != "db" || converted.Stateful[1].Service != nil || converted.Stateful[1].Action != "none" {
+		t.Errorf("Plan without the image of db: got %+v and error %v, want db listed without a wanted state", converted.Stateful, err)
+	}
+}
+
+// held is the lock of the operation of a test, which is never lost.
+type held struct{}
+
+func (held) Check(context.Context) error { return nil }
+
+// A deployment of a configuration with a stateful service, from the plan
+// to the run of the server, against the model server: the comparison of
+// the stateful service gives the plan its action, the run creates the
+// stateful service in its prepare phase, before the service that needs
+// it, and the same deployment again finds an unchanged server.
+//
+// Spec: REL-013, REL-019, REL-023, DAT-007, DAT-008
+func TestStateful_FromThePlanToTheRun(t *testing.T) {
+	for _, tool := range []string{"bash", "flock"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed: %v", tool, err)
+		}
+	}
+	ctx := t.Context()
+	clock := model.NewClock()
+	server := model.New(t, clock, model.Options{})
+	server.AddImage(model.Image{Volumes: []string{"/var/lib/postgresql/data"}}, image)
+	if _, err := server.NetworkCreate(ctx, engine.NetworkSpec{Name: "shop-default-default"}); err != nil {
+		t.Fatalf("NetworkCreate: got %v, want no error", err)
+	}
+	namespace, err := state.NewNamespace("shop", config.DefaultEnvironment)
+	if err != nil {
+		t.Fatalf("NewNamespace: got %v, want no error", err)
+	}
+	const operation = "00000000000000000000000000000001"
+	server.Files().Hold(t, namespace.Lock(), operation)
+	lock := namespace.Lock()
+	reached := &deploy.Server{
+		Name:   "web1",
+		Engine: server,
+		Lock:   held{},
+		Directory: script.Directory{
+			Runner:    server.Runner(),
+			Root:      server.Files().Root(),
+			Operation: operation,
+			Locks:     []script.Lock{{File: lock.File, StepFile: lock.StepFile, HolderFile: lock.HolderFile}},
+		},
+		Reader:    script.Reader{Runner: server.Runner(), Root: server.Files().Root()},
+		Clock:     clock,
+		Operation: operation,
+	}
+	// deployment makes the steps of a command on the one server and
+	// returns the plan and, where the plan holds a change, the report of
+	// the run.
+	deployment := func() (*planner.Plan, *deploy.Report) {
+		records, err := reached.Records(ctx, namespace)
+		if err != nil {
+			t.Fatalf("Records: got %v, want no error", err)
+		}
+		r := requestOf(ctx, t, shopDatabase, nil, map[string]planner.Observation{"web1": Observation(records)})
+		// The model has no service search.
+		delete(r.Release.Images, "search")
+		draft, err := planner.Prepare(r)
+		if err != nil {
+			t.Fatalf("Prepare: got error %v, want a draft", err)
+		}
+		compared := map[string]planner.Compared{}
+		stateful, err := Stateful(draft.Runs[0])
+		if err != nil {
+			t.Fatalf("Stateful: got error %v, want the stateful services", err)
+		}
+		for _, service := range stateful {
+			comparison, err := reached.CompareStateful(ctx, service)
+			if err != nil {
+				t.Fatalf("CompareStateful of %s: got %v, want no error", service.Name, err)
+			}
+			compared[service.Name] = ComparedStateful(comparison)
+		}
+		services, err := Services(draft.Runs[0])
+		if err != nil {
+			t.Fatalf("Services: got error %v, want the services", err)
+		}
+		for _, service := range services {
+			comparison, err := reached.Compare(ctx, service)
+			if err != nil {
+				t.Fatalf("Compare of %s: got %v, want no error", service.Name, err)
+			}
+			compared[service.Name] = Compared(comparison)
+		}
+		plan, err := draft.Plan(map[string]map[string]planner.Compared{"web1": compared})
+		if err != nil {
+			t.Fatalf("Plan: got error %v, want a plan", err)
+		}
+		run, runs := plan.Run("web1")
+		if !runs {
+			return plan, nil
+		}
+		converted, err := Plan(run)
+		if err != nil {
+			t.Fatalf("Plan: got error %v, want the plan of the run", err)
+		}
+		rollout, err := reached.Open(ctx, converted, records)
+		if err != nil {
+			t.Fatalf("Open: got %v, want no error", err)
+		}
+		if _, err := rollout.Prepare(ctx); err != nil {
+			t.Fatalf("Prepare: got %v, want no error", err)
+		}
+		// The stateful service is current before an application service
+		// is touched.
+		if listed, err := server.ContainerList(ctx, nil); err != nil || len(listed) != 1 || listed[0].Name != "shop-default-db" || listed[0].State != engine.StateRunning {
+			t.Errorf("containers after the prepare phase: got %+v and error %v, want the container of db alone, running", listed, err)
+		}
+		report, err := rollout.Run(ctx)
+		if err != nil {
+			t.Fatalf("Run: got %v, want no error", err)
+		}
+		return plan, &report
+	}
+
+	plan, report := deployment()
+	if text := plan.Text(); !strings.Contains(text, "stateful service db: create from the configuration") || !strings.Contains(text, "volume shop-default-pgdata: new and empty") ||
+		!strings.Contains(text, "stateful service search: left as it is: no image was given for the service") {
+		t.Errorf("text of the plan: got\n%s\nwant the creation of db with its new volume, and search left as it is", text)
+	}
+	if report == nil || report.Outcome != deploy.ServerSucceeded || len(report.Stateful) != 2 {
+		t.Fatalf("report: got %+v, want a succeeded server with two stateful services", report)
+	}
+	// db comes first: search needs it.
+	if db, search := report.Stateful[0], report.Stateful[1]; search.Name != "search" || search.Action != "none" || search.Result != "" ||
+		db.Name != "db" || db.Action != "create" || db.Result != state.ResultDone {
+		t.Errorf("stateful services of the report: got %+v, want search listed and db created", report.Stateful)
+	}
+	volumes, err := server.VolumeList(ctx, map[string]string{deploy.LabelProject: "shop", deploy.LabelEnvironment: config.DefaultEnvironment})
+	if err != nil || len(volumes) != 1 || volumes[0].Name != "shop-default-pgdata" {
+		t.Errorf("volumes of the project and environment: got %+v and error %v, want the volume of db", volumes, err)
+	}
+
+	// The same deployment again: nothing needs to change.
+	plan, report = deployment()
+	if report != nil || !plan.Unchanged() || !strings.Contains(plan.Text(), "stateful service db: left as it is: its container exists and runs") {
+		t.Errorf("second deployment: got the report %+v and the plan\n%s\nwant an unchanged server on which db is left as it is", report, plan.Text())
 	}
 }

@@ -57,6 +57,7 @@ const (
 	ServerLost                      Code = "server.lost"
 	ServerUnreachable               Code = "server.unreachable"
 	ServiceDisabled                 Code = "service.disabled"
+	ServiceKindChanged              Code = "service.kind_changed"
 	ServiceNotDeployed              Code = "service.not_deployed"
 	SSHAuthentication               Code = "ssh.authentication"
 	SSHClientMissing                Code = "ssh.client_missing"
@@ -111,6 +112,7 @@ const (
 	UsageUnknownEnvironment         Code = "usage.unknown_environment"
 	UsageUnknownOption              Code = "usage.unknown_option"
 	UsageUnknownTarget              Code = "usage.unknown_target"
+	VolumeMissing                   Code = "volume.missing"
 )
 
 // CodeDeclaration states what the published list of error codes says about
@@ -265,14 +267,14 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    MountInUse,
-			Classes: []Class{Failed},
-			Meaning: "A container other than the current container of a service has a volume or a bind mount of that service mounted for writing, and the mount is not declared as shared. Nothing was changed for the service",
+			Classes: []Class{Failed, Refused},
+			Meaning: "A container other than the current container of a service has a volume or a bind mount of that service mounted for writing, and the mount is not declared as shared. Nothing was changed for the service. The class is 4 when the check refused before anything was changed on the server",
 			Next:    "Stop the other container, or declare the mount as shared where the application allows it",
 		},
 		{
 			Code:    NameCollision,
-			Classes: []Class{Failed, Partial},
-			Meaning: "An object without the labels of the project and environment holds a name that `starshift` needs. The class is 5 when a stop-first replacement had retired the container that was serving",
+			Classes: []Class{Failed, Refused, Partial},
+			Meaning: "An object without the labels of the project and environment holds a name that `starshift` needs: the name of a container, or the name of a managed volume. The object is never used, changed or removed. The class is 4 when the check refused before anything was changed on the server, and 5 when a stop-first replacement had retired the container that was serving",
 			Next:    "Remove or rename the named object, then run the command again",
 		},
 		{
@@ -412,6 +414,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A command names a service as its target that is disabled in the selected environment",
 			Next:    "Select another service, or enable the service in the environment",
+		},
+		{
+			Code:    ServiceKindChanged,
+			Classes: []Class{Failed, Refused},
+			Meaning: "The configuration declares a service as stateful that exists on a server as an application service. Nothing was changed for the service. The class is 4 when the check refused before anything was changed on the server",
+			Next:    "Remove the existing containers of the service with `starshift remove --services <service>`, then deploy again",
 		},
 		{
 			Code:    ServiceNotDeployed,
@@ -571,8 +579,8 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    StateRecordTooLarge,
-			Classes: []Class{Refused},
-			Meaning: "The release record of a server would be larger than the 61440 bytes that are read of a file of the state directory. Nothing was changed",
+			Classes: []Class{Failed, Refused},
+			Meaning: "The release record of a server, or the record of a stateful service, would be larger than the 61440 bytes that are read of a file of the state directory. The record was not written. The class is 4 when nothing was changed on the server before",
 			Next:    "Reduce the definitions of the services that are placed on the server, or place fewer services on it",
 		},
 		{
@@ -736,6 +744,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Usage},
 			Meaning: "A term of a selection names nothing that is declared: a name that is no server, group or service, or a pattern that matches nothing",
 			Next:    "Choose a name from the list of the message",
+		},
+		{
+			Code:    VolumeMissing,
+			Classes: []Class{Failed, Refused},
+			Meaning: "A volume that a service mounts does not exist on a server: an external volume, or a volume that the record of a stateful service names. No container and no volume was created. The class is 4 when the check refused before anything was changed on the server",
+			Next:    "Create or restore the volume on the server, or correct the configuration, then deploy again",
 		},
 	}
 }

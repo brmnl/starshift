@@ -309,14 +309,22 @@ type created struct {
 // is cut off. A caller that completes its service whatever becomes of
 // the invocation gives a context that does not end with it.
 func (r *run) create(ctx context.Context, definition Definition, keep string) (created, error) {
-	halt := ctx
-	ctx = context.WithoutCancel(ctx)
 	suffix, err := r.suffix()
 	if err != nil {
 		return created{}, &failure{kind: failedCreate, text: fmt.Sprintf("no name could be formed for the container: %v", err), note: "no container was created"}
 	}
-	c := created{name: containerName(r.target, definition.Release, suffix)}
+	return r.createNamed(ctx, definition, containerName(r.target, definition.Release, suffix), keep)
+}
+
+// createNamed creates a container of a definition under a name, as create
+// does: the container of a stateful service has one name for every
+// creation (rule R3, step 1).
+func (r *run) createNamed(ctx context.Context, definition Definition, name, keep string) (created, error) {
+	halt := ctx
+	ctx = context.WithoutCancel(ctx)
+	c := created{name: name}
 	spec := definition.spec(r.target, c.name, r.server.Operation)
+	var err error
 
 	pulled := false
 	for attempt := 1; ; attempt++ {

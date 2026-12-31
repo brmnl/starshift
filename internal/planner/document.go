@@ -122,11 +122,41 @@ type ServiceDocument struct {
 // StatefulEntry is a stateful service of a server in the JSON form of a
 // plan.
 type StatefulEntry struct {
-	Name   string `json:"name"`
-	Action string `json:"action"`
-	// Planned is false: stateful services are not planned yet.
+	Name string `json:"name"`
+	// Action is create, create_from_record, stop, none or unknown.
+	Action     string `json:"action"`
+	ReasonCode string `json:"reason_code"`
+	Reason     string `json:"reason"`
+	// Planned is true for a service that was compared with what its
+	// server holds: the plan states what the run does for it. A service
+	// that was not compared is left as it is.
 	Planned bool `json:"planned"`
-	Left    bool `json:"left"`
+	// Left is true for a service that is left as it is after an update
+	// that was interrupted or has failed: the services that need it are
+	// held back.
+	Left bool `json:"left"`
+	// Image is the reference of the image of the configuration by its
+	// digest, and DefinitionHash the hash of the configured definition;
+	// each is null for a service that the run does not handle.
+	Image          *string `json:"image"`
+	DefinitionHash *string `json:"definition_hash"`
+	// NotApplied names what differs between the configuration and the
+	// record of the service and is not applied: definition and image.
+	NotApplied []string `json:"not_applied"`
+	// Volumes holds the volumes of a service that is created.
+	Volumes   []VolumeEntry `json:"volumes"`
+	Needs     []string      `json:"needs"`
+	Leftovers int           `json:"leftovers"`
+}
+
+// VolumeEntry is a volume of a stateful service that a plan creates, in
+// the JSON form of a plan.
+type VolumeEntry struct {
+	Name     string `json:"name"`
+	External bool   `json:"external"`
+	// Exists is true for a volume that is reused, and false for a managed
+	// volume that is created new and empty.
+	Exists bool `json:"exists"`
 }
 
 // BatchesDocument is the rollout of a plan in its JSON form.
@@ -324,7 +354,25 @@ func (s Server) document() ServerDocument {
 		})
 	}
 	for _, stateful := range s.Stateful {
-		doc.Stateful = append(doc.Stateful, StatefulEntry{Name: stateful.Name, Action: stateful.Action, Left: stateful.Left})
+		entry := StatefulEntry{
+			Name:       stateful.Name,
+			Action:     stateful.Action,
+			ReasonCode: stateful.Why,
+			Reason:     stateful.Reason,
+			Planned:    stateful.Compared,
+			Left:       stateful.Left,
+			NotApplied: list(stateful.Differs),
+			Volumes:    []VolumeEntry{},
+			Needs:      list(stateful.Needs),
+			Leftovers:  stateful.Leftovers,
+		}
+		if stateful.Container != nil {
+			entry.Image, entry.DefinitionHash = optional(stateful.Container.Image), optional(stateful.Container.Hash)
+		}
+		for _, volume := range stateful.Volumes {
+			entry.Volumes = append(entry.Volumes, VolumeEntry(volume))
+		}
+		doc.Stateful = append(doc.Stateful, entry)
 	}
 	return doc
 }
