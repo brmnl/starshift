@@ -20,6 +20,7 @@ Test cases for [12-secrets.md](../spec/12-secrets.md); each case names the requi
 | SCT-004-5 | SCT-004 | A secret with `command: sleep 120` and no `timeout`: resolution fails with `secret.command_timeout` after 30 seconds, and 6 seconds later no process started by the command remains. |
 | SCT-004-6 | SCT-004 | A secret with `timeout: 15m`: `config validate` reports that `timeout` exceeds `10m` and ends with exit class 3. |
 | SCT-004-7 | SCT-004 | A secret command that starts a program in the background with its output sent to `/dev/null` and then prints the value: the secret resolves at once, and the background program is not ended. |
+| SCT-004-8 | SCT-004 | A secret whose `command` string begins with `-`, such as `-eu 2>/dev/null; printf value`: the shell reads no part of the string as its own options, and the secret has the value `value`. |
 | SCT-005-1 | SCT-005 | `GITHUB_TOKEN` and `SECRET_STORE_TOKEN` are set, and a secret has `pass_environment: [SECRET_STORE_TOKEN]` and `command: env`: the captured output contains `SECRET_STORE_TOKEN` and not `GITHUB_TOKEN`. |
 | SCT-005-2 | SCT-005 | Two needed secrets `a` and `b`: the environment of the command of `b`, run after `a` was resolved, does not contain the value of `a`. |
 | SCT-005-3 | SCT-005 | `pass_environment: ["*"]`: `config validate` ends with exit class 3 and names the secret. |

@@ -142,7 +142,7 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 |---|---|---|---|
 | D1 | Repository to `starshift` | Read as data; loading starts no process and opens no connection | CFG-036, SEC-010 |
 | D2 | Secret sources to `starshift` | Resolved on need, once per invocation, held in memory only | SCT-011 |
-| D3 | `starshift` to a declared command | The text unchanged as the one argument of `sh -c`; context and secrets in the environment | SEC-015, HKS-005, HKS-006, SCT-004, SCT-005 |
+| D3 | `starshift` to a declared command | The text unchanged as the one operand of `/bin/sh -c --`; context and secrets in the environment | SEC-015, HKS-005, HKS-006, SCT-004, SCT-005 |
 | D4 | `starshift` to the SSH server | One of a fixed set of constant remote commands; every value on standard input | HST-036; [design.md](design.md), section 2, item 4 |
 | D5 | `starshift` to the Docker daemon | Engine API requests over the engine stream; secrets as the environment of a container or as uploaded files; registry credentials with each request | HST-032, SCT-016, SCT-018, IMG-031 |
 | D6 | Fixed scripts to the state directory | Durable replacement after the check of the lock | [design.md](design.md), section 3.2; [locking.md](locking.md), section 5 |

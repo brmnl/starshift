@@ -114,11 +114,11 @@ func TestRunEntry_SyntaxError(t *testing.T) {
 	}
 }
 
-// The text of run is the one argument of the shell after "-c": the shell
-// receives no option and no further argument, and the text reaches it as
-// it is written, byte for byte.
+// The text of run is the one operand of the shell after "-c" and "--":
+// the shell receives no option and no further argument, and the text
+// reaches it as it is written, byte for byte.
 //
-// Spec: HKS-005, SEC-015
+// Spec: HKS-005, SEC-015, SEC-016
 func TestRunEntry_TextUnchanged(t *testing.T) {
 	// The first line writes the arguments of the shell to a file. The
 	// lines after it make sure that the shell stays the process that
@@ -141,7 +141,7 @@ func TestRunEntry_TextUnchanged(t *testing.T) {
 			p := newProject(t)
 			run := first + tt.rest
 			wantStatus(t, runOne(t, p, local("pre-build[1]", run)), StatusSucceeded)
-			want := "/bin/sh\x00-c\x00" + run + "\x00"
+			want := "/bin/sh\x00-c\x00--\x00" + run + "\x00"
 			if got := string(p.read("arguments")); got != want {
 				t.Errorf("arguments of the shell:\n got %q\nwant %q", got, want)
 			}
@@ -162,6 +162,33 @@ func TestRunEntry_TextUnchanged(t *testing.T) {
 			t.Errorf("output: got %q, want %q", got, want)
 		}
 	})
+}
+
+// HKS-005-6: a text that begins with "-" is the command of the entry.
+// The shell reads no part of it as its own options, because the text
+// follows "--".
+//
+// Spec: HKS-005, SEC-016
+func TestRunEntry_TextThatBeginsWithADash(t *testing.T) {
+	tests := []struct {
+		name string
+		run  string
+	}{
+		// Without "--" the shell takes each text for its options and
+		// ends with a usage error before it runs anything.
+		{name: "a_word_that_is_no_option", run: "-starshift-no-such-program 2>/dev/null; printf ran >marker"},
+		{name: "letters_of_shell_options", run: "-eu 2>/dev/null; printf ran >marker"},
+		{name: "two_dashes", run: "-- 2>/dev/null; printf ran >marker"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newProject(t)
+			wantStatus(t, runOne(t, p, local("pre-build[1]", tt.run)), StatusSucceeded)
+			if got := string(p.read("marker")); got != "ran" {
+				t.Errorf("marker of the entry: got %q, want %q: the text ran as a command", got, "ran")
+			}
+		})
+	}
 }
 
 // HKS-005-1 at the level of the package: the working directory is the

@@ -572,7 +572,7 @@ func Start(ctx context.Context, path string) *exec.Cmd { // finding
 			name: "program_named_by_an_absolute_path",
 			texts: map[string]string{
 				"internal/hook/hook.go": hook + `func start(ctx context.Context, run string, environment []string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, shell, "-c", run)
+	cmd := exec.CommandContext(ctx, shell, "-c", "--", run)
 	cmd.Env = environment
 	return cmd
 }
@@ -583,11 +583,11 @@ func Start(ctx context.Context, path string) *exec.Cmd { // finding
 			name: "program_named_by_a_bare_name",
 			texts: map[string]string{
 				"internal/hook/hook.go": hook + `func start(ctx context.Context, run, program string, environment []string) {
-	first := exec.CommandContext(ctx, "sh", "-c", run) // finding
+	first := exec.CommandContext(ctx, "sh", "-c", "--", run) // finding
 	first.Env = environment
-	second := exec.CommandContext(ctx, bare, "-c", run) // finding
+	second := exec.CommandContext(ctx, bare, "-c", "--", run) // finding
 	second.Env = environment
-	third := exec.CommandContext(ctx, program, "-c", run) // finding
+	third := exec.CommandContext(ctx, program, "-c", "--", run) // finding
 	third.Env = environment
 }
 `,
@@ -717,8 +717,8 @@ func shellRule() rule {
 //
 //   - SEC-027, row "No value in a shell command line (SEC-015 to SEC-017)":
 //     only the three places can hand a text to a shell; there, a text
-//     that follows "-c" is a plain value to which nothing is added, and
-//     the text of a script is a constant.
+//     follows "-c" and "--" and is a plain value to which nothing is
+//     added, and the text of a script is a constant.
 //
 // It reads texts only. It cannot see a shell whose name is put together
 // from parts or arrives as a value, a script that is read from a file
@@ -799,24 +799,37 @@ func checkScriptConstants(file *source) []finding {
 	return findings
 }
 
-// checkCommandTexts reports every element of an argument list that
-// follows the text "-c" and is not a plain name: the text of a declared
-// command reaches the shell as it is written.
+// checkCommandTexts reports every argument list in which the text "-c"
+// is not followed by the text "--" and then by a plain name: the text of
+// a declared command reaches the shell as it is written, and as an
+// operand, so that a text which begins with "-" is no option of the
+// shell (SEC-016).
 func checkCommandTexts(file *source) []finding {
 	var findings []finding
+	isText := func(element ast.Expr, want string) bool {
+		literal, ok := element.(*ast.BasicLit)
+		if !ok || literal.Kind != token.STRING {
+			return false
+		}
+		text, err := strconv.Unquote(literal.Value)
+		return err == nil && text == want
+	}
 	check := func(elements []ast.Expr) {
 		for i, element := range elements[:max(len(elements)-1, 0)] {
-			literal, ok := element.(*ast.BasicLit)
-			if !ok || literal.Kind != token.STRING {
+			if !isText(element, "-c") {
 				continue
 			}
-			if text, err := strconv.Unquote(literal.Value); err != nil || text != "-c" {
+			if !isText(elements[i+1], "--") {
+				findings = append(findings, file.at(elements[i+1], "got no \"--\" after \"-c\", want the text of the declared command after \"-c\", \"--\", so that the shell reads no text as an option"))
 				continue
 			}
-			switch elements[i+1].(type) {
+			if i+2 >= len(elements) {
+				continue
+			}
+			switch elements[i+2].(type) {
 			case *ast.Ident, *ast.SelectorExpr:
 			default:
-				findings = append(findings, file.at(elements[i+1], "got a text after \"-c\" that is computed or constant, want the text of the declared command as a plain value, with nothing added"))
+				findings = append(findings, file.at(elements[i+2], "got a text after \"-c\", \"--\" that is computed or constant, want the text of the declared command as a plain value, with nothing added"))
 			}
 		}
 	}
@@ -845,7 +858,7 @@ func TestCheckShells(t *testing.T) {
 
 func shell() []string { return []string{"/bin/sh", "-c"} }
 
-func arguments(entry struct{ Run string }) []string { return []string{"sh", "-c", entry.Run} }
+func arguments(entry struct{ Run string }) []string { return []string{"sh", "-c", "--", entry.Run} }
 
 const text = "set -eu\nif [ -n \"$1\" ]; then\n\tprintf '%s' \"$1\"\nfi\n"
 `},
@@ -919,14 +932,16 @@ import "os/exec"
 
 func arguments(run, directory string) [][]string {
 	return [][]string{
-		{"sh", "-c", run},
-		{"sh", "-c",
+		{"sh", "-c", "--", run},
+		{"sh", "-c", "--",
 			"cd " + directory + " && " + run}, // finding
+		{"sh", "-c",
+			run}, // finding
 	}
 }
 
 func start(run string) *exec.Cmd {
-	return exec.Command("sh", "-c",
+	return exec.Command("sh", "-c", "--",
 		"exec "+run) // finding
 }
 `},

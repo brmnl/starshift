@@ -16,7 +16,8 @@ import (
 )
 
 // shell is the program that runs a secret command: SCT-004 names it by
-// this path, and its one argument after "-c" is the command string.
+// this path, and its one operand after "-c" and "--" is the command
+// string.
 const shell = "/bin/sh"
 
 // killDelay is the time between the SIGTERM and the SIGKILL that end the
@@ -40,9 +41,11 @@ type captured struct {
 }
 
 // command returns a secret command that is ready to start: the shell with
-// the command string as its one argument after "-c", unchanged, the given
-// environment and nothing else of the environment of starshift, and the
-// folder of the configuration file as its working directory (SCT-004).
+// the command string as its one operand after "-c" and "--", unchanged,
+// the given environment and nothing else of the environment of starshift,
+// and the folder of the configuration file as its working directory
+// (SCT-004). The "--" ends the options of the shell, so that a string
+// which begins with "-" is the command and no option (SEC-016).
 // Its standard input and its standard error are the null device.
 // runCommand starts it in a new session, so that it has no terminal and
 // leads a process group of its own, as a child process of the invocation
@@ -51,7 +54,7 @@ type captured struct {
 // The command is not ended through ctx by the package os/exec, which
 // would signal the shell alone: runCommand ends the whole process group.
 func command(ctx context.Context, text, directory string, environment []string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, shell, "-c", text) //nolint:gosec // A secret command is a declared command: its text is passed to the shell as the loaded configuration writes it (SCT-004, SEC-015).
+	cmd := exec.CommandContext(ctx, shell, "-c", "--", text) //nolint:gosec // A secret command is a declared command: its text is passed to the shell as the loaded configuration writes it (SCT-004, SEC-015).
 	cmd.Env = environment
 	cmd.Dir = directory
 	return cmd

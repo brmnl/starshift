@@ -56,11 +56,13 @@ func TestResolve_Command_Output(t *testing.T) {
 	}
 }
 
-// The command string is the one argument of the shell after "-c": the
-// shell receives no further argument and no option, and the string
-// reaches it as the configuration writes it.
+// The command string is the one operand of the shell after "-c" and
+// "--": the shell receives no further argument and no option, and the
+// string reaches it as the configuration writes it. A string that begins
+// with "-" is therefore the command, and the shell reads no part of it
+// as its own options (SCT-004-8).
 //
-// Spec: SCT-004, SEC-015
+// Spec: SCT-004, SEC-015, SEC-016
 func TestResolve_Command_TextUnchanged(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -72,6 +74,8 @@ func TestResolve_Command_TextUnchanged(t *testing.T) {
 		{name: "default_of_an_unset_variable", command: `printf '%s' "${NOT_SET_ANYWHERE:-default}"`, want: "default"},
 		{name: "quotes_and_a_substitution", command: `printf '%s|%s' 'a "b" $c' "$(printf '%s' "it's")"`, want: `a "b" $c|it's`},
 		{name: "several_lines_and_a_pipe", command: "printf 'one two' |\n  tr ' ' '-'\nprintf '!'", want: "one-two!"},
+		{name: "begins_with_a_dash", command: "-starshift-no-such-program 2>/dev/null; printf ran", want: "ran"},
+		{name: "begins_with_letters_of_shell_options", command: "-eu 2>/dev/null; printf ran", want: "ran"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
