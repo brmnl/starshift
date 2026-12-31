@@ -39,7 +39,7 @@ The state directory and each of its JSON files shall carry a format number; Rele
 
 ### STA-005 Missing and unreadable files
 **Tier:** Core
-A file of the state directory that is missing where it is needed, or that cannot be parsed, shall never be repaired silently: a command that needs it is refused with exit class 4, and the message names the file and its repair. The table covers the subject of this document; release records are in [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-006), records of stateful services in [09-stateful-services-and-storage.md](09-stateful-services-and-storage.md) (DAT-004), the ingress configuration in [06-ingress.md](06-ingress.md) (ING-019).
+A file of the state directory that is missing where it is needed, or that cannot be parsed, shall never be repaired silently: a command that needs it is refused with exit class 4, and the message names the file and its repair. The error has the code `state.record_unreadable` for a record that cannot be parsed and `state.record_missing` for the record of a service that is missing while containers of the service exist. The table covers the subject of this document; release records are in [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-006), records of stateful services in [09-stateful-services-and-storage.md](09-stateful-services-and-storage.md) (DAT-004), the ingress configuration in [06-ingress.md](06-ingress.md) (ING-019).
 
 | File | Effect | Repair |
 |---|---|---|
@@ -88,7 +88,7 @@ An operation shall release its locks when it ends, whatever its outcome; a failu
 
 ### STA-012 Loss of a lock
 **Tier:** Core
-An operation that loses a lock on a server, for example through an eviction, a lost connection or a suspended operator machine, shall make no further change on that server, shall report the server as `unknown`, and ends with exit class 5, or 4 when it had changed nothing. A request that Docker Engine or the ingress had already received is not held back; what it leaves is found by the next run (STA-020).
+An operation that loses a lock on a server, for example through an eviction, a lost connection or a suspended operator machine, shall make no further change on that server, shall report the server as `unknown`, and ends with exit class 5, or 4 when it had changed nothing, with the code `lock.lost`. A request that Docker Engine or the ingress had already received is not held back; what it leaves is found by the next run (STA-020).
 
 ### STA-013 Server-wide lock
 **Tier:** Core

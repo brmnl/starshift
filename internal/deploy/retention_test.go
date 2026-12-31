@@ -85,6 +85,8 @@ func TestExpired(t *testing.T) {
 			named:   map[string]bool{releaseP: true},
 		},
 		{
+			// Case REL-008-6: every record of a release that a container
+			// or the record of a service names stays, the failed one too.
 			name: "every_record_of_a_named_release", keep: 1, want: []uint64{4},
 			records: append([]state.Release{failed(1, releaseP), succeeded(2, releaseP), succeeded(3, releaseP)}, row(4, 6)...),
 			named:   map[string]bool{releaseP: true},

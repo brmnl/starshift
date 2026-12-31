@@ -75,6 +75,8 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
 
 A server stores nothing else outside Docker. There is no record of steps.
 
+`server setup` creates the state directory, `locks/` and `VERSION`, and nothing below `projects/`: it prepares a server and does not know which projects will come. The directories of a project and environment are created by the first operation that needs them, each under the lock of that operation. The lock session creates `locks/<project>/<environment>/` and the directory of its holder file ([locking.md](locking.md), section 3). The first run of a release on the server creates `logs/`, `services/` and `releases/`, in this order, before it writes its release record, so that a run that finds `releases/` finds the other two. Every other directory is created before the first file in it is written. A directory that exists is left as it is.
+
 ### 3.2 Durable change
 
 Every file except lock files, the audit log and the kept log tail of a run's own task container is changed by a fixed script, after the check of [locking.md](locking.md), section 5:
@@ -91,6 +93,8 @@ Every JSON file carries `format`; unknown fields are ignored; a higher `format` 
 
 **`VERSION`**, written last by `server setup`: `{"format": 1, "min_tool": "1.0", "engine_id": "..."}`
 
+**Encoding.** A state file is one JSON object, indented by two spaces and ended by a line feed. Its members stand in the order in which this section shows them. A member that the writing version does not know is kept with its value when the file is written again, and these members follow the known ones in the order of their names. In a file of format 1, a member whose values this section lists in full holds one of them: any other value makes the file unreadable (section 3.4), as a file that cannot be parsed does, and is never read as a default.
+
 **Release record:** the complete rendered definition of a release on one server. Source of every creation; never the statement of what runs.
 
 ```json
@@ -105,8 +109,10 @@ Every JSON file carries `format`; unknown fields are ignored; a higher `format` 
 1. `status` is `pending` from before the first change on the server, then `succeeded`, or `failed` with `reason` `error`, `aborted`, `superseded` or `not_started`. A final record never changes. The newest `succeeded` record is the current release of the server.
 2. `definition` suffices to create the container without the configuration; it names each secret. `result`, the outcome of a service, is `done`, `failed`, `not_started` or `stopped`, and no other value.
 3. A run whose manifest equals that of the newest record, when that is `pending` or `failed`, continues the release under the same identifier. The manifest inputs are owned by `docs/spec/04-deployment-and-releases.md`; the ordered `pre-switch` declarations are part of them, so the list of `pre-switch` entries of a release is fixed. `recreate` records the `--recreate` intent for a service; a run that continues the release keeps it, and it applies until the `result` of the service is `done`.
-4. Retention never deletes a record that is `pending`, or that a service record or the label `dev.starshift.release` of a container names.
-5. A record is a complete snapshot of the server whatever its `scope`: for a service outside a limited scope it holds the definition of the container that keeps running.
+4. Retention never deletes a record that is `pending`, and no record, whatever its status, of a release that a service record or the label `dev.starshift.release` of a container names. So nothing on the server refers to a release without a record.
+5. A record is a complete snapshot of the server whatever its `scope`: for a service outside a limited scope it holds the definition of the container that keeps running. `scope` is the text `all` or the list of the names of the selected services.
+6. The file of a record is `<seq>-<release>.json`, with `<seq>` in decimal digits without a leading zero. The order of the records is that of the numbers, never that of the names.
+7. `error` is `null` or, in a `failed` record, one object. It is stored and kept as it was written: a reader shows the members that it knows and changes nothing of it.
 
 **Service record**, one per application service, written before its first container is created:
 

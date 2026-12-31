@@ -53,6 +53,7 @@ Test cases for the requirements of [04-deployment-and-releases.md](../spec/04-de
 | REL-008-3 | REL-008 | A release that was deployed, replaced and deployed again by rollback: it occupies one place among the kept releases. |
 | REL-008-4 | REL-008 | `web` still runs in the container of release P after 8 later releases that changed only `worker`: the record of P is kept, although P is beyond `keep_releases`. |
 | REL-008-5 | REL-008 | Release P deployed in full, then Q, then `rollback <identifier of P> --services web`: retention keeps the record of P with the scope `all` beside the newer record of P that is limited to `web`. |
+| REL-008-6 | REL-008 | Release P has a `failed` record and two `succeeded` records, a container on the server still carries the label of P after 3 later releases, and `keep_releases` is 1: every record of P is kept, the failed one too. |
 | REL-009-1 | REL-009 | A configuration without a `deploy` key: a deployed container has a stop timeout of 30 seconds, and readiness and drain are each limited to 30 seconds. |
 | REL-009-2 | REL-009 | `deploy.keep_releases: 0`: `config validate` reports that `deploy.keep_releases` must be between 1 and 100 and ends with exit class 3. |
 | REL-009-3 | REL-009 | `deploy.drain_timeout: 0s` and a routed service that is replaced: the former container receives its stop signal directly after the traffic switch. |

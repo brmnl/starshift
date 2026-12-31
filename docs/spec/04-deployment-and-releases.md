@@ -110,7 +110,7 @@ In the finalise phase of a deployment or rollback, on each server whose record w
 | For each of these releases whose newest `succeeded` record is limited to services: also its newest `succeeded` record with the scope `all`, the source of a rollback (REL-038) |
 | The 5 newest `failed` records, for diagnosis |
 | Every `pending` record |
-| Every record of a release that the label `dev.starshift.release` of a container on the server names, or that is recorded for a service without a container |
+| Every record, whatever its status, of a release that the label `dev.starshift.release` of a container on the server names, or that the record of a service on the server names |
 
 ## 2. Keys under `deploy`
 
