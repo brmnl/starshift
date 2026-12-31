@@ -13,6 +13,11 @@
 # module in caddy/ only. The maintainer accepted it on 31 December 2026 as
 # an exception that is reviewed before the first release (plan 0001).
 #
+# The dependency review of pull requests names the same findings by the
+# identifiers of its own database. The job "dependency review" of
+# .github/workflows/ci.yml allows those identifiers; a line that leaves this
+# list takes its identifier out of that job.
+#
 # One finding on each line: identifier, date of acceptance, reason.
 
 GO-2026-6810 2026-12-31 in github.com/go-jose/go-jose/v3, which Caddy v2.11.9 requires; the database names no fixed version

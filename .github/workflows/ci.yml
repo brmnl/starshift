@@ -94,6 +94,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          # Advisories for a module that Caddy requires, in the program of
+          # the ingress image. They are the findings that the maintainer
+          # accepted in caddy/vulnerabilities-accepted.txt, by their
+          # identifiers in this database, and they leave this list together
+          # with their lines there. Every other advisory fails the job.
+          allow-ghsas: GHSA-mgcc-cww5-fp2q, GHSA-4w3g-jfj2-cw2q, GHSA-vvm8-gf78-28g4
 
   # The essential integration tests: those of every package except the suite
   # of the setup script, which takes long. The tests start test servers as
