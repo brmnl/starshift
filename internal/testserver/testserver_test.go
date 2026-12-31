@@ -34,6 +34,10 @@ const (
 	// held is the command line of a session that reports that it is open
 	// and stays open until its standard input ends.
 	held = "echo open; read -r _ || true"
+
+	// rootShell is the command line of a session that reads a script from
+	// its standard input as root, through sudo, which asks for nothing.
+	rootShell = "sudo -n bash -s"
 )
 
 // environmentScript reports what the account finds on the server. It writes
@@ -78,6 +82,10 @@ printf 'container=%s\n' "$(docker run --rm --network probe --memory 64m --pids-l
 // what a daemon states about insecure registries and about user namespace
 // remapping (F-950, F-951). Nothing of a test server or a registry is left
 // on the machine afterwards.
+//
+// The first server is started without an option: sudo is installed, and
+// no rule names the account. The second is started with the option that
+// lets the account become root without a password.
 func TestStart(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -85,9 +93,11 @@ func TestStart(t *testing.T) {
 		// shared is the version of the engine of a second test server that
 		// shares the registry, or empty.
 		shared string
+		// root states that the account may become root without a password.
+		root bool
 	}{
 		{name: "Minimum", engine: testserver.EngineMinimum},
-		{name: "Newest", engine: testserver.EngineNewest, shared: testserver.EngineMinimum},
+		{name: "Newest", engine: testserver.EngineNewest, shared: testserver.EngineMinimum, root: true},
 	}
 	started := &names{}
 	nothingLeft(t, started)
@@ -95,7 +105,11 @@ func TestStart(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			server := testserver.Start(ctx, t, tc.engine)
+			var options []testserver.Option
+			if tc.root {
+				options = append(options, testserver.RootWithoutPassword())
+			}
+			server := testserver.Start(ctx, t, tc.engine, options...)
 			started.add(server.Name())
 			client := newClient(t, server)
 
@@ -104,6 +118,9 @@ func TestStart(t *testing.T) {
 			})
 			t.Run("Environment", func(t *testing.T) {
 				checkEnvironment(ctx, t, client, tc.engine)
+			})
+			t.Run("Root", func(t *testing.T) {
+				checkRoot(ctx, t, server, client, tc.root)
 			})
 			t.Run("Sessions", func(t *testing.T) {
 				checkSessions(ctx, t, client)
@@ -213,6 +230,34 @@ func checkEnvironment(ctx context.Context, t *testing.T, c *client, engine strin
 		if !atLeast {
 			t.Errorf("got %s version %s, want %s or later", tc.item, version, tc.minimum)
 		}
+	}
+}
+
+// checkRoot checks what sudo answers the account. On a server that was
+// started with RootWithoutPassword the account becomes root without a
+// password, by a rule in a file of its own with the owner and the mode
+// that sudo requires. On every other server sudo is installed, no rule
+// names the account, and sudo runs nothing for it.
+func checkRoot(ctx context.Context, t *testing.T, server *testserver.Server, c *client, permitted bool) {
+	t.Helper()
+	version, _, _ := strings.Cut(server.Exec(ctx, t, "sudo", "--version"), "\n")
+	t.Logf("sudo of the test server: %s", version)
+	server.Exec(ctx, t, "visudo", "--check")
+	stdout, stderr, status := c.answer(ctx, t, rootShell, "id -u\n")
+	rule := strings.TrimSpace(server.Exec(ctx, t, "bash", "-c",
+		`if [[ -e $1 ]]; then stat -c '%U %G %a' -- "$1"; cat -- "$1"; else echo none; fi`, "bash", "/etc/sudoers.d/"+testserver.Account))
+	if !permitted {
+		t.Logf("sudo -n for an account that no rule names: status %d, error output %q", status, stderr)
+		if status == 0 || stdout != "" || stderr == "" || rule != "none" {
+			t.Errorf("sudo for an account that no rule names: got the status %d, the output %q, the error output %q and the rule %q, want a refusal with a message and no rule", status, stdout, stderr, rule)
+		}
+		return
+	}
+	if status != 0 || strings.TrimSpace(stdout) != "0" || stderr != "" {
+		t.Errorf("sudo for the account: got the status %d, the output %q and the error output %q, want the user 0 and nothing else", status, stdout, stderr)
+	}
+	if want := "root root 440\n" + testserver.Account + " ALL=(root) NOPASSWD: ALL"; rule != want {
+		t.Errorf("rule of the account: got %q, want %q", rule, want)
 	}
 }
 
@@ -468,6 +513,31 @@ func (c *client) script(ctx context.Context, t *testing.T, script string) string
 		t.Fatalf("run a script on the server: %v\noutput:\n%s\nerror output:\n%s", err, stdout.String(), stderr.String())
 	}
 	return stdout.String()
+}
+
+// answer runs a command line of this file on the server as the account,
+// with the input on its standard input, and returns what it wrote and its
+// exit status. A command that ends with a status other than zero is no
+// failure of the test; a session that could not be opened is one.
+func (c *client) answer(ctx context.Context, t *testing.T, commandLine, input string) (stdout, stderr string, status int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, sshTimeout)
+	defer cancel()
+	cmd := c.command(ctx, c.options(), commandLine)
+	cmd.Stdin = strings.NewReader(input)
+	var out, diagnostics bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &diagnostics
+	err := cmd.Run()
+	var exited *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exited) && exited.ExitCode() > 0 && exited.ExitCode() != 255:
+		status = exited.ExitCode()
+	default:
+		t.Fatalf("run a command on the server: %v\noutput:\n%s\nerror output:\n%s", err, out.String(), diagnostics.String())
+	}
+	return out.String(), diagnostics.String(), status
 }
 
 // diagnostics collects the error output of a program. It can be read while

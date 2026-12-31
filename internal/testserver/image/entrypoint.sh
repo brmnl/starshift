@@ -34,7 +34,29 @@ if [[ "${TESTSERVER_ROOT_LOGIN:-}" == yes ]]; then
   grep -q '^AllowUsers deploy root$' /etc/ssh/sshd_config || fail 'the configuration of the SSH server does not permit root'
   grep -q '^PermitRootLogin prohibit-password$' /etc/ssh/sshd_config || fail 'the configuration of the SSH server does not permit root'
 fi
-unset TESTSERVER_AUTHORIZED_KEY TESTSERVER_ROOT_LOGIN
+
+# With TESTSERVER_ROOT_RULE set, a rule of sudo names the account "deploy".
+# The value "without-password" lets the account run every command as root
+# without a password, as the account of most servers may. The value
+# "with-password" lets it do so with its password: the account has none,
+# so sudo can never be satisfied. Without the variable no rule names the
+# account. The rule is a file of its own in /etc/sudoers.d, with the owner
+# and the mode that sudo requires, and visudo checks the whole
+# configuration before a service starts.
+root_rule=''
+case "${TESTSERVER_ROOT_RULE:-}" in
+  '') ;;
+  without-password) root_rule='deploy ALL=(root) NOPASSWD: ALL' ;;
+  with-password) root_rule='deploy ALL=(root) ALL' ;;
+  *) fail 'the variable TESTSERVER_ROOT_RULE is neither without-password nor with-password' ;;
+esac
+rm -f /etc/sudoers.d/deploy
+if [[ -n "$root_rule" ]]; then
+  install --mode 0440 --owner root --group root /dev/null /etc/sudoers.d/deploy
+  printf '%s\n' "$root_rule" > /etc/sudoers.d/deploy
+fi
+visudo --check >&2 || fail 'visudo does not accept the configuration of sudo'
+unset TESTSERVER_AUTHORIZED_KEY TESTSERVER_ROOT_LOGIN TESTSERVER_ROOT_RULE root_rule
 
 # The host key belongs to the container, not to the image: it is generated
 # at the first start and kept when the container is restarted.

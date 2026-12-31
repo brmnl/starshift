@@ -21,13 +21,20 @@ ADD --checksum=sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170
 # The package of the OpenSSH server generates host keys when it is
 # installed. They are removed in the same step, so no layer holds a host
 # key: the entry point generates the host key of each container.
+#
+# sudo is installed as most servers hold it. Its configuration is the one
+# of the package, which names no rule for the account of the tests; visudo
+# checks it, with the owner and the mode of its files. The entry point
+# adds a rule for the account where a test asks for one.
 RUN set -eu; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
-    apt-get install --yes --no-install-recommends ca-certificates openssh-server; \
+    apt-get install --yes --no-install-recommends ca-certificates openssh-server sudo; \
     rm -rf /var/lib/apt/lists/*; \
     rm -f /etc/ssh/ssh_host_*; \
-    test -z "$(find /etc/ssh -name 'ssh_host_*')"
+    test -z "$(find /etc/ssh -name 'ssh_host_*')"; \
+    visudo --check; \
+    test -d /etc/sudoers.d
 
 # The engine and its command line client at exactly the requested version.
 # Recommended packages are left out: a server needs none of them, and
