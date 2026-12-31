@@ -227,7 +227,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(schemaServerTrust)}
+	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -307,6 +307,8 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandDoctor:         {"doctor/v1"},
 		commandLockStatus:     {"lock-status/v1"},
 		commandReleases:       {"releases/v1"},
+		commandServerCheck:    {"server-check/v1"},
+		commandServerSetup:    {"server-setup/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandVersion:        {"version/v1"},
 	}
@@ -666,6 +668,13 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// HST-029 names no member of the document of server trust: the kind
 	// follows from CLI-024, and the members are those of the declaration.
 	further[schemaServerTrust] = []string{"ssh_profile", "known_hosts_file", "changed", "servers"}
+	// HST-043 names what the document of server check holds for each item,
+	// and no member: the servers with their items, and whether warnings
+	// counted as blocking. HST-045 and HST-048 name no member of the
+	// document of server setup: the servers with their steps, scripts and
+	// items, and whether the steps were run.
+	further[schemaServerCheck] = []string{"strict", "servers"}
+	further[schemaServerSetup] = []string{"apply", "servers"}
 	// STA-016 names no member of the document of lock status either: its
 	// one member holds what the table of the requirement shows per server.
 	further[schemaLockStatus] = []string{"servers"}
@@ -833,7 +842,7 @@ func writtenDocuments(t *testing.T) []written {
 			written{name: name + "/debug", got: run(t, asJSON, slices.Concat([]string{"-vv"}, args)...)},
 		)
 	}
-	for _, f := range slices.Concat(failures(), remoteFailures(t)) {
+	for _, f := range slices.Concat(failures(), remoteFailures(t), setupFailures()) {
 		all = append(all, written{name: "failure_" + f.name, got: f.run(t, f.enter(t), true)})
 	}
 	all = append(all, trustDocuments(t)...)

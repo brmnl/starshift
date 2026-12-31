@@ -1,0 +1,62 @@
+$ starshift server check
+exit class: 7
+--- standard output ---
+web1 (deploy@192.0.2.11, port 22, SSH profile isolated)
+  Connection:
+    fail     ssh.connection
+        observed:     the server web1 refused the connection: the server refused the connection
+        expected:     a connection through every hop
+        remediation:  check that the SSH service of the server runs and that port names its port
+    skipped  ssh.root_account
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     a dedicated account that is not root
+    skipped  ssh.host_key
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     a host key that a trust source holds
+    skipped  ssh.authentication
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     an authentication that succeeds
+    skipped  ssh.sessions
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     8 sessions open at once on one connection, and 10 so that a command which outlives its session keeps a place
+    skipped  ssh.output
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     a session without a terminal that prints nothing of its own
+  Platform:
+    skipped  platform.os
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     Linux; Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS are the distributions of Tier 1
+    skipped  platform.architecture
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     the architecture x86_64 or aarch64
+    skipped  platform.kernel
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     no requirement
+    skipped  platform.tools
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     what the fixed scripts need
+    skipped  platform.resources
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     no requirement
+  Docker:
+    skipped  docker.engine
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     an engine that answers for the account
+  State:
+    skipped  state.directory
+        observed:     not checked: the check ssh.connection did not pass
+        expected:     the state directory as server setup prepares it
+  not ready: 1 blocking finding, 0 warnings
+Ready: 0 of 1 selected server.
+--- standard error ---
+Checking 1 server: web1.
+Server web1, hop web1: attempt 1 failed (ssh.refused: connection refused); it is made again.
+Server web1, hop web1: attempt 2 failed (ssh.refused: connection refused); it is made again.
+Server web1, hop web1: attempt 3 failed (ssh.refused: connection refused); it is made again.
+Error: the checks found 1 blocking finding (findings.blocking)
+  Scope:     server web1
+  Cause:     these checks failed, or their result could not be established: web1: ssh.connection
+  Observed:  the servers were examined, and no server was changed
+  Next:      follow the remediation of each blocking finding, then check the servers again
+               starshift server check
+--- no .starshift/known_hosts ---

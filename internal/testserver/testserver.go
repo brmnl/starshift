@@ -49,6 +49,7 @@ const (
 	engineDataDir         = "/var/lib/docker"
 	hostKeyFile           = "/etc/ssh/ssh_host_ed25519_key.pub"
 	authorizedKeyVariable = "TESTSERVER_AUTHORIZED_KEY"
+	rootLoginVariable     = "TESTSERVER_ROOT_LOGIN"
 	sshGreeting           = "SSH-2.0-"
 
 	// The state directory of a server, the directory of its lock files in
@@ -202,6 +203,20 @@ func (s *Server) Exec(ctx context.Context, t *testing.T, args ...string) string 
 	return output
 }
 
+// ExecInput runs a program inside the test server as its administrator,
+// with the input on its standard input, and returns its standard output
+// and its standard error. A test runs a saved setup script with it, as an
+// administrator of a server does. No shell is involved beyond the program
+// that the test names. A program that fails ends the test.
+func (s *Server) ExecInput(ctx context.Context, t *testing.T, input string, args ...string) (stdout, stderr string) {
+	t.Helper()
+	stdout, stderr, err := runInput(ctx, programTimeout, input, "docker", append([]string{"container", "exec", "--interactive", "--", s.name}, args...)...)
+	if err != nil {
+		t.Fatalf("testserver: run a program in the test server: %v\n%s", err, stderr)
+	}
+	return stdout, stderr
+}
+
 // KnownHostsLine returns the line of a known hosts file that makes an
 // OpenSSH client trust the host key of the server at its address and port.
 func (s *Server) KnownHostsLine() string {
@@ -217,6 +232,27 @@ func (s *Server) KnownHostsLine() string {
 // removed when the test ends, also when the test fails. A failure ends the
 // test, so Start is called from the goroutine of the test.
 func Start(ctx context.Context, t *testing.T, engineVersion string) *Server {
+	t.Helper()
+	return start(ctx, t, engineVersion, false)
+}
+
+// Administrator is the account of a test server of StartAdministered
+// that may log in beside Account: its administrator.
+const Administrator = "root"
+
+// StartAdministered starts a test server as Start does, on which the key
+// of the test may log in as the administrator as well. The tests of
+// "server setup --apply" use it: the setup script runs as root, which an
+// account that is root is without a program that raises rights. The
+// server holds no such program, and Account has no way to become root.
+func StartAdministered(ctx context.Context, t *testing.T, engineVersion string) *Server {
+	t.Helper()
+	return start(ctx, t, engineVersion, true)
+}
+
+// start starts a test server. rootLogin lets the key of the test log in
+// as the administrator.
+func start(ctx context.Context, t *testing.T, engineVersion string, rootLogin bool) *Server {
 	t.Helper()
 
 	if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(engineVersion) {
@@ -260,7 +296,8 @@ func Start(ctx context.Context, t *testing.T, engineVersion string) *Server {
 	// A start that fails can leave a container behind, so the removal is
 	// registered first. With --force it succeeds when no container exists.
 	removeWhenDone(ctx, t, "container", "rm", "--force", "--volumes", "--", name)
-	if _, err := docker(ctx, commandTimeout, "run",
+	run := []string{
+		"run",
 		"--detach",
 		"--name", name,
 		"--hostname", name,
@@ -271,11 +308,14 @@ func Start(ctx context.Context, t *testing.T, engineVersion string) *Server {
 		"--privileged",
 		"--cgroupns", "private",
 		"--network", name,
-		"--publish", loopback+"::22/tcp",
-		"--mount", "type=volume,src="+name+",dst="+engineDataDir,
-		"--env", authorizedKeyVariable+"="+publicKey,
-		"--", name,
-	); err != nil {
+		"--publish", loopback + "::22/tcp",
+		"--mount", "type=volume,src=" + name + ",dst=" + engineDataDir,
+		"--env", authorizedKeyVariable + "=" + publicKey,
+	}
+	if rootLogin {
+		run = append(run, "--env", rootLoginVariable+"=yes")
+	}
+	if _, err := docker(ctx, commandTimeout, append(run, "--", name)...); err != nil {
 		t.Fatalf("testserver: start the container: %v", err)
 	}
 

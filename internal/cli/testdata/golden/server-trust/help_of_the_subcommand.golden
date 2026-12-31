@@ -1,9 +1,11 @@
-Record the trust in servers
+Check, prepare and trust servers
 
 Usage:
   starshift [global options] server <subcommand> [options] [arguments]
 
 Subcommands:
+  check  Check whether servers are ready for deployments
+  setup  Show or run the steps that prepare servers
   trust  Record the host keys of servers
 
 Global options:

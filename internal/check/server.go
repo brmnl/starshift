@@ -53,9 +53,10 @@ func version(text string) ([3]int, bool) {
 // the control groups, the seccomp support, the swarm state and the
 // remapping of user namespaces.
 //
-// Whether the engine is Docker Engine and no other engine with a
-// compatible API is not looked at: nothing that the engine reports names
-// its product.
+// The engine is Docker Engine when the answer to the request for its
+// version lists the component that a Docker Engine lists for itself
+// (F-960). An engine that lists another component, or none, is refused:
+// another engine with a compatible API is not supported.
 func Engine(server string, info engine.Info) []Finding {
 	var findings []Finding
 
@@ -78,12 +79,27 @@ func Engine(server string, info engine.Info) []Finding {
 		findings = append(findings, pass(DockerVersion, server, "Docker Engine "+info.Version, wanted))
 	}
 
-	if slices.Contains(info.SecurityOptions, engine.SecurityRootless) {
+	product := "a Docker Engine that does not run in rootless mode"
+	switch {
+	case !slices.Contains(info.Components, engine.ComponentEngine):
+		found := "an engine that states no components"
+		switch {
+		case info.Platform != "" && len(info.Components) > 0:
+			found = "the engine " + strconv.Quote(info.Platform) + " with the components " + strconv.Quote(strings.Join(info.Components, ", "))
+		case info.Platform != "":
+			found = "the engine " + strconv.Quote(info.Platform)
+		case len(info.Components) > 0:
+			found = "an engine with the components " + strconv.Quote(strings.Join(info.Components, ", "))
+		}
 		findings = append(findings, fail(DockerMode, server,
-			"the engine of "+server+" runs in rootless mode", "a Docker Engine that does not run in rootless mode",
+			"the engine that answers for "+server+" does not name itself as Docker Engine: it is "+found+", and Docker Engine lists the component "+strconv.Quote(engine.ComponentEngine),
+			product, "install Docker Engine on the server; another engine with a compatible API is not supported"))
+	case slices.Contains(info.SecurityOptions, engine.SecurityRootless):
+		findings = append(findings, fail(DockerMode, server,
+			"the engine of "+server+" runs in rootless mode", product,
 			"run Docker Engine as the system service of the server; rootless mode is not supported"))
-	} else {
-		findings = append(findings, pass(DockerMode, server, "the engine does not run in rootless mode", "a Docker Engine that does not run in rootless mode"))
+	default:
+		findings = append(findings, pass(DockerMode, server, "Docker Engine, not in rootless mode", product))
 	}
 
 	if info.CgroupVersion != "2" {

@@ -98,6 +98,11 @@ type standInHost struct {
 	Connection standInConnection `json:"connection"`
 	Script     standInScript     `json:"script"`
 	Effective  string            `json:"effective"`
+	// Scripts holds the answer of a fixed script by its stable name, which
+	// takes the place of Script for that script: "server-facts" for the
+	// facts of a server, and "root server-setup" for the setup script in a
+	// session that starts the shell as root.
+	Scripts map[string]standInScript `json:"scripts"`
 	// State holds the files of the state directory of the server, by
 	// their paths relative to it. With it, a session answers the scripts
 	// that read the state directory from these files, in the form in
@@ -739,6 +744,9 @@ type invocation struct {
 	// queryLimit is the time that a query of the docker program has for
 	// its answer. Without it a query has the default.
 	queryLimit time.Duration
+	// setupLimit is the time that the setup script has on one server, the
+	// deadline of the requirement when it is zero.
+	setupLimit time.Duration
 	// shell is the path of the shell that doctor looks at. Without it the
 	// path is the one that the requirements name.
 	shell string
@@ -837,6 +845,7 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			ended: func() { close(ended) },
 		},
 		queryLimit: in.queryLimit,
+		setupLimit: in.setupLimit,
 		shell:      in.shell,
 	}
 	if in.limitReached {

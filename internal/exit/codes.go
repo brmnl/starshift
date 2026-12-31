@@ -108,6 +108,13 @@ const (
 	ServiceDisabled                 Code = "service.disabled"
 	ServiceKindChanged              Code = "service.kind_changed"
 	ServiceNotDeployed              Code = "service.not_deployed"
+	SetupNotBuilt                   Code = "setup.not_built"
+	SetupOutcomeUnknown             Code = "setup.outcome_unknown"
+	SetupPlatformUnsupported        Code = "setup.platform_unsupported"
+	SetupRootUnavailable            Code = "setup.root_unavailable"
+	SetupStepFailed                 Code = "setup.step_failed"
+	SetupStepRefused                Code = "setup.step_refused"
+	SetupStepsPending               Code = "setup.steps_pending"
 	StateDirectoryMissing           Code = "state.directory_missing"
 	StateDirectoryUnusable          Code = "state.directory_unusable"
 	StateOtherEngine                Code = "state.other_engine"
@@ -631,6 +638,48 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A command for one service found no record of the service on a server: the service was never deployed there",
 			Next:    "Deploy the service with `starshift deploy`",
+		},
+		{
+			Code:    SetupNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line or the configuration asks `server setup --apply` for a part that this version of `starshift` does not hold yet: hook entries at the hook points `on-failure` and `finally`, or the option `--skip-hook`. No server was contacted, and nothing was changed",
+			Next:    "Remove what the message names from the command line or the configuration, or run the script that `starshift server setup` prints as `root` on the server",
+		},
+		{
+			Code:    SetupOutcomeUnknown,
+			Classes: []Class{Partial},
+			Meaning: "The setup script of `server setup --apply` did not end within its deadline of `15m`, or the invocation was ended while it ran. The script may still run on the server, and what it changed is not known",
+			Next:    "Wait until the script has ended on the server, then check the server with `starshift server check` and run `starshift server setup` again: it continues with the pending steps",
+		},
+		{
+			Code:    SetupPlatformUnsupported,
+			Classes: []Class{Refused},
+			Meaning: "`server setup` found a server that it does not prepare: its operating system is not Linux, its architecture is neither `x86_64` nor `aarch64`, or it has no shell `sh`. Nothing was changed on that server",
+			Next:    "Use a Linux server on `x86_64` or `aarch64`",
+		},
+		{
+			Code:    SetupRootUnavailable,
+			Classes: []Class{Refused},
+			Meaning: "`server setup --apply` cannot run its script as `root` on a server: the account is not `root`, and `sudo -n` is not permitted without a password or is not installed. Nothing was changed on that server, and `starshift` never asks for a password for `sudo`",
+			Next:    "Run the script that `starshift server setup` prints as `root` on the server, or permit `sudo` without a password for the account",
+		},
+		{
+			Code:    SetupStepFailed,
+			Classes: []Class{Failed},
+			Meaning: "A step of the setup script failed on a server, for example a package manager that ended with an error or an engine that does not answer. The steps that completed before are not undone, and later steps did not run",
+			Next:    "Read the line of the script that begins with `failed:`, correct its cause on the server, then run `starshift server setup --apply` again: it continues with the pending steps",
+		},
+		{
+			Code:    SetupStepRefused,
+			Classes: []Class{Failed},
+			Meaning: "The setup script refused a step on a server before it changed anything of that step, for example because a package would be upgraded or removed, or because the fingerprint of the signing key of Docker differs. The steps that completed before are not undone, and later steps did not run",
+			Next:    "Read the line of the script that begins with `refused:`. What it names is left to the administrator of the server",
+		},
+		{
+			Code:    SetupStepsPending,
+			Classes: []Class{ProblemsFound},
+			Meaning: "`server setup` without `--apply` found a server on which steps of the setup script are pending, or which lacks something for which the command provides no step. The script was printed, and nothing was changed",
+			Next:    "Run the printed script as `root` on the server, or run `starshift server setup --apply`; what no step supplies is named with its remedy",
 		},
 		{
 			Code:    SSHAuthentication,

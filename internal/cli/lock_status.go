@@ -249,9 +249,9 @@ func (l *lockReading) read(ctx context.Context, contacts []*contact) []*serverLo
 			continue
 		}
 		if ctx.Err() != nil {
-			// The connection is open, and nothing was in progress on the
-			// server when the work ended.
-			c.fail(ctx, ctx.Err(), "")
+			// The connection is open, and the read of the server had not
+			// begun when the work ended.
+			c.stopOpen(ctx)
 			continue
 		}
 		group.Go(func() {

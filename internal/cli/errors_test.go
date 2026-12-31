@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
@@ -50,6 +51,10 @@ type failure struct {
 	// question states that a question stands before the error on
 	// standard error.
 	question bool
+	// impact states that the impact of a confirmation stands before the
+	// error on standard error: the scripts that server setup --apply
+	// shows before it changes a server.
+	impact bool
 	// signalled states that the line of a signal stands before the error
 	// on standard error.
 	signalled bool
@@ -85,6 +90,9 @@ type remoteFailure struct {
 	signals *signalPlan
 	// prepare changes the site before the invocation runs.
 	prepare func(t *testing.T, s *site)
+	// setupLimit is the time that the setup script has on the server, the
+	// deadline of the requirement when it is zero.
+	setupLimit time.Duration
 }
 
 // remoteFailures returns invocations of the command server trust that
@@ -366,6 +374,7 @@ func failures() []failure {
 	return []failure{
 		{name: "no_command", args: nil, wantCode: "usage.missing_command"},
 		{name: "deploy_with_a_dry_run_that_reads_servers", args: []string{"deploy", "--version", "1.4.0", "--dry-run"}, wantCode: "deploy.not_built"},
+		{name: "server_setup_with_a_skipped_hook", args: []string{"server", "setup", "--apply", "--skip-hook", "finally"}, wantCode: "setup.not_built"},
 		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_command_with_a_close_name", args: []string{"versoin"}, wantCode: "usage.unknown_command"},
@@ -532,7 +541,7 @@ func (f failure) run(t *testing.T, s *site, asJSON bool) result {
 	if _, named := env["STARSHIFT_SSH_PROFILE"]; !named {
 		env["STARSHIFT_SSH_PROFILE"] = "isolated"
 	}
-	return s.runTo(invocation{args: args, env: env, terminal: f.remote.terminal, answers: f.remote.answers, clock: f.remote.clock, limitHeld: f.remote.limitHeld, signals: f.remote.signals}, stdout)
+	return s.runTo(invocation{args: args, env: env, terminal: f.remote.terminal, answers: f.remote.answers, clock: f.remote.clock, limitHeld: f.remote.limitHeld, signals: f.remote.signals, setupLimit: f.remote.setupLimit}, stdout)
 }
 
 // failsOnce is a standard output whose first write fails.
@@ -618,7 +627,7 @@ func layout(t *testing.T, element map[string]any) string {
 func TestEveryErrorIsComplete(t *testing.T) {
 	form := regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z_]*$`)
 	reported := map[exit.Code]bool{}
-	for _, f := range slices.Concat(failures(), remoteFailures(t)) {
+	for _, f := range slices.Concat(failures(), remoteFailures(t), setupFailures()) {
 		t.Run(f.name, func(t *testing.T) {
 			s := f.enter(t)
 			asText, asJSON := f.run(t, s, false), f.run(t, s, true)
@@ -686,6 +695,11 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			case f.signalled:
 				if !isLast || before != signalLine("SIGINT") {
 					t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the line of the signal", asJSON.stderr, want)
+				}
+			case f.impact:
+				// The impact is written at every verbosity, before the error.
+				if !isLast || !strings.HasPrefix(before, "Project myapp, environment default.\nSetup script for web1 (deploy@192.0.2.11)") {
+					t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the impact of the confirmation", asJSON.stderr, want)
 				}
 			case f.question:
 				// The question ends with the words that name the answer.
@@ -855,7 +869,6 @@ func notYetReachable() map[exit.Code]string {
 		exit.ImagePullFailed:        "#98",
 		exit.NetGatewayMode:         "#98",
 		exit.NetworkCreateFailed:    "#98",
-		exit.PlatformTools:          "#98",
 		exit.SecretNotGiven:         "#98",
 		exit.StateOtherEngine:       "#98",
 	}

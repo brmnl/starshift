@@ -21,7 +21,20 @@ install --directory --mode 0700 --owner deploy --group deploy /home/deploy/.ssh
 printf '%s\n' "$TESTSERVER_AUTHORIZED_KEY" > /home/deploy/.ssh/authorized_keys
 chown deploy:deploy /home/deploy/.ssh/authorized_keys
 chmod 0600 /home/deploy/.ssh/authorized_keys
-unset TESTSERVER_AUTHORIZED_KEY
+
+# With TESTSERVER_ROOT_LOGIN set to "yes" the same key may log in as root,
+# with a public key only: the tests of "server setup --apply" run the setup
+# script as the administrator of the server. Without the variable only the
+# account "deploy" may log in.
+if [[ "${TESTSERVER_ROOT_LOGIN:-}" == yes ]]; then
+  install --directory --mode 0700 --owner root --group root /root/.ssh
+  printf '%s\n' "$TESTSERVER_AUTHORIZED_KEY" > /root/.ssh/authorized_keys
+  chmod 0600 /root/.ssh/authorized_keys
+  sed -i -e 's/^AllowUsers deploy$/AllowUsers deploy root/' -e 's/^PermitRootLogin no$/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
+  grep -q '^AllowUsers deploy root$' /etc/ssh/sshd_config || fail 'the configuration of the SSH server does not permit root'
+  grep -q '^PermitRootLogin prohibit-password$' /etc/ssh/sshd_config || fail 'the configuration of the SSH server does not permit root'
+fi
+unset TESTSERVER_AUTHORIZED_KEY TESTSERVER_ROOT_LOGIN
 
 # The host key belongs to the container, not to the image: it is generated
 # at the first start and kept when the container is restarted.

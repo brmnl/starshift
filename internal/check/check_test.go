@@ -18,6 +18,9 @@ func fit() engine.Info {
 	return engine.Info{
 		ID: "engine-of-web1", Version: MinimumEngine, Name: "web1", Kernel: "6.12.0",
 		CgroupVersion: "2", SecurityOptions: []string{engine.SecuritySeccompBuiltin, "name=cgroupns"}, Swarm: engine.SwarmInactive,
+		Platform: "Docker Engine - Community", Components: []string{engine.ComponentEngine, "containerd", "runc", "docker-init"},
+		OperatingSystem: "Debian GNU/Linux 13 (trixie)", OSType: "linux", Architecture: "x86_64", CPUs: 4, Memory: 8 << 30, DataRoot: "/var/lib/docker",
+		CgroupDriver: "systemd", StorageDriver: "overlayfs", LoggingDriver: "json-file", FirewallBackend: "iptables",
 	}
 }
 
@@ -72,6 +75,15 @@ func TestEngine(t *testing.T) {
 		{"an_older_major_version", func(info *engine.Info) { info.Version = "28.0.4" }, []string{DockerVersion}, "28.0.4"},
 		{"a_version_that_is_none", func(info *engine.Info) { info.Version = "dev" }, []string{DockerVersion}, "dev"},
 		{"rootless_mode", func(info *engine.Info) { info.SecurityOptions = append(info.SecurityOptions, engine.SecurityRootless) }, []string{DockerMode}, "rootless"},
+		{"another_engine_with_a_compatible_interface", func(info *engine.Info) {
+			info.Platform, info.Components = "linux/amd64/fedora-43", []string{"Podman Engine", "Conmon", "OCI Runtime (crun)"}
+		}, []string{DockerMode}, "Podman Engine"},
+		{"an_engine_that_states_no_components", func(info *engine.Info) { info.Platform, info.Components = "", nil }, []string{DockerMode}, "states no components"},
+		{"an_engine_that_states_a_product_alone", func(info *engine.Info) { info.Components = nil }, []string{DockerMode}, "Docker Engine - Community"},
+		{"a_docker_engine_that_was_built_without_a_product_name", func(info *engine.Info) { info.Platform = "" }, nil, ""},
+		{"another_engine_in_rootless_mode", func(info *engine.Info) {
+			info.Components, info.SecurityOptions = []string{"Podman Engine"}, append(info.SecurityOptions, engine.SecurityRootless)
+		}, []string{DockerMode}, "Podman Engine"},
 		{"control_groups_version_1", func(info *engine.Info) { info.CgroupVersion = "1" }, []string{DockerCgroup}, "control groups"},
 		{"no_seccomp_support", func(info *engine.Info) { info.SecurityOptions = []string{"name=cgroupns"} }, []string{DockerSecurity}, "seccomp"},
 		{"a_seccomp_profile_of_its_own", func(info *engine.Info) {

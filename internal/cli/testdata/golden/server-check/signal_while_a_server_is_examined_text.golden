@@ -1,0 +1,15 @@
+$ starshift server check
+exit class: 130
+--- standard output ---
+web1 (deploy@192.0.2.11, port 22, SSH profile isolated)
+  not examined (interrupted.signal)
+Ready: 0 of 1 selected server.
+--- standard error ---
+Checking 1 server: web1.
+SIGINT received: stopping in an orderly way; a second signal ends starshift at once
+Error: the command was interrupted by SIGINT (interrupted.signal)
+  Scope:     server web1
+  Cause:     the signal SIGINT was received while the server web1 was being examined
+  Observed:  the work on the server web1 was ended; the server was not examined to the end, and no server was changed; a fixed script that was reading a server may still run there, where it changes nothing
+  Next:      run the command again
+--- no .starshift/known_hosts ---

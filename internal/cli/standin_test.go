@@ -60,6 +60,8 @@ type standInScript struct {
 	// output, and Status its exit status.
 	Stdout string `json:"stdout"`
 	Status int    `json:"status"`
+	// Stderr is what the shell writes to its standard error.
+	Stderr string `json:"stderr"`
 	// Log is what the client of the session writes to its log in place of
 	// a session. With a log, the client ends with the status of a
 	// failure, and the shell does not run.
@@ -251,11 +253,23 @@ func standInSession(directory *os.Root, host standInHost, destination string, ar
 		standInAppend(log, host.Script.Log)
 		return 255
 	}
-	input, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		panic(err)
+	// The probe of a session waits for the end of its input after its
+	// line, so its text is read first: a session that received it answers
+	// before the input ends.
+	probe := script.SessionProbe().Text()
+	head := make([]byte, len(probe))
+	n, _ := io.ReadFull(os.Stdin, head)
+	input := head[:n]
+	probing := string(input) == probe
+	if !probing {
+		rest, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
+		input = append(input, rest...)
 	}
-	record, err := json.Marshal(standInSessionRecord{Destination: destination, Command: arguments[len(arguments)-1], Input: string(input)})
+	command := arguments[len(arguments)-1]
+	record, err := json.Marshal(standInSessionRecord{Destination: destination, Command: command, Input: string(input)})
 	if err != nil {
 		panic(err)
 	}
@@ -269,21 +283,53 @@ func standInSession(directory *os.Root, host standInHost, destination string, ar
 	if err := sessions.Close(); err != nil {
 		panic(err)
 	}
-	if host.Script.Hang {
+	answer := host.Script
+	if named, found := host.Scripts[standInScriptName(string(input), command)]; found {
+		answer = named
+	}
+	if answer.Hang {
 		hang(directory, destination)
 	}
-	if host.Script.Lost {
+	if answer.Lost {
 		standInEndMaster(pid, socket)
 		return 255
 	}
-	answer := host.Script
 	if found, reads := standInState(directory, host, string(input)); reads {
 		answer = found
 	}
 	if _, err := fmt.Fprint(os.Stdout, answer.Stdout); err != nil {
 		panic(err)
 	}
+	if _, err := fmt.Fprint(os.Stderr, answer.Stderr); err != nil {
+		panic(err)
+	}
+	if probing {
+		// The session stays open until its input ends.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	}
 	return answer.Status
+}
+
+// standInScriptName returns the name under which the behaviour of a
+// server states the answer of a fixed script: the stable name of the
+// script whose text the input begins with, after the word "root" and a
+// space for a session whose remote command starts the shell as root. The
+// setup script has one name for every set of its steps.
+func standInScriptName(input, command string) string {
+	name := ""
+	title, _, _ := strings.Cut(script.SetupScript(script.AllSetupSteps()).Text(), "\n")
+	if first, _, _ := strings.Cut(input, "\n"); first == title {
+		name = script.SetupScript(script.AllSetupSteps()).Name()
+	}
+	for _, known := range script.Scripts() {
+		if name == "" && strings.HasPrefix(input, known.Text()) {
+			name = known.Name()
+		}
+	}
+	if command == script.RootCommand {
+		return "root " + name
+	}
+	return name
 }
 
 // standInState returns what a script that reads the state directory

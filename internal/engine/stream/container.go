@@ -3,6 +3,7 @@ package stream
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -54,6 +55,12 @@ func labelFilters(labels map[string]string) client.Filters {
 // lists them (F-950) and the state of the swarm. The insecure registries
 // are the registries that the daemon lists with their addresses as not
 // secure, and the address ranges that it lists, in one list (F-951).
+//
+// It sends a second request, for the version, whose answer names the
+// product and its components (F-960). An engine that answers that request
+// with an error is no error of Info: the product and the components stay
+// empty, and the check of the engine reports them as not stated. An
+// engine that does not answer it is an error.
 func (e *Engine) Info(ctx context.Context) (engine.Info, error) {
 	ctx, c, err := e.begin(ctx, "Info")
 	if err != nil {
@@ -72,6 +79,20 @@ func (e *Engine) Info(ctx context.Context) (engine.Info, error) {
 		CgroupVersion:   result.Info.CgroupVersion,
 		SecurityOptions: slices.Clone(result.Info.SecurityOptions),
 		Swarm:           string(result.Info.Swarm.LocalNodeState),
+		OperatingSystem: result.Info.OperatingSystem,
+		OSType:          result.Info.OSType,
+		Architecture:    result.Info.Architecture,
+		CPUs:            result.Info.NCPU,
+		Memory:          result.Info.MemTotal,
+		DataRoot:        result.Info.DockerRootDir,
+		CgroupDriver:    result.Info.CgroupDriver,
+		StorageDriver:   result.Info.Driver,
+		LoggingDriver:   result.Info.LoggingDriver,
+		LiveRestore:     result.Info.LiveRestoreEnabled,
+		Warnings:        slices.Clone(result.Info.Warnings),
+	}
+	if backend := result.Info.FirewallBackend; backend != nil {
+		info.FirewallBackend = backend.Driver
 	}
 	for _, pair := range result.Info.DriverStatus {
 		if pair[0] == driverType && pair[1] == snapshotter {
@@ -88,6 +109,18 @@ func (e *Engine) Info(ctx context.Context) (engine.Info, error) {
 			info.InsecureRegistries = append(info.InsecureRegistries, prefix.String())
 		}
 		slices.Sort(info.InsecureRegistries)
+	}
+	version, err := e.client.ServerVersion(ctx, client.ServerVersionOptions{})
+	if err != nil {
+		var refused *engine.ResponseError
+		if failure := c.fail(ctx, err); !errors.As(failure, &refused) {
+			return engine.Info{}, failure
+		}
+		return info, nil
+	}
+	info.Platform = version.Platform.Name
+	for _, component := range version.Components {
+		info.Components = append(info.Components, component.Name)
 	}
 	return info, nil
 }

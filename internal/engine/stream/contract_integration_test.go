@@ -634,6 +634,25 @@ func situations() []situation {
 			if expected := []string{"127.0.0.0/8", "::1/128"}; !slices.Equal(info.InsecureRegistries, expected) {
 				t.Errorf("Info: got the insecure registries %q, want the loopback ranges %q", info.InsecureRegistries, expected)
 			}
+			// F-960: a Docker Engine names itself: its product, and the
+			// component "Engine" as the first of its components.
+			if info.Platform != "Docker Engine - Community" || len(info.Components) == 0 || info.Components[0] != engine.ComponentEngine {
+				t.Errorf("Info: got the platform %q and the components %q, want the platform of the packages of Docker and the component %q first",
+					info.Platform, info.Components, engine.ComponentEngine)
+			}
+			// F-961: the platform, the resources and the settings of the
+			// daemon.
+			if info.OSType != "linux" || info.OperatingSystem == "" || (info.Architecture != "x86_64" && info.Architecture != "aarch64") {
+				t.Errorf("Info: got the operating system %q of the kind %q on %q, want a Linux system on x86_64 or aarch64", info.OperatingSystem, info.OSType, info.Architecture)
+			}
+			if info.CPUs < 1 || info.Memory < 1 || info.DataRoot != "/var/lib/docker" {
+				t.Errorf("Info: got %d processors, %d bytes of memory and the data directory %q, want both numbers and /var/lib/docker", info.CPUs, info.Memory, info.DataRoot)
+			}
+			if (info.CgroupDriver != "systemd" && info.CgroupDriver != "cgroupfs") || info.StorageDriver != "overlayfs" || info.LoggingDriver != "json-file" ||
+				info.LiveRestore || (info.FirewallBackend != "iptables" && info.FirewallBackend != "nftables") {
+				t.Errorf("Info: got the control group driver %q, the storage driver %q, the logging driver %q, live restore %t and the firewall backend %q, want the settings of a daemon with its defaults",
+					info.CgroupDriver, info.StorageDriver, info.LoggingDriver, info.LiveRestore, info.FirewallBackend)
+			}
 			t.Logf("Info: %+v", info)
 		}},
 		{"container_with_every_property", func(s *scene) {

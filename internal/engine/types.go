@@ -61,7 +61,53 @@ type Info struct {
 	// "::1/128"; with entries in its settings, Docker Engine 29.8.2 still
 	// lists the two ranges and 29.10.2 does not (F-951).
 	InsecureRegistries []string
+	// Platform is the name of the product as the answer to the request
+	// for the version states it, such as "Docker Engine - Community". A
+	// daemon that was built without that name states none. Components
+	// names the components that the same answer lists, in its order: a
+	// Docker Engine lists the component "Engine" first (F-960). Both are
+	// empty where the daemon answered that request with an error.
+	Platform   string
+	Components []string
+	// OperatingSystem is the name of the operating system as the daemon
+	// reports it, such as "Debian GNU/Linux 13 (trixie)", OSType its
+	// kind, "linux", and Architecture the architecture of the machine,
+	// such as "x86_64" or "aarch64" (F-961).
+	OperatingSystem string
+	OSType          string
+	Architecture    string
+	// CPUs is the number of processors and Memory the memory of the
+	// server in bytes, as the daemon reports them.
+	CPUs   int
+	Memory int64
+	// DataRoot is the data directory of the daemon.
+	DataRoot string
+	// CgroupDriver is the driver of the control groups, "systemd" or
+	// "cgroupfs". StorageDriver and LoggingDriver name the storage driver
+	// and the default logging driver, LiveRestore states that containers
+	// keep running while the daemon is stopped, and FirewallBackend names
+	// the firewall backend, "iptables" or "nftables", or is empty where
+	// the daemon states none (F-961).
+	CgroupDriver    string
+	StorageDriver   string
+	LoggingDriver   string
+	LiveRestore     bool
+	FirewallBackend string
+	// Warnings holds the warnings that the daemon returns with its system
+	// information.
+	Warnings []string
 }
+
+// ComponentEngine is the name of the component that a Docker Engine
+// lists for itself in the answer to the request for the version (F-960).
+const ComponentEngine = "Engine"
+
+// The security options by which a daemon states that AppArmor and
+// SELinux are active (F-961).
+const (
+	SecurityAppArmor = "name=apparmor"
+	SecuritySELinux  = "name=selinux"
+)
 
 // The security options that the checks of a server look for (HST-033).
 const (

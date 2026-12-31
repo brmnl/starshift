@@ -30,6 +30,13 @@ func TestInfo(t *testing.T) {
 		tests[i].want.CgroupVersion = "2"
 		tests[i].want.SecurityOptions = []string{engine.SecuritySeccompBuiltin, "name=cgroupns"}
 		tests[i].want.InsecureRegistries = []string{"127.0.0.0/8", "::1/128"}
+		// The product and the settings of a Docker Engine (F-960, F-961).
+		tests[i].want.Platform = "Docker Engine - Community"
+		tests[i].want.Components = []string{engine.ComponentEngine, "containerd", "runc", "docker-init"}
+		tests[i].want.OperatingSystem, tests[i].want.OSType, tests[i].want.Architecture = "Debian GNU/Linux 13 (trixie)", "linux", "x86_64"
+		tests[i].want.CPUs, tests[i].want.Memory, tests[i].want.DataRoot = 2, 4<<30, "/var/lib/docker"
+		tests[i].want.CgroupDriver, tests[i].want.StorageDriver, tests[i].want.LoggingDriver = "systemd", "overlayfs", "json-file"
+		tests[i].want.FirewallBackend = "iptables"
 		if tests[i].want.Swarm == "" {
 			tests[i].want.Swarm = engine.SwarmInactive
 		}
