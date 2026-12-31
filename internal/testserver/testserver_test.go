@@ -70,19 +70,33 @@ printf 'container=%s\n' "$(docker run --rm --network probe --memory 64m --pids-l
 // that it provides what a server has to provide: the engine of HST-033, and
 // the SSH server and the programs of HST-037. It tests the test server, not
 // starshift, and so carries no requirement mark.
+//
+// The same servers carry the checks of the rest of the fixture: the state
+// directory as the setup of a server leaves it, and the registry of the
+// tests, which the second case shares between its server and one further
+// server with the engine at the other version. The last two checks record
+// what a daemon states about insecure registries and about user namespace
+// remapping (F-950, F-951). Nothing of a test server or a registry is left
+// on the machine afterwards.
 func TestStart(t *testing.T) {
 	tests := []struct {
 		name   string
 		engine string
+		// shared is the version of the engine of a second test server that
+		// shares the registry, or empty.
+		shared string
 	}{
 		{name: "Minimum", engine: testserver.EngineMinimum},
-		{name: "Newest", engine: testserver.EngineNewest},
+		{name: "Newest", engine: testserver.EngineNewest, shared: testserver.EngineMinimum},
 	}
+	started := &names{}
+	nothingLeft(t, started)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			server := testserver.Start(ctx, t, tc.engine)
+			started.add(server.Name())
 			client := newClient(t, server)
 
 			t.Run("Description", func(t *testing.T) {
@@ -99,6 +113,19 @@ func TestStart(t *testing.T) {
 			})
 			t.Run("State", func(t *testing.T) {
 				checkState(ctx, t, server, client)
+			})
+			t.Run("SetUp", func(t *testing.T) {
+				checkSetUp(ctx, t, server, client)
+			})
+			t.Run("Registry", func(t *testing.T) {
+				checkRegistry(ctx, t, started, client, server, tc.shared)
+			})
+			t.Run("InsecureRegistries", func(t *testing.T) {
+				checkInsecure(ctx, t, server)
+			})
+			// The last check: it starts the test server again.
+			t.Run("Remapping", func(t *testing.T) {
+				checkRemapping(ctx, t, server)
 			})
 		})
 	}

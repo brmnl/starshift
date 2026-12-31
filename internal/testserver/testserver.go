@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brmnl/starshift/internal/state"
 )
 
 // The versions of Docker Engine that the tests use. EngineMinimum is the
@@ -50,15 +52,19 @@ const (
 	sshGreeting           = "SSH-2.0-"
 
 	// The state directory of a server, the directory of its lock files in
-	// it, the group of the Docker socket of the test server and the mode
-	// of both directories.
+	// it, the group of the Docker socket of the test server, the mode of
+	// both directories and the mode of the file VERSION.
 	stateDir    = "/var/lib/starshift"
 	locksDir    = "locks"
 	socketGroup = "docker"
 	stateMode   = "2770"
+	versionMode = "0660"
 
 	buildTimeout   = 5 * time.Minute
 	commandTimeout = 30 * time.Second
+	// programTimeout bounds a program that a test runs inside a test
+	// server, such as a pull by the engine of the server.
+	programTimeout = 2 * time.Minute
 	readyTimeout   = 90 * time.Second
 	removeTimeout  = time.Minute
 	greetingWait   = 2 * time.Second
@@ -148,6 +154,52 @@ func (s *Server) PrepareState(ctx context.Context, t *testing.T) {
 	); err != nil {
 		t.Fatalf("testserver: create the state directory: %v", err)
 	}
+}
+
+// SetUp leaves the state directory of the server as the setup of a server
+// leaves it: the directories of PrepareState, and the file VERSION as step
+// 7 of the setup script writes it for the engine of the server, with the
+// format of the state directory, the minimum version of starshift and the
+// identity of that engine, the mode 0660 and the group of the Docker
+// socket. A second call writes the same file again.
+func (s *Server) SetUp(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.PrepareState(ctx, t)
+	identity := strings.TrimSpace(s.Docker(ctx, t, "info", "--format", "{{.ID}}"))
+	content, err := state.Version{Format: state.Format, MinTool: state.MinTool, EngineID: identity}.Encode()
+	if err != nil {
+		t.Fatalf("testserver: form the file %s for the engine %q: %v", state.VersionFile, identity, err)
+	}
+	// The content reaches the program on its standard input, and the
+	// program writes it to the file with the owner, the group and the mode.
+	if _, _, err := runInput(ctx, commandTimeout, string(content), "docker", "container", "exec", "--interactive", "--", s.name,
+		"install", "--mode", versionMode, "--owner", "root", "--group", socketGroup,
+		"--", "/dev/stdin", stateDir+"/"+state.VersionFile,
+	); err != nil {
+		t.Fatalf("testserver: write the file %s: %v", state.VersionFile, err)
+	}
+}
+
+// Docker runs the docker program inside the test server, against the
+// engine of the server, and returns its standard output. A test reads the
+// containers, networks and images of the server with it. A command that
+// fails ends the test.
+func (s *Server) Docker(ctx context.Context, t *testing.T, args ...string) string {
+	t.Helper()
+	return s.Exec(ctx, t, append([]string{"docker"}, args...)...)
+}
+
+// Exec runs a program inside the test server as its administrator and
+// returns its standard output. A test reads files of the state directory
+// with it. No shell is involved: each argument reaches the program as it
+// is. A program that fails ends the test.
+func (s *Server) Exec(ctx context.Context, t *testing.T, args ...string) string {
+	t.Helper()
+	output, err := docker(ctx, programTimeout, append([]string{"container", "exec", "--", s.name}, args...)...)
+	if err != nil {
+		t.Fatalf("testserver: run a program in the test server: %v", err)
+	}
+	return output
 }
 
 // KnownHostsLine returns the line of a known hosts file that makes an
