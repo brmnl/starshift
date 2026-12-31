@@ -1,5 +1,7 @@
 # Configuration of the OpenSSH server of the test server. Only the account
-# "deploy" may log in, and only with a public key.
+# "deploy" may log in, and only with a public key. The entry point changes
+# the two lines AllowUsers and PermitRootLogin for a test server on which
+# the administrator may log in as well, with the same key.
 
 Port 22
 AddressFamily any

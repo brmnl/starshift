@@ -5,7 +5,10 @@
 // accepts one public key for one unprivileged account, Bash, flock, GNU
 // coreutils and a Docker Engine of its own, whose socket the account may
 // use. The image is built from the directory "image" by the tests
-// themselves, with the engine at the requested version.
+// themselves, with the engine at the requested version. On a test server
+// of StartAdministered the same key may log in as root as well, for the
+// tests of "server setup --apply"; the server holds no program that
+// raises rights.
 //
 // The container is privileged, because an engine inside a container needs
 // that. It shares no namespace and no directory with the machine, has a
