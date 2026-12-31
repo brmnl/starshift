@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -59,7 +60,16 @@ type recordWriter struct {
 	namespace state.Namespace
 	clock     *model.Clock
 	engine    *model.Server
+	// settings holds, for a release, the number of variables in the
+	// environment of each of its services. With many variables the record
+	// of the release is larger than one run of the script that reads a
+	// file returns.
+	settings map[string]int
 }
+
+// integrationSettings is the number of variables of a service of the
+// release whose record takes several hundred kilobytes.
+const integrationSettings = 1500
 
 // definitionOf returns the definition of a service of a release with the
 // image.
@@ -107,6 +117,13 @@ func (w *recordWriter) run(ctx context.Context, t *testing.T, release, version, 
 		Clock:     w.clock,
 		Operation: operation,
 	}
+	var environment strings.Builder
+	for number := range w.settings[release] {
+		if number > 0 {
+			environment.WriteString(", ")
+		}
+		fmt.Fprintf(&environment, `{"name": "SETTING_%04d", "value": "value %d of the release"}`, number, number)
+	}
 	member := func(name string) deploy.Member {
 		return deploy.Member{
 			Service: deploy.Service{
@@ -114,7 +131,7 @@ func (w *recordWriter) run(ctx context.Context, t *testing.T, release, version, 
 				Definition: w.definitionOf(release, image),
 			},
 			Platform: "linux/amd64",
-			Rendered: json.RawMessage(`{"image": "` + image + `", "command": ["bin/` + name + `"], "secrets": [{"name": "database_password", "delivery": "file"}]}`),
+			Rendered: json.RawMessage(`{"image": "` + image + `", "command": ["bin/` + name + `"], "secrets": [{"name": "database_password", "delivery": "file"}], "environment": [` + environment.String() + `]}`),
 		}
 	}
 	plan := deploy.Plan{
@@ -252,6 +269,8 @@ func TestIntegrationReleases(t *testing.T) {
 	reader := script.Reader{Runner: scripts, Root: state.Dir}
 	clock := model.NewClock()
 	writer := &recordWriter{scripts: scripts, account: server.Account, namespace: namespace, clock: clock, engine: model.New(t, clock, model.Options{})}
+	// The record of the release Q is read in several pieces.
+	writer.settings = map[string]int{releaseQ: integrationSettings}
 	healthy := model.Process{Health: engine.HealthHealthy, HealthAfter: 2 * time.Second, Signals: map[string]model.Reaction{engine.SignalTerminate: {After: time.Second}}}
 	writer.engine.AddImage(model.Image{Process: healthy}, integrationImageP)
 	writer.engine.AddImage(model.Image{Process: healthy}, integrationImageQ)
@@ -283,6 +302,16 @@ func TestIntegrationReleases(t *testing.T) {
 			clock.Advance(time.Hour)
 		}
 		s := ts.site(t, line)
+
+		// The record of Q takes several hundred kilobytes, far more than
+		// one run of the script that reads a file returns.
+		large, err := namespace.ReleaseFile(2, releaseQ)
+		if err != nil {
+			t.Fatalf("ReleaseFile: got error %v, want the name of the record", err)
+		}
+		if content, err := reader.ReadFile(within, large); err != nil || len(content) < 5*script.MaxRead {
+			t.Fatalf("record of the release %s: got %d bytes and error %v, want more than %d bytes", releaseQ, len(content), err, 5*script.MaxRead)
+		}
 
 		// Case REL-041-1, on one server. The engine of the test server
 		// holds no container of either release: case REL-005-3.
@@ -339,7 +368,13 @@ func TestIntegrationReleases(t *testing.T) {
 			entry, _ := service.(map[string]any)
 			definition, _ := entry["definition"].(map[string]any)
 			if entry["image"] != integrationImageQ || entry["result"] != "done" || definition["image"] != integrationImageQ {
-				t.Errorf("service of the document: got %v, want the image and the stored definition of the release", entry)
+				t.Errorf("service of the document: got %.300v, want the image and the stored definition of the release", entry)
+			}
+			// The whole definition arrived, to its last variable.
+			environment, _ := definition["environment"].([]any)
+			last, _ := environment[max(0, len(environment)-1):][0].(map[string]any)
+			if len(environment) != integrationSettings || last["name"] != fmt.Sprintf("SETTING_%04d", integrationSettings-1) {
+				t.Errorf("environment of a service of the document: got %d variables that end with %v, want the %d of the record", len(environment), last, integrationSettings)
 			}
 		}
 
