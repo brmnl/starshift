@@ -68,6 +68,13 @@
 //   - Retain deletes the release records and the kept log tails beyond
 //     the retention limits, in the finalise phase.
 //
+// Before the run of a server, a command observes the networks of the
+// project with Networks and makes sure with ImageHeld and PullImage that
+// the server holds the images of the run; after Open it creates the
+// default network with CreateNetworks where the server holds none
+// (docs/spec/11-networking.md, NET-002; docs/spec/03-build-and-images.md,
+// IMG-042).
+//
 // Nothing records how far a run came. A run after an interruption reads
 // the records and observes the services as a first run does, finds the
 // pending record of the interrupted run, and continues from what is there
@@ -193,6 +200,12 @@ type Server struct {
 	// procedure runs, each when it begins and when it ends. Nil means that
 	// nothing is told. It is called by the goroutine of the procedure.
 	Watch func(Progress)
+	// Auth returns the credentials that a pull of the image with a
+	// reference carries: those that the configuration declares for the
+	// registry of the image, or the zero value
+	// (docs/spec/03-build-and-images.md, IMG-031). Nil means that no pull
+	// carries credentials.
+	Auth func(reference string) engine.RegistryAuth
 
 	// random is the source of the suffix of a container name. Nil means
 	// the random source of the system. Only the tests of this package set
@@ -233,6 +246,22 @@ type Progress struct {
 	// Err is the error with which a step ended, or nil. An *UnknownError
 	// means that the result of the step was not received.
 	Err error
+	// Output holds the last lines of the output of a new container that
+	// failed, as the container wrote them and with the timestamps of the
+	// engine, and Container the name of that container
+	// (docs/spec/14-operations.md, OPR-028). A command shows the lines
+	// with the secret values that it knows replaced. Both are empty for
+	// every other progress.
+	Output    []byte
+	Container string
+}
+
+// auth returns the credentials that a pull of an image carries.
+func (s *Server) auth(reference string) engine.RegistryAuth {
+	if s.Auth == nil {
+		return engine.RegistryAuth{}
+	}
+	return s.Auth(reference)
 }
 
 // tell tells the watcher of the server of a progress.

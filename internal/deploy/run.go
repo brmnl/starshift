@@ -77,6 +77,10 @@ type run struct {
 	// release is the release that the errors of the run name, or empty.
 	release string
 	out     Outcome
+	// failing states that the container which is being cleared is a new
+	// container that failed: its log tail is told to the watcher of the
+	// server, beside being kept.
+	failing bool
 }
 
 // begin starts a run for a service after the checks of what the caller

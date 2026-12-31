@@ -22,8 +22,9 @@ func (lostStart) ContainerStart(context.Context, string) error {
 
 // told describes what a watcher was told in one line: the name of a
 // service when the work on it begins, each step when it ends, with the
-// word unknown or failed for a step that did not end well, and the result
-// of the service when the work on it ends. It fails the test for a step
+// word unknown or failed for a step that did not end well, the word
+// output for the output of a new container that failed, and the result of
+// the service when the work on it ends. It fails the test for a step
 // that ends without a begin.
 func told(t *testing.T, progress []Progress) string {
 	t.Helper()
@@ -32,6 +33,9 @@ func told(t *testing.T, progress []Progress) string {
 	for _, p := range progress {
 		var stopped *UnknownError
 		switch {
+		case len(p.Output) > 0:
+			// The output of a new container that failed.
+			parts = append(parts, "output")
 		case p.Step == "" && !p.Ended:
 			parts = append(parts, p.Service+"[")
 		case p.Step == "":
@@ -82,7 +86,7 @@ func TestRollout_TellsItsWatcher(t *testing.T) {
 			// The container that Docker is about to start again gets its
 			// stop signal before it is removed (rule R2).
 			name: "new_container_that_fails", broken: true,
-			want: "web[ create_container start_container wait_ready:failed stop_container remove_container ]failed",
+			want: "web[ create_container start_container wait_ready:failed stop_container output remove_container ]failed",
 		},
 	}
 	for _, tt := range tests {

@@ -146,6 +146,10 @@ type Definition struct {
 	Ports []engine.Port
 	// Readiness states how a container of the definition becomes ready.
 	Readiness Readiness
+	// Unresolved names the secrets that the environment refers to and
+	// that have no value in the definition. No container is created from
+	// a definition that names one.
+	Unresolved []string
 }
 
 // DefinitionOf returns what the procedures create a container from, for
@@ -160,12 +164,37 @@ type Definition struct {
 // SVC-007). Its procedures take it in a StatefulService.
 //
 // An error is the error of the definition for a container whose
-// environment refers to a secret: nothing resolves a secret yet.
+// environment refers to a secret: the caller delivers none.
+// DefinitionWith returns the definition of such a container.
 func DefinitionOf(c rendered.Container) (Definition, error) {
 	spec, err := c.Spec()
 	if err != nil {
 		return Definition{}, err
 	}
+	return joined(c, spec), nil
+}
+
+// DefinitionWith returns what the procedures create a container from, as
+// DefinitionOf does, for a container whose environment may refer to
+// secrets: each such variable receives the value that secrets returns
+// (docs/spec/12-secrets.md, SCT-016).
+//
+// A secret that the function holds no value for is named in Unresolved,
+// and the definition holds no value of it. Such a definition serves the
+// comparison of a service with what its server holds, which looks at the
+// definition hash and the image alone, and the record of a service for
+// which the run creates no container; no container is created from it.
+// With a nil function every secret is unresolved.
+func DefinitionWith(c rendered.Container, secrets rendered.Secrets) Definition {
+	spec, missing := c.SpecWith(secrets)
+	d := joined(c, spec)
+	d.Unresolved = missing
+	return d
+}
+
+// joined joins the specification of a container with what the procedures
+// need beside it.
+func joined(c rendered.Container, spec engine.ContainerSpec) Definition {
 	d := Definition{
 		Release:        c.Release,
 		Image:          spec.Image,
@@ -207,7 +236,7 @@ func DefinitionOf(c rendered.Container) (Definition, error) {
 		external := slices.ContainsFunc(c.Definition.Mounts, func(m rendered.Mount) bool { return m.External && same(m) })
 		d.Mounts = append(d.Mounts, Mount{Mount: mount, Shared: shared, External: external})
 	}
-	return d, nil
+	return d
 }
 
 // Target names one service of a project and environment.
