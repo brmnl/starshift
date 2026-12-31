@@ -1,6 +1,6 @@
 # 0022. The Go client of the Moby project for the Engine API
 
-**Status:** proposed
+**Status:** accepted
 **Date:** 31 December 2026
 
 ## Context

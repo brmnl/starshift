@@ -69,4 +69,4 @@ An accepted record is never edited, apart from its status line. A decision is ch
 | [0019](0019-developer-certificate-of-origin.md) | Contributions are accepted under the Developer Certificate of Origin, without a contributor licence agreement |
 | [0020](0020-pinned-tools-for-the-checks.md) | The linter runs as the released binary verified against committed checksums; the other tools are pinned in `tools/go.mod` |
 | [0021](0021-requirement-coverage-through-a-list-that-only-shrinks.md) | Requirement coverage is enforced through a list of incomplete requirements that only shrinks |
-| [0022](0022-moby-client-for-the-engine-api.md) | Proposed: the Engine API is spoken with the Go client of the Moby project, `github.com/moby/moby/client` with `github.com/moby/moby/api`, which only one package below `internal/engine` imports |
+| [0022](0022-moby-client-for-the-engine-api.md) | The Engine API is spoken with the Go client of the Moby project, `github.com/moby/moby/client` with `github.com/moby/moby/api`, which only one package below `internal/engine` imports |

@@ -1,0 +1,357 @@
+package stream
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"strconv"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
+
+	"github.com/brmnl/starshift/internal/engine"
+)
+
+const (
+	// snapshotter is the value of the driver type that states the
+	// containerd image store (F-580).
+	snapshotter = "io.containerd.snapshotter.v1"
+	driverType  = "driver-type"
+
+	// labelFilter is the name of the filter that selects objects by a
+	// label, and labelSeparator stands between the key and the value.
+	labelFilter    = "label"
+	labelSeparator = "="
+
+	// maxLog is the number of bytes that ContainerLogs reads. The engine
+	// cuts a line of a log into pieces of some kibibytes, so the limit
+	// lies far above the last lines that a procedure asks for.
+	maxLog = 32 << 20
+)
+
+// missing returns the answer for a request that names no object: no
+// object of an engine has an empty identifier, and the library would
+// refuse to send such a request.
+func missing(object object, id string) error {
+	return subject{object: object, id: id}.missing()
+}
+
+// labelFilters returns the filters that select the objects which carry
+// all the labels with their values.
+func labelFilters(labels map[string]string) client.Filters {
+	filters := client.Filters{}
+	for key, value := range labels {
+		filters.Add(labelFilter, key+labelSeparator+value)
+	}
+	return filters
+}
+
+// Info returns the identifier and the version of the engine.
+func (e *Engine) Info(ctx context.Context) (engine.Info, error) {
+	ctx, c, err := e.begin(ctx, "Info")
+	if err != nil {
+		return engine.Info{}, err
+	}
+	defer c.end()
+	result, err := e.client.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return engine.Info{}, c.fail(ctx, err)
+	}
+	info := engine.Info{ID: result.Info.ID, Version: result.Info.ServerVersion}
+	for _, pair := range result.Info.DriverStatus {
+		if pair[0] == driverType && pair[1] == snapshotter {
+			info.ContainerdImageStore = true
+		}
+	}
+	return info, nil
+}
+
+// ContainerList returns the containers in every state that carry the
+// labels.
+func (e *Engine) ContainerList(ctx context.Context, labels map[string]string) ([]engine.ContainerSummary, error) {
+	ctx, c, err := e.begin(ctx, "ContainerList")
+	if err != nil {
+		return nil, err
+	}
+	defer c.end()
+	result, err := e.client.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: labelFilters(labels)})
+	if err != nil {
+		return nil, c.fail(ctx, err)
+	}
+	summaries := make([]engine.ContainerSummary, 0, len(result.Items))
+	for _, item := range result.Items {
+		summaries = append(summaries, summaryOf(item))
+	}
+	return summaries, nil
+}
+
+// ContainerInspect returns one container.
+func (e *Engine) ContainerInspect(ctx context.Context, id string) (engine.Container, error) {
+	if id == "" {
+		return engine.Container{}, missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerInspect")
+	if err != nil {
+		return engine.Container{}, err
+	}
+	defer c.end()
+	result, err := e.client.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		return engine.Container{}, c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	inspected, err := containerOf(result.Container)
+	if err != nil {
+		return engine.Container{}, c.noAnswer(ctx, err)
+	}
+	return inspected, nil
+}
+
+// ContainerCreate creates a container and returns its identifier.
+func (e *Engine) ContainerCreate(ctx context.Context, spec engine.ContainerSpec) (string, error) {
+	if spec.Image == "" {
+		return "", missing(objectImage, spec.Image)
+	}
+	options, err := createOptions(spec)
+	if err != nil {
+		return "", err
+	}
+	ctx, c, err := e.begin(ctx, "ContainerCreate")
+	if err != nil {
+		return "", err
+	}
+	defer c.end()
+	result, err := e.client.ContainerCreate(ctx, options)
+	if err != nil {
+		return "", c.fail(ctx, err, expectation{
+			missing:   []subject{{objectImage, spec.Image}},
+			conflicts: []engine.ConflictReason{engine.ConflictNameInUse},
+		})
+	}
+	return result.ID, nil
+}
+
+// ContainerStart starts a container.
+func (e *Engine) ContainerStart(ctx context.Context, id string) error {
+	if id == "" {
+		return missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerStart")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	if _, err := e.client.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
+		return c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	return nil
+}
+
+// ContainerKill sends a signal to a container.
+func (e *Engine) ContainerKill(ctx context.Context, id, signal string) error {
+	if id == "" {
+		return missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerKill")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	if _, err := e.client.ContainerKill(ctx, id, client.ContainerKillOptions{Signal: signal}); err != nil {
+		return c.fail(ctx, err, expectation{
+			missing:   []subject{{objectContainer, id}},
+			conflicts: []engine.ConflictReason{engine.ConflictNotRunning},
+		})
+	}
+	return nil
+}
+
+// ContainerUpdate sets the restart policy of a container. The request
+// carries the policy alone; an empty policy reaches the engine as it is
+// and changes nothing there (F-087).
+func (e *Engine) ContainerUpdate(ctx context.Context, id string, policy engine.RestartPolicy) error {
+	if id == "" {
+		return missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerUpdate")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	_, err = e.client.ContainerUpdate(ctx, id, client.ContainerUpdateOptions{
+		RestartPolicy: &container.RestartPolicy{Name: container.RestartPolicyMode(policy)},
+	})
+	if err != nil {
+		return c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	return nil
+}
+
+// ContainerWait waits until a container does not run and returns its exit
+// status. The engine answers at once and sends the exit status when the
+// container has stopped (F-512); when the context ends before that, the
+// stream is closed and the wait ends.
+func (e *Engine) ContainerWait(ctx context.Context, id string) (int, error) {
+	if id == "" {
+		return 0, missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerWait")
+	if err != nil {
+		return 0, err
+	}
+	defer c.end()
+	expected := expectation{missing: []subject{{objectContainer, id}}}
+	waiting := e.client.ContainerWait(ctx, id, client.ContainerWaitOptions{})
+	select {
+	case response := <-waiting.Result:
+		return waited(c, response)
+	case err := <-waiting.Error:
+		return 0, c.fail(ctx, err, expected)
+	case <-ctx.Done():
+	}
+	// The goroutine of the library that reads the answer ends when the
+	// stream is closed: it then has the answer or an error.
+	c.end()
+	select {
+	case response := <-waiting.Result:
+		return waited(c, response)
+	case err := <-waiting.Error:
+		return 0, c.fail(ctx, err, expected)
+	}
+}
+
+// waited returns the exit status that the answer to a wait states. An
+// answer that carries an error of the engine in the place of a status has
+// no fact: it is returned with the status of the answer.
+func waited(c *call, response container.WaitResponse) (int, error) {
+	if response.Error != nil {
+		return 0, &engine.ResponseError{Status: int(c.status.Load()), Message: response.Error.Message}
+	}
+	return int(response.StatusCode), nil
+}
+
+// ContainerRemove removes a container.
+func (e *Engine) ContainerRemove(ctx context.Context, id string, options engine.RemoveOptions) error {
+	if id == "" {
+		return missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerRemove")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	_, err = e.client.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: options.Force, RemoveVolumes: options.Volumes})
+	if err != nil {
+		return c.fail(ctx, err, expectation{
+			missing:   []subject{{objectContainer, id}},
+			conflicts: []engine.ConflictReason{engine.ConflictRemovalInProgress, engine.ConflictRunning},
+		})
+	}
+	return nil
+}
+
+// ContainerLogs returns the last tail lines of the log of a container,
+// with the timestamps of the engine. The engine sends the two output
+// streams as frames (F-111); the lines of both are returned in the order
+// of the frames.
+func (e *Engine) ContainerLogs(ctx context.Context, id string, tail int) ([]byte, error) {
+	if id == "" {
+		return nil, missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerLogs")
+	if err != nil {
+		return nil, err
+	}
+	defer c.end()
+	logs, err := e.client.ContainerLogs(ctx, id, client.ContainerLogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Timestamps: true,
+		Tail:       strconv.Itoa(tail),
+	})
+	if err != nil {
+		return nil, c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	lines := &bounded{limit: maxLog}
+	err = demultiplex(lines, lines, logs)
+	// The stream of the call is closed when the method returns. What the
+	// close of the body says adds nothing to the error of the read.
+	_ = logs.Close()
+	if err != nil {
+		return nil, c.noAnswer(ctx, err)
+	}
+	return lines.buffer.Bytes(), nil
+}
+
+// bounded is a buffer that refuses to grow beyond its limit.
+type bounded struct {
+	buffer bytes.Buffer
+	limit  int
+}
+
+func (b *bounded) Write(p []byte) (int, error) {
+	if b.buffer.Len()+len(p) > b.limit {
+		return 0, &FrameError{Reason: "the log is longer than " + strconv.Itoa(b.limit) + " bytes"}
+	}
+	return b.buffer.Write(p)
+}
+
+// ContainerStatPath describes a path in the file system of a container.
+//
+// The answer 404 to its request has no message, as no answer to a HEAD
+// request has one, and it stands for a container that does not exist
+// (F-744) and for a path that does not exist in a container (F-783)
+// alike. After such an answer the method inspects the container, which
+// tells the two apart: a container that does not exist is a
+// NotFoundError, and a path that does not exist a ResponseError with the
+// status 404.
+func (e *Engine) ContainerStatPath(ctx context.Context, id, path string) (engine.PathStat, error) {
+	if id == "" {
+		return engine.PathStat{}, missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerStatPath")
+	if err != nil {
+		return engine.PathStat{}, err
+	}
+	defer c.end()
+	result, err := e.client.ContainerStatPath(ctx, id, client.ContainerStatPathOptions{Path: path})
+	if err == nil {
+		return engine.PathStat{Name: result.Stat.Name, Mode: result.Stat.Mode, LinkTarget: result.Stat.LinkTarget}, nil
+	}
+	if c.status.Load() != http.StatusNotFound {
+		return engine.PathStat{}, c.fail(ctx, err)
+	}
+	c.end()
+	second := &call{request: c.request}
+	defer second.end()
+	ctx = context.WithValue(ctx, callKey{}, second)
+	if _, err := e.client.ContainerInspect(ctx, id, client.ContainerInspectOptions{}); err != nil {
+		return engine.PathStat{}, second.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	return engine.PathStat{}, &engine.ResponseError{Status: http.StatusNotFound}
+}
+
+// ContainerUpload extracts a tar archive into the directory path of a
+// container.
+func (e *Engine) ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error {
+	if id == "" {
+		return missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerUpload")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	_, err = e.client.CopyToContainer(ctx, id, client.CopyToContainerOptions{
+		DestinationPath: path,
+		Content:         archive,
+		// A file of the archive may replace a directory of the container
+		// and the other way round, as the request allows without the
+		// parameter that the library adds otherwise.
+		AllowOverwriteDirWithFile: true,
+	})
+	if err != nil {
+		return c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	return nil
+}

@@ -1,0 +1,1276 @@
+//go:build integration
+
+package stream_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/engine/fault"
+	"github.com/brmnl/starshift/internal/engine/model"
+	"github.com/brmnl/starshift/internal/engine/stream"
+	"github.com/brmnl/starshift/internal/testserver"
+	"github.com/brmnl/starshift/internal/transport"
+)
+
+const (
+	// requestTimeout is the deadline of one request that does not stream
+	// (HST-038).
+	requestTimeout = 30 * time.Second
+	// shortLimit is the deadline of a request that a situation lets pass.
+	shortLimit = 2 * time.Second
+
+	// missingID is an identifier that no object of an engine has.
+	missingID = "0000000000000000000000000000000000000000000000000000000000000000"
+
+	// The images of the situations. Both engines hold them under the same
+	// references.
+	runImage   = "contract-run:1"
+	dataImage  = "contract-data:1"
+	spareImage = "contract-spare:1"
+	spareAlias = "contract-spare:2"
+
+	// The programs of the images.
+	sleep = "/usr/bin/sleep"
+	shell = "/usr/bin/sh"
+
+	// label marks every object that a situation creates.
+	label = "dev.starshift.contract"
+)
+
+// imagesScript makes the images of the situations on the test server from
+// three programs of the server and the libraries that they load, so no
+// registry is contacted.
+const imagesScript = `set -eu
+directory="$(mktemp -d)"
+libraries="$(for program in sleep sh cat; do ldd "/usr/bin/$program"; done | grep -o '/[^ ]*' | sort -u | sed 's|^/||')"
+tar -c -h -C / -f "$directory/files.tar" usr/bin/sleep usr/bin/sh usr/bin/cat $libraries
+docker import "$directory/files.tar" contract-run:1 > /dev/null
+docker import --change 'VOLUME /data' "$directory/files.tar" contract-data:1 > /dev/null
+docker import --change 'LABEL role=spare' "$directory/files.tar" contract-spare:1 > /dev/null
+docker tag contract-spare:1 contract-spare:2
+rm -r "$directory"
+`
+
+// The commands of the containers and of the execs of the situations.
+func sleeping() []string { return []string{sleep, "600"} }
+func exiting() []string  { return []string{shell, "-c", "echo out; echo err >&2; exit 7"} }
+func echoing() []string {
+	return []string{shell, "-c", "/usr/bin/cat; echo ended >&2; exit 3"}
+}
+func absent() []string { return []string{"/no/such/program"} }
+
+// execScript is what the processes of the execs of the situations do, for
+// the model.
+func execScript(command []string, stdin []byte) model.ExecResult {
+	switch {
+	case slices.Equal(command, echoing()):
+		return model.ExecResult{Stdout: stdin, Stderr: []byte("ended\n"), Code: 3}
+	case slices.Equal(command, absent()):
+		// F-786.
+		return model.ExecResult{Stdout: []byte("OCI runtime exec failed: exec failed: unable to start container process\r\n"), Code: 127}
+	case slices.Equal(command, []string{sleep, "0"}):
+		return model.ExecResult{}
+	default:
+		return model.ExecResult{Never: true}
+	}
+}
+
+// modelImages puts the images of the situations into a model server, with
+// processes that do what the programs of the real images do.
+func modelImages(s *model.Server) {
+	paths := map[string]engine.PathStat{
+		"/usr/bin":       {Name: "bin", Mode: fs.ModeDir | 0o755},
+		"/usr/bin/sleep": {Name: "sleep", Mode: 0o755},
+	}
+	process := model.Process{Exec: execScript}
+	commands := map[string]model.Process{
+		shell: {Exit: &model.Exit{Code: 7}, Output: []string{"out", "err"}},
+	}
+	s.AddImage(model.Image{Process: process, Commands: commands, Paths: paths}, runImage)
+	s.AddImage(model.Image{Process: process, Commands: commands, Paths: paths, Volumes: []string{"/data"}}, dataImage)
+	s.AddImage(model.Image{Process: process}, spareImage, spareAlias)
+}
+
+// world is one of the two engines of the contract tests: the Docker
+// Engine of a test server through the client of this package, or the
+// model server.
+type world struct {
+	name    string
+	version string
+	engine  engine.Engine
+	// client is the engine as the client of this package, or nil for the
+	// model.
+	client *stream.Engine
+	// request returns the context of one request.
+	request func(t *testing.T) context.Context
+	// limit returns a context whose deadline passes after the duration:
+	// in real time for the engine, on its clock for the model.
+	limit func(t *testing.T, d time.Duration) context.Context
+	// interrupted sends a request over a connection that is lost while
+	// the request is in progress. It returns the error of the request and
+	// the engine as a new connection reaches it.
+	interrupted func(t *testing.T, request func(ctx context.Context, e engine.Engine) error) (engine.Engine, error)
+}
+
+// situation is one situation of the table: requests and the answers that
+// both engines must give.
+type situation struct {
+	name string
+	run  func(s *scene)
+}
+
+// scene is one situation in progress: its test, and the engine that it
+// is run against.
+type scene struct {
+	*testing.T
+	world *world
+}
+
+// TestContract sends the same requests to the Docker Engine of a test
+// server, through the client of this package and sessions of a shared
+// connection, and to the model server, and holds both against the same
+// expectation: the normal answer of every request, and every error answer
+// that a fact of docs/design/assumptions.md states and that a test can
+// provoke.
+//
+// Spec: HST-032, HST-038, HST-041
+func TestContract(t *testing.T) {
+	var mu sync.Mutex
+	var servers []string
+	nothingLeft(t, func() []string { return servers })
+	for _, version := range []string{testserver.EngineMinimum, testserver.EngineNewest} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			server := testserver.Start(ctx, t, version)
+			mu.Lock()
+			servers = append(servers, server.Name())
+			mu.Unlock()
+			worlds := []*world{realWorld(t, server, version), modelWorld(t, version)}
+			for _, w := range worlds {
+				t.Run(w.name, func(t *testing.T) {
+					for _, s := range situations() {
+						t.Run(s.name, func(t *testing.T) { s.run(&scene{T: t, world: w}) })
+					}
+					if w.client != nil {
+						t.Run("engine_only", func(t *testing.T) { engineOnly(&scene{T: t, world: w}) })
+					}
+					leftovers(t, w)
+				})
+			}
+		})
+	}
+}
+
+// realWorld returns the engine of a test server, reached through the
+// client over a shared connection.
+func realWorld(t *testing.T, server *testserver.Server, version string) *world {
+	t.Helper()
+	s := newSite(t, server)
+	connection := s.connect(t.Context())
+	run(t.Context(), t, connection, imagesScript)
+	e := newEngine(t, connection)
+	deadline := func(t *testing.T, d time.Duration) context.Context {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), d)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	return &world{
+		name:    "engine",
+		version: version,
+		engine:  e,
+		client:  e,
+		request: func(t *testing.T) context.Context {
+			t.Helper()
+			return deadline(t, requestTimeout)
+		},
+		limit: deadline,
+		interrupted: func(t *testing.T, request func(ctx context.Context, e engine.Engine) error) (engine.Engine, error) {
+			t.Helper()
+			// A site of its own, so that the connection of the other
+			// situations stays.
+			other := newSite(t, server)
+			first := newEngine(t, other.connect(t.Context()))
+			// The API version is settled, so that the request itself is
+			// in progress when the connection is cut.
+			if _, err := first.Info(deadline(t, requestTimeout)); err != nil {
+				t.Fatalf("Info before the cut: got %v, want the engine", err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- request(deadline(t, 2*time.Minute), first) }()
+			time.Sleep(1500 * time.Millisecond)
+			other.relay.cut()
+			err := <-done
+			var lost *transport.ConnectionLostError
+			if !errors.As(err, &lost) {
+				t.Errorf("request over a connection that was cut: got %v, want an error that wraps a *transport.ConnectionLostError", err)
+			}
+			return newEngine(t, other.connect(t.Context())), err
+		},
+	}
+}
+
+// newEngine returns the engine of a connection. It is closed with the
+// test, and the test fails when it still holds a stream then.
+func newEngine(t *testing.T, connection *transport.Connection) *stream.Engine {
+	t.Helper()
+	e, err := stream.New(stream.Over(connection))
+	if err != nil {
+		t.Fatalf("stream.New: got %v, want an engine", err)
+	}
+	t.Cleanup(func() {
+		if err := e.Close(); err != nil {
+			t.Errorf("Close of the engine: got %v, want no error", err)
+		}
+	})
+	return e
+}
+
+// modelWorld returns a model server with the images of the situations.
+func modelWorld(t *testing.T, version string) *world {
+	t.Helper()
+	clock := model.NewClock()
+	s := model.New(t, clock, model.Options{Version: version})
+	modelImages(s)
+	return &world{
+		name:    "model",
+		version: version,
+		engine:  s,
+		request: func(t *testing.T) context.Context {
+			t.Helper()
+			return t.Context()
+		},
+		limit: func(t *testing.T, d time.Duration) context.Context {
+			t.Helper()
+			ctx, cancel := clock.WithTimeout(t.Context(), d)
+			t.Cleanup(cancel)
+			return ctx
+		},
+		interrupted: func(t *testing.T, request func(ctx context.Context, e engine.Engine) error) (engine.Engine, error) {
+			t.Helper()
+			// The connection is lost after the request arrived, before
+			// its answer.
+			injector := fault.NewInjector(fault.Interruption{Kind: fault.LostAfter, At: 1})
+			return s, request(t.Context(), injector.Engine(serverName, s))
+		},
+	}
+}
+
+// answer names the kind of an error in words, with what tells the cases
+// of one kind apart.
+func answer(err error) string {
+	var (
+		notFound *engine.NotFoundError
+		noImage  *engine.NoSuchImageError
+		conflict *engine.ConflictError
+		response *engine.ResponseError
+		noAnswer *engine.NoAnswerError
+	)
+	switch {
+	case err == nil:
+		return "no error"
+	case errors.As(err, &notFound):
+		return "NotFoundError, " + string(notFound.Kind)
+	case errors.As(err, &noImage):
+		return "NoSuchImageError"
+	case errors.As(err, &conflict):
+		return "ConflictError, " + conflict.Reason.String()
+	case errors.As(err, &response):
+		return "ResponseError, status " + strconv.Itoa(response.Status)
+	case errors.As(err, &noAnswer):
+		return "NoAnswerError"
+	default:
+		return fmt.Sprintf("another error, %T", err)
+	}
+}
+
+// The answers that the situations expect.
+const (
+	ok               = "no error"
+	noContainer      = "NotFoundError, container"
+	noExec           = "NotFoundError, exec"
+	noNetwork        = "NotFoundError, network"
+	noVolume         = "NotFoundError, volume"
+	noImage          = "NoSuchImageError"
+	nameInUse        = "ConflictError, the name is in use"
+	removalRunning   = "ConflictError, a removal is already in progress"
+	notRunning       = "ConflictError, the container does not run"
+	running          = "ConflictError, the container runs"
+	inUse            = "ConflictError, the object is in use"
+	badRequest       = "ResponseError, status 400"
+	forbidden        = "ResponseError, status 403"
+	notFoundResponse = "ResponseError, status 404"
+	serverError      = "ResponseError, status 500"
+	notReadable      = "ResponseError, status 501"
+	noAnswer         = "NoAnswerError"
+)
+
+// want fails the test when the answer of a request is not the expected
+// one.
+func want(t *testing.T, request string, err error, expected string) {
+	t.Helper()
+	if got := answer(err); got != expected {
+		t.Errorf("%s: got %s (%v), want %s", request, got, err, expected)
+	}
+}
+
+// create creates a container that carries the label of the situations,
+// and removes it with its anonymous volumes when the test ends.
+func (w *world) create(t *testing.T, spec engine.ContainerSpec) string {
+	t.Helper()
+	if spec.Labels == nil {
+		spec.Labels = map[string]string{}
+	}
+	spec.Labels[label] = t.Name()
+	id, err := w.engine.ContainerCreate(w.request(t), spec)
+	if err != nil {
+		t.Fatalf("ContainerCreate(%s): got %v, want a container", spec.Name, err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		err := w.engine.ContainerRemove(ctx, id, engine.RemoveOptions{Force: true, Volumes: true})
+		if got := answer(err); got != ok && got != noContainer {
+			t.Errorf("removal of the container %s after the test: got %v, want it removed", spec.Name, err)
+		}
+	})
+	return id
+}
+
+// start creates and starts a container.
+func (w *world) start(t *testing.T, spec engine.ContainerSpec) string {
+	t.Helper()
+	id := w.create(t, spec)
+	if err := w.engine.ContainerStart(w.request(t), id); err != nil {
+		t.Fatalf("ContainerStart(%s): got %v, want no error", spec.Name, err)
+	}
+	return id
+}
+
+// inspect returns a container that must exist.
+func (w *world) inspect(t *testing.T, id string) engine.Container {
+	t.Helper()
+	c, err := w.engine.ContainerInspect(w.request(t), id)
+	if err != nil {
+		t.Fatalf("ContainerInspect: got %v, want the container", err)
+	}
+	return c
+}
+
+// network creates a network and removes it when the test ends.
+func (w *world) network(t *testing.T, spec engine.NetworkSpec) string {
+	t.Helper()
+	id, err := w.engine.NetworkCreate(w.request(t), spec)
+	if err != nil {
+		t.Fatalf("NetworkCreate(%s): got %v, want a network", spec.Name, err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		if got := answer(w.engine.NetworkRemove(ctx, id)); got != ok && got != noNetwork {
+			t.Errorf("removal of the network %s after the test: got %s, want it removed", spec.Name, got)
+		}
+	})
+	return id
+}
+
+// volume creates a volume and removes it when the test ends.
+func (w *world) volume(t *testing.T, spec engine.VolumeSpec) engine.Volume {
+	t.Helper()
+	v, err := w.engine.VolumeCreate(w.request(t), spec)
+	if err != nil {
+		t.Fatalf("VolumeCreate(%s): got %v, want a volume", spec.Name, err)
+	}
+	w.dropVolume(t, spec.Name)
+	return v
+}
+
+// dropVolume removes a volume when the test ends.
+func (w *world) dropVolume(t *testing.T, name string) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		if got := answer(w.engine.VolumeRemove(ctx, name)); got != ok && got != noVolume {
+			t.Errorf("removal of the volume %s after the test: got %s, want it removed", name, got)
+		}
+	})
+}
+
+// leftovers fails the test when a situation left a container, a network
+// of its own or a volume behind.
+func leftovers(t *testing.T, w *world) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+	containers, err := w.engine.ContainerList(ctx, nil)
+	if err != nil || len(containers) != 0 {
+		t.Errorf("containers after the situations: got %+v and %v, want none", containers, err)
+	}
+	volumes, err := w.engine.VolumeList(ctx, nil)
+	if err != nil || len(volumes) != 0 {
+		t.Errorf("volumes after the situations: got %+v and %v, want none", volumes, err)
+	}
+	networks, err := w.engine.NetworkList(ctx, map[string]string{label: "yes"})
+	if err != nil || len(networks) != 0 {
+		t.Errorf("networks after the situations: got %+v and %v, want none", networks, err)
+	}
+}
+
+// archive returns a tar archive with one file.
+func archive(t *testing.T, name string) *bytes.Buffer {
+	t.Helper()
+	const content = "content of a file of the contract tests\n"
+	var buffer bytes.Buffer
+	w := tar.NewWriter(&buffer)
+	if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content))}); err != nil {
+		t.Fatalf("write the header of the archive: %v", err)
+	}
+	if _, err := w.Write([]byte(content)); err != nil {
+		t.Fatalf("write the archive: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close the archive: %v", err)
+	}
+	return &buffer
+}
+
+// docker runs one command of the docker program of the machine and
+// returns its standard output. No shell is involved.
+func docker(ctx context.Context, arguments ...string) (string, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, "docker", arguments...) //nolint:gosec // The program has a fixed name, and the arguments are constants and names of test servers.
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Run(); err != nil {
+		return "", errors.Join(err, errors.New(strings.TrimSpace(stderr.String())))
+	}
+	return stdout.String(), nil
+}
+
+// situations returns the table of the contract tests. Each situation
+// creates what it needs under names of its own and removes it.
+func situations() []situation {
+	return []situation{
+		{"info", func(s *scene) {
+			t, w := s.T, s.world
+			// F-112, F-580.
+			info, err := w.engine.Info(w.request(t))
+			want(t, "Info", err, ok)
+			if info.ID == "" || info.Version != w.version || !info.ContainerdImageStore {
+				t.Errorf("Info: got %+v, want an identifier, the version %s and the containerd image store", info, w.version)
+			}
+			again, err := w.engine.Info(w.request(t))
+			if err != nil || again.ID != info.ID {
+				t.Errorf("Info a second time: got %+v and %v, want the same identifier", again, err)
+			}
+		}},
+		{"container_with_every_property", func(s *scene) {
+			t, w := s.T, s.world
+			network := w.network(t, engine.NetworkSpec{Name: "contract-properties", Labels: map[string]string{label: "yes"}})
+			spec := engine.ContainerSpec{
+				Name:          "contract-properties",
+				Image:         runImage,
+				Entrypoint:    []string{sleep},
+				Command:       []string{"600"},
+				WorkingDir:    "/usr",
+				Environment:   []engine.Variable{{Name: "CONTRACT", Value: "a value = with signs"}},
+				User:          "1000:1000",
+				Hostname:      "properties",
+				Labels:        map[string]string{"dev.starshift.service": "web"},
+				Init:          true,
+				HealthCheck:   engine.HealthCheck{Command: []string{sleep, "0"}, Interval: time.Minute, Timeout: 5 * time.Second, Retries: 2, StartPeriod: time.Second},
+				RestartPolicy: engine.RestartUnlessStopped,
+				StopSignal:    "SIGINT",
+				StopTimeout:   3 * time.Second,
+				Resources:     engine.Resources{Memory: 64 << 20, NanoCPUs: 500_000_000, PidsLimit: 32},
+				Security:      engine.Security{NoNewPrivileges: true, CapDrop: []string{"ALL"}, CapAdd: []string{"NET_BIND_SERVICE"}, ReadOnly: true},
+				Logging:       engine.Logging{Driver: "local", Options: map[string]string{"max-size": "1m"}},
+				Networks:      []engine.Attachment{{Network: "contract-properties", Aliases: []string{"web"}}},
+				Mounts:        []engine.Mount{{Type: engine.MountTmpfs, Target: "/scratch", Size: 1 << 20}},
+				Ports:         []engine.Port{{HostIP: "127.0.0.1", HostPort: 18080, ContainerPort: 80, Protocol: "tcp"}},
+			}
+			id := w.create(t, spec)
+			created := w.inspect(t, id)
+			// Nothing starts a container but ContainerStart (F-085), and
+			// the identifier of its network is stated once it was started
+			// (F-790).
+			if created.State != engine.StateCreated || !created.StartedAt.IsZero() {
+				t.Errorf("container before its start: got the state %q and the start time %s, want %q and none", created.State, created.StartedAt, engine.StateCreated)
+			}
+			if len(created.Networks) != 1 || created.Networks[0].Network != "contract-properties" || created.Networks[0].NetworkID != "" {
+				t.Errorf("networks before the start: got %+v, want the network by its name and without its identifier", created.Networks)
+			}
+			want(t, "ContainerStart", w.engine.ContainerStart(w.request(t), id), ok)
+			got := w.inspect(t, id)
+			fields := map[string][2]any{
+				"ID":              {got.ID, id},
+				"Name":            {got.Name, spec.Name},
+				"Image":           {got.Image, spec.Image},
+				"State":           {got.State, engine.StateRunning},
+				"Label":           {got.Labels["dev.starshift.service"], "web"},
+				"Entrypoint":      {strings.Join(got.Entrypoint, "|"), strings.Join(spec.Entrypoint, "|")},
+				"Command":         {strings.Join(got.Command, "|"), strings.Join(spec.Command, "|")},
+				"WorkingDir":      {got.WorkingDir, spec.WorkingDir},
+				"User":            {got.User, spec.User},
+				"Hostname":        {got.Hostname, spec.Hostname},
+				"Init":            {got.Init, true},
+				"Health command":  {strings.Join(got.HealthCheck.Command, "|"), strings.Join(spec.HealthCheck.Command, "|")},
+				"Health shell":    {got.HealthCheck.Shell, false},
+				"Health interval": {got.HealthCheck.Interval, spec.HealthCheck.Interval},
+				"Health timeout":  {got.HealthCheck.Timeout, spec.HealthCheck.Timeout},
+				"Health retries":  {got.HealthCheck.Retries, spec.HealthCheck.Retries},
+				"Health start":    {got.HealthCheck.StartPeriod, spec.HealthCheck.StartPeriod},
+				"RestartPolicy":   {got.RestartPolicy, spec.RestartPolicy},
+				"StopSignal":      {got.StopSignal, spec.StopSignal},
+				"StopTimeout":     {got.StopTimeout, spec.StopTimeout},
+				"Resources":       {got.Resources, spec.Resources},
+				"NoNewPrivileges": {got.Security.NoNewPrivileges, true},
+				"CapDrop":         {strings.Join(got.Security.CapDrop, "|"), "ALL"},
+				"CapAdd":          {strings.Join(got.Security.CapAdd, "|"), "NET_BIND_SERVICE"},
+				"ReadOnly":        {got.Security.ReadOnly, true},
+				"Privileged":      {got.Security.Privileged, false},
+				"Logging driver":  {got.Logging.Driver, "local"},
+				"Logging option":  {got.Logging.Options["max-size"], "1m"},
+			}
+			for field, pair := range fields {
+				if pair[0] != pair[1] {
+					t.Errorf("inspected container, %s: got %v, want %v", field, pair[0], pair[1])
+				}
+			}
+			if got.StartedAt.IsZero() {
+				t.Errorf("inspected container: got no start time, want one")
+			}
+			// The values are stored in the configuration of the container
+			// and returned by an inspection (F-147).
+			if !slices.Contains(got.Environment, spec.Environment[0]) {
+				t.Errorf("inspected container, environment: got %+v, want %+v among them", got.Environment, spec.Environment[0])
+			}
+			if len(got.Mounts) != 1 || got.Mounts[0] != spec.Mounts[0] {
+				t.Errorf("inspected container, mounts: got %+v, want %+v", got.Mounts, spec.Mounts)
+			}
+			if len(got.Ports) != 1 || got.Ports[0] != spec.Ports[0] {
+				t.Errorf("inspected container, ports: got %+v, want %+v", got.Ports, spec.Ports)
+			}
+			if len(got.Networks) != 1 || got.Networks[0].Network != "contract-properties" || got.Networks[0].NetworkID != network ||
+				!slices.Contains(got.Networks[0].Aliases, "web") {
+				t.Errorf("inspected container, networks: got %+v, want the network with its identifier %s and the alias", got.Networks, network)
+			}
+		}},
+		{"container_that_does_not_exist", func(s *scene) {
+			t, w := s.T, s.world
+			// F-740 to F-745, F-656, F-672, F-534, F-659.
+			e := w.engine
+			_, err := e.ContainerInspect(w.request(t), missingID)
+			want(t, "ContainerInspect", err, noContainer)
+			var notFound *engine.NotFoundError
+			if errors.As(err, &notFound) && notFound.ID != missingID {
+				t.Errorf("ContainerInspect: got the identifier %q in the error, want %q", notFound.ID, missingID)
+			}
+			want(t, "ContainerStart", e.ContainerStart(w.request(t), missingID), noContainer)
+			want(t, "ContainerKill", e.ContainerKill(w.request(t), missingID, engine.SignalTerminate), noContainer)
+			want(t, "ContainerUpdate", e.ContainerUpdate(w.request(t), missingID, engine.RestartNo), noContainer)
+			_, err = e.ContainerWait(w.request(t), missingID)
+			want(t, "ContainerWait", err, noContainer)
+			want(t, "ContainerRemove", e.ContainerRemove(w.request(t), missingID, engine.RemoveOptions{}), noContainer)
+			want(t, "ContainerRemove with force", e.ContainerRemove(w.request(t), missingID, engine.RemoveOptions{Force: true}), noContainer)
+			_, err = e.ContainerLogs(w.request(t), missingID, 10)
+			want(t, "ContainerLogs", err, noContainer)
+			_, err = e.ContainerStatPath(w.request(t), missingID, "/usr/bin")
+			want(t, "ContainerStatPath", err, noContainer)
+			want(t, "ContainerUpload", e.ContainerUpload(w.request(t), missingID, "/usr/bin", archive(t, "file")), noContainer)
+			_, err = e.ExecCreate(w.request(t), missingID, engine.ExecSpec{Command: sleeping()})
+			want(t, "ExecCreate", err, noContainer)
+			_, err = e.ContainerInspect(w.request(t), "")
+			want(t, "ContainerInspect without an identifier", err, noContainer)
+		}},
+		{"creation_that_is_refused", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			w.create(t, engine.ContainerSpec{Name: "contract-taken", Image: runImage, Command: sleeping()})
+			// F-116.
+			_, err := e.ContainerCreate(w.request(t), engine.ContainerSpec{Name: "contract-taken", Image: runImage, Command: sleeping()})
+			want(t, "ContainerCreate with a name in use", err, nameInUse)
+			// F-547.
+			_, err = e.ContainerCreate(w.request(t), engine.ContainerSpec{Name: "contract-no-image", Image: "contract-missing:1", Command: sleeping()})
+			want(t, "ContainerCreate with an image that the server does not hold", err, noImage)
+			var missing *engine.NoSuchImageError
+			if errors.As(err, &missing) && missing.Reference != "contract-missing:1" {
+				t.Errorf("ContainerCreate: got the reference %q in the error, want %q", missing.Reference, "contract-missing:1")
+			}
+			// F-718, F-722, F-793.
+			_, err = e.ContainerCreate(w.request(t), engine.ContainerSpec{Name: "-contract", Image: runImage, Command: sleeping()})
+			want(t, "ContainerCreate with a name that breaks the pattern", err, badRequest)
+			_, err = e.ContainerCreate(w.request(t), engine.ContainerSpec{Name: "contract-host", Image: runImage, Command: sleeping(), Hostname: strings.Repeat("h", 65)})
+			want(t, "ContainerCreate with a host name of 65 bytes", err, badRequest)
+			containers, err := e.ContainerList(w.request(t), map[string]string{label: t.Name()})
+			if err != nil || len(containers) != 1 {
+				t.Errorf("containers after the refused creations: got %+v and %v, want the one container", containers, err)
+			}
+		}},
+		{"creation_with_a_network_that_does_not_exist", func(s *scene) {
+			t, w := s.T, s.world
+			// F-780.
+			id := w.create(t, engine.ContainerSpec{Name: "contract-no-network", Image: runImage, Command: sleeping(), Networks: []engine.Attachment{{Network: "contract-absent"}}})
+			err := w.engine.ContainerStart(w.request(t), id)
+			want(t, "ContainerStart with a network that does not exist", err, notFoundResponse)
+			if c := w.inspect(t, id); c.State != engine.StateCreated || len(c.Networks) != 1 || c.Networks[0].Network != "contract-absent" {
+				t.Errorf("container after the failed start: got the state %q and the networks %+v, want %q and the entry of the network", c.State, c.Networks, engine.StateCreated)
+			}
+		}},
+		{"creation_with_a_volume_that_does_not_exist", func(s *scene) {
+			t, w := s.T, s.world
+			// F-794.
+			w.dropVolume(t, "contract-made")
+			id := w.create(t, engine.ContainerSpec{Name: "contract-volume-made", Image: runImage, Command: sleeping(), Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "contract-made", Target: "/made"}}})
+			v, err := w.engine.VolumeInspect(w.request(t), "contract-made")
+			if err != nil || v.Name != "contract-made" || len(v.Labels) != 0 {
+				t.Errorf("volume that the creation made: got %+v and %v, want the volume without labels", v, err)
+			}
+			if c := w.inspect(t, id); len(c.Mounts) != 1 || c.Mounts[0] != (engine.Mount{Type: engine.MountVolume, Source: "contract-made", Target: "/made"}) {
+				t.Errorf("mounts of the container: got %+v, want the volume at /made", c.Mounts)
+			}
+			// F-654: a volume with a name is never removed with its
+			// container.
+			want(t, "ContainerRemove with its volumes", w.engine.ContainerRemove(w.request(t), id, engine.RemoveOptions{Volumes: true}), ok)
+			if _, err := w.engine.VolumeInspect(w.request(t), "contract-made"); err != nil {
+				t.Errorf("volume after the removal of its container: got %v, want the volume", err)
+			}
+		}},
+		{"start", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			id := w.start(t, engine.ContainerSpec{Name: "contract-start", Image: runImage, Command: sleeping(), Init: true})
+			// F-792.
+			want(t, "ContainerStart of a container that runs", e.ContainerStart(w.request(t), id), ok)
+			if c := w.inspect(t, id); c.State != engine.StateRunning {
+				t.Errorf("state after the second start: got %q, want %q", c.State, engine.StateRunning)
+			}
+			ended := w.start(t, engine.ContainerSpec{Name: "contract-start-again", Image: runImage, Command: exiting()})
+			status, err := e.ContainerWait(w.limit(t, requestTimeout), ended)
+			if err != nil || status != 7 {
+				t.Fatalf("ContainerWait: got the status %d and %v, want 7", status, err)
+			}
+			want(t, "ContainerStart of a container that has exited", e.ContainerStart(w.request(t), ended), ok)
+			status, err = e.ContainerWait(w.limit(t, requestTimeout), ended)
+			if err != nil || status != 7 {
+				t.Errorf("ContainerWait after the second start: got the status %d and %v, want 7", status, err)
+			}
+			logs, err := e.ContainerLogs(w.request(t), ended, 10)
+			if err != nil || strings.Count(string(logs), "\n") != 4 {
+				t.Errorf("log after two starts: got %q and %v, want the two lines of each start", logs, err)
+			}
+		}},
+		{"start_with_a_port_in_use", func(s *scene) {
+			t, w := s.T, s.world
+			// F-552, F-558, F-781.
+			port := []engine.Port{{HostIP: "127.0.0.1", HostPort: 18081, ContainerPort: 80, Protocol: "tcp"}}
+			w.start(t, engine.ContainerSpec{Name: "contract-port-a", Image: runImage, Command: sleeping(), Ports: port})
+			second := w.create(t, engine.ContainerSpec{Name: "contract-port-b", Image: runImage, Command: sleeping(), Ports: port})
+			want(t, "ContainerStart with a port in use", w.engine.ContainerStart(w.request(t), second), serverError)
+			if c := w.inspect(t, second); c.State != engine.StateCreated {
+				t.Errorf("state after the failed start: got %q, want %q", c.State, engine.StateCreated)
+			}
+		}},
+		{"wait_logs_and_state_of_a_container_that_ends", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			id := w.create(t, engine.ContainerSpec{Name: "contract-ends", Image: runImage, Command: exiting()})
+			// F-530.
+			status, err := e.ContainerWait(w.limit(t, requestTimeout), id)
+			if err != nil || status != 0 {
+				t.Errorf("ContainerWait before the start: got the status %d and %v, want 0 at once", status, err)
+			}
+			want(t, "ContainerStart", e.ContainerStart(w.request(t), id), ok)
+			status, err = e.ContainerWait(w.limit(t, requestTimeout), id)
+			if err != nil || status != 7 {
+				t.Errorf("ContainerWait: got the status %d and %v, want 7", status, err)
+			}
+			// F-121.
+			if c := w.inspect(t, id); c.State != engine.StateExited || c.ExitCode != 7 || c.StartedAt.IsZero() {
+				t.Errorf("container after its end: got the state %q, the exit status %d and the start time %s, want %q, 7 and a start time", c.State, c.ExitCode, c.StartedAt, engine.StateExited)
+			}
+			// F-673. The two output streams reach the log in either order.
+			logs, err := e.ContainerLogs(w.request(t), id, 10)
+			want(t, "ContainerLogs", err, ok)
+			lines := strings.Split(strings.TrimSuffix(string(logs), "\n"), "\n")
+			var texts []string
+			for _, line := range lines {
+				stamp, text, _ := strings.Cut(line, " ")
+				if _, err := time.Parse(time.RFC3339Nano, stamp); err != nil {
+					t.Errorf("log line %q: got no timestamp of the engine at its beginning: %v", line, err)
+				}
+				texts = append(texts, text)
+			}
+			slices.Sort(texts)
+			if !slices.Equal(texts, []string{"err", "out"}) {
+				t.Errorf("log: got %q, want one line of each output stream", logs)
+			}
+			last, err := e.ContainerLogs(w.request(t), id, 1)
+			if err != nil || strings.Count(string(last), "\n") != 1 {
+				t.Errorf("last line of the log: got %q and %v, want one line", last, err)
+			}
+			// F-672.
+			want(t, "ContainerKill of a container that has exited", e.ContainerKill(w.request(t), id, engine.SignalTerminate), notRunning)
+			// F-659.
+			_, err = e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: sleeping()})
+			want(t, "ExecCreate in a container that has exited", err, notRunning)
+		}},
+		{"log_that_cannot_be_read", func(s *scene) {
+			t, w := s.T, s.world
+			// F-674.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-no-log", Image: runImage, Command: sleeping(), Logging: engine.Logging{Driver: "none"}})
+			_, err := w.engine.ContainerLogs(w.request(t), id, 10)
+			want(t, "ContainerLogs with the driver none", err, notReadable)
+		}},
+		{"wait_whose_deadline_passes", func(s *scene) {
+			t, w := s.T, s.world
+			// F-512.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-waited", Image: runImage, Command: sleeping()})
+			_, err := w.engine.ContainerWait(w.limit(t, shortLimit), id)
+			want(t, "ContainerWait with a deadline", err, noAnswer)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("ContainerWait with a deadline: got %v, want an error that wraps the passed deadline", err)
+			}
+			if c := w.inspect(t, id); c.State != engine.StateRunning {
+				t.Errorf("state after the wait: got %q, want %q", c.State, engine.StateRunning)
+			}
+		}},
+		{"request_whose_context_has_ended", func(s *scene) {
+			t, w := s.T, s.world
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, err := w.engine.ContainerList(ctx, nil)
+			want(t, "ContainerList with a context that has ended", err, noAnswer)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("ContainerList with a context that has ended: got %v, want an error that wraps the cancellation", err)
+			}
+		}},
+		{"kill", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-672.
+			created := w.create(t, engine.ContainerSpec{Name: "contract-kill-created", Image: runImage, Command: sleeping()})
+			want(t, "ContainerKill of a container that was never started", e.ContainerKill(w.request(t), created, engine.SignalTerminate), notRunning)
+			// F-531: a process that does not handle SIGTERM ends with 143.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-kill", Image: runImage, Command: sleeping(), Init: true, RestartPolicy: engine.RestartAlways})
+			want(t, "ContainerKill with SIGTERM", e.ContainerKill(w.request(t), id, engine.SignalTerminate), ok)
+			status, err := e.ContainerWait(w.limit(t, requestTimeout), id)
+			if err != nil || status != 143 {
+				t.Errorf("ContainerWait after SIGTERM: got the status %d and %v, want 143", status, err)
+			}
+			// F-522, F-523: the signal cancelled the restart manager.
+			if c := w.inspect(t, id); c.State != engine.StateExited || c.ExitCode != 143 || c.RestartPolicy != engine.RestartAlways {
+				t.Errorf("container after SIGTERM: got the state %q, the exit status %d and the policy %q, want %q, 143 and %q", c.State, c.ExitCode, c.RestartPolicy, engine.StateExited, engine.RestartAlways)
+			}
+			other := w.start(t, engine.ContainerSpec{Name: "contract-kill-9", Image: runImage, Command: sleeping()})
+			want(t, "ContainerKill with SIGKILL", e.ContainerKill(w.request(t), other, engine.SignalKill), ok)
+			status, err = e.ContainerWait(w.limit(t, requestTimeout), other)
+			if err != nil || status != 137 {
+				t.Errorf("ContainerWait after SIGKILL: got the status %d and %v, want 137", status, err)
+			}
+		}},
+		{"update", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-086, F-087, F-536.
+			id := w.create(t, engine.ContainerSpec{Name: "contract-update", Image: runImage, Command: sleeping()})
+			if c := w.inspect(t, id); c.RestartPolicy != engine.RestartNo {
+				t.Errorf("policy of a container that names none: got %q, want %q", c.RestartPolicy, engine.RestartNo)
+			}
+			want(t, "ContainerUpdate of a container that does not run", e.ContainerUpdate(w.request(t), id, engine.RestartAlways), ok)
+			if c := w.inspect(t, id); c.RestartPolicy != engine.RestartAlways {
+				t.Errorf("policy after the update: got %q, want %q", c.RestartPolicy, engine.RestartAlways)
+			}
+			want(t, "ContainerUpdate with an empty policy", e.ContainerUpdate(w.request(t), id, ""), ok)
+			if c := w.inspect(t, id); c.RestartPolicy != engine.RestartAlways {
+				t.Errorf("policy after the empty update: got %q, want %q", c.RestartPolicy, engine.RestartAlways)
+			}
+			want(t, "ContainerStart", e.ContainerStart(w.request(t), id), ok)
+			want(t, "ContainerUpdate of a container that runs", e.ContainerUpdate(w.request(t), id, engine.RestartNo), ok)
+			if c := w.inspect(t, id); c.RestartPolicy != engine.RestartNo || c.State != engine.StateRunning {
+				t.Errorf("container after the update: got the policy %q and the state %q, want %q and %q", c.RestartPolicy, c.State, engine.RestartNo, engine.StateRunning)
+			}
+		}},
+		{"removal", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-656, F-658, F-534.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-remove", Image: runImage, Command: sleeping()})
+			want(t, "ContainerRemove of a container that runs, without force", e.ContainerRemove(w.request(t), id, engine.RemoveOptions{}), running)
+			if c := w.inspect(t, id); c.State != engine.StateRunning {
+				t.Errorf("state after the refused removal: got %q, want %q", c.State, engine.StateRunning)
+			}
+			want(t, "ContainerRemove with force", e.ContainerRemove(w.request(t), id, engine.RemoveOptions{Force: true}), ok)
+			_, err := e.ContainerInspect(w.request(t), id)
+			want(t, "ContainerInspect after the removal", err, noContainer)
+			want(t, "ContainerStart after the removal", e.ContainerStart(w.request(t), id), noContainer)
+			want(t, "ContainerRemove a second time", e.ContainerRemove(w.request(t), id, engine.RemoveOptions{Force: true}), noContainer)
+			stopped := w.create(t, engine.ContainerSpec{Name: "contract-remove-created", Image: runImage, Command: sleeping()})
+			want(t, "ContainerRemove of a container that does not run", e.ContainerRemove(w.request(t), stopped, engine.RemoveOptions{}), ok)
+		}},
+		{"removals_at_the_same_time", func(s *scene) {
+			t, w := s.T, s.world
+			// F-657: a removal that another request already performs
+			// answers 409. Which of the requests removes the container
+			// is not determined, and a request that arrives after the
+			// removal finds no container (F-656).
+			id := w.start(t, engine.ContainerSpec{Name: "contract-remove-twice", Image: runImage, Command: sleeping()})
+			answers := make([]string, 4)
+			var group sync.WaitGroup
+			for i := range answers {
+				ctx := w.request(t)
+				group.Go(func() {
+					answers[i] = answer(w.engine.ContainerRemove(ctx, id, engine.RemoveOptions{Force: true}))
+				})
+			}
+			group.Wait()
+			removed := 0
+			for _, got := range answers {
+				switch got {
+				case ok:
+					removed++
+				case removalRunning, noContainer:
+				default:
+					t.Errorf("one of four removals at the same time: got %s, want %s, %s or %s", got, ok, removalRunning, noContainer)
+				}
+			}
+			if removed < 1 {
+				t.Errorf("four removals at the same time: got the answers %q, want at least one that removed the container", answers)
+			}
+			t.Logf("four removals at the same time: %q", answers)
+		}},
+		{"anonymous_volumes", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-128, F-654, F-669.
+			keep := w.volume(t, engine.VolumeSpec{Name: "contract-named"})
+			id := w.create(t, engine.ContainerSpec{Name: "contract-anonymous", Image: dataImage, Command: sleeping(), Mounts: []engine.Mount{{Type: engine.MountVolume, Source: keep.Name, Target: "/named"}}})
+			c := w.inspect(t, id)
+			var anonymous string
+			for _, m := range c.Mounts {
+				if m.Type == engine.MountVolume && m.Target == "/data" {
+					anonymous = m.Source
+				}
+			}
+			if anonymous == "" || len(c.Mounts) != 2 {
+				t.Fatalf("mounts of the container: got %+v, want the named volume and an anonymous volume at /data", c.Mounts)
+			}
+			if _, err := e.VolumeInspect(w.request(t), anonymous); err != nil {
+				t.Errorf("VolumeInspect of the anonymous volume: got %v, want the volume", err)
+			}
+			listed, err := e.ContainerList(w.request(t), map[string]string{label: t.Name()})
+			if err != nil || len(listed) != 1 || len(listed[0].Mounts) != 2 {
+				t.Errorf("listing of the container: got %+v and %v, want the container with its two mounts", listed, err)
+			}
+			want(t, "ContainerRemove with its volumes", e.ContainerRemove(w.request(t), id, engine.RemoveOptions{Volumes: true}), ok)
+			_, err = e.VolumeInspect(w.request(t), anonymous)
+			want(t, "VolumeInspect of the anonymous volume after the removal", err, noVolume)
+			if _, err := e.VolumeInspect(w.request(t), keep.Name); err != nil {
+				t.Errorf("VolumeInspect of the named volume after the removal: got %v, want the volume", err)
+			}
+		}},
+		{"listing_by_labels", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			first := w.create(t, engine.ContainerSpec{Name: "contract-list-a", Image: runImage, Command: sleeping(), Labels: map[string]string{"dev.starshift.service": "web"}})
+			second := w.start(t, engine.ContainerSpec{Name: "contract-list-b", Image: runImage, Command: sleeping(), Labels: map[string]string{"dev.starshift.service": "worker"}})
+			both, err := e.ContainerList(w.request(t), map[string]string{label: t.Name()})
+			want(t, "ContainerList", err, ok)
+			states := map[string]engine.State{}
+			for _, c := range both {
+				states[c.ID] = c.State
+				if c.Image != runImage || c.Labels[label] != t.Name() || !strings.HasPrefix(c.Name, "contract-list-") {
+					t.Errorf("listed container: got %+v, want the image, the label and the name of the creation", c)
+				}
+			}
+			if len(both) != 2 || states[first] != engine.StateCreated || states[second] != engine.StateRunning {
+				t.Errorf("ContainerList: got %+v, want the container that was created and the one that runs", both)
+			}
+			one, err := e.ContainerList(w.request(t), map[string]string{label: t.Name(), "dev.starshift.service": "worker"})
+			if err != nil || len(one) != 1 || one[0].ID != second || one[0].Name != "contract-list-b" {
+				t.Errorf("ContainerList with two labels: got %+v and %v, want the one container", one, err)
+			}
+			none, err := e.ContainerList(w.request(t), map[string]string{label: t.Name(), "dev.starshift.service": "other"})
+			if err != nil || len(none) != 0 {
+				t.Errorf("ContainerList with a value that no container has: got %+v and %v, want none", none, err)
+			}
+			all, err := e.ContainerList(w.request(t), nil)
+			if err != nil || len(all) != 2 {
+				t.Errorf("ContainerList without labels: got %+v and %v, want every container of the server", all, err)
+			}
+		}},
+		{"paths_and_uploads", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-069, F-070, F-075, F-077, F-782.
+			id := w.create(t, engine.ContainerSpec{Name: "contract-paths", Image: runImage, Command: sleeping()})
+			stat, err := e.ContainerStatPath(w.request(t), id, "/usr/bin")
+			if err != nil || stat.Name != "bin" || !stat.Mode.IsDir() {
+				t.Errorf("ContainerStatPath of a directory: got %+v and %v, want the directory bin", stat, err)
+			}
+			stat, err = e.ContainerStatPath(w.request(t), id, "/usr/bin/sleep")
+			if err != nil || stat.Name != "sleep" || !stat.Mode.IsRegular() || stat.LinkTarget != "" {
+				t.Errorf("ContainerStatPath of a file: got %+v and %v, want the regular file sleep", stat, err)
+			}
+			want(t, "ContainerUpload before the first start", e.ContainerUpload(w.request(t), id, "/usr/bin", archive(t, "contract.txt")), ok)
+			want(t, "ContainerUpload into a file", e.ContainerUpload(w.request(t), id, "/usr/bin/sleep", archive(t, "contract.txt")), badRequest)
+			want(t, "ContainerStart", e.ContainerStart(w.request(t), id), ok)
+			want(t, "ContainerUpload into a container that runs", e.ContainerUpload(w.request(t), id, "/usr/bin", archive(t, "second.txt")), ok)
+		}},
+		{"exec", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			id := w.create(t, engine.ContainerSpec{Name: "contract-exec", Image: runImage, Command: sleeping()})
+			// F-659.
+			_, err := e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: echoing()})
+			want(t, "ExecCreate in a container that was never started", err, notRunning)
+			want(t, "ContainerStart", e.ContainerStart(w.request(t), id), ok)
+			_, err = e.ExecCreate(w.request(t), id, engine.ExecSpec{})
+			want(t, "ExecCreate without a command", err, badRequest)
+
+			execID, err := e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: echoing(), Stdin: true})
+			if err != nil || execID == "" {
+				t.Fatalf("ExecCreate: got %q and %v, want an exec", execID, err)
+			}
+			// F-662.
+			before, err := e.ExecInspect(w.request(t), execID)
+			if err != nil || before.ID != execID || before.Running || before.ExitCode != nil {
+				t.Errorf("ExecInspect before the start: got %+v and %v, want an exec that does not run and has no exit status", before, err)
+			}
+			// F-660.
+			const input = "a line for the process\nand a second one\n"
+			var stdout, stderr bytes.Buffer
+			err = e.ExecStart(w.limit(t, requestTimeout), execID, engine.Streams{Stdin: strings.NewReader(input), Stdout: &stdout, Stderr: &stderr})
+			want(t, "ExecStart", err, ok)
+			if stdout.String() != input || stderr.String() != "ended\n" {
+				t.Errorf("ExecStart: got the output %q and the error output %q, want the input and %q", stdout.String(), stderr.String(), "ended\n")
+			}
+			after, err := e.ExecInspect(w.request(t), execID)
+			if err != nil || after.Running || after.ExitCode == nil || *after.ExitCode != 3 {
+				t.Errorf("ExecInspect after the stream ended: got %+v and %v, want the exit status 3", after, err)
+			}
+			// F-664: a second start is not refused. The engine writes its
+			// message into the standard output.
+			stdout.Reset()
+			stderr.Reset()
+			err = e.ExecStart(w.limit(t, requestTimeout), execID, engine.Streams{Stdout: &stdout, Stderr: &stderr})
+			want(t, "ExecStart a second time", err, ok)
+			if expected := "exec command " + execID + " has already run\r\n"; stdout.String() != expected || stderr.Len() != 0 {
+				t.Errorf("ExecStart a second time: got the output %q and the error output %q, want %q and none", stdout.String(), stderr.String(), expected)
+			}
+			again, err := e.ExecInspect(w.request(t), execID)
+			if err != nil || again.ExitCode == nil || *again.ExitCode != 3 {
+				t.Errorf("ExecInspect after the second start: got %+v and %v, want the exit status 3 as before", again, err)
+			}
+
+			// An exit status of zero is an exit status.
+			zero, err := e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: []string{sleep, "0"}})
+			want(t, "ExecCreate", err, ok)
+			want(t, "ExecStart without streams", e.ExecStart(w.limit(t, requestTimeout), zero, engine.Streams{}), ok)
+			ended, err := e.ExecInspect(w.request(t), zero)
+			if err != nil || ended.Running || ended.ExitCode == nil || *ended.ExitCode != 0 {
+				t.Errorf("ExecInspect of a process that ended with the status 0: got %+v and %v, want the exit status 0", ended, err)
+			}
+
+			// F-786.
+			broken, err := e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: absent()})
+			want(t, "ExecCreate with a program that does not exist", err, ok)
+			stdout.Reset()
+			want(t, "ExecStart with a program that does not exist", e.ExecStart(w.limit(t, requestTimeout), broken, engine.Streams{Stdout: &stdout}), ok)
+			if !strings.HasPrefix(stdout.String(), "OCI runtime exec failed: ") {
+				t.Errorf("ExecStart with a program that does not exist: got the output %q, want the message of the engine", stdout.String())
+			}
+			failed, err := e.ExecInspect(w.request(t), broken)
+			if err != nil || failed.Running || failed.ExitCode == nil || *failed.ExitCode != 127 {
+				t.Errorf("ExecInspect of a process that could not be started: got %+v and %v, want the exit status 127", failed, err)
+			}
+
+			// F-664, F-665.
+			want(t, "ExecStart of an exec that does not exist", e.ExecStart(w.request(t), missingID, engine.Streams{}), noExec)
+			_, err = e.ExecInspect(w.request(t), missingID)
+			want(t, "ExecInspect of an exec that does not exist", err, noExec)
+		}},
+		{"exec_whose_deadline_passes", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-516: the process is not ended when its client is gone.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-exec-long", Image: runImage, Command: sleeping()})
+			execID, err := e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: sleeping()})
+			want(t, "ExecCreate", err, ok)
+			err = e.ExecStart(w.limit(t, shortLimit), execID, engine.Streams{})
+			want(t, "ExecStart with a deadline", err, noAnswer)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("ExecStart with a deadline: got %v, want an error that wraps the passed deadline", err)
+			}
+			inspected, err := e.ExecInspect(w.request(t), execID)
+			if err != nil || !inspected.Running || inspected.ExitCode != nil {
+				t.Errorf("ExecInspect after the deadline: got %+v and %v, want an exec that runs", inspected, err)
+			}
+			// F-664.
+			var stdout bytes.Buffer
+			want(t, "ExecStart of an exec that runs", e.ExecStart(w.limit(t, requestTimeout), execID, engine.Streams{Stdout: &stdout}), ok)
+			if expected := "exec command " + execID + " is already running\r\n"; stdout.String() != expected {
+				t.Errorf("ExecStart of an exec that runs: got the output %q, want %q", stdout.String(), expected)
+			}
+			// F-663: an exec that was not started goes with the end of the
+			// process of its container.
+			waiting, err := e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: sleeping()})
+			want(t, "ExecCreate", err, ok)
+			want(t, "ContainerKill", e.ContainerKill(w.request(t), id, engine.SignalKill), ok)
+			if _, err := e.ContainerWait(w.limit(t, requestTimeout), id); err != nil {
+				t.Errorf("ContainerWait after SIGKILL: got %v, want the exit status", err)
+			}
+			want(t, "ExecStart after the end of the container", e.ExecStart(w.request(t), waiting, engine.Streams{}), noExec)
+			// F-665.
+			want(t, "ContainerRemove with force", e.ContainerRemove(w.request(t), id, engine.RemoveOptions{Force: true}), ok)
+			_, err = e.ExecInspect(w.request(t), execID)
+			want(t, "ExecInspect after the removal of the container", err, noExec)
+		}},
+		{"networks", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			labels := map[string]string{label: "yes", "dev.starshift.project": "shop"}
+			id := w.network(t, engine.NetworkSpec{Name: "contract-net", Labels: labels, Internal: true})
+			// F-677, F-725, F-787.
+			_, err := e.NetworkCreate(w.request(t), engine.NetworkSpec{Name: "contract-net"})
+			want(t, "NetworkCreate with a name in use", err, nameInUse)
+			_, err = e.NetworkCreate(w.request(t), engine.NetworkSpec{})
+			want(t, "NetworkCreate without a name", err, badRequest)
+			found, err := e.NetworkList(w.request(t), map[string]string{"dev.starshift.project": "shop"})
+			if err != nil || len(found) != 1 || found[0].ID != id || found[0].Name != "contract-net" || !found[0].Internal || found[0].Labels[label] != "yes" {
+				t.Errorf("NetworkList by a label: got %+v and %v, want the network with its properties", found, err)
+			}
+			none, err := e.NetworkList(w.request(t), map[string]string{"dev.starshift.project": "blog"})
+			if err != nil || len(none) != 0 {
+				t.Errorf("NetworkList with a value that no network has: got %+v and %v, want none", none, err)
+			}
+			all, err := e.NetworkList(w.request(t), nil)
+			if err != nil || !slices.ContainsFunc(all, func(n engine.Network) bool { return n.ID == id }) {
+				t.Errorf("NetworkList without labels: got %+v and %v, want the network among them", all, err)
+			}
+
+			up := w.start(t, engine.ContainerSpec{Name: "contract-net-up", Image: runImage, Command: sleeping()})
+			down := w.create(t, engine.ContainerSpec{Name: "contract-net-down", Image: runImage, Command: sleeping()})
+			// F-680, F-788.
+			want(t, "NetworkDisconnect of a container that is not attached and runs", e.NetworkDisconnect(w.request(t), id, up), serverError)
+			want(t, "NetworkDisconnect of a container that is not attached and does not run", e.NetworkDisconnect(w.request(t), id, down), serverError)
+			want(t, "NetworkDisconnect from a network that does not exist", e.NetworkDisconnect(w.request(t), missingID, up), noNetwork)
+			want(t, "NetworkDisconnect of a container that does not exist", e.NetworkDisconnect(w.request(t), id, missingID), noContainer)
+			want(t, "NetworkDisconnect where neither exists", e.NetworkDisconnect(w.request(t), missingID, missingID), noContainer)
+			// F-746, F-747.
+			want(t, "NetworkConnect of a container that does not exist", e.NetworkConnect(w.request(t), id, missingID), noContainer)
+			want(t, "NetworkConnect where neither exists", e.NetworkConnect(w.request(t), missingID, missingID), noContainer)
+			want(t, "NetworkConnect of a container that runs to a network that does not exist", e.NetworkConnect(w.request(t), missingID, up), noNetwork)
+			// F-175, F-679.
+			want(t, "NetworkConnect of a container that runs", e.NetworkConnect(w.request(t), id, up), ok)
+			if c := w.inspect(t, up); !slices.ContainsFunc(c.Networks, func(a engine.Attachment) bool { return a.Network == "contract-net" && a.NetworkID == id }) {
+				t.Errorf("networks of the container after the connection: got %+v, want the network among them", c.Networks)
+			}
+			want(t, "NetworkConnect a second time, running", e.NetworkConnect(w.request(t), id, up), forbidden)
+			want(t, "NetworkConnect of a container that does not run", e.NetworkConnect(w.request(t), id, down), ok)
+			want(t, "NetworkConnect a second time, not running", e.NetworkConnect(w.request(t), id, down), ok)
+			// F-678.
+			want(t, "NetworkRemove with an active endpoint", e.NetworkRemove(w.request(t), id), forbidden)
+			want(t, "NetworkDisconnect", e.NetworkDisconnect(w.request(t), id, up), ok)
+			if c := w.inspect(t, up); slices.ContainsFunc(c.Networks, func(a engine.Attachment) bool { return a.Network == "contract-net" }) {
+				t.Errorf("networks of the container after the disconnection: got %+v, want the network no longer among them", c.Networks)
+			}
+			// F-789: only a container that was never started is attached.
+			want(t, "NetworkRemove with a container that was never started", e.NetworkRemove(w.request(t), id), ok)
+			want(t, "NetworkRemove a second time", e.NetworkRemove(w.request(t), id), noNetwork)
+			want(t, "ContainerStart after the removal of the network", e.ContainerStart(w.request(t), down), notFoundResponse)
+			if c := w.inspect(t, down); c.State != engine.StateCreated {
+				t.Errorf("state after the failed start: got %q, want %q", c.State, engine.StateCreated)
+			}
+		}},
+		{"network_that_does_not_exist_for_a_container_that_does_not_run", func(s *scene) {
+			t, w := s.T, s.world
+			// F-748, F-780.
+			id := w.create(t, engine.ContainerSpec{Name: "contract-net-absent", Image: runImage, Command: sleeping()})
+			want(t, "NetworkConnect to a network that does not exist", w.engine.NetworkConnect(w.request(t), missingID, id), ok)
+			if c := w.inspect(t, id); !slices.ContainsFunc(c.Networks, func(a engine.Attachment) bool { return a.Network == missingID }) {
+				t.Errorf("networks of the container: got %+v, want an entry under the identifier of the request", c.Networks)
+			}
+			want(t, "ContainerStart", w.engine.ContainerStart(w.request(t), id), notFoundResponse)
+		}},
+		{"volumes", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			labels := map[string]string{"dev.starshift.project": "shop"}
+			created := w.volume(t, engine.VolumeSpec{Name: "contract-volume", Labels: labels})
+			if created.Name != "contract-volume" || created.Labels["dev.starshift.project"] != "shop" {
+				t.Errorf("VolumeCreate: got %+v, want the volume with its label", created)
+			}
+			// F-667.
+			again, err := e.VolumeCreate(w.request(t), engine.VolumeSpec{Name: "contract-volume", Labels: map[string]string{"dev.starshift.project": "blog"}})
+			if err != nil || again.Labels["dev.starshift.project"] != "shop" {
+				t.Errorf("VolumeCreate under the name of a volume: got %+v and %v, want the volume with its own label", again, err)
+			}
+			inspected, err := e.VolumeInspect(w.request(t), "contract-volume")
+			if err != nil || inspected.Name != "contract-volume" || inspected.Labels["dev.starshift.project"] != "shop" {
+				t.Errorf("VolumeInspect: got %+v and %v, want the volume with its label", inspected, err)
+			}
+			found, err := e.VolumeList(w.request(t), labels)
+			if err != nil || len(found) != 1 || found[0].Name != "contract-volume" {
+				t.Errorf("VolumeList by a label: got %+v and %v, want the volume", found, err)
+			}
+			none, err := e.VolumeList(w.request(t), map[string]string{"dev.starshift.project": "blog"})
+			if err != nil || len(none) != 0 {
+				t.Errorf("VolumeList with a value that no volume has: got %+v and %v, want none", none, err)
+			}
+			// F-784.
+			_, err = e.VolumeInspect(w.request(t), "contract-absent")
+			want(t, "VolumeInspect of a volume that does not exist", err, noVolume)
+			want(t, "VolumeRemove of a volume that does not exist", e.VolumeRemove(w.request(t), "contract-absent"), noVolume)
+			// F-539: a container that does not run counts.
+			id := w.create(t, engine.ContainerSpec{Name: "contract-volume-user", Image: runImage, Command: sleeping(), Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "contract-volume", Target: "/data", ReadOnly: true}}})
+			if c := w.inspect(t, id); len(c.Mounts) != 1 || c.Mounts[0] != (engine.Mount{Type: engine.MountVolume, Source: "contract-volume", Target: "/data", ReadOnly: true}) {
+				t.Errorf("mounts of the container: got %+v, want the volume, read-only", c.Mounts)
+			}
+			want(t, "VolumeRemove of a volume in use", e.VolumeRemove(w.request(t), "contract-volume"), inUse)
+			want(t, "ContainerRemove", e.ContainerRemove(w.request(t), id, engine.RemoveOptions{}), ok)
+			want(t, "VolumeRemove", e.VolumeRemove(w.request(t), "contract-volume"), ok)
+			_, err = e.VolumeInspect(w.request(t), "contract-volume")
+			want(t, "VolumeInspect after the removal", err, noVolume)
+		}},
+		{"connection_cut_during_a_wait", func(s *scene) {
+			t, w := s.T, s.world
+			// F-512: only the observation ends.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-cut-wait", Image: runImage, Command: sleeping()})
+			next, err := w.interrupted(t, func(ctx context.Context, e engine.Engine) error {
+				_, err := e.ContainerWait(ctx, id)
+				return err
+			})
+			want(t, "ContainerWait over a connection that is cut", err, noAnswer)
+			c, err := next.ContainerInspect(w.request(t), id)
+			if err != nil || c.State != engine.StateRunning {
+				t.Errorf("ContainerInspect on a new connection: got the state %q and %v, want a container that runs", c.State, err)
+			}
+		}},
+		{"connection_cut_during_an_exec", func(s *scene) {
+			t, w := s.T, s.world
+			// F-516: the process runs on.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-cut-exec", Image: runImage, Command: sleeping()})
+			execID, err := w.engine.ExecCreate(w.request(t), id, engine.ExecSpec{Command: sleeping()})
+			want(t, "ExecCreate", err, ok)
+			next, err := w.interrupted(t, func(ctx context.Context, e engine.Engine) error {
+				return e.ExecStart(ctx, execID, engine.Streams{})
+			})
+			want(t, "ExecStart over a connection that is cut", err, noAnswer)
+			inspected, err := next.ExecInspect(w.request(t), execID)
+			if err != nil || !inspected.Running {
+				t.Errorf("ExecInspect on a new connection: got %+v and %v, want an exec that runs", inspected, err)
+			}
+		}},
+		{"images", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// F-128.
+			data, err := e.ImageInspect(w.request(t), dataImage)
+			if err != nil || data.ID == "" || !slices.Contains(data.References, dataImage) || !slices.Equal(data.Volumes, []string{"/data"}) {
+				t.Errorf("ImageInspect: got %+v and %v, want the image with its reference and the volume path /data", data, err)
+			}
+			// F-785.
+			_, err = e.ImageInspect(w.request(t), "contract-missing:1")
+			want(t, "ImageInspect of an image that the server does not hold", err, noImage)
+			want(t, "ImageRemove of an image that the server does not hold", e.ImageRemove(w.request(t), "contract-missing:1"), noImage)
+			// F-542: a container that does not run counts.
+			w.create(t, engine.ContainerSpec{Name: "contract-image-user", Image: dataImage, Command: sleeping()})
+			want(t, "ImageRemove of the last reference of an image in use", e.ImageRemove(w.request(t), dataImage), inUse)
+			// F-541.
+			spare, err := e.ImageInspect(w.request(t), spareImage)
+			if err != nil || !slices.Contains(spare.References, spareImage) || !slices.Contains(spare.References, spareAlias) {
+				t.Errorf("ImageInspect of an image with two references: got %+v and %v, want both references", spare, err)
+			}
+			want(t, "ImageRemove of one of two references", e.ImageRemove(w.request(t), spareAlias), ok)
+			left, err := e.ImageInspect(w.request(t), spareImage)
+			if err != nil || left.ID != spare.ID || slices.Contains(left.References, spareAlias) || !slices.Contains(left.References, spareImage) {
+				t.Errorf("ImageInspect after the removal of one reference: got %+v and %v, want the image under the other reference", left, err)
+			}
+			_, err = e.ImageInspect(w.request(t), spareAlias)
+			want(t, "ImageInspect by the removed reference", err, noImage)
+			want(t, "ImageRemove of the last reference", e.ImageRemove(w.request(t), spareImage), ok)
+			_, err = e.ImageInspect(w.request(t), spareImage)
+			want(t, "ImageInspect after the removal of the image", err, noImage)
+		}},
+	}
+}
+
+// negotiated returns the API version that the client and a Docker Engine
+// of the given version agree on (F-446).
+func negotiated(version string) string {
+	if version == testserver.EngineMinimum {
+		return "1.56"
+	}
+	return "1.57"
+}
+
+// engineOnly holds what the model has no counterpart for: the API
+// version, a path that an image of the model does not script, a pull
+// without a registry, and the sessions of the connection.
+//
+// Spec: HST-039
+func engineOnly(s *scene) {
+	t, w := s.T, s.world
+	e := w.engine
+	// F-446.
+	if got, expected := w.client.APIVersion(), negotiated(w.version); got != expected {
+		t.Errorf("API version with Docker Engine %s: got %s, want %s", w.version, got, expected)
+	}
+	// F-783: the answer for a path that does not exist is the answer for
+	// a container that does not exist, and the client tells them apart.
+	id := w.start(t, engine.ContainerSpec{Name: "contract-no-path", Image: runImage, Command: sleeping()})
+	_, err := e.ContainerStatPath(w.request(t), id, "/no/such/path")
+	want(t, "ContainerStatPath of a path that does not exist", err, notFoundResponse)
+	// F-782.
+	want(t, "ContainerUpload into a path that does not exist", e.ContainerUpload(w.request(t), id, "/no/such/path", archive(t, "file")), notFoundResponse)
+	// F-791.
+	want(t, "ContainerKill with a signal that does not exist", e.ContainerKill(w.request(t), id, "SIGNOPE"), badRequest)
+	// F-793: the images of the tests state no command.
+	_, err = e.ContainerCreate(w.request(t), engine.ContainerSpec{Name: "contract-no-command", Image: runImage})
+	want(t, "ContainerCreate without a command", err, badRequest)
+	// F-785: the engine names an image without a tag with the tag latest.
+	_, err = e.ImageInspect(w.request(t), "contract-missing")
+	want(t, "ImageInspect by a name without a tag", err, noImage)
+
+	// A pull needs a registry, and the tests contact none: only its
+	// failures are sent. The registry of the reference is a port of the
+	// test server itself on which nothing listens.
+	err = e.ImagePull(w.request(t), "127.0.0.1:1/contract/absent@sha256:"+missingID)
+	want(t, "ImagePull from a registry that does not answer", err, serverError)
+	err = e.ImagePull(w.request(t), "No Reference")
+	want(t, "ImagePull with a text that is no reference", err, "ResponseError, status 0")
+
+	// HST-039: twelve requests at the same moment are all answered. The
+	// connection carries at most eight sessions at the same time, so four
+	// of them wait for a place.
+	results := make(chan error, 12)
+	for range 12 {
+		ctx := w.request(t)
+		go func() {
+			_, err := e.ContainerInspect(ctx, id)
+			results <- err
+		}()
+	}
+	for range 12 {
+		if err := <-results; err != nil {
+			t.Errorf("one of twelve inspections at the same moment: got %v, want the container", err)
+		}
+	}
+}

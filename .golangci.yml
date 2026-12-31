@@ -44,6 +44,13 @@ linters:
             - go.yaml.in/yaml/v4$
             # docs/decisions/0003-terminal-library.md
             - golang.org/x/term$
+            # docs/decisions/0022-moby-client-for-the-engine-api.md: the
+            # client, and the packages of the types of the API that the
+            # requests of internal/engine/stream name.
+            - github.com/moby/moby/client$
+            - github.com/moby/moby/api/types/container$
+            - github.com/moby/moby/api/types/mount$
+            - github.com/moby/moby/api/types/network$
     forbidigo:
       analyze-types: true
       forbid:
