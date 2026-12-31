@@ -18,8 +18,9 @@ import (
 
 // TailStore stores the kept log tail of a task container. A run writes
 // the tail of its own container without the lock (design, sections 3.2
-// and 3.3), so the store makes no check of a lock. A Directory is one as
-// well, for a caller that holds the lock.
+// and 3.3), so the store makes no check of a lock: a script.Tails is the
+// store of a run, and the tail is kept also while another operation holds
+// the lock. A Directory is one as well, for a caller that holds the lock.
 type TailStore interface {
 	// WriteFile creates the file or replaces it as a whole. The path is
 	// relative to the state directory.

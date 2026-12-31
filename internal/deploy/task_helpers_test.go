@@ -108,9 +108,9 @@ func (w *world) free(eng engine.Engine, runner script.Runner, invocation int) *S
 }
 
 // tailStore stores the kept log tail of a task container in the state
-// directory of the model, without a lock. No fixed script writes a file
-// without the check of a lock yet, so the write is no step boundary of a
-// scenario: it follows the request that read the log.
+// directory of the model, as a run does: through the fixed script that
+// writes a kept log tail without the check of a lock. The write is no
+// step boundary of a scenario: it follows the request that read the log.
 type tailStore struct {
 	w *world
 }
@@ -120,8 +120,7 @@ func (t tailStore) WriteFile(ctx context.Context, path string, content []byte) e
 	if err := ctx.Err(); err != nil {
 		return context.Cause(ctx)
 	}
-	t.w.server.Files().WriteFile(t.w.tb, path, content)
-	return nil
+	return script.Tails{Runner: t.w.server.Runner(), Root: t.w.server.Files().Root()}.WriteFile(ctx, path, content)
 }
 
 // taskContainers returns the task containers of the project and

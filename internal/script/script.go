@@ -70,6 +70,13 @@
 // drives it: whether each lock is held, which it reads from the lock
 // itself, and the holder file, the eviction file and the freeze file. It
 // changes nothing, creates nothing and leaves a holder its lock.
+//
+// # Kept log tails of a task
+//
+// One further script writes a kept log tail without the check of a lock,
+// and Tails drives it. A run of a task holds no lock when it stops its
+// container, so the script writes nothing but a file with the ending
+// ".log" in the directory logs of a project and environment.
 package script
 
 import (
@@ -131,7 +138,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite())
 }
 
 // changeScripts returns the scripts that change a file of the state

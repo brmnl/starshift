@@ -5,7 +5,8 @@ package script
 // flock of util-linux and the utilities of GNU coreutils 8.24, and uses
 // nothing newer. Besides the shell it starts flock, head, wc, chmod, sync,
 // mv, rm and mkdir, and no other program. The scripts of the audit log
-// also start tail and date.
+// also start tail and date. The script that writes a kept log tail
+// starts head, wc, chmod, sync, mv and rm.
 //
 // A script ends with exactly one result line on standard output, which
 // starts with the word "starshift", and with the exit status that belongs
