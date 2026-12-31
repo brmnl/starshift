@@ -10,7 +10,7 @@ Servers:
   web2: current release 20261229-143015-3f9a1c2b
 Unreadable records:
   web1: /var/lib/starshift/projects/myapp/default/releases/3-20261230-090000-5d6e7f80.json: the record states another sequence number or another release than the name of its file
-  web2: /var/lib/starshift/projects/myapp/default/releases/1-20261230-090000-5d6e7f80.json: the file has more than the 61440 bytes that are read of a file of the state directory
+  web2: /var/lib/starshift/projects/myapp/default/releases/1-20261230-090000-5d6e7f80.json: the file has more than the 16777216 bytes that are read of a file of the state directory
   web2: /var/lib/starshift/projects/myapp/default/releases/notes.txt: the name is not that of a release record
 Release records read on 2 of 2 selected servers.
 --- standard error ---

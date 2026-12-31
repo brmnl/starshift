@@ -56,10 +56,13 @@
 // # Reading the state directory
 //
 // Two further scripts read the state directory, and Reader drives them.
-// One prints a file and one the names of the entries of a directory. They
-// change nothing and make no check of a lock. What they print follows
-// their result line and is bounded by MaxRead, so that a Runner returns
-// the whole of it.
+// One prints a piece of a file and one the names of the entries of a
+// directory. They change nothing and make no check of a lock. What one
+// run prints follows its result line and is bounded by MaxRead, so that a
+// Runner returns the whole of it. A file that is larger than one piece is
+// read with one run for each piece: every run states the size and the
+// SHA-256 digest of the whole file, and Reader returns a file of at most
+// MaxFile bytes only when its pieces, put together, have that digest.
 //
 // # Reading the locks
 //

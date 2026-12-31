@@ -142,7 +142,7 @@ func TestHistory(t *testing.T) {
 			name: "record_that_is_too_large",
 			setup: func(w *world) {
 				w.putRelease(w.past(1, oldRelease, state.StatusSucceeded))
-				raw(w, "2-"+newRelease+".json", bytes.Repeat([]byte(" "), script.MaxRead+1))
+				raw(w, "2-"+newRelease+".json", bytes.Repeat([]byte(" "), script.MaxFile+1))
 			},
 			want: "records [1:old:succeeded], uncounted [2-new.json:too_large]", current: "unknown",
 		},

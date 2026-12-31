@@ -83,6 +83,7 @@ func TestIntegration(t *testing.T) {
 	t.Run("group", func(t *testing.T) {
 		t.Run("values_arrive_unchanged", w.testValues)
 		t.Run("changes", w.testChanges)
+		t.Run("large_files", w.testLargeFiles)
 		t.Run("hostile_names", w.testHostileNames)
 		t.Run("result_lines", w.testResultLines)
 		t.Run("lost_lock", w.testLostLock)

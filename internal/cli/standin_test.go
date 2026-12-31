@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -309,7 +310,10 @@ func standInState(host standInHost, input string) (standInScript, bool) {
 		return standInScript{Stdout: "starshift refused root\n", Status: 82}, true
 	}
 	fields := strings.Split(values, "\x00")
-	if (!listing && !reading) || len(fields) != 3 || fields[2] != "" {
+	// The script that lists takes the state directory and the path, and
+	// the script that reads a file takes the offset and the length of a
+	// piece besides.
+	if (!listing && !reading) || (listing && len(fields) != 3) || (reading && len(fields) != 5) || fields[len(fields)-1] != "" {
 		return standInScript{}, false
 	}
 	path := fields[1]
@@ -321,12 +325,20 @@ func standInState(host standInHost, input string) (standInScript, bool) {
 		if !exists {
 			return standInScript{Stdout: "starshift missing\n", Status: 91}, true
 		}
-		// The script prints one byte more than is read of a file, so that
-		// a larger file is told from one of that size.
-		if len(content) > script.MaxRead+1 {
-			content = content[:script.MaxRead+1]
+		// The script prints nothing of a file above the size that is
+		// read, and otherwise one piece with the size and the digest of
+		// the file.
+		if len(content) > script.MaxFile {
+			return standInScript{Stdout: "starshift too-large\n", Status: 92}, true
 		}
-		return standInScript{Stdout: "starshift content\n" + content + "starshift end\n"}, true
+		offset, offsetErr := strconv.Atoi(fields[2])
+		length, lengthErr := strconv.Atoi(fields[3])
+		if offsetErr != nil || lengthErr != nil || offset < 0 || length < 1 || length > script.MaxRead {
+			return standInScript{Stdout: "starshift malformed\n", Status: 83}, true
+		}
+		digest := sha256.Sum256([]byte(content))
+		piece := content[min(offset, len(content)):min(offset+length, len(content))]
+		return standInScript{Stdout: fmt.Sprintf("starshift piece %d %x\n%sstarshift end\n", len(content), digest, piece)}, true
 	}
 	var names []string
 	exists := false

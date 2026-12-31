@@ -3,19 +3,34 @@ package script
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strconv"
 	"strings"
 )
 
-// MaxRead is the greatest number of bytes of a file that Reader.ReadFile
-// returns, and the greatest number of bytes that the names of a directory
-// take for Reader.ReadDir, each name with the NUL byte that follows it.
-// The texts of the scripts hold the same number. With the lines of a
-// script, its answer stays below the 65536 bytes that a Runner keeps of
-// the output of a script.
+// MaxRead is the greatest number of bytes that one run of a reading
+// script returns besides its lines: of one piece of a file, and of the
+// names of a directory for Reader.ReadDir, each name with the NUL byte
+// that follows it. The texts of the scripts hold the same number. With
+// the lines of a script, its answer stays below the 65536 bytes that a
+// Runner keeps of the output of a script.
 const MaxRead = 60 << 10
+
+// MaxFile is the greatest number of bytes of a file that Reader.ReadFile
+// returns, and so the greatest size of a file of the state directory that
+// can be read again. Reader.ReadFile reads a file of that size in 274
+// pieces and holds it in memory once. The text of the script that reads a
+// file holds the same number.
+const MaxFile = 16 << 20
+
+// readAttempts is the number of times that Reader.ReadFile reads a file
+// from its start before it gives up, when the file is replaced between
+// two of its pieces each time.
+const readAttempts = 3
 
 // The exit statuses of the result lines that only the reading scripts
 // write.
@@ -53,18 +68,51 @@ func (e *MissingError) Error() string {
 // Unwrap returns fs.ErrNotExist.
 func (e *MissingError) Unwrap() error { return fs.ErrNotExist }
 
-// TooLargeError reports a file that has more than MaxRead bytes, or a
-// directory whose names take more. Nothing of it was returned.
+// TooLargeError reports a file that has more than MaxFile bytes, or a
+// directory whose names take more than MaxRead bytes. Nothing of it was
+// returned.
 type TooLargeError struct {
 	// Path is the path, relative to the state directory.
 	Path string
-	// Limit is MaxRead.
+	// Limit is MaxFile for a file and MaxRead for a directory.
 	Limit int
 }
 
 // Error names the path in quoted form and the limit.
 func (e *TooLargeError) Error() string {
 	return fmt.Sprintf("%q exceeds the %d bytes that are read of a file or of the names of a directory of the state directory", e.Path, e.Limit)
+}
+
+// ChangedError reports a file that was replaced between two of its
+// pieces in every attempt to read it. Nothing of it was returned.
+type ChangedError struct {
+	// Path is the path, relative to the state directory.
+	Path string
+	// Attempts is the number of times that the file was read from its
+	// start.
+	Attempts int
+}
+
+// Error names the path in quoted form and the number of attempts.
+func (e *ChangedError) Error() string {
+	return fmt.Sprintf("%q was replaced while it was read, in each of %d attempts", e.Path, e.Attempts)
+}
+
+// DigestError reports a file whose pieces, put together, do not have the
+// digest that the script stated for the file. Nothing of it was returned.
+type DigestError struct {
+	// Path is the path, relative to the state directory.
+	Path string
+	// Stated is the SHA-256 digest that the script stated, and Read the
+	// digest of what was read, both in hexadecimal form.
+	Stated string
+	Read   string
+}
+
+// Error names the path in quoted form and the two digests, which hold
+// hexadecimal characters only.
+func (e *DigestError) Error() string {
+	return fmt.Sprintf("the content that was read of %q has the SHA-256 digest %s, and the server stated %s for the file", e.Path, e.Read, e.Stated)
 }
 
 // Reader reads one state directory through the fixed scripts. It changes
@@ -86,26 +134,96 @@ type Reader struct {
 // ReadFile returns the content of the file at path, which is relative to
 // the state directory. The content comes from a server and is data.
 //
+// One run of the script returns one piece of at most MaxRead bytes with
+// the size and the SHA-256 digest of the whole file. A file that is
+// larger is read with one run for each further piece, one after another.
+// Every piece must state the size and the digest of the first one and
+// have exactly the length that the size leaves for it, and the pieces put
+// together must have the stated digest: what is returned is the file as
+// it was at one moment. A file that was replaced between two pieces is
+// read again from its start, at most readAttempts times in all.
+//
 // A *MissingError, which wraps fs.ErrNotExist, means that the file or a
 // directory on the way to it does not exist, a *TooLargeError that the
-// file has more than MaxRead bytes, a *RefusedError that the state
-// directory or the path is not what it must be, and a *FailedError that
+// file has more than MaxFile bytes, a *RefusedError that the state
+// directory or the path is not what it must be, a *ChangedError that the
+// file was replaced during every attempt, a *DigestError that what was
+// read is not the file that the script stated, and a *FailedError that
 // the script failed or that its answer was not understood. Every other
 // error means that the script did not run to its end.
 func (r Reader) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	s := StateRead()
-	out, err := r.run(ctx, s, path)
+	for range readAttempts {
+		content, err := r.readPieces(ctx, path)
+		if !errors.Is(err, errReplaced) {
+			return content, err
+		}
+	}
+	return nil, &ChangedError{Path: path, Attempts: readAttempts}
+}
+
+// errReplaced is the error of a file whose pieces state different sizes
+// or digests: the file was replaced between two runs of the script.
+var errReplaced = errors.New("the file was replaced between two of its pieces")
+
+// readPieces reads the file at path once, piece by piece. It returns
+// errReplaced when a piece states another size or another digest than the
+// first one.
+func (r Reader) readPieces(ctx context.Context, path string) ([]byte, error) {
+	first, err := r.readPiece(ctx, path, 0)
 	if err != nil {
 		return nil, err
 	}
-	content, ok := parseContent(out)
-	switch {
-	case !ok:
-		return nil, r.failure(s, path, out)
-	case len(content) > MaxRead:
-		return nil, &TooLargeError{Path: path, Limit: MaxRead}
+	// The size is at most MaxFile, so a server decides about no more
+	// memory than that.
+	content := make([]byte, 0, first.size)
+	content = append(content, first.data...)
+	for len(content) < first.size {
+		next, err := r.readPiece(ctx, path, len(content))
+		if err != nil {
+			return nil, err
+		}
+		if next.size != first.size || next.digest != first.digest {
+			return nil, errReplaced
+		}
+		content = append(content, next.data...)
+	}
+	sum := sha256.Sum256(content)
+	if read := hex.EncodeToString(sum[:]); read != first.digest {
+		return nil, &DigestError{Path: path, Stated: first.digest, Read: read}
 	}
 	return content, nil
+}
+
+// piece is what one run of the script that reads a file answers: the
+// size and the SHA-256 digest of the whole file, and the bytes of the
+// file from the offset of the run on.
+type piece struct {
+	size   int
+	digest string
+	data   []byte
+}
+
+// readPiece runs the script that reads a file once, for the piece at an
+// offset. The piece that it returns has exactly the length that the
+// stated size leaves from the offset on, and at most MaxRead bytes.
+func (r Reader) readPiece(ctx context.Context, path string, offset int) (piece, error) {
+	s := StateRead()
+	out, err := r.run(ctx, s, path, strconv.Itoa(offset), strconv.Itoa(MaxRead))
+	if err != nil {
+		return piece{}, err
+	}
+	got, ok := parsePiece(out)
+	switch {
+	case !ok:
+		return piece{}, r.failure(s, path, out)
+	case got.size > MaxFile:
+		return piece{}, &TooLargeError{Path: path, Limit: MaxFile}
+	case len(got.data) != min(MaxRead, max(0, got.size-offset)):
+		// A piece that is shorter or longer than its result line allows
+		// is no answer of the script.
+		return piece{}, &FailedError{Script: s.name, Stage: StageShell, Status: out.Status, Stderr: string(out.Stderr)}
+	}
+	return got, nil
 }
 
 // ReadDir returns the names of the entries of the directory at path,
@@ -128,9 +246,10 @@ func (r Reader) ReadDir(ctx context.Context, path string) ([]string, error) {
 	return nil, r.failure(s, path, out)
 }
 
-// run runs a reading script under the deadline of a fixed script.
-func (r Reader) run(ctx context.Context, s Script, path string) (Output, error) {
-	values, err := frame(r.Root, path)
+// run runs a reading script under the deadline of a fixed script, with
+// the state directory, the path and the further values of the script.
+func (r Reader) run(ctx context.Context, s Script, path string, further ...string) (Output, error) {
+	values, err := frame(append([]string{r.Root, path}, further...)...)
 	if err != nil {
 		return Output{}, err
 	}
@@ -158,7 +277,17 @@ func resultLine(stdout []byte) (words []string, rest []byte, ok bool) {
 // sizeOf returns the number that a word of a result line states: a
 // decimal number without a leading zero and of at most MaxRead.
 func sizeOf(word string) (int, bool) {
-	if word == "" || len(word) > 5 || (len(word) > 1 && word[0] == '0') {
+	size, ok := numberOf(word)
+	if !ok || size > MaxRead {
+		return 0, false
+	}
+	return size, true
+}
+
+// numberOf returns the number that a word of a result line states: a
+// decimal number without a leading zero and with at most 15 digits.
+func numberOf(word string) (int, bool) {
+	if word == "" || len(word) > 15 || (len(word) > 1 && word[0] == '0') {
 		return 0, false
 	}
 	for i := range len(word) {
@@ -166,32 +295,48 @@ func sizeOf(word string) (int, bool) {
 			return 0, false
 		}
 	}
-	size, err := strconv.Atoi(word)
-	if err != nil || size > MaxRead {
+	number, err := strconv.Atoi(word)
+	if err != nil {
 		return 0, false
 	}
-	return size, true
+	return number, true
 }
 
-// contentEnd is the line that follows the file in the output of the
-// script that reads a file.
-const contentEnd = "starshift end\n"
+// digestOf reports whether a word of a result line has the form of a
+// SHA-256 digest: 64 lower-case hexadecimal characters.
+func digestOf(word string) bool {
+	if len(word) != 2*sha256.Size {
+		return false
+	}
+	for i := range len(word) {
+		c := word[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
 
-// parseContent returns the file that the output of the script that reads
-// a file holds. It reports false unless the exit status is zero, the
-// output begins with the result line and ends with the line that follows
-// the file. The file has one byte more than MaxRead when it exceeds what
-// is read.
-func parseContent(out Output) ([]byte, bool) {
+// pieceEnd is the line that follows the piece in the output of the
+// script that reads a file.
+const pieceEnd = "starshift end\n"
+
+// parsePiece returns what the output of the script that reads a file
+// holds. It reports false unless the exit status is zero, the output
+// begins with a result line that states a size and a digest, ends with
+// the line that follows the piece, and holds at most MaxRead bytes
+// between the two.
+func parsePiece(out Output) (piece, bool) {
 	words, rest, ok := resultLine(out.Stdout)
-	if !ok || out.Status != statusDone || len(words) != 1 || words[0] != "content" {
-		return nil, false
+	if !ok || out.Status != statusDone || len(words) != 3 || words[0] != "piece" {
+		return piece{}, false
 	}
-	content, whole := bytes.CutSuffix(rest, []byte(contentEnd))
-	if !whole || len(content) > MaxRead+1 {
-		return nil, false
+	size, sized := numberOf(words[1])
+	data, whole := bytes.CutSuffix(rest, []byte(pieceEnd))
+	if !sized || !digestOf(words[2]) || !whole || len(data) > MaxRead {
+		return piece{}, false
 	}
-	return bytes.Clone(content), true
+	return piece{size: size, digest: words[2], data: data}, true
 }
 
 // parseNames returns the names that the output of the script that lists a
@@ -236,6 +381,8 @@ func (r Reader) failure(s Script, path string, out Output) error {
 	switch {
 	case out.Status == statusMissing && line == "missing":
 		return &MissingError{Path: path}
+	case out.Status == statusTooLarge && line == "too-large" && s.name == StateRead().name:
+		return &TooLargeError{Path: path, Limit: MaxFile}
 	case out.Status == statusTooLarge && line == "too-large":
 		return &TooLargeError{Path: path, Limit: MaxRead}
 	case out.Status == statusRefused && len(words) >= 2 && words[0] == "refused":

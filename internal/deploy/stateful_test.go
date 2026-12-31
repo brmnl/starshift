@@ -12,6 +12,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -883,7 +884,7 @@ func TestDeployStateful_RecordTooLarge(t *testing.T) {
 	t.Parallel()
 	w := newDatabaseWorld(t)
 	service := w.database(renderService(t, dbConfig, dbName, dbImage))
-	service.Files = []byte(`["` + strings.Repeat("x", 70000) + `"]`)
+	service.Files = []byte(`["` + strings.Repeat("x", script.MaxFile) + `"]`)
 	_, err := w.direct(1).CompareStateful(t.Context(), service)
 	if refusal := structured(t, err); refusal.Class != exit.Refused || refusal.Code != exit.StateRecordTooLarge {
 		t.Errorf("refusal of the comparison: got the class %d and the code %s, want the class 4 and the code %s", refusal.Class, refusal.Code, exit.StateRecordTooLarge)

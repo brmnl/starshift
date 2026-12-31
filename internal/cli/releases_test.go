@@ -332,19 +332,20 @@ func (c releasesCase) run(t *testing.T, golden goldenFiles) {
 // script that only reads, followed by its values and by nothing else: for
 // a script that reads the state directory the state directory and one
 // path below the directory of the project myapp and the environment
-// default, or the file VERSION. No value is part of a command line, no
-// script that changes a file or takes a lock was sent, and no path names
-// a lock.
+// default, or the file VERSION, and for the script that reads a file the
+// offset and the length of a piece besides. No value is part of a command
+// line, no script that changes a file or takes a lock was sent, and no
+// path names a lock.
 func (s *site) checkReadingSessions(t *testing.T) {
 	t.Helper()
 	for _, session := range s.sessions() {
 		if session.Command != script.RemoteCommand {
 			t.Errorf("remote command of a session of %s: got %q, want the constant %q", session.Destination, session.Command, script.RemoteCommand)
 		}
-		values, reads := "", false
-		for _, reading := range []script.Script{script.StateList(), script.StateRead()} {
+		values, reads, want := "", false, 0
+		for reading, count := range map[script.Script]int{script.StateList(): 2, script.StateRead(): 4} {
 			if rest, sent := strings.CutPrefix(session.Input, reading.Text()); sent {
-				values, reads = rest, true
+				values, reads, want = rest, true, count
 			}
 		}
 		if _, status := strings.CutPrefix(session.Input, script.LockStatus().Text()); status {
@@ -353,9 +354,13 @@ func (s *site) checkReadingSessions(t *testing.T) {
 			continue
 		}
 		fields := strings.Split(values, "\x00")
-		if !reads || len(fields) != 3 || fields[0] != state.Dir || fields[2] != "" {
-			t.Errorf("standard input of a session of %s: got %d bytes that end with %q, want the text of a fixed script that reads the state directory and its two values", session.Destination, len(session.Input), values)
+		if !reads || len(fields) != want+1 || fields[0] != state.Dir || fields[want] != "" {
+			t.Errorf("standard input of a session of %s: got %d bytes that end with %q, want the text of a fixed script that reads the state directory and its %d values", session.Destination, len(session.Input), values, want)
 			continue
+		}
+		// The offset and the length of a piece are numbers.
+		if want == 4 && (strings.Trim(fields[2], "0123456789") != "" || fields[2] == "" || fields[3] != strconv.Itoa(script.MaxRead)) {
+			t.Errorf("piece that a session of %s asked for: got the offset %q and the length %q, want a number and %d", session.Destination, fields[2], fields[3], script.MaxRead)
 		}
 		if path := fields[1]; path != state.VersionFile && !strings.HasPrefix(path, "projects/myapp/default/releases") && !strings.HasPrefix(path, "projects/myapp/default/hooks/") {
 			t.Errorf("path that a session of %s read: got %q, want the file VERSION, the release records or the record of the pre-switch entries of the project and environment", session.Destination, path)
@@ -861,7 +866,7 @@ func TestReleases_UnreadableRecords(t *testing.T) {
 				})},
 				addressWeb2: {Port: 2222, State: withFiles(recordedState(t, p(1), q(2)), map[string]string{
 					directory + "notes.txt":               "notes\n",
-					directory + "1-" + releaseR + ".json": strings.Repeat(" ", script.MaxRead+2),
+					directory + "1-" + releaseR + ".json": strings.Repeat(" ", script.MaxFile+2),
 				})},
 			},
 			in:            invocation{args: web},
@@ -870,7 +875,7 @@ func TestReleases_UnreadableRecords(t *testing.T) {
 			wantCurrent:   []string{"unknown", releaseQ},
 			wantStdout: []string{
 				"  web1: /var/lib/starshift/projects/myapp/default/releases/3-" + releaseR + ".json: the record states another sequence number or another release than the name of its file\n",
-				"  web2: /var/lib/starshift/projects/myapp/default/releases/1-" + releaseR + ".json: the file has more than the 61440 bytes that are read of a file of the state directory\n",
+				"  web2: /var/lib/starshift/projects/myapp/default/releases/1-" + releaseR + ".json: the file has more than the 16777216 bytes that are read of a file of the state directory\n",
 				"  web2: /var/lib/starshift/projects/myapp/default/releases/notes.txt: the name is not that of a release record\n",
 			},
 		},

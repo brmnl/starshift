@@ -4,8 +4,8 @@ package script
 // the rules of the other texts: each is a constant of the build, is
 // written for Bash 4.0 and the utilities of GNU coreutils 8.24, and ends
 // with one result line and the exit status that belongs to it. Besides
-// the shell the script that reads a file starts head, and the script that
-// lists a directory starts no program at all.
+// the shell the script that reads a file starts wc, sha256sum, tail and
+// head, and the script that lists a directory starts no program at all.
 //
 // The two scripts change nothing and create nothing. They make no check
 // of a lock: a command that only reads takes none, and a file of the
@@ -18,10 +18,10 @@ package script
 // The result lines of the two scripts, besides those of the other
 // scripts:
 //
-//	content                   0   only the script that reads a file: the file follows, and the line "starshift end" follows the file
+//	piece SIZE DIGEST         0   only the script that reads a file: the size and the digest of the file; the piece follows, and the line "starshift end" follows the piece
 //	names COUNT SIZE          0   only the script that lists: the number of names and the size of what follows
 //	missing                  91   the file or the directory does not exist
-//	too-large                92   only the script that lists: the names of the directory exceed 61440 bytes
+//	too-large                92   the file exceeds 16777216 bytes, or the names of the directory exceed 61440 bytes
 
 // readChecks is the common part of the two scripts that read.
 const readChecks = `
@@ -58,25 +58,51 @@ find_way() {
 }
 `
 
-// readText prints one file of the state directory. Values: state
-// directory, path.
+// readText prints one piece of one file of the state directory, with the
+// size and the SHA-256 digest of the whole file. Values: state directory,
+// path, offset of the piece in bytes, greatest length of the piece in
+// bytes.
 //
-// The file is opened once and printed from that descriptor, so that what
-// is printed belongs to one file also when the file is replaced at that
-// moment. At most 61441 bytes are printed: a caller that receives more
-// than 61440 knows that the file exceeds what is read, and with the two
-// lines of the script the output stays below the 65536 bytes that a
-// runner keeps of the output of a script.
+// The offset and the length are numbers, which the script checks before
+// it uses them: an offset of at most eight digits and a length from 1 to
+// 61440. With the two lines of the script the output of one run therefore
+// stays below the 65536 bytes that a runner keeps of the output of a
+// script, whatever the size of the file is. A caller reads a file that is
+// larger than one piece with one run for each piece.
 //
-// The result line "content" is followed by the file as it is, and the
-// file by the line "starshift end". An output that does not end with that
-// line is not the whole file.
+// The file is opened once, on descriptor 5, which is never read. The
+// size, the digest and the piece are each read through /dev/fd/5, which
+// opens the file of that descriptor once more and from its start
+// (docs/design/assumptions.md, F-913). All three therefore belong to one
+// file, also when the file is replaced at that moment. wc takes the file
+// as its operand, so that it answers from the size of the file and reads
+// nothing of it (F-914). A file of more than 16777216 bytes is not read:
+// no digest is computed and nothing of it is printed.
+//
+// The result line "piece SIZE DIGEST" is followed by the piece: the bytes
+// of the file from the offset on, at most as many as the length states,
+// and none when the offset is not below the size. The piece is followed
+// by the line "starshift end". An output that does not end with that line
+// does not hold the whole piece.
 const readText = prelude + readChecks + `
 main() {
-	local root path target
+	local root path offset length target size digest
 	read_value root
 	read_value path
+	read_value offset
+	read_value length
 	exec </dev/null
+	# The offset is a decimal number without a leading zero and with at
+	# most eight digits. The length is one from 1 to 61440.
+	case "$offset" in
+	'' | *[!0-9]* | 0?* | ?????????*) finish malformed 83 ;;
+	esac
+	case "$length" in
+	'' | *[!0-9]* | 0* | ??????*) finish malformed 83 ;;
+	esac
+	if [[ $length -gt 61440 ]]; then
+		finish malformed 83
+	fi
 	check_read_path "$path"
 	enter_root "$root"
 	find_way "$path"
@@ -91,8 +117,30 @@ main() {
 		finish 'refused file' 82
 	fi
 	exec 5<"$target" || finish 'failed open' 84
-	printf 'starshift content\n'
-	head -c 61441 <&5 || exit 84
+	# wc prints the size and the name of its operand.
+	size=$(wc -c -- /dev/fd/5) || finish 'failed read' 84
+	size=${size#"${size%%[![:space:]]*}"}
+	size=${size%%[[:space:]]*}
+	case "$size" in
+	'' | *[!0-9]* | 0?* | ????????????????*) finish 'failed read' 84 ;;
+	esac
+	if [[ $size -gt 16777216 ]]; then
+		finish too-large 92
+	fi
+	digest=$(sha256sum </dev/fd/5) || finish 'failed read' 84
+	digest=${digest%%[[:space:]]*}
+	if [[ ${#digest} -ne 64 ]]; then
+		finish 'failed read' 84
+	fi
+	case "$digest" in
+	*[!0-9a-f]*) finish 'failed read' 84 ;;
+	esac
+	printf 'starshift piece %s %s\n' "$size" "$digest"
+	if [[ $offset -lt $size ]]; then
+		# tail ends by itself or by the signal of a closed pipe when head
+		# has taken the piece, so only the status of head counts.
+		tail -c "+$((offset + 1))" </dev/fd/5 | head -c "$length" || exit 84
+	fi
 	printf 'starshift end\n'
 	exit 0
 }

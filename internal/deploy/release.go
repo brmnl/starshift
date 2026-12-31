@@ -594,7 +594,7 @@ func (r *Rollout) pending(records Records, takeover *state.Release) state.Releas
 
 // fits checks that the record can be read again in every form that the
 // run can give it: a file of the state directory is read up to
-// script.MaxRead bytes. The largest form is a failed record with its
+// script.MaxFile bytes. The largest form is a failed record with its
 // error.
 func (r *Rollout) fits(record state.Release) error {
 	// A control character takes the most bytes in a JSON text.
@@ -610,7 +610,7 @@ func (r *Rollout) fits(record state.Release) error {
 	if err != nil {
 		return &InputError{Field: "record", Problem: err.Error()}
 	}
-	if len(content) <= script.MaxRead {
+	if len(content) <= script.MaxFile {
 		return nil
 	}
 	return &exit.StructuredError{
@@ -618,7 +618,7 @@ func (r *Rollout) fits(record state.Release) error {
 		Code:     exit.StateRecordTooLarge,
 		Message:  "the release record of " + r.server.Name + " would be larger than a record that can be read again",
 		Scope:    exit.Scope{Server: r.server.Name, Release: r.plan.Release.ID, Operation: r.server.Operation},
-		Cause:    fmt.Sprintf("the record of the %d services of the server can take %d bytes, and a file of the state directory is read up to %d bytes", len(r.plan.Members), len(content), script.MaxRead),
+		Cause:    fmt.Sprintf("the record of the %d services of the server can take %d bytes, and a file of the state directory is read up to %d bytes", len(r.plan.Members), len(content), script.MaxFile),
 		Observed: "nothing was changed",
 		Next: []exit.Action{
 			{Action: "reduce the definitions of the services that are placed on the server, or place fewer services on it, then deploy again", Command: "starshift deploy"},

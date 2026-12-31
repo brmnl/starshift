@@ -566,7 +566,7 @@ func (r *run) source(obs *statefulObservation, service StatefulService) (definit
 
 // fits checks that the record of a first creation can be read again in
 // every form that the procedure gives it: a file of the state directory
-// is read up to script.MaxRead bytes. The largest form names the
+// is read up to script.MaxFile bytes. The largest form names the
 // container.
 func (r *run) fits(current state.Definition) error {
 	largest := state.Stateful{
@@ -580,7 +580,7 @@ func (r *run) fits(current state.Definition) error {
 	if err != nil {
 		return &InputError{Field: "record", Problem: err.Error()}
 	}
-	if len(content) <= script.MaxRead {
+	if len(content) <= script.MaxFile {
 		return nil
 	}
 	return &exit.StructuredError{
@@ -588,7 +588,7 @@ func (r *run) fits(current state.Definition) error {
 		Code:     exit.StateRecordTooLarge,
 		Message:  "the record of the stateful service " + r.target.Name + " would be larger than a record that can be read again",
 		Scope:    r.scope(),
-		Cause:    fmt.Sprintf("the record can take %d bytes, and a file of the state directory is read up to %d bytes", len(content), script.MaxRead),
+		Cause:    fmt.Sprintf("the record can take %d bytes, and a file of the state directory is read up to %d bytes", len(content), script.MaxFile),
 		Observed: "the record was not written, and no container was created",
 		Next: []exit.Action{
 			{Action: "reduce the definition of the service, then deploy again", Command: "starshift deploy"},
