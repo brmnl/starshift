@@ -2,8 +2,12 @@ package config
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/brmnl/starshift/internal/duration"
 )
 
 // builtin is one row of the table of built-in defaults: what a key of the
@@ -34,6 +38,52 @@ type builtin struct {
 	// never added, and its keys take their defaults where the file holds
 	// the map.
 	none string
+	// words states, for a key whose default is no value of the key, what
+	// applies where the effective configuration holds no value for it,
+	// such as "unlimited". The command config show prints it as a
+	// comment (CFG-043). With beside, the words apply only in a map that
+	// holds the key of that name: the key whose default states the case
+	// in which this key has none.
+	words  string
+	beside string
+}
+
+// inWords returns the row with what applies without a value of the key.
+func (b builtin) inWords(words string) builtin {
+	b.words = words
+	return b
+}
+
+// besideStablePeriod returns the row whose words apply only in a map that
+// holds the running period: on a service without a route and without
+// health.command, the one case in which the health check of the image
+// gives its own settings.
+func (b builtin) besideStablePeriod() builtin {
+	b.beside = keyStablePeriod
+	return b
+}
+
+// The defaults that are no value of their key, in words.
+const (
+	wordsUnlimited = "unlimited"
+	wordsOfImage   = "that of the health check of the image, where the image declares one"
+)
+
+// keyStablePeriod is the key of the running period, which has a default
+// exactly on a service without a route and without health.command: the
+// case in which the health check of the image gives its own settings.
+const keyStablePeriod = "stable_period"
+
+// defaultsInWords returns the rows of the table whose default is no value
+// of the key, by the key path.
+func defaultsInWords() map[string]builtin {
+	rows := map[string]builtin{}
+	for _, row := range builtins() {
+		if row.words != "" {
+			rows[row.path] = row
+		}
+	}
+	return rows
 }
 
 // valuer returns the default of a key of the map holder, or nil where the
@@ -119,7 +169,8 @@ func builtins() []builtin {
 		emptyList("build.secrets"),
 		emptyList("build.ssh"),
 		none("build.builder", "without the key the builder that Buildx selects is used"),
-		none("build.platforms", "the default is derived from the servers that run the image (IMG-017), which step 8 does not compute"),
+		none("build.platforms", "the default is derived from the servers that run the image (IMG-017), which step 8 does not compute").
+			inWords("the platforms of the servers that run the image"),
 		emptyList("build.cache_from"),
 		emptyList("build.cache_to"),
 		none("build.provenance", "without the key the default of the builder applies"),
@@ -130,7 +181,8 @@ func builtins() []builtin {
 		none("servers.<name>", reasonNamed),
 		none("servers.<name>.host", reasonRequired),
 		none("servers.<name>.user", reasonUnset),
-		none("servers.<name>.port", "the port is 22 or the one that the SSH configuration of the operator sets, by the profile of the connection, which the configuration does not hold"),
+		none("servers.<name>.port", "the port is 22 or the one that the SSH configuration of the operator sets, by the profile of the connection, which the configuration does not hold").
+			inWords("22, or with the operator profile the port that the SSH configuration of the operator sets"),
 		none("servers.<name>.jump", reasonUnset),
 		emptyList("servers.<name>.groups"),
 		derived("servers.<name>.platform", platformOfServer),
@@ -217,19 +269,20 @@ func builtins() []builtin {
 		derived("services.<name>.health.headers", where(isRouted, emptyValue(KindMap))),
 		derived("services.<name>.health.status", where(isRouted, constant("200-399"))),
 		derived("services.<name>.health.passes", where(isRouted, constant("1"))),
-		derived("services.<name>.health.interval", choose(isRouted, constant("1s"), where(hasHealthCommand, constant("30s")))),
-		derived("services.<name>.health.timeout", where(anyOf(isRouted, hasHealthCommand), constant("5s"))),
+		derived("services.<name>.health.interval", choose(isRouted, constant("1s"), where(hasHealthCommand, constant("30s")))).inWords(wordsOfImage).besideStablePeriod(),
+		derived("services.<name>.health.timeout", where(anyOf(isRouted, hasHealthCommand), constant("5s"))).inWords(wordsOfImage).besideStablePeriod(),
 		none("services.<name>.health.command", reasonUnset),
-		derived("services.<name>.health.retries", where(hasHealthCommand, constant("3"))),
-		derived("services.<name>.health.start_period", where(hasHealthCommand, readinessTimeoutOfService)),
+		derived("services.<name>.health.retries", where(hasHealthCommand, constant("3"))).inWords(wordsOfImage).besideStablePeriod(),
+		derived("services.<name>.health.start_period", where(hasHealthCommand, readinessTimeoutOfService)).inWords(wordsOfImage).besideStablePeriod(),
 		derived("services.<name>.health.start_interval", where(hasHealthCommand, constant("1s"))),
 		fixed("services.<name>.health.disable", wordFalse),
-		derived("services.<name>.health.stable_period", where(neither(isRouted, hasHealthCommand), constant("10s"))),
+		derived("services.<name>.health.stable_period", where(neither(isRouted, hasHealthCommand), stablePeriodOfService)),
 		derived("services.<name>.health.readiness_timeout", follows("deploy", "readiness_timeout")),
 
 		// Replacement, stop, resources and safety settings.
 		derived("services.<name>.replacement", replacementOfService),
-		none("services.<name>.stop_signal", "the default is the stop signal that the image declares, otherwise SIGTERM, and the configuration does not hold the image"),
+		none("services.<name>.stop_signal", "the default is the stop signal that the image declares, otherwise SIGTERM, and the configuration does not hold the image").
+			inWords("the stop signal of the image, otherwise SIGTERM"),
 		derived("services.<name>.stop_timeout", follows("deploy", "stop_timeout")),
 		derived("services.<name>.drain_timeout", where(isRouted, follows("deploy", "drain_timeout"))),
 		fixed("services.<name>.init", wordFalse),
@@ -237,8 +290,8 @@ func builtins() []builtin {
 		emptyList("services.<name>.needs"),
 		fixed("services.<name>.logging.driver", "local"),
 		{path: "services.<name>.logging.options", below: true, option: optionsOfLogging()},
-		none("services.<name>.mem_limit", "without the key the memory has no limit"),
-		none("services.<name>.cpus", "without the key the processor time has no limit"),
+		none("services.<name>.mem_limit", "without the key the memory has no limit").inWords(wordsUnlimited),
+		none("services.<name>.cpus", "without the key the processor time has no limit").inWords(wordsUnlimited),
 		fixed("services.<name>.no_new_privileges", wordTrue),
 		fixed("services.<name>.pids_limit", "4096"),
 		derived("services.<name>.cap_drop", choose(isStateful, emptyValue(KindList), words("ALL"))),
@@ -254,7 +307,7 @@ func builtins() []builtin {
 		none("services.<name>.pid", reasonUnset),
 		none("services.<name>.assets", reasonUnset),
 		none("services.<name>.assets.path", reasonRequired),
-		fixed("services.<name>.assets.keep_releases", "2"),
+		derived("services.<name>.assets.keep_releases", keptAssetReleases),
 
 		// Stateful services and storage:
 		// 09-stateful-services-and-storage.md.
@@ -563,6 +616,45 @@ func readinessTimeoutOfService(d *defaulter, holder value) *Node {
 		return nil
 	}
 	return textOrNone(d.word(d.below(service, "health"), "readiness_timeout"))
+}
+
+// The running period of a service without another readiness check, and
+// the lower end of the range of its key (SVC-019).
+const (
+	defaultStablePeriod = 10 * time.Second
+	minStablePeriod     = time.Second
+)
+
+// stablePeriodOfService is the default of the running period (SVC-019):
+// 10s, or half of the readiness timeout of the service where that is
+// shorter, so that the default is shorter than the timeout as the rule of
+// the key demands. It is never below 1s, the lower end of the range of
+// the key.
+func stablePeriodOfService(d *defaulter, holder value) *Node {
+	period := defaultStablePeriod
+	if timeout := readinessTimeoutOfService(d, holder); timeout != nil {
+		// A timeout that is no duration is reported by the rule of its key.
+		if limit, err := duration.Parse(timeout.Text); err == nil && limit > 0 {
+			period = max(min(period, limit/2), minStablePeriod)
+		}
+	}
+	return scalarOf(duration.Format(period))
+}
+
+// defaultKeptAssetReleases is the number of previous releases whose asset
+// files are kept (SVC-045).
+const defaultKeptAssetReleases = 2
+
+// keptAssetReleases is the default of assets.keep_releases (SVC-045): 2,
+// or deploy.keep_releases where that is lower, because the key is at most
+// that number.
+func keptAssetReleases(d *defaulter, _ value) *Node {
+	kept := defaultKeptAssetReleases
+	// A number that is not valid is reported by the rule of its key.
+	if limit, err := strconv.Atoi(d.scalar("deploy", "keep_releases")); err == nil && limit >= 0 {
+		kept = min(kept, limit)
+	}
+	return scalarOf(strconv.Itoa(kept))
 }
 
 // replacementOfService is the default of the replacement mode (SVC-023,

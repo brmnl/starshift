@@ -436,10 +436,11 @@ func TestHelp(t *testing.T) {
 			args: []string{"config", "show", "--help"},
 			want: []string{
 				"Print the effective configuration\n",
-				"Usage:\n  starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]\n",
+				"Usage:\n  starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]\n",
 				"changes no server and asks for no\nconfirmation",
 				"printed as [redacted]; no option\nturns this off",
-				"--environment <name>  Select the environment. Default: the only environment of the configuration, unless it is named production.\n",
+				"--environment <name>   Select the environment. Default: the only environment of the configuration, unless it is named production.\n",
+				"--servers <selection>  Limit the command to the selected servers. Default: the configuration as it applies to every server.\n",
 				"Examples:\n  starshift config show\n  starshift config show services.web --environment staging\n",
 				"Exit classes:\n  0    The configuration was printed\n",
 			},
@@ -941,9 +942,6 @@ func TestOptionsThatDoNotApply(t *testing.T) {
 		{name: "timeout_for_config_validate", args: []string{"config", "validate", "--timeout", "30s"}, wantCode: "usage.option_not_applicable", want: "--timeout does not apply to config validate"},
 		{name: "trust_for_config_validate", args: []string{"config", "validate", "--trust"}, wantCode: "usage.unknown_option", want: "--trust is not an option of config validate"},
 		{name: "environment_for_version", args: []string{"version", "--environment", "staging"}, wantCode: "usage.option_not_applicable", want: "--environment does not apply to version"},
-		// The selection of one server for config show waits for the
-		// inventory and for the server_environment entries.
-		{name: "servers_for_config_show", args: []string{"config", "show", "--servers", "web-1"}, wantCode: "usage.option_not_applicable", want: "--servers does not apply to config show"},
 		{name: "services_for_config_show", args: []string{"config", "show", "--services", "web"}, wantCode: "usage.option_not_applicable", want: "--services does not apply to config show"},
 		{name: "yes_for_config_show", args: []string{"config", "show", "--yes"}, wantCode: "usage.option_not_applicable", want: "--yes does not apply to config show"},
 		{name: "strict_for_config_show", args: []string{"config", "show", "--strict"}, wantCode: "usage.unknown_option", want: "--strict is not an option of config show"},

@@ -50,6 +50,9 @@ type Call struct {
 	// states that the option was given.
 	Environment      string
 	EnvironmentGiven bool
+	// Servers holds the values of --servers, one for each use of the
+	// option, for a command that takes a selection of servers.
+	Servers []string
 	// Help holds the next action of a usage error: the command line that
 	// prints the help of the command.
 	Help []exit.Action

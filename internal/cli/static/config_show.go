@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/output"
 )
 
@@ -18,6 +19,9 @@ type ConfigShowDocument struct {
 	// File is the path of the configuration file as diagnostics show it.
 	File     string `json:"file"`
 	Template bool   `json:"template"`
+	// Server is the server whose view of the configuration is shown, or
+	// null without the option --servers.
+	Server *string `json:"server"`
 	// Config is the effective configuration as a JSON object, or the part
 	// of it at the key path that the command line names.
 	Config ShownJSON `json:"config"`
@@ -50,7 +54,26 @@ func ConfigShow(ctx context.Context, c *Call) error {
 	}
 	cfg, environment := loaded.Config, loaded.Environment
 
-	shown := cfg.Display(loaded.Effective)
+	// With --servers the configuration is shown as it applies to the one
+	// server that the selection gives. No server is contacted.
+	effective, server := loaded.Effective, ""
+	if len(c.Servers) > 0 {
+		inv, err := inventory.New(effective)
+		if err != nil {
+			return fmt.Errorf("build the inventory: %w", err)
+		}
+		selected, err := inv.OneServer(c.Servers)
+		if err != nil {
+			return err
+		}
+		applied, found := effective.OnServer(selected.Name)
+		if !found {
+			return fmt.Errorf("apply the configuration to the server %s: the effective configuration does not hold it", selected.Name)
+		}
+		effective, server = applied, selected.Name
+	}
+
+	shown := cfg.Display(effective)
 	path := ""
 	if len(c.Arguments) > 0 {
 		path = c.Arguments[0]
@@ -74,6 +97,7 @@ func ConfigShow(ctx context.Context, c *Call) error {
 		}
 		doc.Project = output.Optional(cfg.Project)
 		doc.Environment = output.Optional(environment)
+		doc.Server = output.Optional(server)
 		for _, d := range loaded.Warnings {
 			doc.Warnings = append(doc.Warnings, output.WarningEntry{
 				Code:    output.WarningCode(d.Code),
@@ -88,6 +112,9 @@ func ConfigShow(ctx context.Context, c *Call) error {
 	p.printf("# Project: %s\n", yamlString(cfg.Project))
 	p.printf("# Environment: %s\n", yamlString(environment))
 	p.printf("# Configuration file: %s\n", yamlString(cfg.Source.Name))
+	if server != "" {
+		p.printf("# Server: %s\n", yamlString(server))
+	}
 	if path != "" {
 		p.printf("# Key path: %s\n", yamlString(path))
 	}

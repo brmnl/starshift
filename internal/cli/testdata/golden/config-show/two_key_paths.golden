@@ -7,4 +7,4 @@ Error: config show takes at most 1 argument (usage.unexpected_argument)
   Observed:  the command line was rejected before a configuration was loaded or a server was contacted; nothing was changed
   Next:      see the help of the command
                starshift config show --help
-Usage: starshift config show [<key-path>] [--environment <name>] [--config <file>] [--output text|json]
+Usage: starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]
