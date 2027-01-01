@@ -84,9 +84,11 @@ To set before the release workflow of [proposal 0002](../proposals/0002-platform
 
 To set for the image pipeline of [proposal 0003](../proposals/0003-traffic-switch-by-a-caddy-module.md) ([plan 0003](0003-switch-module-and-ingress-image.md), step 7):
 
-- [ ] The actions of the image pipeline are added to the allowed actions.
-- [ ] A ruleset for the tags `caddy/v*`: only administrators create them, and they are never moved or deleted.
-- [ ] After the first run of the image pipeline: the package `starshift-ingress` is set to public, and its link to the repository is checked (F-906).
+- [ ] The actions of the image pipeline are added to the allowed actions. The workflows `ingress-image.yml` and `dependabot-merge.yml` use only actions of GitHub (`actions/checkout`, `actions/setup-go`, `actions/upload-artifact`, `actions/download-artifact`, `actions/attest`), which the list allows already; `cosign` is the release binary that the `Makefile` checks against `tools/cosign-checksums.txt`, not an action. The item is confirmed when the list is looked at.
+- [ ] A ruleset for the tags `caddy/v*`: only administrators create them, and they are never moved or deleted. It holds the rules `creation` (administrators may bypass it), `update`, `deletion` and `non_fast_forward` for the pattern `refs/tags/caddy/v*`, in one ruleset or in two as for `v*`. The job `plan` of the image pipeline fails while no active ruleset holds the four rules for that pattern.
+- [ ] The tag `caddy/v1.0.0` on the commit of the main branch whose switch module has the version 1.0.0, created by an administrator after the ruleset. The image pipeline builds an image only for a version of the module that its tag names; its run of the tag starts the first build.
+- [ ] After the first run of the image pipeline: the package `starshift-ingress` is set to public, and its link to the repository is checked (F-906). The job `publish` fails before it moves the tag of the line while the image is not readable without an account; the next run, or a run on request, moves it.
+- [ ] Auto-merge stays allowed, and Actions still may not create or approve pull requests: the workflow `dependabot-merge.yml` only turns on the automatic merge of an update of Dependabot below `caddy/` after the gates G1 to G3. The gates G4 to G8 of `ci.yml` are needs of the job `required`, which the ruleset `main` already requires, so no further status check is named in the ruleset. The ruleset `main` does not require a branch to be up to date before the merge; the image pipeline then refuses to publish an image whose tree of `caddy/` no pull request tested as a whole, and the maintainer decides whether to require up-to-date branches.
 
 When a second maintainer joins, the ruleset `main` requires one approval.
 

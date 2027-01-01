@@ -83,9 +83,18 @@ type workflow struct {
 // other job only reads.
 func writePermissions() map[string]string {
 	return map[string]string{
-		"codeql.yml: analyze: security-events":     "the job uploads the findings of the code analysis to the repository",
-		"scorecard.yml: analysis: security-events": "the job uploads the findings of the check of the repository",
-		"scorecard.yml: analysis: id-token":        "the job publishes its result with the identity of the workflow; it signs no file of a release",
+		"codeql.yml: analyze: security-events":       "the job uploads the findings of the code analysis to the repository",
+		"scorecard.yml: analysis: security-events":   "the job uploads the findings of the check of the repository",
+		"scorecard.yml: analysis: id-token":          "the job publishes its result with the identity of the workflow; it signs no file of a release",
+		"ingress-image.yml: tag: actions":            "the run of a tag of the switch module starts the run of the main branch, which alone signs with the identity of DST-043",
+		"ingress-image.yml: publish: packages":       "the publishing job of the image pipeline pushes the image of the ingress and moves the tag of its line (DST-044)",
+		"ingress-image.yml: publish: id-token":       "the publishing job of the image pipeline signs the digest of the image with the identity of the workflow on the main branch (DST-043)",
+		"ingress-image.yml: publish: attestations":   "the publishing job of the image pipeline stores the provenance and the bill of materials of the image (DST-043)",
+		"ingress-image.yml: report: issues":          "a failure of the image pipeline is recorded as an issue that names the change, the failed step and the run (DST-044)",
+		"dependabot-merge.yml: merge: contents":      "an update of Dependabot that passes the gates G1 to G3 is merged without a person once the gates G4 to G8 among the required checks passed (DST-044)",
+		"dependabot-merge.yml: merge: pull-requests": "the same job turns on the automatic merge of that pull request, and takes it back when a later commit fails a gate",
+		"dependabot-merge.yml: merge: issues":        "a failed gate of an update of Dependabot is recorded as an issue that names the gate (DST-044)",
+		"ci.yml: ingress-report: issues":             "a failed gate among G4 to G8 of an update of Dependabot is recorded as an issue that names the gate (DST-044)",
 	}
 }
 

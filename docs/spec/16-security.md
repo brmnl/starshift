@@ -366,7 +366,7 @@ The project shall run the checks of the table. A reachable vulnerability found i
 | A vulnerability check that reports known vulnerabilities in code that `starshift` or the program of the ingress image can reach | For every change, and daily against the latest release and against the image that the tag of each supported line names |
 | The security tests of SEC-027 | For every change |
 | Third-party steps of the build and release pipelines are referenced by an immutable identifier, not by a tag that can move | Always |
-| Jobs of the pipelines run with the minimum permissions they need; only the release job can sign and publish | Always |
+| Jobs of the pipelines run with the minimum permissions they need; only the release job and the publishing job of the image pipeline (DST-044) can sign and publish | Always |
 | Updates of dependencies are proposed as grouped changes | At least weekly |
 
 ### SEC-032 Fuzzing

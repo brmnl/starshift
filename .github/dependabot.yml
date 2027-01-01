@@ -18,21 +18,32 @@ updates:
     groups:
       tools:
         patterns: ["*"]
-  # The Go module of the switch module, whose program is Caddy with the
-  # modules that Caddy requires. Those modules stay at the versions of Caddy
-  # (DST-043), so only Caddy itself may be proposed here, and no version
-  # update is opened yet: the automatic rebuild is step 8 of
-  # docs/plans/0003-switch-module-and-ingress-image.md, which also decides
-  # the waiting period of this entry.
+  # The image of the ingress (DST-044): the Caddy version of the switch
+  # module, the base images of its build file, among them the Go toolchain,
+  # and the image of BuildKit in caddy/buildkit.Dockerfile. They are looked at daily, with a cooldown of 3 days, the age
+  # that gate G3 confirms at the module proxy; the workflow
+  # dependabot-merge.yml merges an update when the gates G1 to G8 have passed
+  # on it. The modules that Caddy requires stay at the versions of Caddy
+  # (DST-043), so only Caddy itself is proposed for the module file. The
+  # check of zizmor asks for 7 days; DST-044 sets 3, so it is ignored for
+  # these two entries.
   - package-ecosystem: gomod
     directory: /caddy
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
+      interval: daily
     cooldown:
-      default-days: 7
+      default-days: 3 # zizmor: ignore[dependabot-cooldown]
     allow:
       - dependency-name: github.com/caddyserver/caddy/v2
+  - package-ecosystem: docker
+    directory: /caddy
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 3 # zizmor: ignore[dependabot-cooldown]
+    groups:
+      base-images:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

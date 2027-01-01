@@ -1,0 +1,10 @@
+# The withdrawn images of the ingress (DST-044). One line for each image:
+# its precise tag, the date of the withdrawal and the reason, for example
+#
+#   2.11.9-1.0.0-20270104T0915Z 2027-01-05 rejects a generated route
+#
+# The image pipeline moves the tag of the line to the newest image that this
+# list does not name, and never to a listed image. The precise tag of a
+# listed image stays in the registry, so that a server that runs the image
+# stays reproducible. A line is never removed: the correction of a fault is
+# a new image. The image is not built from this file.

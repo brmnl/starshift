@@ -1,0 +1,133 @@
+# The automatic merge of an update of the image of the ingress (DST-044):
+# the Caddy version of the switch module, or a base image of its build file.
+# The job runs the gates G1 to G3 for a pull request of Dependabot that
+# changes a file below caddy/. When all three pass, it turns on the
+# automatic merge, and GitHub merges the pull request only when every
+# required check has passed on it, among them the gates G4 to G8 of ci.yml.
+# When a gate fails, nothing is merged, an automatic merge that the job
+# turned on earlier is taken back, and an issue names the failed gate.
+#
+#   G1 Origin: the author is Dependabot, the head is a branch of this
+#      repository, and every commit is authored by Dependabot and committed
+#      by GitHub with a verified signature (F-1259).
+#   G2 Only allowed changes: the module file and go.sum change only the
+#      versions of modules that they list already, and the build file only
+#      the tags and digests of its two lines FROM.
+#   G3 Age: a new Caddy version was released at least 72 hours ago, as the
+#      module proxy of Go states it.
+#
+# The job checks out the base of the pull request and runs the checker of
+# the base against the commits of the pull request: no code of the pull
+# request runs, and no text of the pull request is read but its files, its
+# commits and their signatures. It uses no secret and reaches nothing
+# outside GitHub and the proxy and the checksum database of Go.
+name: dependabot-merge
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge:
+    name: G1 G2 G3 automatic merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # To turn on the automatic merge, which merges into the main branch.
+      contents: write
+      pull-requests: write
+      # To open or add to the issue of a failed gate.
+      issues: write
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      PR: ${{ github.event.pull_request.number }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - name: Does the pull request change the image
+        id: scope
+        run: |
+          git fetch --no-tags --quiet origin "$HEAD"
+          if git diff --quiet "$BASE...$HEAD" -- caddy; then
+            echo "The pull request changes nothing below caddy/; it is left to a person."
+            echo "image=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "image=true" >>"$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.scope.outputs.image == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: G1 origin
+        id: g1
+        if: steps.scope.outputs.image == 'true'
+        run: |
+          # Every commit: authored by Dependabot, committed by GitHub, with a
+          # verified signature, and no merge commit.
+          foreign=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/commits" --jq '.[]
+            | select((.author.login // "") != "dependabot[bot]"
+                or .commit.author.email != "49699333+dependabot[bot]@users.noreply.github.com"
+                or (.committer.login // "") != "web-flow"
+                or .commit.verification.verified != true
+                or .commit.verification.reason != "valid"
+                or (.parents | length) != 1)
+            | .sha')
+          count=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/commits" --jq '.[].sha' | wc -l)
+          if [ -n "$foreign" ] || [ "$count" -eq 0 ]; then
+            echo "::error::G1: commits that are not commits of Dependabot with the verified signature of GitHub: ${foreign:-none found}."
+            exit 1
+          fi
+          echo "G1: $count commits, each by Dependabot with the verified signature of GitHub."
+      - name: G2 only allowed changes
+        id: g2
+        if: steps.scope.outputs.image == 'true'
+        run: go run ./internal/tools/imagepipeline pins -base "$BASE" -head "$HEAD"
+      - name: G3 age
+        id: g3
+        if: steps.scope.outputs.image == 'true'
+        run: go run ./internal/tools/imagepipeline age -base "$BASE" -head "$HEAD"
+      - name: Merge once the required checks, the gates G4 to G8 among them, have passed
+        if: steps.scope.outputs.image == 'true'
+        run: gh pr merge --auto --squash "$PR_URL"
+      # A failed gate takes back an automatic merge that this job turned on
+      # for an earlier commit, and names the gate in an issue.
+      - name: Leave the pull request to a person
+        if: failure() && steps.scope.outputs.image == 'true'
+        env:
+          G1: ${{ steps.g1.outcome }}
+          G2: ${{ steps.g2.outcome }}
+          G3: ${{ steps.g3.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          by=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest.enabledBy.login // ""')
+          case "$by" in
+            github-actions | "github-actions[bot]" | app/github-actions) gh pr merge --disable-auto "$PR_URL" ;;
+          esac
+          failed=""
+          [ "$G1" = failure ] && failed+="- G1 origin"$'\n'
+          [ "$G2" = failure ] && failed+="- G2 only allowed changes"$'\n'
+          [ "$G3" = failure ] && failed+="- G3 age"$'\n'
+          title="Update left to a person: $PR_TITLE"
+          body=$(printf 'The update %s is not merged: these gates failed in the run %s.\n\n%s' "$PR_URL" "$RUN_URL" "${failed:-- the job itself}")
+          number=$(TITLE="$title" gh issue list --state open --limit 200 --json number,title --jq '.[] | select(.title == env.TITLE) | .number' | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

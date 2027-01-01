@@ -76,7 +76,7 @@ func TestIngressImage(t *testing.T) {
 				t.Errorf("exposed ports: got %v, want %s among them", config.Config.Exposed, port)
 			}
 		}
-		for _, label := range []string{"title", "description", "source", "licenses", "version", "revision", "created"} {
+		for _, label := range []string{"title", "description", "source", "licenses", "version", "created"} {
 			if config.Config.Labels["org.opencontainers.image."+label] == "" {
 				t.Errorf("label org.opencontainers.image.%s: got none, want a value", label)
 			}
@@ -239,6 +239,16 @@ func TestIngressImage(t *testing.T) {
 			if out, err := exec("which", program); err == nil {
 				t.Errorf("program %s: got %q, want it absent", program, strings.TrimSpace(out))
 			}
+		}
+	})
+
+	t.Run("certificate_authorities", func(t *testing.T) {
+		// The base image holds the bundle of the certificate authorities,
+		// which Caddy reads for the connections that it opens; no package
+		// is installed on it (DST-043, F-1260).
+		out, err := exec("grep", "-c", "BEGIN CERTIFICATE", "/etc/ssl/certs/ca-certificates.crt")
+		if count := strings.TrimSpace(out); err != nil || count == "0" {
+			t.Errorf("bundle of certificate authorities: got %q certificates and error %v, want the bundle of the base image", count, err)
 		}
 	})
 }

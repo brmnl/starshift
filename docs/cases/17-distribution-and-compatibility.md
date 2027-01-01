@@ -116,9 +116,11 @@ Test cases for the requirements of [17-distribution-and-compatibility.md](../spe
 | DST-043-1 | DST-043 | On a server of each architecture without registry credentials, the image is pulled by the digest that the tag `line-1` names: the pull succeeds, `caddy version` reports the Caddy version of its precise tag, and `caddy list-modules` lists the switch module and no other module outside the Caddy distribution. |
 | DST-043-2 | DST-043 | `cosign verify` for that digest with the identity and the issuer of the table succeeds, and with the identity of another repository or of another workflow it fails. |
 | DST-043-3 | DST-043 | The verification of the build provenance for that digest with the image workflow as the signer succeeds and names a commit of the main branch. |
-| DST-043-4 | DST-043 | The Go modules of the program are compared with those of the official program of the same Caddy version: the names and versions are equal, and the switch module is the only addition. |
+| DST-043-4 | DST-043 | The Go modules of the program are compared with those of the official program of the same Caddy version from its signed release: the paths, versions and checksums are equal, and the switch module is the only addition. |
 | DST-043-5 | DST-043 | A container of the image with the safety settings of ING-008, as the user `10001`, with all capabilities dropped and a read-only root file system: it starts, binds ports 80 and 443 and answers. |
 | DST-043-6 | DST-043 | The compressed size of the image is compared with that of the official image of the same Caddy version: it is at most 10 % larger. |
+| DST-043-7 | DST-043 | The image is built from the same commit on a runner of amd64 and on a runner of arm64, each for both platforms: the digests of each platform are equal, and the file times in the image are the release time of the Caddy version. |
+| DST-043-8 | DST-043 | The image holds the bundle of certificate authorities of the base image and no package beyond those of the base image, and its build downloads nothing beyond the modules that `go.sum` records. |
 | DST-044-1 | DST-044 | A pull request that raises the Caddy version of the switch module is merged: without a further act, an image with that Caddy version is published under a precise tag, and the tag of the line names it. |
 | DST-044-2 | DST-044 | A test of the table fails for a candidate image: the registry holds no image and no tag of the candidate, the tag of the line names the same digest as before, and an issue names the failed step and the run. |
 | DST-044-3 | DST-044 | The digest of a published image equals the digest of the image that the acceptance test ran against. |
@@ -126,4 +128,10 @@ Test cases for the requirements of [17-distribution-and-compatibility.md](../spe
 | DST-044-5 | DST-044 | A pull request from a fork changes the build file of the image: its run builds the image and has no permission to write to the registry. |
 | DST-044-6 | DST-044 | The precise tag of the image that the tag of the line names is added to the list of withdrawn images: the tag of the line then names the newest image that is not listed, the precise tag of the withdrawn image still resolves to its digest, and a later run of the pipeline does not move the tag of the line back to it. |
 | DST-044-7 | DST-044 | A release of `starshift` is published: its pipeline builds no image, and the tags of the ingress image are the same before and after. |
-| DST-044-8 | DST-044 | Caddy publishes a release that names no security advisory: the update of the switch module to it is proposed at the next daily look, without a waiting period, and is merged without a manual step when the checks have passed. |
+| DST-044-8 | DST-044 | Caddy publishes a release that names no security advisory: the update of the switch module to it is proposed at the first daily look after it is 3 days old, and is merged without a manual step when the gates have passed. |
+| DST-044-9 | DST-044 | A pull request of Dependabot gains a commit of another author: G1 fails, nothing is merged, an automatic merge that was turned on is taken back, and an issue names G1. |
+| DST-044-10 | DST-044 | An update of Dependabot also changes a workflow, adds a module or changes the name of a base image: G2 fails, nothing is merged, and an issue names G2. |
+| DST-044-11 | DST-044 | An update to a Caddy version that was released less than 3 days before: G3 fails and nothing is merged. |
+| DST-044-12 | DST-044 | The checksum file of the Caddy release is verified with the identity of another version tag, or the archive does not match it: G4 fails. |
+| DST-044-13 | DST-044 | A digest of the build file is not the one that the registry lists for its tag: G6 fails. |
+| DST-044-14 | DST-044 | The image that the pipeline builds on the main branch has another digest than the image that the gates tested on the pull request: nothing is published and an issue names the step. |
