@@ -26,12 +26,28 @@ const childVariable = "STARSHIFT_STOP_TEST_CHILD"
 // second child, a member of its process group, before it stays.
 const leaderMode = "leader"
 
+// pipeMode is the value of childVariable for a child that writes to a
+// closed pipe.
+const pipeMode = "pipe"
+
 func TestMain(m *testing.M) {
 	if os.Getenv(childVariable) == leaderMode {
 		if err := startMember(); err != nil {
 			panic(err)
 		}
 		time.Sleep(time.Minute)
+		return
+	}
+	if os.Getenv(childVariable) == pipeMode {
+		// The standard output is a pipe that nobody reads.
+		defer KeepPipes()()
+		_, err := os.Stdout.WriteString("lost\n")
+		if !errors.Is(err, syscall.EPIPE) {
+			panic(err)
+		}
+		if _, err := os.Stderr.WriteString("went on\n"); err != nil {
+			panic(err)
+		}
 		return
 	}
 	if os.Getenv(childVariable) != "" {
@@ -205,6 +221,32 @@ func endedBy(t *testing.T, err error) syscall.Signal {
 		t.Fatalf("Wait: got the status %v, want the end of the process by a signal", ended)
 	}
 	return status.Signal()
+}
+
+// A process whose standard output is a pipe that was closed goes on after
+// a write to it, and the write states the reason.
+//
+// Spec: TSK-021
+func TestKeepPipes(t *testing.T) {
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatalf("Executable: got %v, want no error", err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("Pipe: got %v, want no error", err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatalf("Close: got %v, want no error", err)
+	}
+	defer func() { _ = writer.Close() }()
+	var stderr strings.Builder
+	child := exec.CommandContext(t.Context(), program) //nolint:gosec // The program is the test binary itself.
+	child.Env = []string{childVariable + "=" + pipeMode}
+	child.Stdout, child.Stderr = writer, &stderr
+	if err := child.Run(); err != nil || stderr.String() != "went on\n" {
+		t.Errorf("process with a closed standard output: got %v and %q, want its regular end after the write", err, &stderr)
+	}
 }
 
 // Spec: CLI-032

@@ -263,7 +263,7 @@ A hook entry with `in: release` shall run in a task container: named and labelle
 
 ### TSK-021 Forms and options of `exec`
 **Tier:** Core
-`exec` shall run a command in the current container of an application service or stateful service, which shall be running. It creates and starts no container and changes no release, definition or label. The words after `--` reach the container as separate arguments, and no shell on the operator machine or on the server interprets them. Output follows TSK-010, the outcome is `exited` or `unknown`, with `exit_status` `null` for `unknown`, and `exec` ends with the exit status of the command.
+`exec` shall run a command in the current container of an application service or stateful service, which shall be running. It creates and starts no container and changes no release, definition or label. The words after `--` reach the container as separate arguments, and no shell on the operator machine or on the server interprets them. Output follows TSK-010, the outcome is `exited` or `unknown`, with `exit_status` `null` for `unknown`, and `exec` ends with the exit status of the command. Three failures of `starshift` itself take the place of the status 0: it could not read the standard input to its end (TSK-023), a part of the output is missing, or the `end` entry of the audit log could not be appended ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025). `exec` then ends with exit class 1 and reports one error for each of them. The result document has the outcome `failed`, the errors and `exit_class` 1, its server the outcome `failed`, and its member `exec` the outcome `exited` with `exit_status` 0, so that both can be read.
 
 ```
 starshift exec <service> [options] -- <command> [<argument>...]
@@ -283,10 +283,15 @@ starshift exec <service> [options] -- <command> [<argument>...]
 | Outcome | Exit status |
 |---|---|
 | The command exited | Its exit status |
+| The command exited with status 0, and `starshift` could not read the standard input to its end (TSK-023) | Exit class 1 |
+| The command exited with status 0, and a part of its output is missing | Exit class 1 |
+| The command exited with status 0, and the `end` entry of the audit log could not be appended | Exit class 1 |
 | The command could not be started in the container | Exit class 1 |
 | Usage error, including an unknown service name, for which the message lists the defined services; invalid configuration | Exit class 2; exit class 3 |
 | The service is not in the state `running` on the server ([14-operations.md](14-operations.md), OPR-003), as when it is stopped on purpose | Exit class 4; the message names the state |
 | The outcome is unknown (TSK-026) | Exit class 5 |
+
+A part of the output is missing when `starshift` could not write it on the operator machine, as on a full disk or a pipe that was closed, or when the stream from the server ended before its end. This holds for standard output and for standard error, also with `--raw`. `starshift` follows the command to its end all the same, and a stream that takes nothing ends no command. In each of the three cases a warning states what is missing, whatever the exit status is; another exit status than 0 stays that of the command, and an unknown outcome stays exit class 5. The errors state that the command itself completed and exited with status 0, and none of them asks to run it again without a look at what it did.
 
 ### TSK-022 One explicit target
 **Tier:** Core
@@ -294,7 +299,7 @@ starshift exec <service> [options] -- <command> [<argument>...]
 
 ### TSK-023 Interactive terminal
 **Tier:** Core
-`exec --tty` shall give an interactive terminal in the running container, under the rules of TSK-014 for `--tty` and its output. `--interactive` without `--tty` forwards standard input until end of input. Ending the session ends the command that was started and nothing else: the container and its main process keep running.
+`exec --tty` shall give an interactive terminal in the running container, under the rules of TSK-014 for `--tty` and its output. `--interactive` without `--tty` forwards standard input until end of input; when it cannot be read to its end, a warning says that the command received only a part of it; a command that ended with status 0 then gives exit class 1 with an error, another exit status stays that of the command, and an unknown outcome stays exit class 5 (TSK-021). Ending the session ends the command that was started and nothing else: the container and its main process keep running.
 
 ### TSK-024 Privileges and limits of `exec`
 **Tier:** Core

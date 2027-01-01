@@ -731,7 +731,7 @@ func TestAppendError_WhatFollows(t *testing.T) {
 		}},
 		{KindRollback, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures, exit.Failed: exit.Failed}},
 		{KindRun, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Success, exit.Failed: exit.Failed}},
-		{KindExec, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Success, exit.Class(3): exit.Class(3)}},
+		{KindExec, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Failed, exit.Class(3): exit.Class(3)}},
 		{KindServiceUpdate, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures}},
 		{KindRemove, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures, exit.Partial: exit.Partial}},
 		{KindServerSetup, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures, exit.ProblemsFound: exit.ProblemsFound}},

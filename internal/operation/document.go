@@ -53,6 +53,9 @@ type Document struct {
 	// Hooks holds one entry for each entry of each hook point that the
 	// command reached, in their order (docs/spec/13-hooks.md, HKS-016).
 	Hooks []HookEntry `json:"hooks"`
+	// Exec is, for the command "exec", the run of its command in a
+	// container (TSK-021). It is null for every other command.
+	Exec *ExecEntry `json:"exec"`
 }
 
 // ImageEntry is a versioned image in the document of the command
@@ -120,6 +123,28 @@ func hookEntries(results []hook.Result) []HookEntry {
 		entries = append(entries, entry)
 	}
 	return entries
+}
+
+// ExecEntry is the run of a command in the current container of a service
+// in the document of the command "exec". A member whose value does not
+// apply is null.
+type ExecEntry struct {
+	// Service and Server are the names of the service and of the server,
+	// and Container that of the container, or null where the command was
+	// refused before the container was known.
+	Service   string  `json:"service"`
+	Server    string  `json:"server"`
+	Container *string `json:"container"`
+	// Outcome is exited or unknown. It is null for a command that was not
+	// started.
+	Outcome *string `json:"outcome"`
+	// ExitStatus is the exit status of the command, or null unless the
+	// outcome is exited.
+	ExitStatus *int `json:"exit_status"`
+	// Started and Finished are the times at which the command was started
+	// and at which its end was observed, or null.
+	Started  *output.Timestamp `json:"started"`
+	Finished *output.Timestamp `json:"finished"`
 }
 
 // RunEntry is the run of a task on one server in the document of the
@@ -374,5 +399,42 @@ func NewTaskDocument(toolVersion string, summary output.Summary, result TaskResu
 		}
 		doc.Runs = append(doc.Runs, entry)
 	}
+	return doc
+}
+
+// NewExecDocument returns the JSON document of the command "exec": a
+// document of the kind operation, whose member exec holds the run of the
+// command (TSK-021, CLI-023). A command in a container changes no release
+// and no service, so the other members are those of the document of a run
+// of a task.
+func NewExecDocument(toolVersion string, summary output.Summary, result ExecResult) Document {
+	doc := NewTaskDocument(toolVersion, summary, TaskResult{Operation: result.Operation, Class: result.Class, Outcome: result.Outcome})
+	entry := &ExecEntry{
+		Service:    result.Service,
+		Server:     result.Server,
+		Container:  output.Optional(result.Container),
+		ExitStatus: result.Run.ExitStatus,
+	}
+	server := ServerEntry{Name: result.Server, Outcome: output.ServerFailed, Services: []ServiceEntry{}, Stateful: []StatefulEntry{}}
+	switch result.Run.Outcome {
+	case audit.Exited, audit.Unknown:
+		entry.Outcome = output.Optional(string(result.Run.Outcome))
+		entry.Started, entry.Finished = output.OptionalTimestamp(result.Run.Started), output.OptionalTimestamp(result.Run.Finished)
+		if result.Run.Outcome == audit.Unknown {
+			server.Outcome = output.ServerUnknown
+		}
+		if status := result.Run.ExitStatus; status != nil && *status == 0 && len(result.Errors) == 0 {
+			server.Outcome = output.ServerSucceeded
+		}
+	case audit.NotStarted:
+		server.Outcome = output.ServerNotStarted
+	}
+	if len(result.Errors) > 0 {
+		server.Detail = output.Optional(result.Errors[0].Message)
+	}
+	if !result.Run.Started.IsZero() && !result.Run.Finished.IsZero() {
+		server.DurationMS = result.Run.Finished.Sub(result.Run.Started).Milliseconds()
+	}
+	doc.Servers, doc.Exec = []ServerEntry{server}, entry
 	return doc
 }

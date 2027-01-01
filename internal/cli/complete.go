@@ -132,16 +132,19 @@ func valueSources() map[string]static.Source {
 		optionRunCancel:       none,
 		optionRunRemove:       none,
 		optionFingerprint:     none,
+		optionUser:            none,
+		optionWorkdir:         none,
 	}
 }
 
 // argumentSources returns what completes the argument of each command that
 // takes one whose value the configuration names, by the name of the
 // command: run takes a task, or a service for an ad hoc command, and logs
-// a service.
+// and exec take a service.
 func argumentSources() map[string]static.Source {
 	return map[string]static.Source{
 		commandRun:  {Names: []static.NameKind{static.NamesTasks, static.NamesServices}},
 		commandLogs: {Names: []static.NameKind{static.NamesServices}},
+		commandExec: {Names: []static.NameKind{static.NamesServices}},
 	}
 }

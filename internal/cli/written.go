@@ -21,8 +21,8 @@ type standing struct {
 	complete bool
 	// observed states what was done.
 	observed string
-	// next states what follows for a command that is not to be repeated
-	// and changes no server. Without it the command is to be run again.
+	// next holds the next actions of a command that is not to be repeated.
+	// Without it the command is to be run again.
 	next  []exit.Action
 	scope exit.Scope
 }
@@ -61,11 +61,17 @@ func (a *app) unwritten(cause error) *exit.StructuredError {
 // written reports a result that could not be written to standard output,
 // where the command did not report it itself, and returns the error with
 // which the invocation ends. A command that had ended with an error keeps
-// its exit class. The commands run and exec end as
-// docs/spec/10-tasks-and-commands.md, TSK-012 and TSK-021, state.
+// its exit class. Without JSON output, standard output of exec holds the
+// output of the command and no result: the failure is then a part of it
+// that is missing, which the command reports
+// (docs/spec/10-tasks-and-commands.md, TSK-021). The command run ends as
+// TSK-012 states.
 func (a *app) written(err error) error {
 	cause, passed := a.stdout.failure()
-	if cause == nil || (a.line.command != nil && a.line.command.name == commandRun) {
+	if cause == nil {
+		return err
+	}
+	if command := a.line.command; command != nil && (command.name == commandRun || command.name == commandExec && a.form != outputJSON) {
 		return err
 	}
 	if !a.reportedUnwritten {
@@ -83,6 +89,18 @@ func (a *app) written(err error) error {
 		}
 	}
 	return err
+}
+
+// ranStanding returns what a command that runs a command of the user has
+// done: with exit class 0, and where the outcome is that the command
+// exited, the command itself completed.
+func ranStanding(class exit.Class, outcome output.Outcome) *standing {
+	s := &standing{observed: fmt.Sprintf("starshift had ended with the exit class %d before, which stays", class)}
+	if class == exit.Success || outcome == output.OutcomeExited {
+		s.observed = fmt.Sprintf("the command itself completed and exited with status %d", class)
+		s.next = []exit.Action{{Action: "correct the cause, for example a full disk; the work of the command is done and is not to be repeated for its result"}}
+	}
+	return s
 }
 
 // standingOf returns what an operation on servers has done. change states

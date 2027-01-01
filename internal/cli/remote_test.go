@@ -866,6 +866,9 @@ type invocation struct {
 	// answers holds what is typed on it.
 	terminal bool
 	answers  string
+	// input is a standard input that is no terminal and is read, as that
+	// of a pipe. Without it nothing may read it.
+	input io.Reader
 	// clock makes the waits of the invocation pass on the clock. Without
 	// it a wait returns at once.
 	clock bool
@@ -1036,6 +1039,8 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 	case in.terminal:
 		inv.Terminals = output.Terminals{Stdin: true, Stdout: true, Stderr: true}
 		inv.Stdin = strings.NewReader(in.answers)
+	case in.input != nil:
+		inv.Stdin = in.input
 	default:
 		// Without a terminal nothing is read: an input that is read fails
 		// the test.

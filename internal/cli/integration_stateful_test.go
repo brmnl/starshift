@@ -5,16 +5,22 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/brmnl/starshift/internal/exit"
 	operations "github.com/brmnl/starshift/internal/operation"
+	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/testserver"
+	"github.com/brmnl/starshift/internal/tools/jsonschema"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -35,13 +41,13 @@ func (p *deployProject) statefulService(tag, mode string) string {
 // record on its volume when its container is gone, and not failed by a
 // registry that is stopped.
 //
-// Cases DAT-003-1, DAT-003-3, DAT-004-1, DAT-007-1, DAT-007-7, DAT-008-1,
-// DAT-022-1, DAT-022-2, DAT-030-1, DAT-044-1 and REL-023-1; and those of
-// mountedPaths.
+// Cases TSK-022-3 and those of commandsInContainers, DAT-003-1, DAT-003-3,
+// DAT-004-1, DAT-007-1, DAT-007-7, DAT-008-1, DAT-022-1, DAT-022-2,
+// DAT-030-1, DAT-044-1 and REL-023-1; and those of mountedPaths.
 //
 // Spec: HKS-004, HKS-007
 // Spec: REL-023, DAT-001, DAT-003, DAT-004, DAT-007, DAT-008, DAT-022, IMG-029, SCT-016, SCT-026
-// Spec: DAT-024, DAT-025, DAT-027, DAT-028, DAT-030, DAT-044
+// Spec: DAT-024, DAT-025, DAT-027, DAT-028, DAT-030, DAT-044, TSK-021, TSK-022, TSK-023, TSK-024
 func TestIntegrationStatefulService(t *testing.T) {
 	ctx := context.Background()
 	project := startShop(ctx, t)
@@ -125,6 +131,8 @@ func TestIntegrationStatefulService(t *testing.T) {
 	if db, app := inspect(t, "{{.State.StartedAt}}"), strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", "{{.Created}}", web)); db >= app {
 		t.Errorf("order: got db started at %s and web created at %s, want db first", db, app)
 	}
+
+	commandsInContainers(t, s, validators)
 
 	// The configuration places db on web2, and it exists on web1: nothing
 	// is created (case DAT-044-1).
@@ -240,4 +248,96 @@ func behindAJumpServer(ctx context.Context, t *testing.T, project *deployProject
 		}
 	}
 	return inner
+}
+
+// deviceFull is a standard output on a device that has no space left.
+type deviceFull struct{ *os.File }
+
+func (deviceFull) String() string { return "" }
+
+// lostOutputOfExec sends the output of a command to a full device: the
+// command runs to its end, the exit class is 1 where it ended with the
+// status 0, and another exit status stays as it is.
+//
+// Cases TSK-021-7 and TSK-021-8.
+func lostOutputOfExec(t *testing.T, s *site) {
+	t.Helper()
+	file, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Log("this system has no device that is always full")
+		return
+	}
+	if err != nil {
+		t.Fatalf("open /dev/full: got %v, want no error", err)
+	}
+	defer func() { _ = file.Close() }()
+	for class, script := range map[exit.Class]string{exit.Failed: "echo lost; echo went-on >&2", 7: "echo lost; echo went-on >&2; exit 7"} {
+		got := s.runTo(invocation{args: []string{"exec", "web", "--", "/usr/bin/sh", "-c", script}, clock: true}, deviceFull{file})
+		if got.class != class || !strings.Contains(got.stderr, "went-on") || !strings.Contains(got.stderr, "no space left on device") || strings.Contains(got.stderr, "itself completed") != (class == exit.Failed) {
+			t.Errorf("exec %q with a full disk: got the class %d and %q, want %d, the whole run of the command and the reason", script, got.class, got.stderr, class)
+		}
+	}
+}
+
+// commandsInContainers runs commands with exec in the containers of web
+// and db: their exit status, their output on the two streams, a standard
+// input from a file, a user and a directory, arguments that no shell
+// interprets, a program that does not exist, and a log that holds nothing
+// of them.
+//
+// Cases TSK-021-2, TSK-022-3 and TSK-024-3, and TSK-023-2 and TSK-024-2
+// with the programs of the image of the tests.
+func commandsInContainers(t *testing.T, s *site, validators map[string]*jsonschema.Validator) {
+	t.Helper()
+	const shell = "/usr/bin/sh"
+	tests := []struct {
+		name   string
+		args   []string
+		stdin  string
+		class  exit.Class
+		stdout string
+		stderr string
+	}{
+		{name: "exit_status", args: []string{"exec", "web", "--", shell, "-c", "echo out-of-exec; echo err-of-exec >&2; exit 7"}, class: 7, stdout: "out-of-exec\n", stderr: "err-of-exec\n"},
+		{name: "stateful_service", args: []string{"exec", "db", "--", shell, "-c", "test -e /data/first && echo found"}, stdout: "found\n"},
+		{name: "arguments", args: []string{"exec", "web", "--", shell, "-c", `printf '%s|' "$@"`, "x", "a b", "$HOME", "*"}, stdout: "a b|$HOME|*|"},
+		{name: "input", args: []string{"exec", "db", "--interactive", "--", "/usr/bin/cat"}, stdin: "select 1;\nselect 2;\n", stdout: "select 1;\nselect 2;\n"},
+		{
+			name: "user_and_directory", args: []string{"exec", "web", "--user", "1234:5678", "--workdir", "/usr/bin", "--", shell, "-c", `pwd; while read -r key id rest; do test "$key" = Uid: && echo "$id"; done < /proc/self/status; true`},
+			stdout: "/usr/bin\n1234\n",
+		},
+		{name: "program_that_does_not_exist", args: []string{"exec", "web", "--", "/no/such/program"}, class: exit.Failed, stderr: "exec.not_started"},
+	}
+	for _, tt := range tests {
+		in := invocation{args: tt.args, clock: true}
+		if tt.stdin != "" {
+			in.input = strings.NewReader(tt.stdin)
+		}
+		got := s.run(in)
+		if got.class != tt.class || (tt.class != exit.Failed && got.stdout != tt.stdout) || !strings.Contains(got.stderr, tt.stderr) {
+			t.Errorf("exec %s: got the class %d, the output %q and %q, want %d, %q and %q", tt.name, got.class, got.stdout, got.stderr, tt.class, tt.stdout, tt.stderr)
+		}
+	}
+	// An input that is cut off is stated on standard error, also with
+	// --quiet, and in the document, and a command that ended with the status
+	// 0 gives the exit class 1 (case TSK-023-3).
+	cut := s.run(invocation{
+		args:  []string{"exec", "db", "--interactive", "--quiet", "--output", "json", "--", "/usr/bin/cat"},
+		input: io.MultiReader(strings.NewReader("select 1;\n"), iotest.ErrReader(errors.New("input/output error"))), clock: true,
+	})
+	var document struct {
+		Warnings, Errors []struct{ Code string }
+		Outcome          string
+		Exec             operations.ExecEntry
+	}
+	if err := json.Unmarshal([]byte(cut.stdout), &document); err != nil || cut.class != exit.Failed || len(document.Warnings) != 1 || document.Warnings[0].Code != "exec.input_incomplete" || len(document.Errors) != 1 || document.Errors[0].Code != "exec.input_incomplete" ||
+		document.Outcome != string(output.OutcomeFailed) || document.Exec.ExitStatus == nil || *document.Exec.ExitStatus != 0 ||
+		!strings.Contains(cut.stderr, "only a part of it") || !strings.Contains(cut.stderr, "select 1;") {
+		t.Errorf("exec with an input that is cut off: got the class %d, %q and %q with the error %v, want 1, the warning exec.input_incomplete in both, its error, and the exit status 0 of the command", cut.class, cut.stdout, cut.stderr, err)
+	}
+	checkDocument(t, validators, cut)
+	lostOutputOfExec(t, s)
+	if got := s.run(invocation{args: []string{"logs", "--services", "web", "--servers", "web1"}, clock: true}); got.class != exit.Success || strings.Contains(got.stdout, "-of-exec") {
+		t.Errorf("logs after exec: got the class %d and %q, want 0 and nothing of the commands\nstandard error: %s", got.class, got.stdout, got.stderr)
+	}
 }

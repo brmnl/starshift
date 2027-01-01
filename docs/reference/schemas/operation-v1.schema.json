@@ -1469,6 +1469,64 @@
         ],
         "additionalProperties": true
       }
+    },
+    "exec": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "service": {
+          "type": "string"
+        },
+        "server": {
+          "type": "string"
+        },
+        "container": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exit_status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "started": {
+          "description": "Timestamp in RFC 3339 form in UTC.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "finished": {
+          "description": "Timestamp in RFC 3339 form in UTC.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "service",
+        "server",
+        "container",
+        "outcome",
+        "exit_status",
+        "started",
+        "finished"
+      ],
+      "additionalProperties": true
     }
   },
   "required": [
@@ -1496,7 +1554,8 @@
     "plan",
     "runs",
     "images",
-    "hooks"
+    "hooks",
+    "exec"
   ],
   "additionalProperties": true
 }

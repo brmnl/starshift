@@ -189,7 +189,8 @@ type Engine interface {
 	ExecCreate(ctx context.Context, container string, spec ExecSpec) (string, error)
 
 	// ExecStart starts the process of an exec, sends it the standard input
-	// of streams and copies its output there until its streams close (POST
+	// of streams until its end or until the output of the process has
+	// ended, closes an input that is an io.Closer then, and copies its output there until its streams close (POST
 	// /exec/{id}/start, F-660). It returns no exit status: that is read
 	// with ExecInspect after the stream ended (F-662). An exec that is not
 	// known, or whose container was removed, is a NotFoundError, and a

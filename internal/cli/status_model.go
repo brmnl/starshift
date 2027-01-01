@@ -68,14 +68,14 @@ func observedStates() []observedState {
 type serviceState string
 
 const (
-	serviceRunning       serviceState = "running"
-	serviceStopped       serviceState = "stopped"
-	serviceDown          serviceState = "down"
-	serviceNoContainer   serviceState = "no container"
-	serviceReplaced      serviceState = "being replaced"
-	serviceInterrupted   serviceState = "update interrupted"
-	serviceRecordMissing serviceState = "record missing"
-	serviceNotDeployed   serviceState = "not deployed"
+	serviceRunning                    = serviceState(deploy.ServiceRunning)
+	serviceStopped                    = serviceState(deploy.ServiceStopped)
+	serviceDown                       = serviceState(deploy.ServiceDown)
+	serviceNoContainer                = serviceState(deploy.ServiceNoContainer)
+	serviceReplaced                   = serviceState(deploy.ServiceReplaced)
+	serviceInterrupted                = serviceState(deploy.ServiceInterrupted)
+	serviceRecordMissing              = serviceState(deploy.ServiceRecordMissing)
+	serviceNotDeployed                = serviceState(deploy.ServiceNotDeployed)
 	serviceUnknown       serviceState = output.Unknown
 )
 
@@ -814,27 +814,17 @@ func (v *statusView) service(s *serverSight, name string) statusService {
 	entry.Leftovers = countOf(leftovers)
 	current, hasCurrent := held.Current()
 	named := held.Named()
-	switch {
-	case !held.Recorded() && (held.Unreadable != nil || len(held.Containers) > 0):
-		entry.State = serviceRecordMissing
-	case !held.Recorded(), held.Wanted() == state.WantedRemoved:
-		// A record of a removal that did not end is no record of a
-		// service that is deployed; its containers are leftovers.
-		entry.State = serviceNotDeployed
-	case held.Wanted() == state.WantedStopped:
-		entry.State = serviceStopped
+	entry.State = serviceState(held.State(s.lockFree()))
+	switch entry.State {
+	case serviceStopped:
 		if held.Record != nil {
 			entry.StoppedSince, entry.StoppedBy = text(held.Record.Time.UTC().Format(time.RFC3339)), output.Optional(held.Record.Operation)
 		}
-	case !hasCurrent && held.Definition != nil && held.Definition.Updating && s.lockFree():
-		entry.State = serviceInterrupted
+	case serviceInterrupted:
 		if held.Definition.Previous != nil {
 			v.returnable = append(v.returnable, s.server.Name+"/"+name)
 		}
-	case held.Replacing():
-		entry.State = serviceReplaced
-	case !hasCurrent:
-		entry.State = serviceNoContainer
+	case serviceNoContainer:
 		if named != nil {
 			missing := driftEntry{
 				Kind: driftContainerMissing, Object: objectOf(named.Name, named.ID), Expected: "the container that the record of the service names",
@@ -845,10 +835,7 @@ func (v *statusView) service(s *serverSight, name string) statusService {
 			}
 			entry.Drift.Entries = append(entry.Drift.Entries, missing)
 		}
-	case current.State == engine.StateRunning || current.State == engine.StateRestarting:
-		entry.State = serviceRunning
-	default:
-		entry.State = serviceDown
+	case serviceDown:
 		entry.Drift.Entries = append(entry.Drift.Entries, driftEntry{
 			Kind: driftContainerNotRunning, Object: objectOf(current.Name, current.ID), Expected: string(engine.StateRunning),
 			Observed: string(current.State), Next: "starshift service start " + name,

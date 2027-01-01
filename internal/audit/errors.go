@@ -66,9 +66,12 @@ func (e *AppendError) Stops() bool {
 }
 
 // runsCommand reports whether the operation runs a command of the user,
-// whose outcome decides the exit class.
+// whose outcome decides the exit class, and for which a missing end entry
+// is a warning only. It does not hold for "exec", whose command ends with
+// a failure where its end entry is missing (docs/spec/10-tasks-and-commands.md,
+// TSK-021).
 func (k Kind) runsCommand() bool {
-	return k == KindRun || k == KindExec || k == KindServerExec || k == KindServerShell
+	return k == KindRun || k == KindServerExec || k == KindServerShell
 }
 
 // ExitClass returns the exit class with which the operation ends, given
@@ -77,11 +80,15 @@ func (k Kind) runsCommand() bool {
 //   - exit class 1 where Stops reports true;
 //   - exit class 6 for an operation that had succeeded and whose end entry
 //     is missing, except for the commands that run a command of the user;
+//   - exit class 1 for "exec" whose command ended with the status 0 and
+//     whose end entry is missing;
 //   - the given class in every other case, in which the missing entry is
 //     a warning only.
 func (e *AppendError) ExitClass(class exit.Class) exit.Class {
 	switch {
 	case e.Stops():
+		return exit.Failed
+	case e.Event == state.EventEnd && e.Kind == KindExec && class == exit.Success:
 		return exit.Failed
 	case e.Event == state.EventEnd && !e.Kind.runsCommand() && class == exit.Success:
 		return exit.LiveWithFailures

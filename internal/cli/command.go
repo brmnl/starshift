@@ -169,6 +169,7 @@ func commands() []command {
 		statusCommand(),
 		logsCommand(),
 		runCommand(),
+		execCommand(),
 		releasesCommand(),
 		recoverCommand(),
 		lockStatusCommand(),

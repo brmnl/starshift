@@ -102,6 +102,12 @@ func (d *deployment) unreachable(server string, err error) *exit.StructuredError
 // (docs/spec/14-operations.md, OPR-027; REL-032). After a rollback the
 // command to run again is the rollback with its identifier.
 func (d *deployment) settles() []exit.Action {
+	if d.exec != nil {
+		return []exit.Action{
+			{Action: "see what the server holds", Command: "starshift status"},
+			{Action: "then run the command again"},
+		}
+	}
 	if d.remove != nil {
 		return []exit.Action{
 			{Action: "see what the server holds", Command: "starshift status"},

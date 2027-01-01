@@ -1013,6 +1013,48 @@ func TestExecStart_Streams(t *testing.T) {
 	}
 }
 
+// waitingInput is a standard input of which nothing arrives until it is
+// closed, as that of a person who types nothing.
+type waitingInput struct {
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (i *waitingInput) Read([]byte) (int, error) {
+	<-i.closed
+	return 0, io.EOF
+}
+
+func (i *waitingInput) Close() error {
+	i.once.Do(func() { close(i.closed) })
+	return nil
+}
+
+// A process that ends while its standard input is open ends the request:
+// an input that can be closed is closed, and no further byte is waited
+// for.
+//
+// Spec: TSK-023
+func TestExecStart_InputThatStaysOpen(t *testing.T) {
+	const start = "POST /exec/" + containerID + "/start"
+	s := newStandin(t, map[string]reply{start: {raw: upgraded(frame(frameStdout, "ended\n"))}})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	input := &waitingInput{closed: make(chan struct{})}
+	var stdout bytes.Buffer
+	if err := s.engine().ExecStart(ctx, containerID, engine.Streams{Stdin: input, Stdout: &stdout}); err != nil || ctx.Err() != nil {
+		t.Errorf("ExecStart: got %v, want no error before the limit of the test", err)
+	}
+	if stdout.String() != "ended\n" {
+		t.Errorf("output: got %q, want that of the process", stdout.String())
+	}
+	select {
+	case <-input.closed:
+	default:
+		t.Error("input: got it left open, want it closed")
+	}
+}
+
 // An answer that takes over the connection and is no stream of frames is
 // refused, and so is a stream that breaks the frames.
 func TestExecStart_BadStreams(t *testing.T) {
@@ -1053,16 +1095,16 @@ func TestExecInspect_ExitStatus(t *testing.T) {
 		want engine.Exec
 	}{
 		{"not_started", `{"ID":"x","Running":false,"ExitCode":null,"Pid":0}`, engine.Exec{ID: "x"}},
-		{"running", `{"ID":"x","Running":true,"ExitCode":null,"Pid":4711}`, engine.Exec{ID: "x", Running: true}},
-		{"ended_with_zero", `{"ID":"x","Running":false,"ExitCode":0,"Pid":4711}`, engine.Exec{ID: "x", ExitCode: status(0)}},
-		{"ended_with_three", `{"ID":"x","Running":false,"ExitCode":3,"Pid":4711}`, engine.Exec{ID: "x", ExitCode: status(3)}},
+		{"running", `{"ID":"x","Running":true,"ExitCode":null,"Pid":4711}`, engine.Exec{ID: "x", Running: true, Started: true}},
+		{"ended_with_zero", `{"ID":"x","Running":false,"ExitCode":0,"Pid":4711}`, engine.Exec{ID: "x", Started: true, ExitCode: status(0)}},
+		{"ended_with_three", `{"ID":"x","Running":false,"ExitCode":3,"Pid":4711}`, engine.Exec{ID: "x", Started: true, ExitCode: status(3)}},
 		{"could_not_be_started", `{"ID":"x","Running":false,"ExitCode":127,"Pid":0}`, engine.Exec{ID: "x", ExitCode: status(127)}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			s := newStandin(t, map[string]reply{"GET /exec/x/json": {status: http.StatusOK, body: test.body}})
 			got, err := s.engine().ExecInspect(ctx, "x")
-			same := got.ID == test.want.ID && got.Running == test.want.Running && (got.ExitCode == nil) == (test.want.ExitCode == nil) &&
+			same := got.ID == test.want.ID && got.Running == test.want.Running && got.Started == test.want.Started && (got.ExitCode == nil) == (test.want.ExitCode == nil) &&
 				(got.ExitCode == nil || *got.ExitCode == *test.want.ExitCode)
 			if err != nil || !same {
 				t.Errorf("ExecInspect: got %+v and %v, want %+v", got, err, test.want)

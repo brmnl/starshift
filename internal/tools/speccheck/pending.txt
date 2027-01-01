@@ -478,11 +478,9 @@ TSK-017 partial
 TSK-018 partial
 TSK-019 partial
 TSK-020
-TSK-021
-TSK-022
-TSK-023
-TSK-024
-TSK-025
-TSK-026
+TSK-023 partial
+TSK-024 partial
+TSK-025 partial
+TSK-026 partial
 TSK-029 partial
 TSK-030 partial

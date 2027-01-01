@@ -19,8 +19,10 @@ type exec struct {
 	running bool
 	exited  bool
 	never   bool
-	exitAt  time.Time
-	code    int
+	// failed states that the process could not be started.
+	failed bool
+	exitAt time.Time
+	code   int
 }
 
 // endedBy reports whether the process has ended by a time.
@@ -62,9 +64,9 @@ func (s *Server) ExecStart(ctx context.Context, id string, streams engine.Stream
 	const request = "ExecStart"
 	var stdin bytes.Buffer
 	if streams.Stdin != nil {
-		if _, err := stdin.ReadFrom(streams.Stdin); err != nil {
-			return &engine.NoAnswerError{Request: request, Err: err}
-		}
+		// An error of the read ends the input of the process, as its end
+		// does: the request goes on with the part that was read.
+		_, _ = stdin.ReadFrom(streams.Stdin)
 	}
 	if err := s.enter(ctx, request); err != nil {
 		return err
@@ -97,7 +99,7 @@ func (s *Server) ExecStart(ctx context.Context, id string, streams engine.Stream
 	}
 	result := c.program.Exec(e.spec.Command, stdin.Bytes())
 	e.started, e.running = true, true
-	e.never = result.Never
+	e.never, e.failed = result.Never, result.NotStarted
 	e.exitAt = s.clock.Now().Add(result.After)
 	e.code = result.Code
 
@@ -173,7 +175,7 @@ func (s *Server) ExecInspect(ctx context.Context, id string) (engine.Exec, error
 		return engine.Exec{}, &engine.NotFoundError{Kind: engine.KindExec, ID: id}
 	}
 	// The exit status is null until the process has exited (F-662).
-	inspected := engine.Exec{ID: e.id, Running: e.running}
+	inspected := engine.Exec{ID: e.id, Running: e.running, Started: e.started && !e.failed}
 	if e.exited {
 		code := e.code
 		inspected.ExitCode = &code
