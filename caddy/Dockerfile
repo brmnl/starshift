@@ -13,7 +13,9 @@
 # The file builds linux/amd64 and linux/arm64. The first stage runs on the
 # platform of the build machine and compiles for the platform of the image.
 
-# golang:1.27.5-alpine3.24, the image index of 31 December 2026.
+# The Go toolchain, by the digest of its image index. Dependabot proposes a
+# new tag or digest of both base images, and the image pipeline builds the
+# image again when the update is merged (DST-044).
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
 
 # The toolchain of the base image builds the program: none is downloaded.
@@ -38,7 +40,7 @@ ARG TARGETARCH
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -mod=readonly -trimpath -tags nobadger,nomysql,nopgx -ldflags "-s -w" -o /out/caddy ./cmd/caddy
 
-# alpine:3.24.4, the image index of 31 December 2026.
+# The base of the official image, by the digest of its image index.
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # The certificate authorities and the media types, as in the official image.

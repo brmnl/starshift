@@ -1,0 +1,76 @@
+# Merges an update of Dependabot below the folder caddy without a person
+# (DST-044): an update of the Caddy version of the switch module, of a base
+# image or of the toolchain of the image of the ingress. When the change
+# raises pinned versions below caddy/ and does nothing else, the job turns
+# on the automatic merge of the pull request, and GitHub merges it once
+# every required check has passed on it. Any other pull request of
+# Dependabot is left to a person.
+#
+# The job runs for pull requests of Dependabot from this repository only.
+# It checks out the base of the pull request and runs the check of the base
+# against the commits of the pull request: no code of the pull request runs
+# with the token of this job. It uses no secret and reaches nothing outside
+# GitHub and the proxy and the checksum database of Go.
+name: dependabot-merge
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge:
+    name: merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # To turn on the automatic merge, which merges into the main branch.
+      contents: write
+      pull-requests: write
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Only pinned versions below caddy/ change
+        id: pins
+        run: |
+          git fetch --no-tags --quiet origin "$HEAD"
+          if go run ./internal/tools/imagepipeline pins -base "$BASE" -head "$HEAD"; then
+            echo "merge=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "The pull request is left to a person."
+            echo "merge=false" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Merge once the required checks have passed
+        if: steps.pins.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
+      # A later commit of the pull request that does more than raise pinned
+      # versions takes back the automatic merge that this job turned on.
+      - name: Leave the pull request to a person
+        if: steps.pins.outputs.merge != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          by=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest.enabledBy.login // ""')
+          case "$by" in
+            github-actions | "github-actions[bot]" | app/github-actions) gh pr merge --disable-auto "$PR_URL" ;;
+          esac

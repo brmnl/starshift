@@ -83,9 +83,11 @@ type workflow struct {
 // other job only reads.
 func writePermissions() map[string]string {
 	return map[string]string{
-		"codeql.yml: analyze: security-events":     "the job uploads the findings of the code analysis to the repository",
-		"scorecard.yml: analysis: security-events": "the job uploads the findings of the check of the repository",
-		"scorecard.yml: analysis: id-token":        "the job publishes its result with the identity of the workflow; it signs no file of a release",
+		"codeql.yml: analyze: security-events":       "the job uploads the findings of the code analysis to the repository",
+		"scorecard.yml: analysis: security-events":   "the job uploads the findings of the check of the repository",
+		"scorecard.yml: analysis: id-token":          "the job publishes its result with the identity of the workflow; it signs no file of a release",
+		"dependabot-merge.yml: merge: contents":      "an update of Dependabot that raises pinned versions below caddy/ only is merged without a person once the required checks passed (DST-044)",
+		"dependabot-merge.yml: merge: pull-requests": "the same job turns on the automatic merge of that pull request, and takes it back when a later commit does more",
 	}
 }
 
