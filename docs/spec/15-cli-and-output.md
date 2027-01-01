@@ -270,7 +270,7 @@ With `--output json`, a command shall write one JSON object to standard output w
 | `invalid_configuration` | 3 | |
 | `refused`, `declined` | 4 | `declined`: a confirmation was answered with no. `refused`: every other case |
 | `partial`, `unknown` | 5 | `unknown`: the result could not be established; for `run` and `exec`, the outcome of the command in the container is not known |
-| `live_with_failures` | 6 | |
+| `live_with_failures` | 6 | The change is complete on every targeted server, and a later step failed: after `deploy` and `rollback` the release is live; after `remove`, `prune` and `server setup --apply`, which put no release live, what they were to remove or to set up is removed or set up |
 | `problems_found` | 7 | |
 | `interrupted` | 130 or 143 | |
 | `exited` | The exit status of the command | Only `run` and `exec`: the command ran to its end, and the result holds its `exit_status` (CLI-028; [10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-010, TSK-021) |
@@ -376,13 +376,15 @@ Every command shall end with one of the exit classes of [00-overview.md](00-over
 | Class | Applies to |
 |---|---|
 | 0 | Also: nothing needed to change; a preview with `--dry-run` was produced; a check found no problem |
-| 1 | An attempted step failed and nothing that is being served changed: a failed build or publication; a failed `pre-build`, `post-build`, `pre-deploy` or `pre-switch` entry; a new container that did not become ready before any service was made current; a failed `prune`; an internal error before any server was changed |
+| 1 | An attempted step failed and nothing that is being served changed: a failed build or publication; a result that could not be written, as stated below the table; a failed `pre-build`, `post-build`, `pre-deploy` or `pre-switch` entry; a new container that did not become ready before any service was made current; a failed `prune`; an internal error before any server was changed |
 | 2 | An unknown command or option, a missing or invalid value, an option that does not apply, contradicting options, an unknown or empty selection, an invalid value of a variable of CLI-010 |
 | 3 | A configuration file that cannot be found, is ambiguous, cannot be parsed or rendered, fails validation, or has a format version that is not supported. An invalid configuration found by `config validate` is class 3, not 7. The one exception is `doctor`, which reports such a file as a `blocking` finding beside its other checks and ends with class 7 ([14-operations.md](14-operations.md), OPR-023) |
 | 4 | A stop because a precondition is not met, before any change outside the operator machine was attempted. For a command that changes servers: every stop up to the end of the preflight phase that is not a usage error, an invalid configuration, or a failed build, publication or hook entry. Among them: a targeted server that cannot be reached, a failed server check, a missing program on the operator machine, a secret or a version that cannot be resolved, an image that a server cannot pull, and a plan that changed between confirmation and lock |
 | 5, 6 | As CLI-029 determines |
 | 7 | A command whose purpose is to check or to report state ran to its end and found a problem, as its owning document defines (CLI-029) |
 | 130, 143 | 130 after SIGINT; 143 after SIGTERM or SIGHUP (CLI-032) |
+
+A command that cannot write its result to standard output to the end, for example because the disk is full, shall not end with 0. If it had succeeded until then, it ends with class 6 when it changes servers and its change is complete on every targeted server, also when nothing needed to change, and with class 1 otherwise: a command that only reads, a preview with `--dry-run`, and a command that changes no server, such as `build` and `server trust`. If it had ended with another class, that class stays. The error has the code `output.not_written` and is written to standard error; it states what the command did, with the release and the servers where they apply, and for `build` what was published. `run` and `exec` end as [10-tasks-and-commands.md](10-tasks-and-commands.md) (TSK-012, TSK-021) states.
 
 ### CLI-029 Precedence of exit classes
 **Tier:** Core
@@ -392,7 +394,7 @@ For a command that changes servers, `starshift` shall determine the exit class f
 |---|---|---|
 | 1 | The outcome of a targeted server is `partial` or `unknown`; a container that was serving was taken down and no container serves the service in its place, although the wanted state of the service requires one; the outcome of a hook entry could not be observed in this run ([13-hooks.md](13-hooks.md), HKS-015); the command left targeted servers on different releases: it changed what some targeted servers serve and not what others serve; or a command that changes servers without changing what they serve, such as `server setup --apply` ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-048), completed its changes on one or more targeted servers and failed on another or could not reach it | 5 |
 | 2 | A stateful service was created or updated, and a later step failed before every targeted server served the new release. The summary lists the outcome of every stateful service | 5 |
-| 3 | Every targeted server serves the new release and a later step failed, such as the retirement of a former container, the `post-batch` entries of the last batch, the `post-deploy` entries or retention ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-031, lists the later steps), or the limit of `--timeout` was reached during one of them | 6 |
+| 3 | The change of the command is complete on every targeted server and a later step failed, or the limit of `--timeout` was reached during one. For a deployment or rollback every targeted server then serves the release, and the later steps are those of [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-031), such as the retirement of a former container, the `post-batch` entries of the last batch, the `post-deploy` entries or retention. For every command that changes servers they include the `end` entry of the audit log ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025), the release of a lock (STA-011) and writing the result (CLI-028) | 6 |
 | 4 | A `post-batch` entry failed and batches have not been started | 5 |
 | 5 | `service stop` recorded the service as stopped on purpose and could not change its routes: the container keeps serving, and running the command again completes the stop ([08-services.md](08-services.md), SVC-052) | 5 |
 | 6 | The command failed or was refused, and nothing that is being served changed. This includes a stop-first replacement that failed and after which a container of the previous release serves again ([04-deployment-and-releases.md](04-deployment-and-releases.md), REL-016), and a service that no container served before and none serves afterwards: a failed `service start` or `service restart` of a service that was not serving, or a failed first creation (SVC-050) | 1, or 4 for a refusal before any change |
@@ -452,6 +454,7 @@ An error code shall identify one condition and have the form `<area>.<condition>
 | `timeout.invocation` | 1, 5 or 6 | The limit of `--timeout` was reached; the class follows CLI-029 |
 | `interrupted.signal` | 130 or 143 | A signal ended the command |
 | `internal.unexpected` | 1 or 5 | An internal error |
+| `output.not_written` | 1 or 6 | The result could not be written to standard output; the class follows CLI-028 |
 | `log.truncated`, `log.output_cut` | Warning | A local log file reached its limit (CLI-035) |
 | `log.not_written`, `log.not_deleted` | Warning | A local log file could not be written, or an old one could not be deleted (CLI-034, CLI-037) |
 | `deprecated.<element>` | Warning | A deprecated command, option, variable or key was used ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-025) |

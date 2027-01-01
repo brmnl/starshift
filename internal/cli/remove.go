@@ -94,11 +94,12 @@ func removeCommand() command {
 		},
 		classes: append([]classNote{
 			{class: exit.Success, when: "Everything in scope was removed, or there was nothing to remove; the plan of a dry run was printed"},
-			{class: exit.Failed, when: "A step failed before anything was changed on any server"},
+			{class: exit.Failed, when: "A step failed before anything was changed on any server, or the plan of a dry run could not be written"},
 			{class: exit.Usage, when: "The command line or a selection is not valid, or a name is known neither to the configuration nor to a record of a targeted server"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "Refused before any change: a held lock, a freeze, a missing or declined confirmation, a server that cannot be reached or fails a check, a plan that grew after the confirmation, a hook entry with an unknown outcome, or a part that this version does not hold yet"},
 			{class: exit.Partial, when: "The removal was completed in part: a step failed, or a server or its lock was lost, after the first change"},
+			{class: exit.LiveWithFailures, when: "The removal is complete on every targeted server, and a later step failed, such as an audit entry or writing the result"},
 		}, signalClasses("the removal before its work was complete")...),
 		documents: []output.Declaration{{
 			Schema:      operations.SchemaRemove,
@@ -231,8 +232,10 @@ func endEntries(effective *config.Effective) []string {
 // run or, per server, what was removed, what remains and what is kept
 // (OPR-034, OPR-035), and with the error that carries the exit class.
 func (a *app) removed(result operations.RemoveResult) finished {
+	done := standingOf(result.Result, "the removal is complete", result.DryRun)
 	return finished{
-		final: result.Final(),
+		standing: &done,
+		final:    result.Final(),
 		document: func(summary output.Summary) any {
 			return operations.NewRemoveDocument(a.inv.Build.Version, summary, result)
 		},

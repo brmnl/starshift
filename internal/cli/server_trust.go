@@ -97,7 +97,7 @@ func serverTrustCommand() command {
 		},
 		classes: append([]classNote{
 			{class: exit.Success, when: "The project file trusts every selected server"},
-			{class: exit.Failed, when: "The limit of --timeout was reached"},
+			{class: exit.Failed, when: "The limit of --timeout was reached, or the result could not be written; the error names the recorded host keys"},
 			{class: exit.Usage, when: "The command line or the selection of servers is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "A confirmation was declined or could not be asked for, no fingerprint matched, a recorded key differs and --replace is absent, a server could not be reached, or the OpenSSH client is missing or too old"},
@@ -825,6 +825,19 @@ func (t *trusting) end(ctx context.Context, hops []*hopTrust) error {
 		}
 	}
 
+	// The keys that were recorded stay, whether or not the result can be
+	// written.
+	var recorded []string
+	for _, hop := range hops {
+		if hop.change != changeNone && !slices.Contains(recorded, hop.server.Name) {
+			recorded = append(recorded, hop.server.Name)
+		}
+	}
+	done := "no server was changed, and no host key was recorded"
+	if len(recorded) > 0 {
+		done = "no server was changed; the host keys of " + strings.Join(recorded, ", ") + " were recorded in the project file"
+	}
+	a.stands(standing{observed: done})
 	var written error
 	if a.form == outputJSON {
 		written = output.WriteDocument(a.inv.Stdout, t.document(hops, errs, primary, changed))

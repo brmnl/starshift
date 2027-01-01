@@ -125,6 +125,11 @@ type app struct {
 	settings output.Settings
 	// messages writes notices and further detail to standard error.
 	messages *output.Messages
+	// standing is what the command has done when it writes its result,
+	// and reportedUnwritten states that a result that could not be written
+	// was reported.
+	standing          standing
+	reportedUnwritten bool
 }
 
 // Run reads the command line and the environment, runs the command that the
@@ -149,6 +154,12 @@ func Run(ctx context.Context, inv Invocation) error {
 // run is the work of the invocation: it reads the command line and the
 // environment, runs the command and reports the result.
 func (a *app) run(ctx context.Context) error {
+	return a.written(a.work(ctx))
+}
+
+// work does the work of the invocation and reports every error but that of
+// a result that could not be written.
+func (a *app) work(ctx context.Context) error {
 	inv := a.inv
 	all := commands()
 
@@ -201,6 +212,9 @@ func (a *app) run(ctx context.Context) error {
 		if errors.As(err, &status) {
 			return status
 		}
+		if a.onlyUnwritten(err) {
+			return nil
+		}
 		// An error of work that a signal or the limit of --timeout ended
 		// is reported as that end, wherever the command met it.
 		return a.fail(cutShort(ctx, err))
@@ -221,10 +235,18 @@ func (a *app) help(ctx context.Context, all []command) error {
 	default:
 		err = writeOverview(a.inv.Stdout, all, a.aliasesForHelp(ctx))
 	}
-	if err != nil {
+	if err != nil && !a.onlyUnwritten(err) {
 		return a.fail(fmt.Errorf("write the help: %w", err))
 	}
 	return nil
+}
+
+// onlyUnwritten reports whether an error of a command is that of a result
+// that could not be written, which the end of the invocation reports.
+func (a *app) onlyUnwritten(err error) bool {
+	var reported *exit.StructuredError
+	cause, _ := a.stdout.failure()
+	return cause != nil && !errors.As(err, &reported) && errors.Is(err, cause)
 }
 
 // selectOutput determines the form of the result: the option on the command
@@ -331,7 +353,8 @@ func (a *app) report(errs []*exit.StructuredError) error {
 	if a.form == outputJSON {
 		doc := a.newDocument(output.SchemaError, a.line.command, errs)
 		// The exit class of the error stands, whether or not the document
-		// could be written.
+		// could be written; the end of the invocation reports a document
+		// that could not.
 		_ = output.WriteDocument(a.inv.Stdout, doc)
 	}
 	return errs[0]

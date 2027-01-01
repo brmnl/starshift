@@ -119,7 +119,7 @@ An entry with `in: local` shall receive only the variables of the sources below 
 | `STARSHIFT_SERVICES` | Names of the services the operation acts on, separated by commas | From `pre-deploy` |
 | `STARSHIFT_BATCH_INDEX`, `STARSHIFT_BATCH_COUNT`, `STARSHIFT_BATCH_SERVERS`, `STARSHIFT_BATCH_ADDRESSES`, `STARSHIFT_BATCH_OUTCOME`, `STARSHIFT_BATCH_SUCCEEDED`, `STARSHIFT_BATCH_FAILED`, `STARSHIFT_BATCH_UNKNOWN` | HKS-017 | `pre-batch`, `post-batch`; `on-failure` and `finally` after a failure within a batch |
 | `STARSHIFT_OUTCOME` | The `outcome` of the result of the command ([15-cli-and-output.md](15-cli-and-output.md), CLI-023) | `post-deploy` (`succeeded` or `unchanged`), `on-failure` (never one of these two), `finally` |
-| `STARSHIFT_EXIT_CODE` | The exit code with which the command will end | `on-failure`, `finally` |
+| `STARSHIFT_EXIT_CODE` | The exit code with which the command will end, as far as it is known when the entry runs (HKS-013) | `on-failure`, `finally` |
 | `STARSHIFT_FAILED_PHASE` | The phase or hook point at which the command failed | `on-failure`; `finally` unless the outcome is `succeeded` or `unchanged` |
 | `STARSHIFT_ERROR_MESSAGE` | The error message on one line, redacted, at most 1 KiB | `on-failure`; `finally` unless the outcome is `succeeded` or `unchanged` |
 | `STARSHIFT_DURATION_SECONDS` | Whole seconds since the start of the invocation | `post-deploy`, `on-failure`, `finally` |
@@ -177,7 +177,7 @@ A failing entry shall have the effect of the table, and at the hook points up to
 
 ### HKS-013 `on-failure` and `finally`
 **Tier:** Core
-`on-failure` and `finally` shall run after the outcome of the command has been determined and shall never change it: not the exit class, not the recorded state of the release and not the original error, which stays the first error in the report. A command whose outcome is `succeeded` or `unchanged` has succeeded: `post-deploy` runs after a deployment or rollback with either outcome, `on-failure` after every other outcome of a command of HKS-004 and never after `unchanged`, and `finally` last in both cases. The failure of an entry, a secret that cannot be resolved included, is a warning that names the entry.
+`on-failure` and `finally` shall run after the outcome of the command has been determined and shall never change it: not the exit class, not the recorded state of the release and not the original error, which stays the first error in the report. A command whose outcome is `succeeded` or `unchanged` has succeeded: `post-deploy` runs after a deployment or rollback with either outcome, `on-failure` after every other outcome of a command of HKS-004 and never after `unchanged`, and `finally` last in both cases. The failure of an entry, a secret that cannot be resolved included, is a warning that names the entry. The result of the command is written after both hook points, because it holds their entries. When it cannot be written ([15-cli-and-output.md](15-cli-and-output.md), CLI-028), the entries have run with the outcome that the command had before, `finally` with `succeeded` or `unchanged` and the exit code 0 after a command that had succeeded until then, and `on-failure` does not run for this failure.
 Why: these hook points notify and clean up on the operator machine; no step on which a deployment depends belongs there.
 
 | Subject | Rule |

@@ -122,7 +122,7 @@ func deployCommand() command {
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "Refused before any change: a held lock, a freeze, a missing confirmation, a server that cannot be reached or fails a check, an image that cannot be resolved or pulled, a secret that cannot be resolved, or a part that this version does not hold yet"},
 			{class: exit.Partial, when: "Targeted servers were left on different releases, a service is left without a container, or a server or its lock was lost after the first change there"},
-			{class: exit.LiveWithFailures, when: "Every targeted server serves the release, and a later step failed"},
+			{class: exit.LiveWithFailures, when: "Every targeted server serves the release, and a later step failed, such as writing the result"},
 		}, signalClasses("the deployment before its work was complete")...),
 		documents: []output.Declaration{{
 			Schema:      operations.SchemaOperation,

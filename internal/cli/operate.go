@@ -73,15 +73,25 @@ type finished struct {
 	// to it, as the text that it writes there without JSON output. Nil
 	// means that the command writes no result of its own.
 	text func(summary output.Summary) string
+	// standing is what the command has done, for the error of a result
+	// that cannot be written. Nil means that such a failure changes
+	// nothing.
+	standing *standing
 	// err is the error with which the command ends, or nil.
 	err error
 }
 
 // operated returns how a deployment or a rollback ended.
 func (a *app) operated(s *session, result operations.Result) finished {
+	change := "the release is live"
+	if result.Release != "" {
+		change = "the release " + result.Release + " is live"
+	}
+	done := standingOf(result, change, false)
 	return finished{
-		final:  result.Final(),
-		ending: result.Ending(),
+		standing: &done,
+		final:    result.Final(),
+		ending:   result.Ending(),
 		document: func(summary output.Summary) any {
 			// The entries of on-failure and finally ran after the
 			// operation.
@@ -277,18 +287,46 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 	for _, notice := range result.notices {
 		presentation.Emit(output.Notice{Text: notice})
 	}
-	summary, _ := presentation.Finish(result.final)
-	closeLogs()
+	return a.finish(presentation, closeLogs, result)
+}
+
+// finish writes the result of a command that ran an operation, ends its
+// presentation and returns the error with which the command ends.
+func (a *app) finish(presentation *output.Run, closeLogs func(), result finished) error {
+	final := result.final
 	switch {
 	case a.form == outputJSON:
-		// The exit class of the command stands, whether or not the
-		// document could be written.
-		_ = output.WriteDocument(a.inv.Stdout, result.document(summary))
+		final.Write = func(summary output.Summary) error {
+			return output.WriteDocument(a.inv.Stdout, result.document(summary))
+		}
 	case result.text != nil:
-		// The same holds for the result that the command writes itself.
-		_, _ = io.WriteString(a.inv.Stdout, result.text(summary))
+		final.Write = func(summary output.Summary) error {
+			_, err := io.WriteString(a.inv.Stdout, result.text(summary))
+			return err
+		}
 	}
-	return result.err
+	return a.conclude(presentation, closeLogs, final, result.standing, result.err)
+}
+
+// conclude ends the presentation of a command with its result and returns
+// the error with which the command ends: err, or, for a command that had
+// succeeded, that of a result that could not be written. Without a standing
+// such a failure changes nothing.
+func (a *app) conclude(presentation *output.Run, closeLogs func(), final output.Final, done *standing, err error) error {
+	var unwritten *exit.StructuredError
+	if done != nil {
+		a.stands(*done)
+		final.Unwritten = func(cause error) *exit.StructuredError {
+			unwritten = a.unwritten(cause)
+			return unwritten
+		}
+	}
+	_, _ = presentation.Finish(final)
+	closeLogs()
+	if err == nil && unwritten != nil {
+		return &reportedError{err: unwritten}
+	}
+	return err
 }
 
 // ended returns the error with which a command that ran an operation

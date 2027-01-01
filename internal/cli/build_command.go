@@ -61,7 +61,7 @@ func buildCommand() command {
 		},
 		classes: append([]classNote{
 			{class: exit.Success, when: "The image was published or was already published; without a registry it was built and checked"},
-			{class: exit.Failed, when: "The build, the push or a hook entry failed, the registry could not be reached or rejected the credentials, or the published image is not the built one"},
+			{class: exit.Failed, when: "The build, the push or a hook entry failed, the registry could not be reached or rejected the credentials, the published image is not the built one, or the result could not be written"},
 			{class: exit.Usage, when: "The command line, a selection or the version is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "A missing prerequisite, a refused source, a version tag that names another image, a published version with --no-cache or --pull, or a part that this version does not hold yet"},
@@ -243,22 +243,39 @@ func (a *app) runBuild(ctx context.Context, r *remote, p *publisher) error {
 	}
 	a.ending.after()
 	s.hooks.Close(ctx, ending)
-	summary, _ := presentation.Finish(output.Final{Class: class})
-	closeLogs()
 	if err != nil {
+		_, _ = presentation.Finish(output.Final{Class: class})
+		closeLogs()
 		return err
 	}
 	result := operations.Result{Operation: operation, Version: p.result.version, Class: exit.Success, Outcome: output.OutcomeSucceeded, StateAfter: output.AfterUnchanged, Hooks: s.hooks.Results()}
 	images := p.images()
-	if a.form == outputJSON {
-		doc := operations.NewDocument(a.inv.Build.Version, summary, result)
-		doc.Images = images
-		_ = output.WriteDocument(a.inv.Stdout, doc)
-		return nil
+	final := output.Final{Class: class, Write: func(summary output.Summary) error {
+		if a.form == outputJSON {
+			doc := operations.NewDocument(a.inv.Build.Version, summary, result)
+			doc.Images = images
+			return output.WriteDocument(a.inv.Stdout, doc)
+		}
+		pr := &printer{w: a.inv.Stdout}
+		pr.printf("%s", buildText(p.result.version, images, p.plan.registry == ""))
+		return pr.err
+	}}
+	return a.conclude(presentation, closeLogs, final, builtStanding(operation, images), nil)
+}
+
+// builtStanding states what a build has done, for the error of a result
+// that cannot be written. It changed no server.
+func builtStanding(operation string, images []operations.ImageEntry) *standing {
+	done := []string{"no server was changed"}
+	for _, image := range images {
+		switch {
+		case image.Published:
+			done = append(done, "the image was published as "+*image.Reference)
+		case image.Built:
+			done = append(done, "the image "+image.Repository+" was built and was not published")
+		}
 	}
-	pr := &printer{w: a.inv.Stdout}
-	pr.printf("%s", buildText(p.result.version, images, p.plan.registry == ""))
-	return pr.err
+	return &standing{observed: strings.Join(done, "; "), scope: exit.Scope{Operation: operation}}
 }
 
 // images returns the entries of the images of the invocation.

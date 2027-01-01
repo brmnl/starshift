@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,17 +32,30 @@ func (e *removed) Error() string {
 	return fmt.Sprintf("the removal ended with the exit class %d: %s; %s", e.result.Class, outcomes(e.result.Result), codes(e.result.Result))
 }
 
-// unaudited is the error of a removal of a scenario that ended with the
-// exit class 0 although its end entry is missing in the audit log of
-// servers: the connection to such a server was lost when nothing but the
-// end entry was left. A missing end entry is a warning and changes no
-// exit class of a removal (STA-025).
+// unaudited is the error of a removal or a clean-up of a scenario that is
+// complete and ended with the exit class 6, because its end entry could
+// not be appended to the audit log of servers: the connection to such a
+// server was lost when nothing but the end entry was left (STA-025).
 type unaudited struct {
 	servers []string
 }
 
 func (e *unaudited) Error() string {
-	return "the removal ended with the exit class 0 without its end entry in the audit log of " + strings.Join(e.servers, ", ")
+	return "the operation ended with the exit class 6 without its end entry in the audit log of " + strings.Join(e.servers, ", ")
+}
+
+// unappended returns the servers to whose audit log a complete operation
+// with the exit class 6 could not append its end entry. It reports false
+// for a result that did not end so, or for which another step failed.
+func unappended(result Result) ([]string, bool) {
+	var servers []string
+	for _, reported := range result.Errors {
+		if reported.Code != exit.AuditEndFailed {
+			return nil, false
+		}
+		servers = append(servers, reported.Scope.Server)
+	}
+	return servers, result.Class == exit.LiveWithFailures && len(servers) > 0
 }
 
 // removalScenario returns the scenario of a removal from a starting
@@ -71,28 +85,25 @@ func removalScenario(setup func(w *world), change func(*RemoveRequest)) fault.Sc
 							return fmt.Errorf("the lock of %s is held after the command", name)
 						}
 					}
-					if result.Class != exit.Success {
+					missing, complete := unappended(result.Result)
+					if result.Class != exit.Success && !complete {
 						return &removed{result: result}
 					}
 					// A removal that changed a server has its two entries
 					// in the audit log of every server, and one that found
 					// nothing to remove took no lock and has none. Where
 					// the append of the end entry was not answered, the
-					// removal warned: the log then holds the start entry
-					// alone, or both entries where only the answer was
-					// lost.
-					var missing []string
+					// removal ends with the exit class 6: the log then
+					// holds the start entry alone, or both entries where
+					// only the answer was lost.
 					for index, name := range w.names {
 						want := "start end:" + string(result.Servers[index].Outcome) + ":0"
 						if result.Outcome == output.OutcomeUnchanged {
 							want = ""
 						}
 						got := w.entriesIn(context.WithoutCancel(ctx), name, attempt)
-						if events.warned(warningEndEntry, name) {
-							missing = append(missing, name)
-							if got == "start" {
-								continue
-							}
+						if got == "start" && slices.Contains(missing, name) {
+							continue
 						}
 						if got != want {
 							return fmt.Errorf("the audit log of %s holds %q for the command, want %q", name, got, want)
@@ -118,7 +129,7 @@ func survivedRemoval(interruption fault.Interruption, err error) error {
 	var missing *unaudited
 	if errors.As(err, &missing) {
 		// Everything was removed, and the connection was lost at the end
-		// entry of the audit log: the removal succeeded with a warning.
+		// entry of the audit log: a later step failed.
 		lost := interruption.Kind == fault.LostBefore || interruption.Kind == fault.LostAfter
 		if lost && len(missing.servers) == 1 && missing.servers[0] == interruption.Server {
 			return nil

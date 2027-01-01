@@ -84,7 +84,7 @@ func rollbackCommand() command {
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "Refused before any change: the previous releases of the targeted servers are not one release, a check failed on a server, a held lock, a freeze, a missing confirmation, a server that cannot be reached, an image that cannot be pulled, a secret that cannot be resolved or that the configuration does not give to the service, or a part that this version does not hold yet"},
 			{class: exit.Partial, when: "Targeted servers were left on different releases, a service is left without a container, or a server or its lock was lost after the first change there"},
-			{class: exit.LiveWithFailures, when: "Every targeted server serves the restored release, and a later step failed"},
+			{class: exit.LiveWithFailures, when: "Every targeted server serves the restored release, and a later step failed, such as writing the result"},
 		}, signalClasses("the rollback before its work was complete")...),
 		documents: []output.Declaration{{
 			Schema:      operations.SchemaOperation,

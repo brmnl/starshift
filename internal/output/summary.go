@@ -323,7 +323,7 @@ func outcomeWords(o Outcome) string {
 	case OutcomePartial:
 		return "ended in a partial state"
 	case OutcomeLiveWithFailures:
-		return "the release is live, and a later step failed"
+		return "the change is complete on every targeted server, and a later step failed"
 	case OutcomeProblemsFound:
 		return "found a problem"
 	case OutcomeInterrupted:

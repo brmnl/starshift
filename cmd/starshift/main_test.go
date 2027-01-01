@@ -509,3 +509,52 @@ func TestCoreDumps_ProcessOfADeployment(t *testing.T) {
 		t.Errorf("after the process: got %q, want no runtime directory", left)
 	}
 }
+
+// The program runs with its standard output on /dev/full, the device to
+// which every write fails as it does on a full disk. It ends with the exit
+// status 1 and states the failure on standard error, in both forms, also
+// where a command writes its result only once at its end.
+//
+// Case CLI-028-7.
+//
+// Spec: CLI-028
+func TestFullStandardOutput(t *testing.T) {
+	const device = "/dev/full"
+	if _, err := os.Stat(device); err != nil {
+		t.Skipf("the machine has no device %s", device)
+	}
+	for _, args := range [][]string{
+		{"version"}, {"version", "--output", "json"}, {"--help"}, {"config", "show"}, {"config", "validate", "--output", "json"},
+	} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			s := newSurroundings(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatalf("find the test binary: got error %v, want none", err)
+			}
+			full, err := os.OpenFile(device, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatalf("open %s: got error %v, want none", device, err)
+			}
+			defer func() { _ = full.Close() }()
+			cmd := exec.CommandContext(ctx, binary, args...) //nolint:gosec // The program is the test binary itself.
+			cmd.Dir = s.project
+			cmd.Env = []string{
+				mainVariable + "=1", "PATH=" + s.client, "HOME=" + s.home, "USER=operator", "LOGNAME=operator",
+				"XDG_RUNTIME_DIR=" + s.runtime, "TMPDIR=" + s.temporary,
+			}
+			var stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = full, &stderr
+			err = cmd.Run()
+			var ended *exec.ExitError
+			if !errors.As(err, &ended) || ended.ExitCode() != 1 {
+				t.Errorf("end of the process: got %v, want the exit status 1", err)
+			}
+			if got := stderr.String(); strings.Count(got, "(output.not_written)") != 1 || !strings.Contains(got, "no space left on device") {
+				t.Errorf("standard error: got %q, want the error of the result once, with its cause", got)
+			}
+		})
+	}
+}

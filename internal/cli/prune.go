@@ -74,10 +74,11 @@ func pruneCommand() command {
 		},
 		classes: append([]classNote{
 			{class: exit.Success, when: "Everything listed was deleted, or there was nothing to delete; the list of a dry run was printed"},
-			{class: exit.Failed, when: "A deletion failed, or a server was lost while the command deleted; the summary lists what was deleted and what was not"},
+			{class: exit.Failed, when: "A deletion failed, or a server was lost while the command deleted; the summary lists what was deleted and what was not; or the list of a dry run could not be written"},
 			{class: exit.Usage, when: "The command line or a selection is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "Refused before any change: a held lock, a freeze, a missing or declined confirmation, a server that cannot be reached or fails a check, or hook entries, which the command does not run yet"},
+			{class: exit.LiveWithFailures, when: "Everything listed was deleted, and a later step failed, such as an audit entry or writing the result"},
 		}, signalClasses("the clean-up before its work was complete")...),
 		documents: []output.Declaration{{
 			Schema:      operations.SchemaPrune,
@@ -144,8 +145,10 @@ func runPrune(a *app, cmd *cobra.Command) error {
 // or, per server, what was deleted, what remains and what is kept, and
 // with the error that carries the exit class.
 func (a *app) pruned(result operations.PruneResult) finished {
+	done := standingOf(result.Result, "the clean-up is complete", result.DryRun)
 	return finished{
-		final: result.Final(),
+		standing: &done,
+		final:    result.Final(),
 		document: func(summary output.Summary) any {
 			return operations.NewPruneDocument(a.inv.Build.Version, summary, result)
 		},

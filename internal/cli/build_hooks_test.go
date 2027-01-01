@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -56,6 +57,12 @@ func builtSite(t *testing.T, hooks ...string) *site {
 // of the file notes, which it removes.
 func (s *site) builds(in invocation, build func(ctx context.Context) error) (result, []string) {
 	s.t.Helper()
+	return s.buildsTo(in, build, &bytes.Buffer{})
+}
+
+// buildsTo does what builds does, with the given standard output.
+func (s *site) buildsTo(in invocation, build func(ctx context.Context) error, stdout standardOutput) (result, []string) {
+	s.t.Helper()
 	notes := filepath.Join(s.project, "notes")
 	in.build = func(ctx context.Context, _ buildRequest) (string, error) {
 		file, err := os.OpenFile(notes, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // A file of the project of the test.
@@ -73,7 +80,7 @@ func (s *site) builds(in invocation, build func(ctx context.Context) error) (res
 		}
 		return builtImage, nil
 	}
-	got := s.run(in)
+	got := s.runTo(in, stdout)
 	content, err := os.ReadFile(notes) //nolint:gosec // A file of the project of the test.
 	if errors.Is(err, os.ErrNotExist) {
 		return got, nil
@@ -269,4 +276,37 @@ func TestBuild_MissingPrerequisiteIsOneDocument(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The result of a build is written after on-failure and finally, because
+// it holds their entries. Where it cannot be written, finally has run with
+// the outcome that the build had before, on-failure does not run for it,
+// and the command ends with the exit class 1. A build that had failed
+// keeps its error and its class (case HKS-013-8).
+//
+// Spec: CLI-028, HKS-013
+func TestBuild_ResultThatCannotBeWritten(t *testing.T) {
+	hooks := []string{"on-failure: [" + noting("OUTCOME", "EXIT_CODE") + "]", "finally: [" + noting("OUTCOME", "EXIT_CODE") + "]"}
+	for _, form := range []string{outputText, outputJSON} {
+		t.Run(form, func(t *testing.T) {
+			s := builtSite(t, hooks...)
+			got, notes := s.buildsTo(invocation{args: []string{"build", "--output", form}}, nil, &fullDisk{})
+			if got.class != exit.Failed || codeOf(got.err) != string(exit.OutputNotWritten) || !strings.Contains(got.stderr, "was built and was not published") {
+				t.Errorf("build: got the class %d, the code %q and\n%s\nwant 1, output.not_written and what was built", got.class, codeOf(got.err), got.stderr)
+			}
+			if want := []string{"build", "finally|succeeded|0"}; !slices.Equal(notes, want) {
+				t.Errorf("steps: got %q, want %q", notes, want)
+			}
+		})
+	}
+	t.Run("failed_build", func(t *testing.T) {
+		s := builtSite(t, hooks...)
+		got, notes := s.buildsTo(invocation{args: []string{"build", "--output", "json"}}, func(context.Context) error { return errors.New("the stage 2 failed") }, &fullDisk{})
+		if got.class != exit.Failed || codeOf(got.err) != string(exit.BuildFailed) || !strings.Contains(got.stderr, "("+string(exit.OutputNotWritten)+")") {
+			t.Errorf("build: got the class %d, the code %q and\n%s\nwant 1, build.failed and the result that could not be written", got.class, codeOf(got.err), got.stderr)
+		}
+		if want := []string{"build", "on-failure|failed|1", "finally|failed|1"}; !slices.Equal(notes, want) {
+			t.Errorf("steps: got %q, want %q", notes, want)
+		}
+	})
 }

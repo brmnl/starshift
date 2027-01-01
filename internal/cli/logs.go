@@ -379,6 +379,8 @@ func (l *logsRun) end(ctx context.Context, servers []*watched) error {
 		// is stated in the requested form, as every command states it.
 		doc := a.newDocument(output.SchemaError, a.line.command, errs)
 		doc.ExitClass, doc.Outcome = class, output.OutcomeOf(class)
+		// The end of the invocation reports a document that could not be
+		// written.
 		_ = output.WriteDocument(a.inv.Stdout, doc)
 	}
 	return &reportedError{err: errs[0], class: class}

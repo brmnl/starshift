@@ -903,7 +903,9 @@ func (r *removing) end(ctx context.Context) RemoveResult {
 // closing makes the finalise phase of a command that releases its locks
 // after its last change and has nothing else to close: it appends the end
 // entry to the audit log of every server whose log has the start entry,
-// and releases the locks. A step of it that fails is a warning.
+// and releases the locks. A step of it that fails is a warning, and where
+// the change is complete on every targeted server, it is a later step that
+// failed (CLI-029).
 func (d *deployment) closing(work context.Context) {
 	if d.set == nil {
 		return
@@ -924,11 +926,7 @@ func (d *deployment) closing(work context.Context) {
 	}) {
 		if err != nil {
 			done = false
-			d.emit(output.Warned{
-				Place:   output.Place{Phase: output.PhaseFinalise, Server: audited[at].server.Name},
-				Code:    warningEndEntry,
-				Message: "the end entry could not be appended to the audit log of " + audited[at].server.Name + ": " + err.Error(),
-			})
+			d.endNotAppended(audited[at].server.Name, err, class)
 		}
 	}
 	for _, s := range d.sites {
@@ -941,11 +939,7 @@ func (d *deployment) closing(work context.Context) {
 			done = false
 			finished.State = output.StateFailed
 			d.emit(finished)
-			d.emit(output.Warned{
-				Place:   output.Place{Phase: output.PhaseFinalise, Server: s.server.Name},
-				Code:    warningLockRelease,
-				Message: failure.Error() + "; the lock becomes free by itself",
-			})
+			d.notReleased(s.server.Name, failure, class)
 			continue
 		}
 		d.emit(finished)

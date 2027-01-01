@@ -129,6 +129,11 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-028-4 | CLI-028 | A configuration with an unknown key: `starshift deploy` builds nothing; exit class 3. |
 | CLI-028-5 | CLI-028 | `starshift exec web -- sh -c 'exit 4'`: the exit status is 4, the final line says that the command exited with status 4, and no error of class 4 is reported. |
 | CLI-028-6 | CLI-028 | A deployment with a failing `pre-build` entry: nothing is built, no server is changed; exit class 1. |
+| CLI-028-7 | CLI-028 | `starshift version`, `starshift config show` and the help with standard output on a full disk, with text and with JSON output: exit class 1, and standard error holds one error with the code `output.not_written` and its cause. |
+| CLI-028-8 | CLI-028 | `starshift deploy --output json > result.json` on a full disk, and every targeted server serves the new release, or nothing needed to change: exit class 6, and the error names the release and the servers and says that the command is not to be repeated. |
+| CLI-028-9 | CLI-028 | `starshift remove --yes` and `starshift prune --yes` complete their work and cannot write the result: exit class 6; with `--dry-run`: exit class 1, and the error says that no server was changed. |
+| CLI-028-10 | CLI-028 | `starshift build` publishes an image and cannot write its result: exit class 1, and the error names the published reference. |
+| CLI-028-11 | CLI-028 | A deployment ends with exit class 5 and cannot write its result: the exit class stays 5, and standard error also holds the error `output.not_written`. |
 | CLI-029-1 | CLI-029 | A deployment to `web-1`, `web-2`, `web-3` succeeds on `web-1` and fails on `web-2` before a service was made current: outcomes `succeeded`, `failed`, `not_started`; exit class 5. |
 | CLI-029-2 | CLI-029 | A deployment to two servers fails on the first before a service was made current: outcomes `failed` and `not_started`, both servers serve the previous release; exit class 1. |
 | CLI-029-3 | CLI-029 | A deployment succeeds on `web-1`; on `web-2` the service `web` was made current and the service `worker` then fails: outcomes `succeeded` and `partial`; exit class 5. |

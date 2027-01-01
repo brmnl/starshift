@@ -139,8 +139,8 @@ func (r Result) Err() error {
 //     release and not others. Class 5.
 //   - Row 2: a stateful service was created, and a later step failed
 //     before every targeted server served the release. Class 5.
-//   - Row 3: every targeted server serves the release, and a later step
-//     failed. Class 6.
+//   - Row 3: the change is complete on every targeted server, and a later
+//     step failed. Class 6.
 //   - Row 6: the command failed or was refused, and nothing that is being
 //     served changed. Class 1, or 4 for a refusal before any change.
 //   - Row 7: every targeted server succeeded or is unchanged. Class 0.
@@ -248,7 +248,7 @@ func (d *deployment) class() exit.Class {
 		signal = d.halt.Signal
 	}
 	if d.prune != nil {
-		return pruneClass(d.outcomes(), d.prune.begun, first, signal)
+		return pruneClass(d.outcomes(), d.prune.begun, first, d.later, signal)
 	}
 	return classOf(d.outcomes(), d.changed, d.createdAny(), first, d.later, signal)
 }

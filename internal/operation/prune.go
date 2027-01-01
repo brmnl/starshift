@@ -578,9 +578,11 @@ func (p *pruner) drain(service string) time.Duration {
 // pruneClass returns the exit class of the command from the outcomes of
 // its targeted servers (OPR-036, CLI-029): a deletion that failed, a
 // server that was lost and a server that was not reached any more give the
-// class 1, because nothing that serves changes. begun states that the
-// command had begun to delete; before, the class is that of the refusal.
-func pruneClass(outcomes []output.ServerOutcome, begun bool, first exit.Class, signal stop.Signal) exit.Class {
+// class 1, because nothing that serves changes. later states that a step
+// failed after everything was deleted, which gives the class 6. begun
+// states that the command had begun to delete; before, the class is that
+// of the refusal.
+func pruneClass(outcomes []output.ServerOutcome, begun bool, first exit.Class, later bool, signal stop.Signal) exit.Class {
 	if signal != 0 {
 		return signal.Class()
 	}
@@ -588,6 +590,8 @@ func pruneClass(outcomes []output.ServerOutcome, begun bool, first exit.Class, s
 		return outcome != output.ServerSucceeded && outcome != output.ServerUnchanged
 	})
 	switch {
+	case whole && later:
+		return exit.LiveWithFailures
 	case whole:
 		return exit.Success
 	case !begun && (first == exit.Usage || first == exit.InvalidConfiguration || first == exit.Refused):

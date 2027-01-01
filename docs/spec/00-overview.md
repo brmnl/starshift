@@ -311,7 +311,7 @@ The numbers of this list are permanent, and a reference to one of them names thi
 | 3 | Invalid configuration, including a configuration file that cannot be found |
 | 4 | Refused before any change outside the operator machine was attempted, because a precondition is not met: for example a held lock, a freeze, a missing confirmation, an unreachable server or a hook entry with unknown outcome |
 | 5 | Partial or unknown state: targeted servers were left on different releases, a service is left without a container, a server or its lock was lost after the first change there, or a stateful service was changed and a later step failed. `status` shows the details |
-| 6 | Every targeted server serves the new release, and a later step failed |
+| 6 | The change is complete on every targeted server, and a later step failed |
 | 7 | A command whose purpose is to check or to report state ran to its end and found a problem |
 | 130, 143 | Interrupted by a signal: 130 after SIGINT, 143 after SIGTERM or SIGHUP |
 

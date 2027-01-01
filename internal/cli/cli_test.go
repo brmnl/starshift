@@ -1184,8 +1184,8 @@ func TestErrorAsTextWhenJSONIsNotKnown(t *testing.T) {
 	}
 }
 
-// Spec: CLI-030
-func TestInternalError(t *testing.T) {
+// Spec: CLI-028, CLI-030
+func TestResultThatCannotBeWritten(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
@@ -1208,11 +1208,11 @@ func TestInternalError(t *testing.T) {
 			if class := exit.ClassOf(err); class != exit.Failed {
 				t.Errorf("exit class: got %d, want 1", class)
 			}
-			if code := codeOf(err); code != "internal.unexpected" {
-				t.Errorf("error code: got %q, want %q", code, "internal.unexpected")
+			if code := codeOf(err); code != "output.not_written" {
+				t.Errorf("error code: got %q, want %q", code, "output.not_written")
 			}
-			if !strings.Contains(stderr.String(), "(internal.unexpected)") {
-				t.Errorf("standard error: got %q, want the internal error", stderr.String())
+			if !strings.Contains(stderr.String(), "(output.not_written)") {
+				t.Errorf("standard error: got %q, want the error of the result", stderr.String())
 			}
 		})
 	}

@@ -103,11 +103,12 @@ func serverSetupCommand() command {
 		},
 		classes: append([]classNote{
 			{class: exit.Success, when: "No step is pending on any selected server; with --apply, all steps ran or nothing was pending, and no finding is blocking afterwards"},
-			{class: exit.Failed, when: "With --apply: a step failed on a server, which includes a refusal by the script, or the audit entry of the start could not be written; the limit of --timeout was reached"},
+			{class: exit.Failed, when: "With --apply: a step failed on a server, which includes a refusal by the script, or the audit entry of the start could not be written; the limit of --timeout was reached; without --apply: the script could not be written"},
 			{class: exit.Usage, when: "The command line or the selection of servers is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "A server could not be reached; with --apply, no step ran on any server: the confirmation was declined or could not be asked, the script cannot run as root, or a server lacks something for which the command provides no step"},
 			{class: exit.Partial, when: "With --apply: the outcome on a server is not known, or the steps ran on one server and failed or did not start on another"},
+			{class: exit.LiveWithFailures, when: "With --apply: the setup is complete on every server, and a later step failed, such as an audit entry or writing the result"},
 			{class: exit.ProblemsFound, when: "Without --apply: steps are pending, or something is missing for which the command provides no step; with --apply: all steps ran, and a finding is still blocking"},
 		}, signalClasses("the command before every selected server was settled")...),
 		documents: []output.Declaration{{
@@ -202,7 +203,10 @@ type setupServer struct {
 	// audited states that the start entry of the audit log was written,
 	// and began is the moment before it.
 	audited bool
-	began   time.Time
+	// endMissing is the error of the end entry that was not written, or
+	// nil.
+	endMissing error
+	began      time.Time
 	// after holds the items of the server after the steps, with --apply.
 	after *examination
 }
@@ -859,7 +863,8 @@ func (s *setupRun) outcomeOf(server *setupServer) (serverResult, exit.Class) {
 
 // auditEnd writes the end entry of the audit log of a server whose
 // script was started, where its state directory exists and takes the
-// entry at that moment (STA-025). A failure is a warning.
+// entry at that moment (STA-025). A failure is a warning, and a setup that
+// is complete on every server then ends with exit class 6 (CLI-029).
 func (s *setupRun) auditEnd(ctx context.Context, server *setupServer, described audit.Operation) {
 	if !server.started || server.connection == nil || server.after == nil || !server.after.done {
 		return
@@ -880,7 +885,7 @@ func (s *setupRun) auditEnd(ctx context.Context, server *setupServer, described 
 		result.Error = server.failure.Code
 	}
 	if err := audit.End(context.WithoutCancel(ctx), s.auditServer(server, scripts), described, result); err != nil {
-		_ = s.a.messages.Warning(fmt.Sprintf("the end of the setup could not be entered in the audit log of the server %s: %s", server.server.Name, lock.Shown(err.Error())))
+		server.endMissing = err
 	}
 }
 
@@ -955,6 +960,27 @@ func (s *setupRun) end(ctx context.Context) error {
 	if problems > 0 {
 		errs = append(errs, s.problemsError(pending))
 	}
+	complete := class == exit.Success
+	for _, server := range s.servers {
+		if server.endMissing == nil {
+			continue
+		}
+		name := server.server.Name
+		if !complete {
+			_ = a.messages.Warning(fmt.Sprintf("the end of the setup could not be entered in the audit log of the server %s: %s", name, lock.Shown(server.endMissing.Error())))
+			continue
+		}
+		class = exit.LiveWithFailures
+		errs = append(errs, &exit.StructuredError{
+			Class:    class,
+			Code:     exit.AuditEndFailed,
+			Message:  "the end of the setup could not be entered in the audit log of the server " + name,
+			Scope:    exit.Scope{Server: name, Operation: s.operation},
+			Cause:    lock.Shown(server.endMissing.Error()),
+			Observed: "the setup is complete on every selected server; the audit log of the server lacks the end entry of the operation",
+			Next:     []exit.Action{{Action: "check the server; nothing is to be repeated", Command: "starshift " + commandServerCheck + " --servers " + name}},
+		})
+	}
 	// The error that states the class of the command comes first.
 	slices.SortStableFunc(errs, func(x, y *exit.StructuredError) int {
 		switch {
@@ -967,6 +993,7 @@ func (s *setupRun) end(ctx context.Context) error {
 	})
 
 	s.note(ended)
+	a.stands(s.standing(class))
 	var written error
 	if a.form == outputJSON {
 		written = output.WriteDocument(a.inv.Stdout, s.document(errs, class))
@@ -985,6 +1012,27 @@ func (s *setupRun) end(ctx context.Context) error {
 		return fmt.Errorf("write the result of the command: %w", written)
 	}
 	return nil
+}
+
+// standing states what the setup has done, for the error of a result that
+// cannot be written.
+func (s *setupRun) standing(class exit.Class) standing {
+	if !s.options.apply {
+		return standing{}
+	}
+	done := standing{scope: exit.Scope{Operation: s.operation}}
+	var names []string
+	for _, server := range s.servers {
+		outcome, _ := s.outcomeOf(server)
+		names = append(names, server.server.Name+" "+string(outcome))
+	}
+	if class == exit.Success || class == exit.LiveWithFailures {
+		done.complete = true
+		done.observed = "the setup is complete on every selected server (" + strings.Join(names, ", ") + ")"
+	} else {
+		done.observed = fmt.Sprintf("the command had ended with the exit class %d before, which stays; outcomes of the servers: %s", class, strings.Join(names, ", "))
+	}
+	return done
 }
 
 // pendingText states what is pending or blocking on a server whose class

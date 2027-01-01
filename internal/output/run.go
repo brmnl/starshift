@@ -73,6 +73,15 @@ type Final struct {
 	// Next holds the next actions that the summary names, such as the
 	// commands that settle a mixed state.
 	Next []exit.Action
+	// Write writes the result of the command to standard output, in place
+	// of the final summary of a run that has a standard output. Nil means
+	// that the command has no result of its own.
+	Write func(Summary) error
+	// Unwritten returns the error of a result or a summary that could not
+	// be written to standard output. The run reports it, and a command that
+	// had succeeded ends with its class. Nil means that such a failure
+	// changes nothing.
+	Unwritten func(cause error) *exit.StructuredError
 }
 
 // Run presents one invocation that works: it takes the events of the
@@ -272,10 +281,12 @@ func (r *Run) Confirm(ctx context.Context, c Confirmation, stdin io.Reader) (Ans
 	return answer, err
 }
 
-// Finish ends the presentation: it writes the last event of the operation
-// log and the final summary, and returns the summary. The error states
-// what could not be written to standard output or standard error; it
-// changes neither the outcome nor the exit class of the command.
+// Finish ends the presentation: it writes the result of the command, or
+// the final summary, and then the last event of the operation log, which
+// so holds the exit class that the command ends with. It returns the
+// summary as it was written, or, after a failure that Unwritten turned into
+// an error, as it is with this error. The error of Finish states what could
+// not be written to standard output or standard error.
 func (r *Run) Finish(f Final) (Summary, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -286,6 +297,27 @@ func (r *Run) Finish(f Final) (Summary, error) {
 	}
 	r.finished = true
 	r.show(nil, at)
+
+	write := f.Write
+	if write == nil && r.stdout != nil {
+		write = func(s Summary) error {
+			_, err := io.WriteString(r.stdout, s.Text(r.settings.Level, r.settings.StdoutColor))
+			return err
+		}
+	}
+	if write != nil {
+		if err := write(summary); err != nil {
+			r.stdoutErr = fmt.Errorf("write the result to standard output: %w", err)
+			if f.Unwritten != nil {
+				failure := f.Unwritten(err)
+				r.show(r.apply(Errored{Err: failure}, at), at)
+				if f.Class == exit.Success {
+					f.Class, f.Outcome = failure.Class, ""
+				}
+				summary = r.summary(f, at)
+			}
+		}
+	}
 
 	level := levelInfo
 	if f.Class != exit.Success {
@@ -299,12 +331,6 @@ func (r *Run) Finish(f Final) (Summary, error) {
 		DurationMS: at.Sub(r.started).Milliseconds(),
 	}, summary.Text(Verbose, false), "the command ended; the final summary does not fit into the log file")
 	r.showRaised(at)
-
-	if r.stdout != nil {
-		if _, err := io.WriteString(r.stdout, summary.Text(r.settings.Level, r.settings.StdoutColor)); err != nil {
-			r.stdoutErr = fmt.Errorf("write the final summary to standard output: %w", err)
-		}
-	}
 	return summary, errors.Join(r.stdoutErr, r.stderrErr)
 }
 

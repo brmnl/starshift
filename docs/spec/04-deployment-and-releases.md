@@ -355,6 +355,7 @@ The failure of a later step, which is a step of the table, shall change neither 
 | Retention of release records |
 | Closing the audit entry, or releasing a lock. Only after a command that had succeeded is the failure of one of them an error with exit class 6; after a command that did not succeed it is a warning and changes no exit class ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-011, STA-025) |
 | The `post-deploy` hooks |
+| Writing the result to standard output ([15-cli-and-output.md](15-cli-and-output.md), CLI-028) |
 
 ### REL-032 Lost connection or lost lock
 **Tier:** Core
