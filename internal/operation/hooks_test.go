@@ -60,6 +60,15 @@ func (h *hookRun) notes(tb testing.TB) []string {
 	return strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
 }
 
+// fixed creates the file fixed of the project, which entries of the tests
+// look for.
+func (w *world) fixed(h *hookRun) {
+	w.tb.Helper()
+	if err := os.WriteFile(filepath.Join(h.dir, "fixed"), nil, 0o600); err != nil {
+		w.tb.Fatalf("write the file fixed: got %v, want no error", err)
+	}
+}
+
 // results describes the results of the entries in one line.
 func (h *hookRun) results() string {
 	var parts []string

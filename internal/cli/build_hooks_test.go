@@ -228,16 +228,16 @@ func TestBuild_Interrupted(t *testing.T) {
 }
 
 // A deployment that builds runs its hook points as the command build
-// does. Entries at pre-switch are refused before anything is built and so
-// before anything is published, because the operation does not run them in
-// this version.
+// does. A pre-switch entry with in: release is refused before anything is
+// built and so before anything is published, because the operation does
+// not run it in this version.
 //
 // Spec: HKS-004, IMG-024
 func TestDeploy_BuildWithPreSwitch(t *testing.T) {
-	s := builtSite(t, "pre-build: ["+noting()+"]", `pre-switch: [{run: "true"}]`)
+	s := builtSite(t, "pre-build: ["+noting()+"]", `pre-switch: [{run: "true"}, {name: migrate, run: "true", in: release, service: web}]`)
 	got, notes := s.builds(invocation{args: []string{"deploy"}, env: isolated()}, nil)
-	if got.class != exit.Refused || codeOf(got.err) != string(exit.DeployNotBuilt) || !strings.Contains(got.stderr, "the hook entries of pre-switch in a deployment that builds") {
-		t.Errorf("deploy: got the class %d and\n%s\nwant 4 and the hook point named", got.class, got.stderr)
+	if got.class != exit.Refused || codeOf(got.err) != string(exit.DeployNotBuilt) || !strings.Contains(got.stderr, "the pre-switch entry migrate, which runs in a container of the new release") {
+		t.Errorf("deploy: got the class %d and\n%s\nwant 4 and the entry named", got.class, got.stderr)
 	}
 	if len(notes) != 0 || len(s.contacted()) != 0 {
 		t.Errorf("deploy: got the steps %q and the servers %v contacted, want neither", notes, s.contacted())

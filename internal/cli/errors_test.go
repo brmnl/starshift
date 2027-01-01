@@ -951,6 +951,7 @@ func notYetReachable() map[exit.Code]string {
 		// variable of an entry. The first command that runs a hook point
 		// reaches them.
 		exit.HookFailed:           "#92",
+		exit.HookNotRecorded:      "#92",
 		exit.HookTimedOut:         "#92",
 		exit.SecretNotDeliverable: "#92",
 		// The command deploy reports these codes for a server whose

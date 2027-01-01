@@ -954,7 +954,11 @@ func (v *statusView) problems(servers []statusServer) []statusProblem {
 			case entry.Service != nil:
 				subject = " of the stateful service " + *entry.Service
 			}
-			add("", problemOutcomeUnknown, "the hook entry "+entry.Name+subject+", which ran on "+entry.Where+", has no recorded outcome",
+			where := entry.Where
+			if where == state.WhereOperator {
+				where = "the operator machine"
+			}
+			add("", problemOutcomeUnknown, "the hook entry "+entry.Name+subject+", which ran on "+where+", has no recorded outcome",
 				"starshift recover --hooks completed, or starshift recover --hooks rerun")
 		}
 	}

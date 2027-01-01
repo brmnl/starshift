@@ -262,10 +262,11 @@ func TestScenario_Retention(t *testing.T) {
 	// of the three services name. Record 2 is deleted: record 5 is that of
 	// the current release, record 3 that of the one release before it,
 	// record 1 that of the release of the container of "cache", and record
-	// 4 a failed one. Then the oldest log tail is deleted.
+	// 4 a failed one. Then the gates are
+	// listed, of which there is none, and the oldest log tail is deleted.
 	want := "state-list" + strings.Repeat(" state-read", 5) +
 		" ContainerList state-list state-read state-read state-read" +
-		" state-remove state-list state-remove"
+		" state-remove state-list state-list state-remove"
 	if got := explore(t, s, sample()); got != want {
 		t.Errorf("boundaries of the run without an interruption:\n got %q\nwant %q", got, want)
 	}

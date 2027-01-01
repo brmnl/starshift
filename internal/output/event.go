@@ -375,6 +375,9 @@ const (
 	// its hook point did not succeed, a time limit was reached or the
 	// work of the invocation had ended.
 	HookNotRun HookStatus = "not_run"
+	// HookAlreadyCompleted: the entry was not started, because it is
+	// recorded as completed for the release.
+	HookAlreadyCompleted HookStatus = "already_completed"
 )
 
 // HookFinished reports the end of a hook entry.
@@ -382,7 +385,8 @@ type HookFinished struct {
 	Place
 	Point string
 	Entry string
-	// State is StateDone for an entry that succeeded and StateFailed for
+	// State is StateDone for an entry that succeeded or is recorded as
+	// completed, and StateFailed for
 	// every other end.
 	State State
 	// Status is the status of the entry. An event without one has the

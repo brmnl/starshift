@@ -19,26 +19,26 @@ import (
 
 // The boundaries of one server in a deployment over a previous release,
 // by their number on that server: the run of TestDeploy_OverAPreviousRelease
-// has 46 on each server.
+// has 47 on each server.
 const (
 	atStartEntry   = 4  // the start entry of the audit log
 	atRecords      = 6  // the listing of the release records
-	atPending      = 13 // the pending release record
-	atWebStart     = 17 // the start of the new container of web
-	atWebReadiness = 18 // the first look at the new container of web
-	atWebCurrent   = 21 // the write that makes the new container of web current
-	atWorkerMark   = 29 // the point of no return of worker
-	atClosed       = 41 // the closing of the release record
-	atEndEntry     = 46 // the end entry of the audit log
+	atPending      = 14 // the pending release record
+	atWebStart     = 18 // the start of the new container of web
+	atWebReadiness = 19 // the first look at the new container of web
+	atWebCurrent   = 22 // the write that makes the new container of web current
+	atWorkerMark   = 30 // the point of no return of worker
+	atClosed       = 42 // the closing of the release record
+	atEndEntry     = 47 // the end entry of the audit log
 )
 
 // The boundaries of one server in a first deployment, by their number on
-// that server: the run of TestDeploy_FirstDeployment has 40 on each
+// that server: the run of TestDeploy_FirstDeployment has 41 on each
 // server. A server that is not started ends after the two writes of its
 // release record, between which its network is created.
 const (
-	atFirstEndEntry      = 40 // the end entry of the audit log
-	atNotStartedEndEntry = 19 // the end entry of a server that was not started
+	atFirstEndEntry      = 41 // the end entry of the audit log
+	atNotStartedEndEntry = 20 // the end entry of a server that was not started
 )
 
 // The records of the servers of a first deployment that completed.

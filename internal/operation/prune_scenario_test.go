@@ -160,7 +160,8 @@ func survivedPrune(interruption fault.Interruption, err error) error {
 }
 
 // The clean-up of servers with releases beyond the retention, of which one
-// holds a leftover and an exited task container as well, interrupted on
+// holds a leftover, an exited task container and the gate of the release
+// that goes as well, interrupted on
 // that server: after each request that deletes an object, and after the
 // stop signal of the leftover. At each the process dies, a signal
 // arrives, and the connection is lost. With the flag -full every kind of
@@ -169,7 +170,10 @@ func survivedPrune(interruption fault.Interruption, err error) error {
 // Spec: OPR-036, OPR-037, OPR-028, STA-011, STA-012, STA-020, STA-021, STA-025, CLI-032
 func TestScenario_Prune(t *testing.T) {
 	t.Parallel()
-	s := pruneScenario(func(w *world) { w.seedPast(6) }, func(w *world) { w.heldOver(web2) })
+	s := pruneScenario(func(w *world) { w.seedPast(6) }, func(w *world) {
+		w.heldOver(web2)
+		w.putGateOf(web2, pastRelease(1), "migrate:completed:0")
+	})
 	changing := func(call fault.Call) bool {
 		switch call.Op {
 		case "ContainerKill", "ContainerRemove", "ImageRemove", "state-remove":
@@ -179,7 +183,7 @@ func TestScenario_Prune(t *testing.T) {
 	}
 	result := runRemoval(t, s, part{kinds: []fault.Kind{fault.DeathAfter, fault.Signal, fault.LostAfter}, only: changing})
 	got := boundariesOf(result.Calls, web2)
-	if want := "ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerRemove ImageRemove state-remove audit-append"; !strings.HasSuffix(got, want) {
+	if want := "ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerRemove ImageRemove state-remove state-remove audit-append"; !strings.HasSuffix(got, want) {
 		t.Errorf("boundaries of %s in the run without an interruption:\n got %q\nwant it to end with %q", web2, got, want)
 	}
 }

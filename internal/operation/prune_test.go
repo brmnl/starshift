@@ -227,6 +227,39 @@ func TestPrune_BeyondTheRetention(t *testing.T) {
 	}
 }
 
+// The gate of a release goes with its last release record. A gate with an
+// entry whose outcome is not known stays when the record goes, and the
+// list names the command that settles it; the gate of a release that is
+// kept is not listed.
+//
+// Case OPR-036-11.
+//
+// Spec: OPR-036, HKS-015
+func TestPrune_Gates(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, shop)
+	w.seedPast(8)
+	w.putGateOf(web1, pastRelease(1), "migrate:completed:0")
+	w.putGateOf(web1, pastRelease(2), "migrate:started:0")
+	w.putGateOf(web1, pastRelease(5), "migrate:completed:0")
+	result, _ := w.pruneOnce(1, nil)
+	if result.Class != exit.Success {
+		t.Fatalf("clean-up: got the exit class %d and %s, want 0", result.Class, codes(result.Result))
+	}
+	for n, want := range map[int]string{1: "", 2: "migrate:started", 5: "migrate:completed"} {
+		if got := w.gate(web1, pastRelease(n)); got != want {
+			t.Errorf("gate of the release %d: got %q, want %q", n, got, want)
+		}
+	}
+	if got, want := w.pastOf(web1), "records:45678 images:45678"; got != want {
+		t.Errorf("earlier releases: got %q, want %q", got, want)
+	}
+	lines := strings.Join(result.Lines(), "\n")
+	if !strings.Contains(lines, w.gateFile(pastRelease(2))) || !strings.Contains(lines, "starshift recover --hooks completed") || strings.Contains(lines, pastRelease(5)) {
+		t.Errorf("output: got\n%s\nwant the gate that stays with its next command, and nothing of a kept release", lines)
+	}
+}
+
 // A dry run prints the list, asks nothing, takes no lock and changes
 // nothing.
 //

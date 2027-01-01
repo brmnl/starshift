@@ -28,13 +28,14 @@ const (
 	KindContainer Kind = "container"
 	KindImage     Kind = "image"
 	KindRecord    Kind = "release_record"
+	KindGate      Kind = "gate"
 	KindTail      Kind = "log_tail"
 	KindService   Kind = "service"
 )
 
 // Kinds returns every kind of an object.
 func Kinds() []Kind {
-	return []Kind{KindContainer, KindImage, KindRecord, KindTail, KindService}
+	return []Kind{KindContainer, KindImage, KindRecord, KindGate, KindTail, KindService}
 }
 
 // The details that state what an object is.
@@ -43,6 +44,7 @@ const (
 	detailTask       = "task container that has exited"
 	detailRecord     = "release record beyond retention"
 	detailUnreadable = "release record that cannot be read"
+	detailGate       = "state of the pre-switch entries of a release without a record"
 	detailTail       = "kept log tail beyond the limit"
 )
 
@@ -83,9 +85,11 @@ type Observed struct {
 	// Server is the name of the server.
 	Server string
 	// Survey is the survey of the project and environment, History its
-	// release records, and Forwarding what the ingress holds for it.
+	// release records, Gates what it records of their pre-switch entries,
+	// and Forwarding what the ingress holds for it.
 	Survey     deploy.Survey
 	History    deploy.History
+	Gates      deploy.Gates
 	Forwarding deploy.Forwarding
 	// Containers holds every container of the server, of any project.
 	Containers []engine.ContainerSummary
@@ -123,8 +127,8 @@ type Server struct {
 	tasks     []engine.ContainerSummary
 	// needs holds, by the key of a candidate, the keys of the candidates
 	// without whose deletion it is not deleted: a release record needs
-	// the containers of its release, and an image the records that name
-	// it.
+	// the containers of its release, an image the records that name it,
+	// and a gate the records of its release.
 	needs map[string][]string
 }
 
@@ -432,8 +436,58 @@ func (c *computing) records() {
 			c.keep(held, file.Detail)
 		}
 	}
+	c.gates(unreadable)
 	for _, tail := range deploy.SurplusTails(c.observed.Survey.Tails) {
 		c.delete(Object{Kind: KindTail, Name: tail.File, Service: tail.Service, Detail: detailTail})
+	}
+}
+
+// gates lists the gate of every release that keeps no release record: it
+// goes with the last one (docs/design/design.md, section 7.3, rule 6). A
+// gate with an entry that was started and has no end, and one that cannot
+// be read, stays: only the answer of the operator settles it. unreadable
+// is a record of a service that cannot be read, or empty.
+func (c *computing) gates(unreadable string) {
+	// A record counts by the name of its file, also one that cannot be
+	// read.
+	deleted := map[string][]string{}
+	stays := map[string]bool{}
+	note := func(file, release string) {
+		gate, err := c.namespace.ReleaseGateFile(release)
+		switch {
+		case err != nil:
+		case c.list.holds(KindRecord, file):
+			deleted[gate] = append(deleted[gate], Object{Kind: KindRecord, Name: file}.key())
+		default:
+			stays[gate] = true
+		}
+	}
+	for _, record := range c.observed.History.Records {
+		if file, err := c.namespace.ReleaseFile(record.Seq, record.Release); err == nil {
+			note(file, record.Release)
+		}
+	}
+	for _, file := range c.observed.History.Uncounted {
+		note(file.File, file.Release)
+	}
+	for _, file := range c.observed.Gates.Files {
+		if stays[file] {
+			continue
+		}
+		gate, readable := c.observed.Gates.Read[file]
+		object := Object{Kind: KindGate, Name: file, Release: gate.Subject, Detail: detailGate}
+		started := slices.ContainsFunc(gate.Entries, func(entry state.GateEntry) bool { return entry.State == state.EntryStarted })
+		settle := []string{"starshift recover --hooks completed", "starshift recover --hooks rerun"}
+		switch {
+		case !readable:
+			c.keep(object, "it cannot be read, so the outcome of its entries is not known", settle...)
+		case started:
+			c.keep(object, "the outcome of an entry is not known", settle...)
+		case unreadable != "":
+			c.keep(object, "the record "+unreadable+" cannot be read, and it can name the release")
+		default:
+			c.delete(object, deleted[file]...)
+		}
 	}
 }
 

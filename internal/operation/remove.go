@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -20,8 +19,6 @@ import (
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/removal"
-	"github.com/brmnl/starshift/internal/script"
-	"github.com/brmnl/starshift/internal/state"
 )
 
 // RemoveRequest is what the command "remove" is run from
@@ -240,9 +237,6 @@ type held struct {
 	// server holds a site of the project and environment.
 	routed []string
 	site   bool
-	// unknown names the hook entries whose outcome is not known, each
-	// with where it ran.
-	unknown []string
 }
 
 // compute observes every targeted server, evaluates the names of the
@@ -290,10 +284,10 @@ func (r *removing) compute(ctx context.Context) (removal.Plan, bool) {
 		return removal.Plan{}, false
 	}
 	refused := false
-	for index, s := range d.sites {
-		if len(found[index].unknown) > 0 {
+	for _, s := range d.sites {
+		if unknown := d.open(s); len(unknown) > 0 {
 			refused = true
-			d.fail(r.outcomeUnknown(s.server.Name, found[index].unknown))
+			d.fail(d.outcomeUnknown(s.server.Name, string(r.phase()), unknown))
 		}
 	}
 	if refused {
@@ -371,9 +365,10 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 	}
 	slices.Sort(found.recorded)
 	slices.Sort(found.routed)
-	if err := r.gates(ctx, s, &found); err != nil {
+	if s.gates, err = s.reached.Gates(ctx, d.namespace); err != nil {
 		return found, err
 	}
+	found.observed.Gates = s.gates.Files
 	requestCtx, cancel := server.Clock.WithTimeout(ctx, requestLimit)
 	found.observed.Volumes, err = server.Engine.VolumeList(requestCtx, nil)
 	cancel()
@@ -431,46 +426,6 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 		found.observed.Outside = append(found.observed.Outside, inspected)
 	}
 	return found, nil
-}
-
-// gates reads the gates of the releases of a server: the files, and the
-// entries whose outcome is not known. An entry is one in the state
-// started, and every entry of a gate that cannot be read counts as one
-// (design, sections 3.4 and 7.3).
-func (r *removing) gates(ctx context.Context, s *site, found *held) error {
-	d := r.d
-	names, err := s.reached.Reader.ReadDir(ctx, d.namespace.HooksDir())
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		file := d.namespace.HooksDir() + "/" + name
-		found.observed.Gates = append(found.observed.Gates, file)
-		data, err := s.reached.Reader.ReadFile(ctx, file)
-		var large *script.TooLargeError
-		var refused *script.RefusedError
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			continue
-		case errors.As(err, &large), errors.As(err, &refused) && refused.Reason == script.RefusedFile:
-			found.unknown = append(found.unknown, "every entry of the gate "+file+", which cannot be read")
-			continue
-		case err != nil:
-			return err
-		}
-		gate, err := state.DecodeGate(file, data)
-		if err != nil {
-			found.unknown = append(found.unknown, "every entry of the gate "+file+", which cannot be read")
-			continue
-		}
-		for _, entry := range gate.Entries {
-			if entry.State == state.EntryStarted {
-				found.unknown = append(found.unknown, "the pre-switch entry "+entry.Name+" of the release "+gate.Subject+", which ran on "+entry.Where)
-			}
-		}
-	}
-	return nil
 }
 
 // selected evaluates the names of the command line against the
@@ -605,24 +560,6 @@ func (r *removing) notStateful(name string) *exit.StructuredError {
 		Cause:    "the option names stateful services that a removal of the project and environment removes as well; an application service is removed without it",
 		Observed: nothingChanged,
 		Next:     []exit.Action{{Action: "leave the name out, or remove the service alone", Command: "starshift remove --services " + name}},
-	}
-}
-
-// outcomeUnknown returns the refusal of a removal while a hook entry of
-// the project and environment has an unknown outcome on a server
-// (docs/spec/13-hooks.md, HKS-015).
-func (r *removing) outcomeUnknown(server string, entries []string) *exit.StructuredError {
-	return &exit.StructuredError{
-		Class:    exit.Refused,
-		Code:     exit.HookOutcomeUnknown,
-		Message:  "a hook entry of the project and environment has an unknown outcome on " + server,
-		Scope:    exit.Scope{Server: server, Operation: r.d.request.Operation, Phase: string(r.phase())},
-		Cause:    "the outcome is not known of " + strings.Join(entries, "; "),
-		Observed: nothingChanged + " on any server",
-		Next: []exit.Action{
-			{Action: "state that the entry completed", Command: "starshift recover --hooks completed"},
-			{Action: "or let the entry run again", Command: "starshift recover --hooks rerun"},
-		},
 	}
 }
 

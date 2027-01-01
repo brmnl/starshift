@@ -406,7 +406,7 @@ The `pre-switch` gate is stored on every targeted server; the `pre_update` gate 
 1. Before an entry starts it is written as `started`, for an entry with `in: release` with the run identifier of its container, durably on every server of the gate.
 2. When it ended it is written as `completed` (status 0) or `failed`. An entry runs only after the one before it is `completed`.
 3. A run reads the gates of its targeted servers before it changes anything and matches each declared entry with the gate entry of the same identification (section 3.3). An entry `completed` on any of them is never run a second time; the state is copied to the others. An entry that is `failed`, `skipped` or not listed runs.
-4. An entry `started` on a server and `completed` on none is settled by observation:
+4. An entry that one server holds as `started` and another as `failed`, both written by the same operation, has failed: the end of that run reached one server only. Every other entry `started` on a server and `completed` on none is settled by observation:
 
 | Container of the entry | Outcome |
 |---|---|
@@ -416,7 +416,8 @@ The `pre-switch` gate is stored on every targeted server; the `pre_update` gate 
 | Does not exist, or the entry ran on the operator machine | Unknown |
 
 5. An entry with unknown outcome is never run automatically. `deploy`, `rollback`, `service update` and `remove` are refused (exit class 4) and name `recover --hooks`. `recover --hooks completed` writes such entries as `completed`, `--hooks rerun` as `failed`.
-6. An entry skipped with `--skip-hook` is written to the gate with the state `skipped`. It does not count as completed; the entries after it run in that run, and a later run without the option runs it. A `pre-switch` gate is deleted with the last release record of its release, unless an entry is `started`.
+6. An entry skipped with `--skip-hook` is written to the gate with the state `skipped`. It does not count as completed; the entries after it run in that run, and a later run without the option runs it. A `pre-switch` gate is deleted with the last release record of its release, unless an entry is `started` or the gate cannot be read.
+7. If the start of an entry cannot be written on every server of the gate, the entry does not run, and it is written as `failed` where that is still possible. If its end cannot be written on every server, no further entry runs and no container of the release is started (`hook.not_recorded`). Each write is completed after a signal.
 
 ## 8. Interrupted runs and `recover`
 
@@ -452,12 +453,12 @@ A stateful service is removed only when the command names it. A removal of the p
 
 ### 9.3 `prune`
 
-Under the lock, after its confirmation: observe and clear every service, except one that carries the mark, because a service that is being replaced is left untouched; delete exited task containers, release records beyond retention, images (7.2, rule 5) and log tails. It creates nothing and changes no route. The kept container of a stopped service is current and stays; the container of a service that was removed is a leftover and is cleared.
+Under the lock, after its confirmation: observe and clear every service, except one that carries the mark, because a service that is being replaced is left untouched; delete exited task containers, release records beyond retention, gates (7.3, rule 6), images (7.2, rule 5) and log tails. It creates nothing and changes no route. The kept container of a stopped service is current and stays; the container of a service that was removed is a leftover and is cleared.
 
 1. **Observation.** The list is computed twice by the same code: without a lock for the confirmation, and under the lock. What both lists hold is deleted.
 2. **Current container.** Section 4.2 decides, so a service with an entry in the live generation is judged by its pointer file. While the last change of the ingress has an unknown outcome, or a pointer file cannot be read, every container of the services concerned stays: `prune` settles no ingress ([ingress.md](ingress.md), section 4.1, item 7).
    A container is first compared with what every record and every pointer file of the project and environment names as current, and only then judged by its labels: a current container stays whatever labels it carries. While a record or the ingress does not show which containers are current, no exited task container is deleted either.
-3. **Order on a server:** leftovers, exited task containers, images, release records, log tails. An image precedes the records that name it, because an image that no record names is never deleted afterwards (IMG-044): a run that dies between the two leaves the record, and the next run finds both.
+3. **Order on a server:** leftovers, exited task containers, images, release records, gates, log tails. An image precedes the records that name it, because an image that no record names is never deleted afterwards (IMG-044): a run that dies between the two leaves the record, and the next run finds both. A gate follows the records of its release.
 4. **Leftovers of a service with a route.** Under the server-wide lock the switch module loads the pointer file and must answer with the alias of the current container. Without that answer no container of the service is touched. The lock is released before the drain.
 5. **Images of others.** The release records and the records of stateful services of every project and environment on the server are read, without their locks. A deployment of another project that pulls the same digest at that moment creates its container again after "No such image" (4.3, rule R3, step 2).
 6. **Log tails.** The tails that the run itself stores while it clears leftovers count at the next run.

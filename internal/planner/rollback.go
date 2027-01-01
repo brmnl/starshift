@@ -69,6 +69,12 @@ type Past struct {
 	// HST-037). A command that reaches a server refuses its work before
 	// this plan where a check blocks.
 	Checked bool
+	// HooksRead states that the command read what the server records of
+	// hook entries, and OpenHooks then describes the entries whose outcome
+	// is not known (docs/spec/13-hooks.md, HKS-015). A rollback is refused
+	// while there is one, whatever its release.
+	HooksRead bool
+	OpenHooks []string
 }
 
 // RollbackRequest is everything that the plan of a rollback is computed
@@ -574,6 +580,17 @@ func (d *RollbackDraft) restore(s *site, past Past) *restoring {
 	r, target := d.request, d.Target.Release
 	name := s.server.Name
 	part := &restoring{}
+	if len(past.OpenHooks) > 0 {
+		part.refuse(checkHooks, name, "", target, &exit.StructuredError{
+			Code:    exit.HookOutcomeUnknown,
+			Message: "a hook entry of the project and environment has an unknown outcome on " + name,
+			Cause:   "the outcome is not known of " + strings.Join(past.OpenHooks, "; "),
+			Next: []exit.Action{
+				{Action: "state that the entry completed", Command: "starshift recover --hooks completed"},
+				{Action: "or let the entry run again", Command: "starshift recover --hooks rerun"},
+			},
+		})
+	}
 	again := exit.Action{Action: "limit the rollback to the servers that hold the record with --servers, or name a release that every targeted server records", Command: "starshift releases"}
 
 	succeeded := succeededOf(past.History, target)
@@ -1215,7 +1232,14 @@ func (d *RollbackDraft) checks() []Check {
 		} else {
 			add(checkServer, name, CheckNotMade, "the command did not make the server checks")
 		}
-		add(checkHooks, name, CheckNotMade, "the recorded state of hook entries is not read yet (milestone M9)")
+		switch {
+		case len(d.request.Observed[name].OpenHooks) > 0:
+			add(checkHooks, name, CheckFailed, "the outcome is not known of "+strings.Join(d.request.Observed[name].OpenHooks, "; "))
+		case d.request.Observed[name].HooksRead:
+			add(checkHooks, name, CheckPassed, "the outcome of every hook entry that the server records is known")
+		default:
+			add(checkHooks, name, CheckNotMade, "the command did not read the records of the hook entries")
+		}
 	}
 	return checks
 }
@@ -1242,7 +1266,7 @@ func rollbackUnbuilt() []Unbuilt {
 		},
 		{
 			Feature: "hooks", Milestone: "M9",
-			Detail: "the hook points of a rollback that have entries are listed; a hook entry with an unknown outcome is not looked for",
+			Detail: "the hook points of a rollback that have entries are listed; the plan does not state the secrets of an entry",
 		},
 		{
 			Feature: "removal of services that the record does not hold", Milestone: "Release 1",

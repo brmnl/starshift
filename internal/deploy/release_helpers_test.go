@@ -394,3 +394,23 @@ func rollScenario(build func(tb testing.TB) *world, setup func(w *world)) fault.
 	s.Options = fault.Options{Release: true}
 	return s
 }
+
+// putGate writes the gate of a release with one entry in a state, or a
+// file that cannot be read where the state is empty.
+func (w *world) putGate(release, entry string) {
+	w.tb.Helper()
+	file, err := w.namespace.ReleaseGateFile(release)
+	if err != nil {
+		w.tb.Fatalf("ReleaseGateFile: got %v, want no error", err)
+	}
+	content := []byte("{")
+	if entry != "" {
+		gate := state.Gate{Format: state.Format, Subject: release, Servers: []string{serverName}, Entries: []state.GateEntry{
+			{Name: "migrate", Where: state.WhereOperator, State: entry, Operation: operationOf(0), Time: time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)},
+		}}
+		if content, err = gate.Encode(); err != nil {
+			w.tb.Fatalf("encode the gate: got %v, want no error", err)
+		}
+	}
+	w.server.Files().WriteFile(w.tb, file, content)
+}

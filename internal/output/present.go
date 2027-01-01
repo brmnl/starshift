@@ -425,6 +425,8 @@ func hookEnd(e HookFinished) (status HookStatus, word, level string) {
 		return e.Status, "cancelled", levelWarn
 	case HookNotRun:
 		return e.Status, "not run", levelWarn
+	case HookAlreadyCompleted:
+		return e.Status, "already completed", levelInfo
 	case HookSucceeded, HookFailed:
 		return e.Status, string(e.Status), levelOf(e.State)
 	}

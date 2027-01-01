@@ -402,7 +402,7 @@
       {
         "feature": "hooks",
         "milestone": "M9",
-        "detail": "the hook points that have entries are listed; entries at pre-switch do not run, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries"
+        "detail": "the hook points that have entries are listed; pre-switch entries with in: release do not run, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries"
       },
       {
         "feature": "builds",

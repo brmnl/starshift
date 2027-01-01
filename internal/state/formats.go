@@ -548,6 +548,10 @@ func DecodeStateful(file string, data []byte) (Stateful, error) {
 // Encode returns the content of the file.
 func (s Stateful) Encode() ([]byte, error) { return encodeFile(s) }
 
+// WhereOperator is the field where of an entry of a gate that ran on the
+// operator machine. Every other value is the name of a server.
+const WhereOperator = "operator"
+
 // The states of an entry of a gate.
 const (
 	EntryStarted   = "started"

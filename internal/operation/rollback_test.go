@@ -46,13 +46,13 @@ services:
 
 // The boundaries of one server in a rollback from the second release to
 // the first one, by their number on that server: the run of
-// TestScenario_RollbackInterrupted has 52 on each server. A rollback
+// TestScenario_RollbackInterrupted has 54 on each server. A rollback
 // reads every release record, so it reads one record more than the
 // deployment over a previous release.
 const (
-	atRollbackWebCurrent = 22 // the write that makes the restored container of web current
-	atRollbackWorkerMark = 30 // the point of no return of worker
-	atRollbackEndEntry   = 52 // the end entry of the audit log
+	atRollbackWebCurrent = 23 // the write that makes the restored container of web current
+	atRollbackWorkerMark = 31 // the point of no return of worker
+	atRollbackEndEntry   = 54 // the end entry of the audit log
 )
 
 // The steps of a rollback from the second release to the first one on a
@@ -61,8 +61,8 @@ const (
 // up a second time before the rollout, the comparison of the two
 // services, and the retention after the record was closed.
 const (
-	rollbackRead      = "state-list state-read state-read " + imageSteps + " " + compareSteps + " " + compareSteps
-	rollbackRetention = "state-list state-read state-read state-read ContainerList state-list state-read state-read state-list"
+	rollbackRead      = "state-list state-read state-read state-list " + imageSteps + " " + compareSteps + " " + compareSteps
+	rollbackRetention = "state-list state-read state-read state-read ContainerList state-list state-read state-read state-list state-list"
 	rollbackSteps     = startSteps + " " + rollbackRead + " state-write " + overlapSteps + " " + stopFirstSteps + " state-write " + rollbackRetention + " " + endSteps
 )
 

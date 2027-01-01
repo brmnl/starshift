@@ -259,6 +259,9 @@ func (s *Server) Retain(ctx context.Context, namespace state.Namespace, limits R
 			return slices.ContainsFunc(gone, func(other state.Release) bool { return other.Seq == record.Seq && other.Release == record.Release })
 		})
 		done.Images = unnamed(gone, stays)
+		if err := s.forget(ctx, namespace); err != nil {
+			return done, failed("delete the records of the pre-switch entries of releases that have no record", err)
+		}
 	}
 
 	names, err := s.Reader.ReadDir(ctx, namespace.LogsDir())
@@ -273,6 +276,52 @@ func (s *Server) Retain(ctx context.Context, namespace state.Namespace, limits R
 		done.Tails = append(done.Tails, file)
 	}
 	return done, nil
+}
+
+// forget deletes the gate of every release of which the server holds no
+// release record any more, also of one whose records an earlier run
+// deleted. A gate that cannot be read, and one with an entry that was
+// started and has no end, stays: only the answer of the operator settles
+// it (docs/design/design.md, section 7.3, rule 6).
+func (s *Server) forget(ctx context.Context, namespace state.Namespace) error {
+	gates, err := s.Reader.ReadDir(ctx, namespace.HooksDir())
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && len(gates) == 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// A file counts by its name, also where its content cannot be read.
+	names, err := s.Reader.ReadDir(ctx, namespace.ReleasesDir())
+	if err != nil {
+		return err
+	}
+	kept := map[string]bool{}
+	for _, file := range recordFiles(namespace, names) {
+		if gate, err := namespace.ReleaseGateFile(file.release); err == nil {
+			kept[gate] = true
+		}
+	}
+	for _, name := range gates {
+		file := namespace.HooksDir() + "/" + name
+		if kept[file] {
+			continue
+		}
+		gate, readable, err := s.gate(ctx, file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !readable || slices.ContainsFunc(gate.Entries, func(entry state.GateEntry) bool { return entry.State == state.EntryStarted }) {
+			continue
+		}
+		if err := s.Directory.RemoveFile(ctx, file); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // readable returns every release record of the project and environment

@@ -277,6 +277,9 @@ func (p *pruner) observe(ctx context.Context, s *site) (pruning.Server, error) {
 	if observed.History, err = server.History(ctx, d.namespace); err != nil {
 		return none, err
 	}
+	if observed.Gates, err = server.Gates(ctx, d.namespace); err != nil {
+		return none, err
+	}
 	if err = observed.History.Supported(); err != nil {
 		return none, err
 	}
@@ -341,8 +344,8 @@ type serverRun struct {
 }
 
 // pruneOn deletes what the list holds of one server: the leftovers and the
-// task containers first, then the images, and last the release records and
-// the log tails. It reports whether everything was deleted.
+// task containers first, then the images, and last the release records,
+// the gates and the log tails. It reports whether everything was deleted.
 func (p *pruner) pruneOn(ctx context.Context, s *site, planned pruning.Server) bool {
 	d := p.d
 	r := &serverRun{p: p, s: s, left: planned}
@@ -527,10 +530,11 @@ func (r *serverRun) images(ctx context.Context) *deploy.UnknownError {
 	return nil
 }
 
-// files deletes the release records and the kept log tails. A deletion
+// files deletes the release records, the gates of releases without a
+// record, and the kept log tails. A deletion
 // that is not confirmed ends the work on the server.
 func (r *serverRun) files(ctx context.Context) *deploy.UnknownError {
-	for _, object := range r.left.Of(pruning.KindRecord, pruning.KindTail) {
+	for _, object := range r.left.Of(pruning.KindRecord, pruning.KindGate, pruning.KindTail) {
 		if r.p.d.stopped(ctx) {
 			return nil
 		}
