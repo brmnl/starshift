@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 	ending "github.com/brmnl/starshift/internal/stop"
@@ -876,6 +877,70 @@ func TestStartTask_Storage(t *testing.T) {
 			after := len(w.containers()) + len(w.containersOf(webName)) + len(w.containersOf(cacheName))
 			if started.Outcome != audit.FailedToStart || after != before {
 				t.Errorf("after the refusal: got the outcome %q and %d containers, want failed_to_start and the %d containers of before", started.Outcome, after, before)
+			}
+		})
+	}
+}
+
+// The source of a bind mount of a task exists before its container is
+// created; a path that the server does not show is left to the engine.
+//
+// Spec: TSK-009, DAT-024, DAT-027, DAT-028
+func TestStartTask_Paths(t *testing.T) {
+	const source, resolved = "/srv/current", "/srv/data"
+	tests := []struct {
+		name string
+		path script.Path
+		// writer makes another container write to the resolved path.
+		writer bool
+		// unseen is true when the run states that the path was not
+		// checked completely.
+		unseen bool
+		code   exit.Code
+	}{
+		{name: "found", path: script.Path{State: script.PathFound, Resolved: resolved}},
+		{name: "missing", path: script.Path{State: script.PathMissing}, code: exit.MountSourceMissing},
+		{name: "not_visible", path: script.Path{State: script.PathHidden}, unseen: true},
+		{name: "link_to_a_file", path: script.Path{State: script.PathLink}, unseen: true},
+		{name: "link_to_a_path_in_use", path: script.Path{State: script.PathFound, Resolved: resolved}, writer: true, code: exit.TaskMountInUse},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			w := liveWorld(t)
+			if test.writer {
+				d := oldDefinition()
+				d.Mounts = []Mount{{Mount: engine.Mount{Type: engine.MountBind, Source: resolved, Target: "/data"}}}
+				w.containerOf(cacheName, d, true)
+			}
+			base, err := w.unlockedServer(1).TaskBase(t.Context(), TaskBaseRequest{Target: w.target()})
+			if err != nil {
+				t.Fatalf("TaskBase: got %v, want no error", err)
+			}
+			task := w.taskOf(base, hangs, 1)
+			mount := engine.Mount{Type: engine.MountBind, Source: source, Target: "/data"}
+			task.Spec.Mounts, task.Mounts = []engine.Mount{mount}, []Mount{{Mount: mount}}
+			server := w.direct(1)
+			server.Paths = func(_ context.Context, paths []string) (map[string]script.Path, error) {
+				read := map[string]script.Path{}
+				for _, path := range paths {
+					read[path] = script.Path{State: script.PathFound, Resolved: path}
+				}
+				read[source] = test.path
+				return read, nil
+			}
+			started, err := server.StartTask(t.Context(), task)
+			if test.code == "" {
+				if err != nil || started.Outcome != audit.Started {
+					t.Errorf("StartTask: got the outcome %q with the error %v, want the task started", started.Outcome, err)
+				}
+				if got := slices.Contains(started.Unseen, source); got != test.unseen {
+					t.Errorf("sources that were not checked completely: got %q, want %s among them: %t", started.Unseen, source, test.unseen)
+				}
+				return
+			}
+			reported := reportedTask(t, err, test.code, exit.Refused)
+			if !strings.Contains(reported.Cause, source) || started.Outcome != audit.FailedToStart {
+				t.Errorf("refusal: got the cause %q and the outcome %q, want the path %s named and failed_to_start", reported.Cause, started.Outcome, source)
 			}
 		})
 	}

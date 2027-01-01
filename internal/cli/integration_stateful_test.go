@@ -31,9 +31,10 @@ func (p *deployProject) statefulService(tag, mode string) string {
 // registry that is stopped.
 //
 // Cases DAT-003-1, DAT-003-3, DAT-004-1, DAT-007-1, DAT-007-7, DAT-008-1,
-// DAT-022-1, DAT-022-2 and REL-023-1.
+// DAT-022-1, DAT-022-2 and REL-023-1; and those of mountedPaths.
 //
 // Spec: REL-023, DAT-001, DAT-003, DAT-004, DAT-007, DAT-008, DAT-022, IMG-029, SCT-016, SCT-026
+// Spec: DAT-024, DAT-025, DAT-027, DAT-028
 func TestIntegrationStatefulService(t *testing.T) {
 	ctx := context.Background()
 	project := startShop(ctx, t)
@@ -127,4 +128,8 @@ func TestIntegrationStatefulService(t *testing.T) {
 	if entry.Action != "none" || !strings.Contains(got.stdout, "service.image_not_checked") {
 		t.Errorf("tag that does not exist: got %+v, want db left as it is and the warning service.image_not_checked", entry)
 	}
+
+	// The mounted paths of the server are tested on the same test servers,
+	// so that the essential integration tests stay short.
+	mountedPaths(t, project, s)
 }

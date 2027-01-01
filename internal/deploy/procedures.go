@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/engine"
@@ -364,35 +363,22 @@ func (r *run) exclusive(ctx context.Context, obs *observation, definition Defini
 		r.out.Result = state.ResultFailed
 		return r.notObserved(exit.Failed, err)
 	}
-	for _, c := range listed {
-		if slices.Contains(keep, c.ID) || (!runs(c.State) && c.State != engine.StatePaused) {
-			continue
-		}
-		for _, used := range c.Mounts {
-			for _, mount := range guarded {
-				if used.ReadOnly || !sameStorage(mount, used) {
-					continue
-				}
-				r.out.Result = state.ResultFailed
-				which := "which"
-				if used.Source != mount.Source {
-					which = fmt.Sprintf("which overlaps %q, which", mount.Source)
-				}
-				return &exit.StructuredError{
-					Class:    exit.Failed,
-					Code:     exit.MountInUse,
-					Message:  "another container writes to storage of " + r.target.Name,
-					Scope:    r.scope(),
-					Cause:    fmt.Sprintf("the container %q has %q mounted for writing, %s the service mounts at %q without sharing it", c.Name, used.Source, which, mount.Target),
-					Observed: "nothing was changed for the service; " + obs.serving(),
-					Next: []exit.Action{
-						{Action: "stop the other container, or declare the mount as shared where the application allows it, then deploy again", Command: "starshift deploy"},
-					},
-				}
-			}
-		}
+	used, err := r.conflictOf(ctx, guarded, listed, keep)
+	if err != nil || used == nil {
+		return err
 	}
-	return nil
+	r.out.Result = state.ResultFailed
+	return &exit.StructuredError{
+		Class:    exit.Failed,
+		Code:     exit.MountInUse,
+		Message:  "another container writes to storage of " + r.target.Name,
+		Scope:    r.scope(),
+		Cause:    used.words("service"),
+		Observed: "nothing was changed for the service; " + obs.serving(),
+		Next: []exit.Action{
+			{Action: "stop the other container, or declare the mount as shared where the application allows it, then deploy again", Command: "starshift deploy"},
+		},
+	}
 }
 
 // sameStorage reports whether two mounts use the same storage: the same
@@ -411,7 +397,7 @@ func sameStorage(a, b engine.Mount) bool {
 }
 
 // overlap reports whether one of two absolute paths contains the other.
-// Symbolic links are not resolved.
+// Their symbolic links were resolved before, where the server states them.
 func overlap(a, b string) bool {
 	a, b = path.Clean(a), path.Clean(b)
 	contains := func(outer, inner string) bool {

@@ -98,8 +98,9 @@ const (
 	failedRemoval
 	failedHalted
 	// failedVolume is a volume that a container needs and that does not
-	// exist.
+	// exist, and failedSource the source of a bind mount that does not.
 	failedVolume
+	failedSource
 	// failedIngress is a step of a change of the shared ingress that
 	// failed, failedRejected a configuration that Caddy rejected, and
 	// failedFinding a condition that the specification names as a

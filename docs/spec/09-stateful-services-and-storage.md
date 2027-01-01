@@ -376,7 +376,7 @@ In the preflight phase of a deployment, in step 1 of an update and before `run` 
 
 ### DAT-028 Check of exclusive use
 **Tier:** Core
-Before a container that mounts a volume or bind mount writable and not `shared` is created, it shall be verified that no other container on the server, of any project or of none, that is running, paused or restarting has the same volume, or a bind mount of the same or an overlapping source, mounted writable. The container that the operation replaces is not counted. Bind mount sources are compared after their symbolic links were resolved on the server; two sources overlap when one contains the other. The check applies to application services, to stateful services in every command that creates their container, and to task containers, including a hook entry with `in: release`.
+Before a container that mounts a volume or bind mount writable and not `shared` is created, it shall be verified that no other container on the server, of any project or of none, that is running, paused or restarting has the same volume, or a bind mount of the same or an overlapping source, mounted writable. The container that the operation replaces is not counted. Bind mount sources are compared after their symbolic links were resolved on the server; two sources overlap when one contains the other. A source that is a symbolic link to a single file, or that the account on the server cannot see or cannot resolve because a directory is closed to it, is compared as it is written, and a warning names it. The check applies to application services, to stateful services in every command that creates their container, and to task containers, including a hook entry with `in: release`.
 
 | Moment | A conflict |
 |---|---|

@@ -19,48 +19,59 @@ func (d Definition) mountsStorage() bool {
 	return false
 }
 
+// Storage is what the checks of the storage of a service found.
+type Storage struct {
+	// Missing holds the names of the managed volumes that the server
+	// lacks.
+	Missing []string
+	// Unseen holds the sources of bind mounts of which the account on the
+	// server cannot see whether they exist or where they lead.
+	Unseen []string
+}
+
 // CheckStorage makes the checks of the storage of an application service
 // whose container a run is going to create, in the preflight phase
 // (docs/spec/09-stateful-services-and-storage.md, DAT-027 and DAT-028).
-// It changes nothing. Every external volume must exist, a volume that has
-// the name of a managed one must carry the labels of the project and
+// It changes nothing. Every external volume and the source of every bind
+// mount must exist, a volume that has the name of a managed one must carry the labels of the project and
 // environment, and no other container may have storage mounted for writing
 // that the service mounts for writing without sharing it. The current
 // container of the service and its leftovers do not count: the run
 // replaces or removes them.
 //
-// It returns the names of the managed volumes that the server lacks.
-// ProvideVolumes creates them in the prepare phase: the engine itself
-// would create a missing volume with the container, without labels and
-// also for a mistyped name (F-794).
-//
-// The source of a bind mount is not looked up, and its symbolic links are
-// not resolved.
+// It returns the managed volumes that the server lacks and the sources
+// that it does not show. ProvideVolumes creates the volumes in the prepare
+// phase: the engine itself would create a missing volume with the
+// container, without labels and also for a mistyped name (F-794).
 //
 // The error of a check that fails is an *exit.StructuredError of the class
 // refused, and that of a server that could not be observed an
 // *UnknownError.
-func (s *Server) CheckStorage(ctx context.Context, service Service) ([]string, error) {
+func (s *Server) CheckStorage(ctx context.Context, service Service) (Storage, error) {
 	if err := service.validate(); err != nil {
-		return nil, err
+		return Storage{}, err
 	}
 	if !service.Definition.mountsStorage() {
-		return nil, nil
+		return Storage{}, nil
 	}
 	r, err := s.begin(service.Target, service.Definition.Release)
 	if err != nil {
-		return nil, err
+		return Storage{}, err
 	}
 	// A read that was sent is not cut off when the work of the invocation
 	// ends: its own deadline bounds it.
 	ctx = context.WithoutCancel(ctx)
 	obs, err := r.observe(ctx)
 	if err != nil {
-		return nil, err
+		return Storage{}, err
 	}
 	_, missing, err := r.volumesOf(ctx, service.Definition, true)
 	if err != nil {
-		return nil, r.storageFailed(err, exit.Refused)
+		return Storage{}, r.storageFailed(err, exit.Refused)
+	}
+	unseen, err := r.sourcesOf(ctx, service.Definition.Mounts)
+	if err != nil {
+		return Storage{}, r.storageFailed(err, exit.Refused)
 	}
 	var keep []string
 	if obs.current != nil {
@@ -70,9 +81,9 @@ func (s *Server) CheckStorage(ctx context.Context, service Service) ([]string, e
 		keep = append(keep, leftover.ID)
 	}
 	if err := r.exclusive(ctx, obs, service.Definition, keep...); err != nil {
-		return nil, r.storageFailed(err, exit.Refused)
+		return Storage{}, r.storageFailed(err, exit.Refused)
 	}
-	return missing, nil
+	return Storage{Missing: missing, Unseen: unseen}, nil
 }
 
 // ProvideVolumes creates the managed volumes of an application service
@@ -123,6 +134,8 @@ func (r *run) storageFailed(err error, class exit.Class) error {
 		return err
 	}
 	switch f.kind {
+	case failedSource:
+		return r.sourceMissing(f, class, observed)
 	case failedVolume:
 		return &exit.StructuredError{
 			Class:    class,

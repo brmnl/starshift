@@ -3,6 +3,8 @@ package operation
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/brmnl/starshift/internal/deploy"
@@ -32,25 +34,49 @@ func (d *deployment) storage(ctx context.Context) bool {
 		if err != nil {
 			return err
 		}
+		stateful := d.createdStateful(s)
+		for _, name := range slices.Sorted(maps.Keys(stateful)) {
+			d.unseen(output.Place{Phase: output.PhasePreflight, Server: s.server.Name, Service: name}, stateful[name].Unseen)
+		}
 		var failed []error
 		for _, service := range services {
 			if !slices.ContainsFunc(created, func(m planner.Member) bool { return m.Name == service.Name }) {
 				continue
 			}
-			missing, err := s.reached.CheckStorage(ctx, service)
+			found, err := s.reached.CheckStorage(ctx, service)
 			var lost *deploy.UnknownError
 			switch {
 			case errors.As(err, &lost):
 				return err
 			case err != nil:
 				failed = append(failed, err)
-			case len(missing) > 0:
-				s.volumesMissing = append(s.volumesMissing, service)
+			default:
+				d.unseen(output.Place{Phase: output.PhasePreflight, Server: s.server.Name, Service: service.Name}, found.Unseen)
+				if len(found.Missing) > 0 {
+					s.volumesMissing = append(s.volumesMissing, service)
+				}
 			}
 		}
 		return errors.Join(failed...)
 	})
 	return d.answered(ctx, errs, output.PhasePreflight)
+}
+
+// warningSourceNotChecked is the code of the warning that the source of a
+// bind mount could not be checked completely.
+const warningSourceNotChecked output.WarningCode = "mount.source_not_checked"
+
+// unseen warns of each source of a bind mount of which the account on the
+// server cannot see whether it exists or where it leads.
+func (d *deployment) unseen(place output.Place, sources []string) {
+	for _, source := range sources {
+		d.emit(output.Warned{
+			Place: place,
+			Code:  warningSourceNotChecked,
+			Message: fmt.Sprintf("the account on %s cannot see whether the path %q exists or where it leads; the check that no other container writes to it compared the path as it is written",
+				place.Server, source),
+		})
+	}
 }
 
 // provideVolumes creates the managed volumes of the application services

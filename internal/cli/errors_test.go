@@ -897,6 +897,7 @@ func notYetReachable() map[exit.Code]string {
 		// no request to an engine, so no failure of this file reaches them:
 		// the tests of internal/operation report them.
 		exit.ServiceKindChanged: "#105",
+		exit.MountSourceMissing: "#105",
 		exit.VolumeCreateFailed: "#105",
 		exit.VolumeMissing:      "#105",
 		// internal/planner reports these codes for the plan of a

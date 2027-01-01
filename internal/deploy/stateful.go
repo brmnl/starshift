@@ -157,6 +157,10 @@ type StatefulComparison struct {
 	// Volumes holds, for a creation, the volumes of the definition that
 	// the container is created from.
 	Volumes []VolumeUse
+	// Unseen holds, for a creation, the sources of bind mounts of which
+	// the account on the server cannot see whether they exist or where
+	// they lead.
+	Unseen []string
 	// Leftovers is the number of leftovers of the service that the
 	// procedure removes first.
 	Leftovers int
@@ -577,6 +581,9 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 	if err != nil {
 		return c, refused(err)
 	}
+	if c.Unseen, err = r.sourcesOf(ctx, definition.Mounts); err != nil {
+		return c, refused(err)
+	}
 	// The leftovers of the service do not count: the procedure removes
 	// them before it makes the check.
 	leftovers := make([]string, 0, len(obs.others))
@@ -710,9 +717,7 @@ func (r *run) owner(labels map[string]string) string {
 // because a record names only volumes that existed. It returns what the
 // creation does with each volume, and the managed volumes to create.
 //
-// The source of a bind mount is not checked: no request to the engine
-// reads a path of the server. The engine refuses the creation of a
-// container whose bind source is missing (F-127).
+// The sources of the bind mounts are checked apart, by sourcesOf.
 func (r *run) volumesOf(ctx context.Context, definition Definition, first bool) (uses []VolumeUse, missing []string, err error) {
 	var volumes []Mount
 	for _, mount := range definition.Mounts {
@@ -830,6 +835,8 @@ func (r *run) refusal(f *failure) *exit.StructuredError {
 func (r *run) statefulFailed(f *failure, class exit.Class) *exit.StructuredError {
 	name := r.target.Name
 	switch f.kind {
+	case failedSource:
+		return r.sourceMissing(f, class, f.note+"; nothing that serves was changed")
 	case failedVolume:
 		return &exit.StructuredError{
 			Class:    class,
@@ -1016,6 +1023,9 @@ func (s *Server) DeployStateful(ctx context.Context, service StatefulService) (S
 		return fail(err)
 	}
 	out.Volumes = uses
+	if _, err := r.sourcesOf(work, definition.Mounts); err != nil {
+		return fail(err)
+	}
 	if err := r.exclusive(work, &observation{}, definition); err != nil {
 		return fail(err)
 	}

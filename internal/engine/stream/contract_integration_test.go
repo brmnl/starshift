@@ -1873,10 +1873,11 @@ func selectedLogs(s *scene, slow string) {
 }
 
 // engineOnly holds what the model has no counterpart for: the API
-// version, a path that an image of the model does not script, a text that
-// is no reference, and the sessions of the connection.
+// version, a path that an image of the model does not script, a path of
+// the server that does not exist, a text that is no reference, and the
+// sessions of the connection.
 //
-// Spec: HST-039
+// Spec: HST-039, DAT-024
 func engineOnly(s *scene) {
 	t, w := s.T, s.world
 	e := w.engine
@@ -1891,6 +1892,14 @@ func engineOnly(s *scene) {
 	want(t, "ContainerStatPath of a path that does not exist", err, notFoundResponse)
 	// F-782.
 	want(t, "ContainerUpload into a path that does not exist", e.ContainerUpload(w.request(t), id, "/no/such/path", archive(t, "file")), notFoundResponse)
+	// F-2000: a missing source of a bind mount is refused and not created.
+	// The second request shows that the first created nothing.
+	absentSource := engine.ContainerSpec{Name: "contract-no-source", Image: runImage, Command: sleeping(), Mounts: []engine.Mount{{Type: engine.MountBind, Source: "/srv/no-such-source", Target: "/data"}}}
+	for range 2 {
+		_, err = e.ContainerCreate(w.request(t), absentSource)
+		want(t, "ContainerCreate with a bind source that does not exist", err, badRequest)
+		wantMessage(t, "ContainerCreate with a bind source that does not exist", err, "invalid mount config for type \"bind\": bind source path does not exist", "/srv/no-such-source")
+	}
 	// F-791.
 	want(t, "ContainerKill with a signal that does not exist", e.ContainerKill(w.request(t), id, "SIGNOPE"), badRequest)
 	// F-793: the images of the tests state no command.

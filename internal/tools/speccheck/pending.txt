@@ -77,7 +77,6 @@ DAT-008 partial
 DAT-021 partial
 DAT-022 partial
 DAT-023 partial
-DAT-024
 DAT-025 partial
 DAT-026 partial
 DAT-027 partial

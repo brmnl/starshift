@@ -795,6 +795,9 @@ func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory
 		Operation: d.request.Operation,
 		Watch:     d.watch(s),
 		Auth:      d.auth,
+		Paths: func(ctx context.Context, paths []string) (map[string]script.Path, error) {
+			return script.ReadPaths(ctx, s.link.Runner, paths)
+		},
 	}
 	// The shared ingress of the server, which a service with a route
 	// needs, and the server-wide lock where the operation holds its lock.
