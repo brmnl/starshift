@@ -60,7 +60,14 @@ type routedWorld struct {
 // server holds the image of the ingress.
 func newRoutedWorld(tb testing.TB, repository string) *routedWorld {
 	tb.Helper()
-	w := &routedWorld{world: newWorld(tb, routedShop), caddies: map[string]*caddymodel.Caddy{}}
+	return newRoutedWorldOf(tb, routedShop, repository)
+}
+
+// newRoutedWorldOf returns what newRoutedWorld returns, for another
+// configuration with the same servers.
+func newRoutedWorldOf(tb testing.TB, config, repository string) *routedWorld {
+	tb.Helper()
+	w := &routedWorld{world: newWorld(tb, config), caddies: map[string]*caddymodel.Caddy{}}
 	digest := strings.TrimPrefix(edgeFirst, edgeRepository)
 	for _, name := range w.names {
 		server := w.servers[name]

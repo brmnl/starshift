@@ -212,8 +212,8 @@ IMG-037 partial
 IMG-038
 IMG-039
 IMG-042 partial
-IMG-043
-IMG-044
+IMG-043 partial
+IMG-044 partial
 IMG-046
 IMG-047
 ING-001 partial
@@ -251,7 +251,7 @@ ING-036 partial
 ING-040 partial
 ING-041
 ING-045
-ING-047
+ING-047 partial
 ING-048 partial
 ING-049 partial
 NET-001 partial
@@ -303,9 +303,8 @@ OPR-032 partial
 OPR-033 partial
 OPR-034 partial
 OPR-035 partial
-OPR-036
-OPR-037
-OPR-039 partial
+OPR-036 partial
+OPR-037 partial
 REL-001 partial
 REL-002 partial
 REL-003 partial

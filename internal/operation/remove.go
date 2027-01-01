@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -325,29 +324,6 @@ func (r *removing) phase() output.Phase {
 	return r.d.phase
 }
 
-// asked returns the error of a request of the observation to the engine
-// of a server as the command reports it: an answer that is an error
-// refuses the removal, and a request without an answer is returned as it
-// is, for a server that cannot be observed.
-func (r *removing) asked(server string, err error) error {
-	var unanswered *engine.NoAnswerError
-	if err == nil || errors.As(err, &unanswered) {
-		return err
-	}
-	return &exit.StructuredError{
-		Class:    exit.Refused,
-		Code:     exit.EngineRequestFailed,
-		Message:  "what " + server + " holds could not be observed",
-		Scope:    exit.Scope{Server: server, Operation: r.d.request.Operation, Phase: string(r.phase())},
-		Cause:    err.Error(),
-		Observed: nothingChanged,
-		Next: []exit.Action{
-			{Action: "check the server", Command: "starshift server check --servers " + server},
-			{Action: "then run the command again", Command: "starshift remove"},
-		},
-	}
-}
-
 // observe reads what one server holds of the project and environment:
 // the survey, the release records, the gates of releases, the volumes
 // and, in the project scope, every container of the server, the
@@ -402,12 +378,12 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 	found.observed.Volumes, err = server.Engine.VolumeList(requestCtx, nil)
 	cancel()
 	if err != nil {
-		return found, r.asked(s.server.Name, err)
+		return found, d.asked(s.server.Name, err)
 	}
 	if r.scoped {
 		return found, nil
 	}
-	if found.site, err = r.sited(ctx, s); err != nil {
+	if found.site, err = server.Sited(ctx, d.namespace); err != nil {
 		return found, err
 	}
 	labels := map[string]string{deploy.LabelProject: d.namespace.Project(), deploy.LabelEnvironment: d.namespace.Environment()}
@@ -415,13 +391,13 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 	found.observed.Networks, err = server.Engine.NetworkList(requestCtx, labels)
 	cancel()
 	if err != nil {
-		return found, r.asked(s.server.Name, err)
+		return found, d.asked(s.server.Name, err)
 	}
 	requestCtx, cancel = server.Clock.WithTimeout(ctx, requestLimit)
 	found.observed.Containers, err = server.Engine.ContainerList(requestCtx, nil)
 	cancel()
 	if err != nil {
-		return found, r.asked(s.server.Name, err)
+		return found, d.asked(s.server.Name, err)
 	}
 	// The containers that the command never removes are inspected for
 	// their networks: those without the labels of the project and
@@ -450,7 +426,7 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 			// The container was removed since the listing.
 			continue
 		case err != nil:
-			return found, r.asked(s.server.Name, err)
+			return found, d.asked(s.server.Name, err)
 		}
 		found.observed.Outside = append(found.observed.Outside, inspected)
 	}
@@ -495,40 +471,6 @@ func (r *removing) gates(ctx context.Context, s *site, found *held) error {
 		}
 	}
 	return nil
-}
-
-// sited reports whether a generation of the ingress configuration of a
-// server holds a site of the project and environment.
-func (r *removing) sited(ctx context.Context, s *site) (bool, error) {
-	d := r.d
-	generations, err := s.reached.Reader.ReadDir(ctx, state.GenerationsDir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	case err != nil:
-		return false, err
-	}
-	for _, name := range generations {
-		number, err := strconv.ParseUint(name, 10, 64)
-		if err != nil {
-			continue
-		}
-		generation := state.Generation(number)
-		sites, err := s.reached.Reader.ReadDir(ctx, generation.SitesDir())
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			continue
-		case err != nil:
-			return false, err
-		}
-		for _, file := range sites {
-			path := generation.SitesDir() + "/" + file
-			if path == generation.SiteFile(d.namespace) || path == generation.SiteRecordFile(d.namespace) {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
 }
 
 // selected evaluates the names of the command line against the
@@ -944,53 +886,7 @@ func (r *removing) end(ctx context.Context) RemoveResult {
 	if d.halt != nil {
 		d.fail(r.halted())
 	}
-	if d.set != nil {
-		d.begins(output.PhaseFinalise)
-		class := d.class()
-		now := d.clock.Now()
-		done := true
-		var audited []*site
-		for _, s := range d.sites {
-			if s.audited {
-				audited = append(audited, s)
-			}
-		}
-		for at, err := range each(audited, func(s *site) error {
-			entry := audit.Result{Outcome: audit.Outcome(s.result.Outcome), ExitClass: class, Duration: max(now.Sub(s.began), 0), Error: d.code(s)}
-			return audit.End(work, d.auditLog(s), d.entry(""), entry)
-		}) {
-			if err != nil {
-				done = false
-				d.emit(output.Warned{
-					Place:   output.Place{Phase: output.PhaseFinalise, Server: audited[at].server.Name},
-					Code:    warningEndEntry,
-					Message: "the end entry could not be appended to the audit log of " + audited[at].server.Name + ": " + err.Error(),
-				})
-			}
-		}
-		for _, s := range d.sites {
-			d.emit(output.StepStarted{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock})
-		}
-		failures := d.release(work)
-		for _, s := range d.sites {
-			finished := output.StepFinished{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock, State: output.StateDone}
-			if failure := failures[s.server.Name]; failure != nil {
-				done = false
-				finished.State = output.StateFailed
-				d.emit(finished)
-				d.emit(output.Warned{
-					Place:   output.Place{Phase: output.PhaseFinalise, Server: s.server.Name},
-					Code:    warningLockRelease,
-					Message: failure.Error() + "; the lock becomes free by itself",
-				})
-				continue
-			}
-			d.emit(finished)
-		}
-		d.endHold(nil)
-		d.set = nil
-		d.ends(done)
-	}
+	d.closing(work)
 	result := RemoveResult{Result: d.result(d.class()), Removal: r.plan, DryRun: r.request.DryRun, Done: r.done, Remaining: map[string][]removal.Object{}}
 	if r.plan != nil && !r.request.DryRun {
 		for _, server := range r.plan.Servers {
@@ -1002,6 +898,88 @@ func (r *removing) end(ctx context.Context) RemoveResult {
 		}
 	}
 	return result
+}
+
+// closing makes the finalise phase of a command that releases its locks
+// after its last change and has nothing else to close: it appends the end
+// entry to the audit log of every server whose log has the start entry,
+// and releases the locks. A step of it that fails is a warning.
+func (d *deployment) closing(work context.Context) {
+	if d.set == nil {
+		return
+	}
+	d.begins(output.PhaseFinalise)
+	class := d.class()
+	now := d.clock.Now()
+	done := true
+	var audited []*site
+	for _, s := range d.sites {
+		if s.audited {
+			audited = append(audited, s)
+		}
+	}
+	for at, err := range each(audited, func(s *site) error {
+		entry := audit.Result{Outcome: audit.Outcome(s.result.Outcome), ExitClass: class, Duration: max(now.Sub(s.began), 0), Error: d.code(s)}
+		return audit.End(work, d.auditLog(s), d.entry(""), entry)
+	}) {
+		if err != nil {
+			done = false
+			d.emit(output.Warned{
+				Place:   output.Place{Phase: output.PhaseFinalise, Server: audited[at].server.Name},
+				Code:    warningEndEntry,
+				Message: "the end entry could not be appended to the audit log of " + audited[at].server.Name + ": " + err.Error(),
+			})
+		}
+	}
+	for _, s := range d.sites {
+		d.emit(output.StepStarted{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock})
+	}
+	failures := d.release(work)
+	for _, s := range d.sites {
+		finished := output.StepFinished{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock, State: output.StateDone}
+		if failure := failures[s.server.Name]; failure != nil {
+			done = false
+			finished.State = output.StateFailed
+			d.emit(finished)
+			d.emit(output.Warned{
+				Place:   output.Place{Phase: output.PhaseFinalise, Server: s.server.Name},
+				Code:    warningLockRelease,
+				Message: failure.Error() + "; the lock becomes free by itself",
+			})
+			continue
+		}
+		d.emit(finished)
+	}
+	d.endHold(nil)
+	d.set = nil
+	d.ends(done)
+}
+
+// asked returns the error of a request of the observation to the engine
+// of a server as the command reports it: an answer that is an error
+// refuses the command, and a request without an answer is returned as it
+// is, for a server that cannot be observed.
+func (d *deployment) asked(server string, err error) error {
+	var unanswered *engine.NoAnswerError
+	if err == nil || errors.As(err, &unanswered) {
+		return err
+	}
+	phase := d.phase
+	if phase == "" {
+		phase = output.PhasePreflight
+	}
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.EngineRequestFailed,
+		Message:  "what " + server + " holds could not be observed",
+		Scope:    exit.Scope{Server: server, Operation: d.request.Operation, Phase: string(phase)},
+		Cause:    err.Error(),
+		Observed: nothingChanged,
+		Next: []exit.Action{
+			{Action: "check the server", Command: "starshift server check --servers " + server},
+			{Action: "then run the command again", Command: d.command()},
+		},
+	}
 }
 
 // halted returns the error of a removal that the work of the invocation

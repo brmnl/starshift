@@ -108,6 +108,12 @@ func (d *deployment) settles() []exit.Action {
 			{Action: "run the command again: it observes what is left and completes the removal", Command: d.command()},
 		}
 	}
+	if d.prune != nil {
+		return []exit.Action{
+			{Action: "see what the server holds", Command: "starshift status"},
+			{Action: "run the command again: it lists what is left", Command: d.command()},
+		}
+	}
 	if d.rollback != nil {
 		return []exit.Action{
 			{Action: "see what the server holds", Command: "starshift status"},

@@ -189,6 +189,7 @@ Every operation that obtains the server-wide lock does this first, in this order
 4. **Otherwise**, if the marker is `started` or unreadable, the ingress container is replaced (section 4.3).
 5. A project operation that needs the ingress and finds the container absent or not running is refused before any change (`ing.not_running`, exit class 4) and names `ingress setup`.
 6. A traffic switch leaves nothing to settle, because no marker is written for one. Instead, an operation that handles a service whose entry forwards sends "load" for it and reads the answer before it clears, drains or retires a container of that service. The module then forwards as the pointer file says, also after a run that died between the rename of the file and its own "load". The answer lists the target that this "load" replaced and every former target of the service that still has a lease, each with its identity, so a run after an interruption finds the identity of the former container also where its own "load" replaced nothing. An answer that the module knows no such service means that nothing is to drain.
+7. **`prune`** settles nothing. While a marker is `started` or unreadable it leaves every container of the services with a route in place and names `recover`. Otherwise it takes the server-wide lock only to send "load" for a service of which it clears a leftover. An ingress whose container is absent or has ended forwards nothing, so nothing is sent to it, and the pointer file alone decides.
 
 ### 4.2 Sequence
 
