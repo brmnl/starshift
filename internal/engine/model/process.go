@@ -176,6 +176,7 @@ func (s *Server) settle() {
 			break
 		}
 		if next.state == engine.StateRestarting {
+			next.restartCount++
 			s.startProcess(next, at)
 		} else {
 			s.endProcess(next, at, next.exitCodeDue)

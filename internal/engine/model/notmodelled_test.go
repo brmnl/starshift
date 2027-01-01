@@ -55,6 +55,9 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 		},
 		"ContainerLogs":   func(ctx context.Context) error { _, err := s.ContainerLogs(ctx, container, 200); return err },
 		"ContainerFollow": func(ctx context.Context) error { return s.ContainerFollow(ctx, container, engine.Streams{}) },
+		"ContainerTail": func(ctx context.Context) error {
+			return s.ContainerTail(ctx, container, engine.LogSelection{Tail: engine.AllLines}, engine.Streams{})
+		},
 		"ContainerStatPath": func(ctx context.Context) error {
 			_, err := s.ContainerStatPath(ctx, container, "/run")
 			return err
