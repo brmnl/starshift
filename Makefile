@@ -66,6 +66,8 @@ modules:
 		go -C $$module mod tidy -diff; \
 		echo "go -C $$module mod verify"; \
 		go -C $$module mod verify; \
+		echo "sumcheck -module $$module"; \
+		go run ./internal/tools/sumcheck -module $$module; \
 	done
 
 .PHONY: speccheck
