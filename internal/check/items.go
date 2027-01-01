@@ -240,8 +240,18 @@ func Items(e Examined) []Group {
 		{HeadingDocker, dockerItems(e)},
 		{HeadingState, []Finding{stateItem(e)}},
 	}
+	var network []Finding
 	if e.Failed == nil && !e.Facts.IPv6 {
-		groups = append(groups, Group{HeadingNetwork, []Finding{NoIPv6(e.Server)}})
+		network = append(network, NoIPv6(e.Server))
+	}
+	// The firewall backend of an engine that answered (NET-032).
+	if e.Asked && e.Refused == nil {
+		if firewall := Firewall(e.Server, e.Info); firewall != nil {
+			network = append(network, *firewall)
+		}
+	}
+	if len(network) > 0 {
+		groups = append(groups, Group{HeadingNetwork, network})
 	}
 	return groups
 }

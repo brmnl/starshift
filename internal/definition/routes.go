@@ -16,6 +16,9 @@ const (
 	// TLSInternal lets the ingress issue the certificate from the
 	// certificate authority that it runs on the server (TLS-012).
 	TLSInternal = "internal"
+	// TLSAuto lets the ingress obtain and renew a publicly trusted
+	// certificate for each host name (TLS-003).
+	TLSAuto = "auto"
 )
 
 // The methods of the HTTP probe (docs/spec/08-services.md, SVC-016).
@@ -41,7 +44,8 @@ type Route struct {
 	// Port is the port of the container that the route forwards to
 	// (ING-023).
 	Port int `json:"port"`
-	// TLS is the TLS mode of the host names: TLSOff or TLSInternal.
+	// TLS is the TLS mode of the host names: TLSOff, TLSInternal or
+	// TLSAuto.
 	TLS string `json:"tls"`
 	// RedirectToHTTPS states that a request over HTTP is answered with a
 	// redirect to HTTPS (TLS-014). It is false with TLSOff.
@@ -50,6 +54,27 @@ type Route struct {
 	// the service (TLS-025). Zero for the second means no limit.
 	ConnectTimeout        Duration `json:"connect_timeout"`
 	ResponseHeaderTimeout Duration `json:"response_header_timeout"`
+	// AccessLog is the access log of the host names of the route
+	// (TLS-028, TLS-029), a setting of the host name (TLS-002).
+	AccessLog AccessLog `json:"access_log"`
+}
+
+// AccessLog is what the access log of a host name holds
+// (docs/spec/07-tls-and-request-handling.md, TLS-028 and TLS-029). The
+// zero value is the default: entries are written, with no request and no
+// response header, with the query and the client address in full.
+type AccessLog struct {
+	// Off turns the access log of the host name off.
+	Off bool `json:"off"`
+	// RequestHeaders and ResponseHeaders are the names of the headers
+	// that an entry includes.
+	RequestHeaders  []string `json:"request_headers"`
+	ResponseHeaders []string `json:"response_headers"`
+	// MaskClientAddress sets the last 8 bits of an IPv4 address and the
+	// last 80 bits of an IPv6 address of every address field to zero.
+	MaskClientAddress bool `json:"mask_client_address"`
+	// RedactQuery writes the path without the query.
+	RedactQuery bool `json:"redact_query"`
 }
 
 // Probe holds the keys of the HTTP probe of a service with a route, each
@@ -107,6 +132,36 @@ func unsupportedOfRoute() [][2]string {
 	}
 }
 
+// accessLog reads the key access_log of a route, which the configuration
+// writes as a boolean or as a map (TLS-028, TLS-029).
+func (r *reader) accessLog(route *config.Node) AccessLog {
+	held := child(route, "access_log")
+	switch {
+	case held == nil:
+		return AccessLog{RequestHeaders: []string{}, ResponseHeaders: []string{}}
+	case held.Kind == config.KindScalar:
+		return AccessLog{Off: held.Text == wordFalse, RequestHeaders: []string{}, ResponseHeaders: []string{}}
+	}
+	keys := r.below("access_log")
+	defer r.take(keys)
+	log := AccessLog{
+		RequestHeaders:    keys.list(held, "request_headers"),
+		ResponseHeaders:   keys.list(held, "response_headers"),
+		MaskClientAddress: keys.flag(held, "mask_client_address"),
+		RedactQuery:       keys.flag(held, "redact_query"),
+	}
+	if enabled := child(held, "enabled"); enabled != nil && enabled.Kind == config.KindScalar {
+		log.Off = enabled.Text == wordFalse
+	}
+	if log.RequestHeaders == nil {
+		log.RequestHeaders = []string{}
+	}
+	if log.ResponseHeaders == nil {
+		log.ResponseHeaders = []string{}
+	}
+	return log
+}
+
 // IngressNetwork returns the name of the ingress network of a project and
 // environment on a server (docs/spec/00-overview.md, section 4.1).
 func IngressNetwork(project, environment string) string {
@@ -144,25 +199,18 @@ func (r *reader) routes(name string, service *config.Node) ([]Route, error) {
 				return nil, &UnsupportedError{Service: name, Key: at + "." + key[0], Requirement: key[1]}
 			}
 		}
-		// The access log of a host name is written by no version yet. A
-		// route that states more than whether it is written is refused.
-		if log := child(item, "access_log"); log != nil && log.Kind == config.KindMap && detailed(log) {
-			return nil, &UnsupportedError{Service: name, Key: at + ".access_log", Requirement: "TLS-028: the settings of the access log"}
-		}
 		route := Route{
 			Paths:       keys.list(item, "paths"),
 			StripPrefix: keys.flag(item, "strip_prefix"),
 			Port:        keys.count(item, "port"),
+			AccessLog:   keys.accessLog(item),
 		}
 		for _, host := range keys.list(item, "hosts") {
 			route.Hosts = append(route.Hosts, strings.ToLower(host))
 		}
 		mode, unsupported := tlsMode(item)
-		switch {
-		case unsupported != "":
+		if unsupported != "" {
 			return nil, &UnsupportedError{Service: name, Key: at + ".tls", Requirement: unsupported}
-		case mode == "":
-			keys.fail("tls", "names no TLS mode")
 		}
 		route.TLS = mode
 		if mode != TLSOff {
@@ -188,23 +236,6 @@ func (r *reader) routes(name string, service *config.Node) ([]Route, error) {
 	return routes, nil
 }
 
-// detailed reports whether the map of an access log states more than
-// that the log is written.
-func detailed(log *config.Node) bool {
-	for _, entry := range log.Entries {
-		value := entry.Value
-		switch {
-		case value == nil:
-		case entry.Key == "enabled":
-		case len(value.Items) > 0 || len(value.Entries) > 0:
-			return true
-		case value.Kind == config.KindScalar && value.Text == wordTrue:
-			return true
-		}
-	}
-	return false
-}
-
 // tlsMode returns the TLS mode of a route, which the configuration writes
 // as a string, as the boolean false or as a map with the key mode
 // (TLS-001). It returns the requirement of a mode that is not built yet.
@@ -225,8 +256,9 @@ func tlsMode(route *config.Node) (mode, unsupported string) {
 		return TLSOff, ""
 	case TLSInternal:
 		return TLSInternal, ""
-	case "auto":
-		return "", "TLS-003: certificates from a public certificate authority"
+	case TLSAuto, "":
+		// The mode auto is the default (TLS-001).
+		return TLSAuto, ""
 	case "files":
 		return "", "TLS-009: supplied certificates"
 	}
@@ -284,5 +316,12 @@ func (r Route) tree(service string) object {
 		"redirect_to_https":       r.RedirectToHTTPS,
 		"connect_timeout":         r.ConnectTimeout.String(),
 		"response_header_timeout": r.ResponseHeaderTimeout.String(),
+		"access_log": object{
+			"off":                 r.AccessLog.Off,
+			"request_headers":     texts(append([]string{}, r.AccessLog.RequestHeaders...)),
+			"response_headers":    texts(append([]string{}, r.AccessLog.ResponseHeaders...)),
+			"mask_client_address": r.AccessLog.MaskClientAddress,
+			"redact_query":        r.AccessLog.RedactQuery,
+		},
 	}
 }

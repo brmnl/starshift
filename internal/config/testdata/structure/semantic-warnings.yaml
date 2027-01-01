@@ -16,6 +16,10 @@ build:
   args:
     NPM_TOKEN: public
   provenance: max
+ingress:
+  acme:
+    dns:
+      provider: example
 services:
   web:
     servers: [web]

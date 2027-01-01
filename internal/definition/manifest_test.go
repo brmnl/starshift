@@ -202,10 +202,10 @@ func TestNewManifest_Errors(t *testing.T) {
 	if _, err := NewManifest(ManifestRequest{Version: "1", Images: both}); !errors.As(err, &input) || input.Field != "configuration" {
 		t.Errorf("without a configuration: got %v, want an *InputError for the configuration", err)
 	}
-	routed := resolve(t, header+"services:\n  app:\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n")
+	routed := resolve(t, header+"services:\n  app:\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n        allow_ips: [192.0.2.0/24]\n")
 	var unsupported *UnsupportedError
-	if _, err := NewManifest(ManifestRequest{Effective: routed.effective, Inventory: routed.inventory, Version: "1", Images: map[string]Image{"app": image}}); !errors.As(err, &unsupported) || unsupported.Key != "routes[0].tls" {
-		t.Errorf("with a route whose certificate a public authority issues: got %v, want an *UnsupportedError for the key routes[0].tls", err)
+	if _, err := NewManifest(ManifestRequest{Effective: routed.effective, Inventory: routed.inventory, Version: "1", Images: map[string]Image{"app": image}}); !errors.As(err, &unsupported) || unsupported.Key != "routes[0].allow_ips" {
+		t.Errorf("with a route with an allow-list: got %v, want an *UnsupportedError for the key routes[0].allow_ips", err)
 	}
 }
 

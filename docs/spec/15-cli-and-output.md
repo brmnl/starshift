@@ -334,7 +334,7 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `type` | String | Event type |
 | `level` | `debug`, `info`, `warn`, `error` | Level of the event |
 | `operation` | String | Operation identifier; for commands that only read, an identifier of the invocation |
-| `phase`, `server`, `service`, `release`, `step` | String or `null` | Scope of the event. Step names include `connect`, `take_lock`, `release_lock`, `check_server`, `pull_image`, `create_network`, `create_volume`, `create_container`, `copy_secrets`, `start_container`, `wait_ready`, `run_task`, `apply_route`, `remove_route`, `drain`, `stop_container`, `remove_container`, `remove_image`, `write_record` and `run_hook` |
+| `phase`, `server`, `service`, `release`, `step` | String or `null` | Scope of the event. Step names include `connect`, `take_lock`, `release_lock`, `check_server`, `pull_image`, `create_network`, `create_volume`, `create_container`, `copy_secrets`, `start_container`, `wait_ready`, `run_task`, `apply_route`, `remove_route`, `wait_certificate`, `drain`, `stop_container`, `remove_container`, `remove_image`, `write_record` and `run_hook` |
 | `elapsed_ms` | Integer | Time since the start of the invocation |
 | `message` | String | Text for a person |
 | `data` | Object | Further members that depend on the type. The members that the second table names for a type are present in every event of the type, with `null` where one has no value |

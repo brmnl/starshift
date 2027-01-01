@@ -273,4 +273,6 @@ environments:
         environment:
           LOG_LEVEL: debug
         stop_timeout: 30s
-  production: {}
+  production:
+    servers:
+      web-2: null

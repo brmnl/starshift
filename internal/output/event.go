@@ -66,6 +66,10 @@ const (
 	StepRemoveImage     Step = "remove_image"
 	StepWriteRecord     Step = "write_record"
 	StepRunHook         Step = "run_hook"
+	// StepWaitCertificate is the wait for the certificates of host names
+	// of the TLS mode auto (docs/spec/07-tls-and-request-handling.md,
+	// TLS-005).
+	StepWaitCertificate Step = "wait_certificate"
 )
 
 // Place names where an event belongs: the phase, and the server and the

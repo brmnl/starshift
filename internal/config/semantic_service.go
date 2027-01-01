@@ -458,6 +458,14 @@ func (s *semantics) routes(svc *serviceView) {
 	}
 }
 
+// dnsValidation reports whether the configuration declares DNS
+// validation for the certificates of tls: auto (TLS-008).
+func (s *semantics) dnsValidation() bool {
+	ingress, _ := s.top.child("ingress")
+	acme, _ := ingress.child("acme")
+	return acme.has("dns")
+}
+
 // isLocalName reports whether a host name is one for which no public
 // certificate authority issues a certificate.
 func isLocalName(host string) bool {

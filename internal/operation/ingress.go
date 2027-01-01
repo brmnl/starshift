@@ -40,6 +40,9 @@ type Ingress struct {
 	// means that cosign was not found there: the image is then used and
 	// stated as not verified (ING-002).
 	Verify func(ctx context.Context, reference string) error
+	// ACME names the certificate authority of a test for the mode auto.
+	// No configuration key sets it. Nil means Let's Encrypt.
+	ACME *ingress.ACME
 	// Cosign is the path of the program cosign on the operator machine,
 	// which the output names, or empty where it is not found there.
 	Cosign string

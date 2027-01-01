@@ -836,6 +836,49 @@ func TestKernel(t *testing.T) {
 	}
 }
 
+// The certificate check is made by the subcommand starshift-probe in the
+// ingress container against the HTTPS port of the ingress. It trusts the
+// roots of the container, and the root certificate that the certificate
+// authority of a test names only where that authority is named.
+//
+// Spec: TLS-005
+func TestCertificate(t *testing.T) {
+	w := installed(t)
+	ctx := t.Context()
+	id := w.observe().Container.ID
+	const acmeRoot = "/etc/caddy/acme-root.pem"
+	tests := []struct {
+		name string
+		acme *ACME
+		root string
+	}{
+		{"no certificate authority of a test", nil, ""},
+		{"certificate authority of a test with its root", &ACME{Directory: "https://pebble:14000/dir", Root: acmeRoot}, acmeRoot},
+		{"certificate authority of a test without a root", &ACME{Directory: "https://pebble:14000/dir"}, ""},
+		{"root without a directory", &ACME{Root: acmeRoot}, ""},
+	}
+	for _, tt := range tests {
+		var asked []string
+		w.caddy.Certificate = func(host, root string) bool {
+			asked = append(asked, host+" "+root)
+			return root == tt.root
+		}
+		w.shared.ACME = tt.acme
+		held, detail, err := w.shared.Certificate(ctx, id, "shop.example.com")
+		if err != nil || !held || detail != "" {
+			t.Errorf("%s: got %t, %q and the error %v, want held", tt.name, held, detail, err)
+		}
+		if want := []string{"shop.example.com " + tt.root}; !slices.Equal(asked, want) {
+			t.Errorf("%s: got the checks %q, want %q", tt.name, asked, want)
+		}
+	}
+	w.shared.ACME = nil
+	w.caddy.Certificate = func(string, string) bool { return false }
+	if held, detail, err := w.shared.Certificate(ctx, id, "shop.example.com"); err != nil || held || detail == "" {
+		t.Errorf("no certificate: got %t, %q and the error %v, want not held with the reason", held, detail, err)
+	}
+}
+
 // The probe and the connection check are sent by the subcommand
 // starshift-probe of the switch module in the ingress container: the
 // status is that of the first response, a redirect among them, and a

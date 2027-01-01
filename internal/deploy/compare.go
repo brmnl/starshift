@@ -53,13 +53,22 @@ func (s *Server) Compare(ctx context.Context, service Service) (Comparison, erro
 	// A request that was sent is not cut off when the work of the
 	// invocation ends: its own deadline bounds it.
 	var obs *observation
-	if service.Definition.routed() {
-		if s.Ingress == nil {
-			return Comparison{}, &InputError{Field: "server", Problem: "the ingress is missing for a service with a route"}
+	work := context.WithoutCancel(ctx)
+	routed := service.Definition.routed()
+	if routed && s.Ingress == nil {
+		return Comparison{}, &InputError{Field: "server", Problem: "the ingress is missing for a service with a route"}
+	}
+	// A service whose routes are withdrawn is observed as one with a
+	// route while the ingress holds its entry (design, section 4.2).
+	if !routed && service.RoutedBefore {
+		if routed, err = r.routedBefore(work); err != nil {
+			return Comparison{}, err
 		}
-		obs, err = r.observeRouted(context.WithoutCancel(ctx), false)
+	}
+	if routed {
+		obs, err = r.observeRouted(work, false)
 	} else {
-		obs, err = r.observe(context.WithoutCancel(ctx))
+		obs, err = r.observe(work)
 	}
 	if err != nil {
 		return Comparison{}, err

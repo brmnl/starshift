@@ -258,9 +258,9 @@ func TestDeploy_NotBuilt(t *testing.T) {
 			exit.Refused, exit.DeployNotBuilt, "the service web has the key build",
 		},
 		{
-			"service_with_a_route", head + "services:\n  web:\n    image: registry.example.com/shop/web:1\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n",
+			"route_with_supplied_certificates", head + "secrets:\n  cert: {environment: SHOP_CERT}\n  key: {environment: SHOP_KEY}\nservices:\n  web:\n    image: registry.example.com/shop/web:1\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n        tls: {mode: files, certificate: {secret: cert}, key: {secret: key}}\n",
 			[]string{"deploy", "--version", "1.4.0"},
-			exit.Refused, exit.DeployNotBuilt, "the service web uses the key routes",
+			exit.Refused, exit.DeployNotBuilt, "the service web uses the key routes[0].tls",
 		},
 		{
 			"route_with_a_key_that_is_not_built", head + "services:\n  web:\n    image: registry.example.com/shop/web:1\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n        tls: \"off\"\n        max_body_size: 1MiB\n",

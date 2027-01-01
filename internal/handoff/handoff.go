@@ -70,6 +70,9 @@ func service(namespace state.Namespace, member planner.Member, secrets definitio
 		Mode:       deploy.Mode(member.Container.Mode),
 		Definition: definition,
 		Recreate:   member.Recreate,
+		// The ingress may hold an entry for a service whose records hold
+		// routes (REL-021).
+		RoutedBefore: member.RoutedBefore,
 	}
 	if member.Former != nil {
 		former := deploy.DefinitionWith(*member.Former, secrets)

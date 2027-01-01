@@ -858,7 +858,7 @@ func (s *Server) Create(ctx context.Context, settings Settings) error {
 	if err != nil {
 		return err
 	}
-	main := []byte(MainFile(n, settings))
+	main := []byte(mainFile(n, settings, s.ACME))
 	writes := []func() error{
 		func() error { return s.Directory.MakeDir(ctx, n.SitesDir()) },
 		func() error { return s.Directory.MakeDir(ctx, UpstreamsDir) },

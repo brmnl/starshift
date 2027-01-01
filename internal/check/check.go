@@ -77,6 +77,11 @@ const (
 	NetIPv6KernelDisabled  = "net.ipv6_kernel_disabled"
 	NetBindingMismatch     = "net.binding_mismatch"
 	NetIngressNotInternal  = "net.ingress_network_not_internal"
+	// NetFirewallExperimental and NetFirewallNone are the findings of the
+	// firewall backend of the engine (docs/spec/11-networking.md,
+	// NET-032).
+	NetFirewallExperimental = "net.firewall_backend_experimental"
+	NetFirewallNone         = "net.firewall_backend_none"
 )
 
 // The identifiers of the findings of the ingress

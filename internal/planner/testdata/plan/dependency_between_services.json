@@ -190,7 +190,7 @@
     {
       "feature": "parts of routes and of the ingress",
       "milestone": "M6",
-      "detail": "a service with routes is planned where it is replaced with overlap and its routes use host names, path prefixes, the TLS modes off and internal and the timeouts towards the service; a service whose routes need more, a stateful service with a route and a stop-first replacement with a route are not planned, and no route is withdrawn"
+      "detail": "a service with routes is planned where its routes use host names, path prefixes, the TLS modes off, internal and auto, the access log and the timeouts towards the service, with either replacement mode, and a route that a release no longer names is withdrawn; a service whose routes need more and a stateful service with a route are not planned"
     },
     {
       "feature": "secret files of a stateful service",

@@ -250,7 +250,7 @@ func (s *Server) Check(ctx context.Context, image Image, settings Settings, plat
 		Upstream: &Upstream{Port: httpPort},
 		Routes:   []Route{{Hosts: []string{"check.invalid"}, Port: httpPort, TLS: tlsOff, ConnectTimeout: "3s"}},
 	}}}
-	text := strings.Replace(MainFile(1, settings), "import "+ConfigDir+"/gen/1/sites/*.caddy\n", "", 1) + SiteFile(1, sample, settings.HTTPSPort)
+	text := strings.Replace(MainFile(1, settings), "import "+ConfigDir+"/gen/1/sites/*.caddy\n", "", 1) + SiteFile(1, sample, settings.HTTPSPort, settings.AccessLogs())
 	archive, err := archiveOf("Caddyfile", []byte(text))
 	if err != nil {
 		return result, err
@@ -479,6 +479,7 @@ func NewSettings(config Config, image Image, ipv6 bool) Settings {
 		LogLevel:    config.LogLevel,
 		LogMaxSize:  config.LogMaxSize,
 		LogMaxFiles: config.LogMaxFiles,
+		AccessLog:   &config.AccessLog,
 	}
 	if config.Publish {
 		settings.Addresses = Addresses(config.Bind, ipv6)

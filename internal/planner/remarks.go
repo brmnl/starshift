@@ -34,7 +34,7 @@ func unbuilt() []Unbuilt {
 	return []Unbuilt{
 		{
 			Feature: "parts of routes and of the ingress", Milestone: "M6",
-			Detail: "a service with routes is planned where it is replaced with overlap and its routes use host names, path prefixes, the TLS modes off and internal and the timeouts towards the service; a service whose routes need more, a stateful service with a route and a stop-first replacement with a route are not planned, and no route is withdrawn",
+			Detail: "a service with routes is planned where its routes use host names, path prefixes, the TLS modes off, internal and auto, the access log and the timeouts towards the service, with either replacement mode, and a route that a release no longer names is withdrawn; a service whose routes need more and a stateful service with a route are not planned",
 		},
 		{
 			Feature: "secret files of a stateful service", Milestone: "M8",

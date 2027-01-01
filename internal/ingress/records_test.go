@@ -118,7 +118,7 @@ func TestRecords(t *testing.T) {
 	}
 
 	site := shop()
-	text := []byte(SiteFile(42, site, 443))
+	text := []byte(SiteFile(42, site, 443, true))
 	site.SHA256 = digestOf(text)
 	record, err := site.Encode()
 	if err != nil {
@@ -209,7 +209,7 @@ func settingsOf(t *testing.T, text string) (Config, []string) {
 // not apply is named when the configuration gives it another value than
 // its default.
 //
-// Spec: ING-010, ING-011, ING-012, TLS-030
+// Spec: ING-010, ING-011, ING-012, TLS-028, TLS-030
 func TestConfigOf(t *testing.T) {
 	none, unsupported := settingsOf(t, "")
 	if none != Defaults() || none.Declared || len(unsupported) != 0 {
@@ -218,8 +218,8 @@ func TestConfigOf(t *testing.T) {
 	if d := Defaults(); !d.Publish || d.Bind != "public" || d.HTTPPort != 80 || d.HTTPSPort != 443 || !d.HTTP3 || d.StopTimeout != 30*time.Second || d.MemLimit != 0 || d.LogLevel != "info" || d.LogMaxSize != 20<<20 || d.LogMaxFiles != 5 {
 		t.Errorf("defaults: got %+v, want those of ING-010 and TLS-030", d)
 	}
-	set, unsupported := settingsOf(t, "ingress:\n  image: "+firstImage+"\n  bind: [192.0.2.10, 127.0.0.1]\n  http_port: 8080\n  https_port: 8443\n  http3: false\n  stop_timeout: 1m\n  mem_limit: 256MiB\n  log_level: warn\n  log_max_size: 5MiB\n  log_max_files: 3\n")
-	want := Config{Declared: true, Image: firstImage, Publish: true, Bind: "192.0.2.10,127.0.0.1", HTTPPort: 8080, HTTPSPort: 8443, StopTimeout: time.Minute, MemLimit: 256 << 20, LogLevel: "warn", LogMaxSize: 5 << 20, LogMaxFiles: 3}
+	set, unsupported := settingsOf(t, "ingress:\n  image: "+firstImage+"\n  bind: [192.0.2.10, 127.0.0.1]\n  http_port: 8080\n  https_port: 8443\n  http3: false\n  stop_timeout: 1m\n  mem_limit: 256MiB\n  log_level: warn\n  log_max_size: 5MiB\n  log_max_files: 3\n  access_log: false\n")
+	want := Config{Declared: true, Image: firstImage, Publish: true, Bind: "192.0.2.10,127.0.0.1", HTTPPort: 8080, HTTPSPort: 8443, StopTimeout: time.Minute, MemLimit: 256 << 20, LogLevel: "warn", LogMaxSize: 5 << 20, LogMaxFiles: 3, AccessLog: false}
 	if set != want || len(unsupported) != 0 {
 		t.Errorf("with the keys that this version applies: got %+v and %v, want %+v and nothing refused", set, unsupported, want)
 	}
@@ -269,7 +269,7 @@ func FuzzDecode(f *testing.F) {
 	marker, _ := Marker{Format: state.Format, Operation: operation, Kind: KindReload, Generation: 2, Previous: &previous, State: MarkerDone}.Encode()
 	settingsText, _ := settings().Encode()
 	site := shop()
-	text := []byte(SiteFile(2, site, 443))
+	text := []byte(SiteFile(2, site, 443, true))
 	site.SHA256 = digestOf(text)
 	record, _ := site.Encode()
 	for _, seed := range [][]byte{marker, settingsText, record, text, []byte("web-r1-k3x9\n"), []byte(MainFile(2, settings())), []byte("{}"), []byte("null"), nil} {
@@ -294,7 +294,7 @@ func FuzzDecode(f *testing.F) {
 			if _, err := s.Encode(); err != nil {
 				t.Errorf("a site record that was read is not written: %v", err)
 			}
-			_ = SiteFile(1, s, 443)
+			_ = SiteFile(1, s, 443, true)
 		} else if !errors.Is(err, ErrUnreadable) {
 			t.Errorf("DecodeSite: got %v, want an error that wraps ErrUnreadable", err)
 		}

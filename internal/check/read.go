@@ -190,6 +190,9 @@ func Server(observed Observed) []Finding {
 	if reached {
 		findings = append(findings, Local(server, observed.Info, observed.Facts))
 		findings = append(findings, Engine(server, observed.Info)...)
+		if firewall := Firewall(server, observed.Info); firewall != nil {
+			findings = append(findings, *firewall)
+		}
 	}
 	findings = append(findings, Tools(server, observed.Facts))
 	if reached {

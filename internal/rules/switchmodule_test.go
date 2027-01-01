@@ -124,7 +124,7 @@ func switchRule() rule {
 	return rule{
 		text: "the switch module adds nothing to the program of Caddy but itself and acts on nothing but its pointer files: " +
 			"it imports the standard library, Caddy and the logging package of Caddy only, starts no program, opens a network connection only in its readiness probe, " +
-			"and opens files through an os.Root of the directory of the pointer files only",
+			"and opens files through an os.Root of the directory of the pointer files only, apart from the file of root certificates of its readiness probe, which it opens through an os.Root of the folder of that file",
 		written: "docs/proposals/0003-traffic-switch-by-a-caddy-module.md, \"The repository\" and \"Security\"; docs/spec/16-security.md, SEC-030; docs/spec/06-ingress.md, ING-049",
 		exception: "none in the module: an import of another module needs a decision record and an entry in switchImports() in internal/rules/switchmodule_test.go " +
 			"and in caddy/.golangci.yml; a package that serves requests of Caddy goes into switchSpeakers(), and one that opens connections into switchPlaces()",

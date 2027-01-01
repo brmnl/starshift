@@ -77,7 +77,7 @@ The file of `ca_root` is read on the operator machine at every run of `ingress s
 ### TLS-005 First deployment while a certificate is pending
 **Tier:** Core
 
-The presence of a certificate shall never be a condition for a traffic switch, and a missing certificate shall never fail or revert a deployment. After a change of the ingress configuration that adds a host name with `tls: auto`, `starshift` shall wait up to `60s` until the ingress holds, for every added host name, a certificate whose validity period includes the current time. This is determined on the server, not by a connection from the operator machine.
+The presence of a certificate shall never be a condition for a traffic switch, and a missing certificate shall never fail or revert a deployment. After a change of the ingress configuration that adds a host name with `tls: auto`, `starshift` shall wait up to `60s` until the ingress holds, for every added host name, a certificate whose validity period includes the current time. This is determined on the server, not by a connection from the operator machine: a process in the ingress container makes one TLS handshake with the HTTPS port of the ingress for the host name and verifies the certificate that it presents against the root certificates of the ingress image. A certificate counts as held when it names the host name, its validity period includes the current time and its chain leads to one of these roots.
 
 | After the wait | Result |
 |---|---|
@@ -420,7 +420,7 @@ Why: credentials, cookies and tokens that travel in headers stay out of the log;
 | `access_log.mask_client_address` | boolean | `false` | `true` writes every address field with the last 8 bits of an IPv4 address and the last 80 bits of an IPv6 address set to zero |
 | `access_log.redact_query` | boolean | `false` | `true` writes the path without the query |
 
-A header name consists of letters, digits and hyphens. `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` can never be included; naming one of them makes the configuration invalid (exit class 3), and the message names the header.
+A header name consists of letters, digits and hyphens. `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` can never be included; naming one of them makes the configuration invalid (exit class 3), and the message names the header. An included header stands in an entry as the field `request_header.<name>` or `response_header.<name>`, with the value that the request carried or that the service sent in its response; a response that the ingress answers itself, such as 503 or 404, has no such field.
 
 ### TLS-030 Rotation of the ingress log
 **Tier:** Core

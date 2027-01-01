@@ -38,6 +38,8 @@ type Config struct {
 	// LogMaxSize and LogMaxFiles are the settings of the log driver.
 	LogMaxSize  int64
 	LogMaxFiles int
+	// AccessLog is the setting ingress.access_log (TLS-028).
+	AccessLog bool
 }
 
 // Defaults returns the settings of an ingress that a configuration
@@ -45,7 +47,7 @@ type Config struct {
 func Defaults() Config {
 	return Config{
 		Publish: true, Bind: "public", HTTPPort: 80, HTTPSPort: 443, HTTP3: true,
-		StopTimeout: 30 * time.Second, LogLevel: "info", LogMaxSize: 20 << 20, LogMaxFiles: 5,
+		StopTimeout: 30 * time.Second, LogLevel: "info", LogMaxSize: 20 << 20, LogMaxFiles: 5, AccessLog: true,
 	}
 }
 
@@ -133,6 +135,7 @@ func ConfigOf(document *config.Node) (settings Config, unsupported []string, err
 	}
 	settings.Image = word("image")
 	flag("publish", &settings.Publish)
+	flag("access_log", &settings.AccessLog)
 	settings.HTTP3 = settings.Publish
 	flag("http3", &settings.HTTP3)
 	number("http_port", &settings.HTTPPort)

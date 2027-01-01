@@ -295,13 +295,19 @@ func joined(c rendered.Container, spec engine.ContainerSpec) Definition {
 			TLS: route.TLS, RedirectToHTTPS: route.RedirectToHTTPS,
 			ConnectTimeout: route.ConnectTimeout.String(), ResponseHeaderTimeout: route.ResponseHeaderTimeout.String(),
 			Snippets: []string{}, Files: []string{},
+			AccessLog: ingress.AccessLog{
+				Off: route.AccessLog.Off, RequestHeaders: slices.Clone(route.AccessLog.RequestHeaders), ResponseHeaders: slices.Clone(route.AccessLog.ResponseHeaders),
+				MaskClientAddress: route.AccessLog.MaskClientAddress, RedactQuery: route.AccessLog.RedactQuery,
+			},
 		})
 		if !slices.Contains(d.Readiness.Ports, route.Port) {
 			d.Readiness.Ports = append(d.Readiness.Ports, route.Port)
 		}
 	}
+	// The drain timeout applies to a service with a route, and to one
+	// whose routes a release withdraws (ING-023).
+	d.Drain = c.Drain
 	if len(c.Routes) > 0 {
-		d.Drain = c.Drain
 		d.IngressNetwork = rendered.IngressNetwork(c.Project, c.Environment)
 		d.Readiness.Host = c.Routes[0].Hosts[0]
 	}
@@ -346,6 +352,11 @@ type Service struct {
 	// release of the retired container, or when that container carries
 	// its definition hash and its image.
 	Former *Definition
+	// RoutedBefore states that the records of the server hold routes for
+	// the service. A run of a service without a route reads the ingress
+	// only then: where it still holds an entry for the service, the
+	// routes are withdrawn (design, section 5.2).
+	RoutedBefore bool
 }
 
 // InputError reports a value of the input of a procedure that is not
