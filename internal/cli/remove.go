@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/lock"
 	operations "github.com/brmnl/starshift/internal/operation"
@@ -184,13 +185,7 @@ func runRemove(a *app, cmd *cobra.Command) error {
 		}
 		// The command "remove" runs the entries of the hook points
 		// on-failure and finally, and no hook entry runs yet.
-		var parts []string
-		for _, point := range []string{"on-failure", "finally"} {
-			if entries := valueAt(r.effective.Document, "hooks", point); filled(entries) {
-				parts = append(parts, fmt.Sprintf("the hook point %s has %d entries, and no hook entry runs yet", point, len(entries.Items)))
-			}
-		}
-		if len(parts) > 0 {
+		if parts := endEntries(r.effective); len(parts) > 0 {
 			return removeNotBuilt(parts)
 		}
 		return a.operate(ctx, r, operating{
@@ -218,6 +213,18 @@ func runRemove(a *app, cmd *cobra.Command) error {
 			},
 		})
 	})
+}
+
+// endEntries names the hook points on-failure and finally that have
+// entries, for a command that runs them and no other.
+func endEntries(effective *config.Effective) []string {
+	var parts []string
+	for _, point := range []string{"on-failure", "finally"} {
+		if entries := valueAt(effective.Document, "hooks", point); filled(entries) {
+			parts = append(parts, fmt.Sprintf("the hook point %s has %d entries, and no hook entry runs yet", point, len(entries.Items)))
+		}
+	}
+	return parts
 }
 
 // removed returns how the command remove ended: with the plan of a dry

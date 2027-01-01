@@ -371,7 +371,7 @@ No other case exists, because the current container changes by one durable write
 | `ingress setup`, `upgrade`, `remove` | The ingress container and its settings | Server-wide lock for the whole work on a server | [ingress.md](ingress.md), section 7 |
 | `ingress setup --certificates` | Delivered files of the project | The lock; server-wide lock | One activation |
 | `remove` | Every service in scope: `removed` | The lock; server-wide lock for the activation and the detachment | Section 9.2 |
-| `prune` | None | The lock | Section 9.3 |
+| `prune` | None | The lock; the server-wide lock for "load" | Section 9.3 |
 | `volume remove` | None | The lock | Section 9.4 |
 | `volume remove --ingress` | None | Server-wide lock | Deletes the volumes of a removed ingress by name. Refused (exit class 4) while the ingress container exists, while another container uses the volume, and for a volume without the label of the ingress. |
 | `server setup` | None | None: the state directory may not exist | Section 9.5 |
@@ -453,6 +453,14 @@ A stateful service is removed only when the command names it. A removal of the p
 ### 9.3 `prune`
 
 Under the lock, after its confirmation: observe and clear every service, except one that carries the mark, because a service that is being replaced is left untouched; delete exited task containers, release records beyond retention, images (7.2, rule 5) and log tails. It creates nothing and changes no route. The kept container of a stopped service is current and stays; the container of a service that was removed is a leftover and is cleared.
+
+1. **Observation.** The list is computed twice by the same code: without a lock for the confirmation, and under the lock. What both lists hold is deleted.
+2. **Current container.** Section 4.2 decides, so a service with an entry in the live generation is judged by its pointer file. While the last change of the ingress has an unknown outcome, or a pointer file cannot be read, every container of the services concerned stays: `prune` settles no ingress ([ingress.md](ingress.md), section 4.1, item 7).
+   A container is first compared with what every record and every pointer file of the project and environment names as current, and only then judged by its labels: a current container stays whatever labels it carries. While a record or the ingress does not show which containers are current, no exited task container is deleted either.
+3. **Order on a server:** leftovers, exited task containers, images, release records, log tails. An image precedes the records that name it, because an image that no record names is never deleted afterwards (IMG-044): a run that dies between the two leaves the record, and the next run finds both.
+4. **Leftovers of a service with a route.** Under the server-wide lock the switch module loads the pointer file and must answer with the alias of the current container. Without that answer no container of the service is touched. The lock is released before the drain.
+5. **Images of others.** The release records and the records of stateful services of every project and environment on the server are read, without their locks. A deployment of another project that pulls the same digest at that moment creates its container again after "No such image" (4.3, rule R3, step 2).
+6. **Log tails.** The tails that the run itself stores while it clears leftovers count at the next run.
 
 ### 9.4 `volume remove`
 

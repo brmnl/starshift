@@ -226,6 +226,9 @@ func (d *deployment) class() exit.Class {
 	if d.halt != nil {
 		signal = d.halt.Signal
 	}
+	if d.prune != nil {
+		return pruneClass(d.outcomes(), d.prune.begun, first, signal)
+	}
 	return classOf(d.outcomes(), d.changed, d.createdAny(), first, d.later, signal)
 }
 

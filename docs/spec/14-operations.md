@@ -614,6 +614,23 @@ starshift prune [--servers <selection>] [--dry-run] [--yes] [--skip-hook <name>]
 | Images | With each deleted release record, the images that only deleted records name ([03-build-and-images.md](03-build-and-images.md), IMG-044). An image that a container uses at that moment stays, and `starshift` does not delete it later: no list of pending removals exists. On a server without the containerd image store no image is deleted, and the output says so. |
 | Kept log tails | Those beyond the limit of OPR-028. |
 
+Rules for the list and for its deletion:
+
+| Situation | `prune` |
+|---|---|
+| A deletable object that the confirmed list did not hold, found under the lock | Leaves it, also with `--yes`, and states in a warning how many there are. |
+| An object of the confirmed list that is gone or no longer deletable | Leaves it out. |
+| A list without an object on any targeted server | Ends with exit class 0 without a question, a lock or an audit entry, as `--dry-run` does. |
+| The servers | One after another. A failed deletion does not keep the other objects or the other servers from being processed. A server that is lost receives no further request. |
+| An object that could not be deleted | Keeps what depends on it: a container keeps the release record and the images of its release, and an image keeps the release records that name it. The same command finds them again. |
+| An unreadable record of a service, or a release record of a later format that is older than the current release | Deletes nothing that the unreadable file could name: in the first case no readable release record and no image, in the second no image. |
+| A container that the record or the pointer file of a service names as its current one | Leaves it, whatever labels it carries, and names the service. |
+| An exited task container of a service that is being replaced, or on a server where a record of a service or the ingress does not show which containers are current | Leaves it. |
+| A release record of a later format that is not older than the current release | Is refused with exit class 4. |
+| A record of another project or environment that names an image, or that cannot be read | Keeps the image; in the second case every image. |
+| An ingress whose state or pointer file does not show which container of a service is current | Deletes no container of the service and names `starshift recover`. |
+| An object that it leaves for one of these reasons, or by a rule of OPR-037 that the user may not expect | Lists it with the reason and, where a command settles it, that command. Current containers, kept releases, volumes, networks and the ingress are not listed. |
+
 | Outcome | Exit class |
 |---|---|
 | Everything listed was deleted, or there was nothing to delete | 0 |

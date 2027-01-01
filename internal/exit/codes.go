@@ -84,6 +84,8 @@ const (
 	PlanNotConfirmed                Code = "plan.not_confirmed"
 	PlanNotObserved                 Code = "plan.not_observed"
 	PlatformTools                   Code = "platform.tools"
+	PruneDeletionFailed             Code = "prune.deletion_failed"
+	PruneNotBuilt                   Code = "prune.not_built"
 	PublishFailed                   Code = "publish.failed"
 	PublishTagConflict              Code = "publish.tag_conflict"
 	ReleaseNotRecorded              Code = "release.not_recorded"
@@ -654,6 +656,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A server does not provide what the fixed scripts need: Bash 4.0 or later, `flock` and the named utilities, `stat` and `df` among them. Nothing was changed on any server",
 			Next:    "Install the programs that the message names on the server",
+		},
+		{
+			Code:    PruneDeletionFailed,
+			Classes: []Class{Failed},
+			Meaning: "`prune` did not delete an object of its list on a server. The command continued with the other objects and servers; the summary lists what was deleted and what was not. Nothing that serves was changed",
+			Next:    "Correct the cause that the error names, then run `starshift prune` again: it lists what is left",
+		},
+		{
+			Code:    PruneNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line or the configuration asks `prune` for a part that this version of `starshift` does not hold yet: hook entries. No server was contacted, and nothing was changed",
+			Next:    "Remove what the message names from the command line or the configuration, or use a later version of `starshift`",
 		},
 		{
 			Code:    PublishFailed,

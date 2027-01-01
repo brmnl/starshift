@@ -355,7 +355,9 @@ type deployment struct {
 	// remove is the request of the command "remove", or nil: a removal
 	// shares the reach of the servers, their checks, the locks and the
 	// audit log with a deployment, and none of its phases.
-	remove    *RemoveRequest
+	remove *RemoveRequest
+	// prune is the run of the command "prune", or nil. It shares the same.
+	prune     *pruner
 	clock     deploy.Clock
 	namespace state.Namespace
 	sites     []*site
@@ -1290,6 +1292,8 @@ func (d *deployment) kind() audit.Kind {
 		return audit.KindRun
 	case d.remove != nil:
 		return audit.KindRemove
+	case d.prune != nil:
+		return audit.KindPrune
 	case d.rollback != nil:
 		return audit.KindRollback
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/pruning"
 	"github.com/brmnl/starshift/internal/removal"
 	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/tools/jsonschema"
@@ -133,7 +134,10 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, status := range planner.Statuses() {
 		planStates = append(planStates, string(status))
 	}
-	var objectKinds, removalScopes []string
+	var objectKinds, removalScopes, pruneKinds []string
+	for _, kind := range pruning.Kinds() {
+		pruneKinds = append(pruneKinds, string(kind))
+	}
 	for _, kind := range removal.Kinds() {
 		objectKinds = append(objectKinds, string(kind))
 	}
@@ -141,6 +145,7 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		removalScopes = append(removalScopes, string(scope))
 	}
 	types := map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[pruning.Kind]():              jsonschema.Closed(pruneKinds...),
 		reflect.TypeFor[removal.Kind]():              jsonschema.Closed(objectKinds...),
 		reflect.TypeFor[operations.RemovalScope]():   jsonschema.Closed(removalScopes...),
 		reflect.TypeFor[planner.Action]():            jsonschema.Closed(actions...),
@@ -240,7 +245,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaRemove), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
+	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaRemove), string(operations.SchemaPrune), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -330,6 +335,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandServerSetup:    {"server-setup/v1"},
 		commandRollback:       {"operation/v1"},
 		commandRemove:         {"remove/v1"},
+		commandPrune:          {"prune/v1"},
 		commandRun:            {"operation/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandStatus:         {"status/v1", "containers/v1"},
@@ -711,6 +717,7 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// beside it whether the command was a dry run, the lifecycle phases,
 	// and the servers with what was deleted and what remains (OPR-035).
 	further[operations.SchemaRemove] = []string{"dry_run", "phases", "servers", "plan"}
+	further[operations.SchemaPrune] = []string{"dry_run", "phases", "servers"}
 	// OPR-023 names the one member of the document of doctor, and its
 	// second table the members of a finding.
 	further[schemaDoctor] = []string{"findings"}
@@ -889,6 +896,7 @@ func writtenDocuments(t *testing.T) []written {
 	all = append(all, deployDocuments(t)...)
 	all = append(all, statusDocuments(t)...)
 	all = append(all, removeDocuments(t)...)
+	all = append(all, pruneDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},
