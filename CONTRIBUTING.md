@@ -168,6 +168,16 @@ The tools run at pinned versions. `make tools` provides `golangci-lint` as the r
 
 `make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time. `make fuzz-loader` fuzzes the configuration loader for the time that SEC-032 demands before a release.
 
+## Releases
+
+A release is made by the workflow `release.yml` from a tag `v<version>` on the main branch; nothing is built or uploaded by hand (DST-009). The steps:
+
+1. A pull request turns the section `## Unreleased` of [CHANGELOG.md](CHANGELOG.md) into `## [<version>] - <date>`. The release notes are that section and the values that the verification of a download needs.
+2. After the merge, an administrator creates the tag `v<version>` on that commit. A tag is never moved or deleted. The version has the major version 0 or 1: the Go command records the version of a tag only when the module path allows its major version (F-1281).
+3. The workflow builds the files twice, on amd64 and on arm64, and compares them; runs the gate; signs `checksums.txt` with `make cosign`; attests the provenance; verifies the files on each platform; and publishes the release. A run that fails publishes no release. A run that failed after the job `sign` leaves a signature and attestations in the transparency log of Sigstore, and the maintainer deletes its draft release, if one exists, before the run is repeated.
+
+`go run ./internal/tools/release dist -version <version> -out DIR` builds the files of a release in a clean checkout of the tag, as the workflow does, and `go run ./internal/tools/release check -version <version> -dir DIR` checks them. The files of a tag are the same bytes on every machine with the Go version of `go.mod`. `make cosign` provides `cosign` as the released binary for Linux in `bin/`, checked against the checksums in `tools/cosign-checksums.txt`.
+
 ## Writing
 
 All text in the repository, including code comments, commit messages, documentation and the specification, follows these rules:

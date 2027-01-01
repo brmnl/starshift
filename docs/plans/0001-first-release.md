@@ -77,10 +77,11 @@ Set on 30 December 2026:
 
 To set before the release workflow of [proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is added:
 
-- [ ] An account and a key for the Arch User Repository (DST-012).
-- [ ] An environment for the publishing credentials of the release workflow, with access for tags `v*` only.
-- [ ] The actions of the release workflow are added to the allowed actions.
-- [ ] The repository `brmnl/homebrew-tap` for the Homebrew tap (DST-041, F-779), with its credential in that environment. It is created together with the release workflow.
+- [ ] An account and a key for the Arch User Repository (DST-012). The release workflow `release.yml` does not update the package yet: it would connect to `aur.archlinux.org`, a server outside GitHub, which is a question for the maintainer ([plan 0002](0002-implementation-and-tests.md), work package 9).
+- [ ] The environment `release` for the jobs `sign` and `publish` of `release.yml`, with the deployment policy "Selected branches and tags" and the one rule for the tags `v*`; no rule for a branch. It holds no credential today: the token of the run signs, attests and publishes. A required reviewer may be added: the two jobs then wait for an approval after the gate. The job `tag` reads the environment and fails while it does not exist or admits another branch or tag, so no run creates it by naming it.
+- [ ] The actions of the release workflow are added to the allowed actions. `release.yml` uses only actions of GitHub (`actions/checkout`, `actions/setup-go`, `actions/upload-artifact`, `actions/download-artifact`, `actions/attest`), which the list allows already; cosign is the release binary that `make cosign` checks against `tools/cosign-checksums.txt`, not an action. The item is confirmed when the list is looked at.
+- [ ] The rulesets `tags v*: creation` and `tags v*: never moved or deleted` stay active: the job `tag` of `release.yml` fails while no active ruleset for the tags `v*` holds the rules `creation`, `update`, `deletion` and `non_fast_forward`.
+- [ ] The repository `brmnl/homebrew-tap` for the Homebrew tap (DST-041, F-779), with its credential in that environment. It is created together with the step of the release workflow that writes the formula, which does not exist yet.
 
 To set for the image pipeline of [proposal 0003](../proposals/0003-traffic-switch-by-a-caddy-module.md) ([plan 0003](0003-switch-module-and-ingress-image.md), step 7):
 

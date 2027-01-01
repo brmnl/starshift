@@ -95,6 +95,9 @@ func writePermissions() map[string]string {
 		"dependabot-merge.yml: merge: pull-requests": "the same job turns on the automatic merge of that pull request, and takes it back when a later commit fails a gate",
 		"dependabot-merge.yml: merge: issues":        "a failed gate of an update of Dependabot is recorded as an issue that names the gate (DST-044)",
 		"ci.yml: ingress-report: issues":             "a failed gate among G4 to G8 of an update of Dependabot is recorded as an issue that names the gate (DST-044)",
+		"release.yml: sign: id-token":                "the release pipeline signs checksums.txt and the provenance with the identity of the workflow at the tag (DST-004, DST-006)",
+		"release.yml: sign: attestations":            "the same job stores the provenance of every archive and bill of materials (DST-006)",
+		"release.yml: publish: contents":             "the publishing job of the release pipeline creates the release with its files and publishes it (DST-002, DST-009)",
 	}
 }
 
