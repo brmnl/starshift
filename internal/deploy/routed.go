@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brmnl/starshift/internal/check"
 	rendered "github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
@@ -161,13 +160,19 @@ func (r *run) look(ctx context.Context, observed ingress.Observed) (view, error)
 	}
 	alias, found, err := r.server.Ingress.Pointer(ctx, r.target.Namespace, r.target.Name)
 	var finding *ingress.FindingError
+	if err == nil && !found {
+		err = r.server.Ingress.PointerUnreadable(ingress.PointerFile(r.target.Namespace, r.target.Name), r.target.Name, "is missing")
+	}
 	switch {
 	case errors.As(err, &finding):
-		return v, r.unreadableIngress(err)
+		// The finding ing.pointer_unreadable: a run that handles the
+		// service is refused (ING-019).
+		refusal := finding.Finding.Refusal()
+		refusal.Scope = r.scope()
+		refusal.Observed = "nothing was changed for the service; a running ingress keeps forwarding to the container that it read last"
+		return v, refusal
 	case err != nil:
 		return v, r.unknown(stepObserve, err)
-	case !found:
-		return v, r.unreadableIngress(r.server.Ingress.PointerUnreadable(ingress.PointerFile(r.target.Namespace, r.target.Name), r.target.Name, "is missing"))
 	}
 	v.alias = alias
 	return v, nil
@@ -574,8 +579,10 @@ func (r *run) probe(ctx context.Context, c created, readiness Readiness, passes 
 	case err != nil && lostServer(err):
 		return false, "", r.unknown(stepReady, err)
 	case err != nil:
+		// A probe that could not be sent has not passed, and the wait
+		// for readiness goes on.
 		*passes = 0
-		return false, "the probe could not be sent from the ingress container: " + err.Error(), nil
+		return false, "the probe could not be sent from the ingress container: " + err.Error(), nil //nolint:nilerr // The failed probe is the result.
 	case answer.Status == 0:
 		*passes = 0
 		return false, "no response arrived: " + answer.Detail, nil
@@ -597,18 +604,11 @@ func (r *run) probe(ctx context.Context, c created, readiness Readiness, passes 
 		switch {
 		case err != nil && lostServer(err):
 			return false, "", r.unknown(stepReady, err)
-		case err != nil || !opened:
+		case err != nil:
+			return false, fmt.Sprintf("the connection check of the port %d could not be made from the ingress container: %v", port, err), nil
+		case !opened:
 			return false, fmt.Sprintf("no connection to the port %d of the new container could be opened from the ingress container: %s", port, detail), nil
 		}
 	}
 	return true, "", nil
-}
-
-// findingOf returns the finding of an error of the ingress, or nil.
-func findingOf(err error) *check.Finding {
-	var finding *ingress.FindingError
-	if errors.As(err, &finding) {
-		return &finding.Finding
-	}
-	return nil
 }

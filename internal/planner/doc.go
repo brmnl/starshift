@@ -90,8 +90,8 @@
 //
 // # What is not planned yet
 //
-// The planner covers application services without a route, the creation
-// of stateful services, and an existing version. Every plan names what it
+// The planner covers application services with and without a route, the
+// creation of stateful services, and an existing version. Every plan names what it
 // does not plan in Plan.NotPlanned, each with the milestone that builds
 // it: parts of routes and of the ingress, secrets delivered as files, the warnings
 // about volume paths of images, hooks and builds, and of the Release 1

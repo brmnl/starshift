@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -69,17 +70,15 @@ type webProject struct {
 
 // hostDocker runs the docker program of the machine of the test. A test
 // fixture is the one place outside internal/localdocker that starts it.
-func hostDocker(ctx context.Context, t *testing.T, limit time.Duration, args ...string) string {
+func hostDocker(ctx context.Context, t *testing.T, limit time.Duration, args ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The arguments are constants, names that the test generates and paths of its temporary directories.
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "DOCKER_HOST=" + os.Getenv("DOCKER_HOST")}
-	output, err := cmd.CombinedOutput()
-	if err != nil {
+	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("docker %s: %v\n%s", strings.Join(args[:min(len(args), 3)], " "), err, output)
 	}
-	return string(output)
 }
 
 // startWebShop starts the fixture. image is the image of the ingress on
@@ -143,7 +142,7 @@ func startWebShop(ctx context.Context, t *testing.T, image string) *webProject {
 	// The application of the harness of the traffic switch, as an image
 	// without anything else, in versions that differ in a label.
 	dir := t.TempDir()
-	build := exec.CommandContext(ctx, "go", "build", "-tags", "integration", "-trimpath", "-o", filepath.Join(dir, "app"), "github.com/brmnl/starshift/internal/ingress/switchtest/app")
+	build := exec.CommandContext(ctx, "go", "build", "-tags", "integration", "-trimpath", "-o", filepath.Join(dir, "app"), "github.com/brmnl/starshift/internal/ingress/switchtest/app") //nolint:gosec // The arguments are constants and a path of the temporary directory of the test.
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build the application of the test: %v\n%s", err, output)
@@ -174,9 +173,10 @@ type webShape struct {
 }
 
 // configuration returns the configuration of the project: web runs the
-// project image with one route, and stream runs an image that the
-// configuration names by its tag, with a route of its own, so that a
-// deployment of another version replaces web alone.
+// project image with one route over HTTP, and stream runs an image that
+// the configuration names by its tag, with a route of its own that the
+// ingress serves with a certificate of its internal certificate
+// authority, so that a deployment of another version replaces web alone.
 func (p *webProject) configuration(shape webShape) string {
 	names := shape.servers
 	if len(names) == 0 {
@@ -198,7 +198,7 @@ func (p *webProject) configuration(shape webShape) string {
 	b.WriteString("    routes:\n      - hosts: [" + webHost + "]\n        tls: \"off\"\n")
 	b.WriteString("  stream:\n    image: " + p.registry.Address + "/shop/app:stream\n    servers: [" + strings.Join(names, ", ") + "]\n    port: 8080\n")
 	b.WriteString("    stop_timeout: 2s\n    health:\n      path: /ready\n")
-	b.WriteString("    routes:\n      - hosts: [" + streamHost + "]\n        tls: \"off\"\n")
+	b.WriteString("    routes:\n      - hosts: [" + streamHost + "]\n        tls: internal\n")
 	b.WriteString(shape.more)
 	return b.String()
 }
@@ -216,8 +216,8 @@ func (p *webProject) site(t *testing.T, shape webShape) *site {
 // request sends one request to the ingress of a server, for a host name,
 // on a new connection, and returns the status and the version that the
 // application named.
-func (p *webProject) request(ctx context.Context, client *http.Client, server int, host, path string) (status int, release string, err error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(p.addresses[server], "80")+path, nil)
+func (p *webProject) request(ctx context.Context, client *http.Client, server int, host string) (status int, release string, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(p.addresses[server], "80")+"/", nil)
 	if err != nil {
 		return 0, "", err
 	}
@@ -277,7 +277,7 @@ func (p *webProject) startLoad(ctx context.Context) *load {
 			requests.Go(func() {
 				// A request that was sent is completed after the load
 				// was stopped.
-				status, release, err := p.request(context.WithoutCancel(ctx), client, 0, webHost, "/")
+				status, release, err := p.request(context.WithoutCancel(ctx), client, 0, webHost)
 				l.sent.Add(1)
 				l.mu.Lock()
 				defer l.mu.Unlock()
@@ -312,21 +312,42 @@ type eventStream struct {
 }
 
 // openStream opens an event stream of an application through the ingress
-// of the first server and waits for its first event.
-func (p *webProject) openStream(ctx context.Context, t *testing.T, host string) *eventStream {
+// of the first server and waits for its first event. With secure the
+// stream is opened over HTTPS, with the host name as the server name of
+// the connection; the certificate of the internal certificate authority
+// of the ingress is not verified, because no trust store holds its root.
+// The ingress issues that certificate when it first loads the route, so
+// the first connections can fail, and the stream is opened again until
+// one succeeds.
+func (p *webProject) openStream(ctx context.Context, t *testing.T, host string, secure bool) *eventStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(ctx)
 	s := &eventStream{cancel: cancel, closed: make(chan struct{})}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(p.addresses[0], "80")+"/events", nil)
-	if err != nil {
-		t.Fatalf("event stream: %v", err)
+	address := "http://" + net.JoinHostPort(p.addresses[0], "80") + "/events"
+	transport := &http.Transport{DisableKeepAlives: true}
+	if secure {
+		address = "https://" + net.JoinHostPort(p.addresses[0], "443") + "/events"
+		transport.TLSClientConfig = &tls.Config{ServerName: host, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //nolint:gosec // The test has no trust store with the root of the internal certificate authority.
 	}
-	request.Host = host
-	response, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(request)
-	if err != nil {
-		t.Fatalf("open the event stream of %s: got %v, want a response", host, err)
+	var response *http.Response
+	// The bound only guards against a hang.
+	for deadline := time.Now().Add(time.Minute); ; {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+		if err != nil {
+			t.Fatalf("event stream: %v", err)
+		}
+		request.Host = host
+		response, err = (&http.Client{Transport: transport}).Do(request) //nolint:bodyclose // The goroutine below reads the stream and closes the body at its end.
+		if err == nil {
+			break
+		}
+		if !secure || time.Now().After(deadline) {
+			t.Fatalf("open the event stream of %s: got %v, want a response", host, err)
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
 	if response.StatusCode != http.StatusOK {
+		_ = response.Body.Close()
 		t.Fatalf("event stream of %s: got the status %d, want 200", host, response.StatusCode)
 	}
 	first := make(chan struct{})
@@ -357,6 +378,25 @@ func (p *webProject) openStream(ctx context.Context, t *testing.T, host string) 
 	return s
 }
 
+// redirect sends one request over HTTP for a host name to the ingress of
+// the first server, and returns the status and the location of the
+// answer without following it.
+func (p *webProject) redirect(ctx context.Context, t *testing.T, host string) (status int, location string) {
+	t.Helper()
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(p.addresses[0], "80")+"/a?b=c", nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	request.Host = host
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("request over HTTP for %s: got %v, want a response", host, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	return response.StatusCode, response.Header.Get("Location")
+}
+
 // open reports whether the stream is still open.
 func (s *eventStream) open() bool {
 	select {
@@ -367,11 +407,14 @@ func (s *eventStream) open() bool {
 	}
 }
 
-// pointerOf returns the upstream alias that the pointer file of a
-// service holds on a server.
-func pointerOf(ctx context.Context, t *testing.T, server *testserver.Server, service string) string {
+// webPointer is the pointer file of the service web on a server.
+const webPointer = "/var/lib/starshift/ingress/upstreams/shop-default/web"
+
+// pointerOf returns the upstream alias that the pointer file of web holds
+// on a server.
+func pointerOf(ctx context.Context, t *testing.T, server *testserver.Server) string {
 	t.Helper()
-	return strings.TrimSpace(server.Exec(ctx, t, "cat", "/var/lib/starshift/ingress/upstreams/shop-default/"+service))
+	return strings.TrimSpace(server.Exec(ctx, t, "cat", webPointer))
 }
 
 // recordedImage returns the image that the settings of the live
@@ -395,7 +438,7 @@ func recordedImage(ctx context.Context, t *testing.T, server *testserver.Server)
 // from the image that the tag of the line names in the registry of the
 // test, and a redeployment is a traffic switch under load.
 //
-// Spec: ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021
+// Spec: ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014
 func TestIntegrationIngress(t *testing.T) {
 	image := os.Getenv(envIngressImage)
 	if image == "" {
@@ -430,8 +473,7 @@ func TestIntegrationIngress(t *testing.T) {
 
 	// A first deployment of a web service: the ingress is created from
 	// the image that the tag of the line names, its digest is recorded,
-	// and requests through the ingress reach the application. Cases
-	// ING-012-1, ING-002-1 and ING-030-5.
+	// and requests through the ingress reach the application.
 	t.Run("first_deployment_of_a_web_service", func(t *testing.T) {
 		got := deploy(t, main, exit.Success, "", invocation{args: []string{"deploy", "--version", "v1", "--yes", "-v"}})
 		if want := "the ingress of web1 is created from the image " + recorded + "; its signature was not verified: the image is not an image of the project"; !strings.Contains(got.stderr, want) {
@@ -440,13 +482,13 @@ func TestIntegrationIngress(t *testing.T) {
 		if got := recordedImage(ctx, t, first); got != recorded {
 			t.Errorf("recorded image: got %q, want the digest that the tag of the line named, %q", got, recorded)
 		}
-		status, release, err := project.request(ctx, client, 0, webHost, "/")
+		status, release, err := project.request(ctx, client, 0, webHost)
 		if err != nil || status != http.StatusOK || release != "v1" {
 			t.Errorf("request for %s: got the status %d, the release %q and the error %v, want 200 from the version v1", webHost, status, release, err)
 		}
 		// A request for a host name that no route names never reaches a
 		// service (ING-026).
-		if status, release, err := project.request(ctx, client, 0, "unknown.test", "/"); err != nil || status != http.StatusMisdirectedRequest || release != "" {
+		if status, release, err := project.request(ctx, client, 0, "unknown.test"); err != nil || status != http.StatusMisdirectedRequest || release != "" {
 			t.Errorf("request for an unknown host name: got the status %d, the release %q and the error %v, want 421 from the ingress", status, release, err)
 		}
 		// The ingress container, as the engine of the server reports it.
@@ -457,7 +499,7 @@ func TestIntegrationIngress(t *testing.T) {
 		}
 		// The container of web carries its upstream alias on the ingress
 		// network, which the pointer file holds (NET-012).
-		alias := pointerOf(ctx, t, first, "web")
+		alias := pointerOf(ctx, t, first)
 		aliases := first.Docker(ctx, t, "container", "ls", "--filter", "label=dev.starshift.service=web", "--format", "{{.Names}}")
 		if !strings.HasPrefix(alias, "web-") || strings.TrimSpace(aliases) != "shop-default-"+alias {
 			t.Errorf("pointer file of web: got %q, and the container of web is %q, want the upstream alias of that container", alias, strings.TrimSpace(aliases))
@@ -466,12 +508,16 @@ func TestIntegrationIngress(t *testing.T) {
 
 	// A redeployment under a steady stream of requests, with an event
 	// stream of a second application that stays open: no request fails,
-	// the stream is not closed, and nothing is reloaded. Cases ING-030-1,
-	// ING-030-2, ING-034-1 and ING-036-1 in small.
+	// the stream is not closed, and nothing is reloaded.
 	t.Run("redeployment_under_load", func(t *testing.T) {
-		events := project.openStream(ctx, t, streamHost)
+		events := project.openStream(ctx, t, streamHost, true)
 		defer events.cancel()
-		before := pointerOf(ctx, t, first, "web")
+		// A request over HTTP for a host name with a certificate is
+		// answered with a redirect to HTTPS (TLS-014).
+		if status, location := project.redirect(ctx, t, streamHost); status != http.StatusPermanentRedirect || location != "https://"+streamHost+"/a?b=c" {
+			t.Errorf("request over HTTP for %s: got the status %d and the location %q, want 308 to https://%s/a?b=c", streamHost, status, location, streamHost)
+		}
+		before := pointerOf(ctx, t, first)
 		generation := first.Exec(ctx, t, "head", "-n", "1", "/var/lib/starshift/ingress/live.caddy")
 		requests := project.startLoad(ctx)
 		// The load runs for a moment before the deployment begins.
@@ -489,13 +535,13 @@ func TestIntegrationIngress(t *testing.T) {
 		if !events.open() || events.events.Load() == 0 {
 			t.Errorf("event stream of the second application: got it closed with %v after %d events, want it open", events.err, events.events.Load())
 		}
-		if after := pointerOf(ctx, t, first, "web"); after == before {
+		if after := pointerOf(ctx, t, first); after == before {
 			t.Errorf("pointer file of web: got %q before and after, want the upstream alias of the new container", after)
 		}
 		if got := first.Exec(ctx, t, "head", "-n", "1", "/var/lib/starshift/ingress/live.caddy"); got != generation {
 			t.Errorf("live generation: got %q, want %q: a traffic switch writes no generation", got, generation)
 		}
-		if status, release, err := project.request(ctx, client, 0, webHost, "/"); err != nil || status != http.StatusOK || release != "v2" {
+		if status, release, err := project.request(ctx, client, 0, webHost); err != nil || status != http.StatusOK || release != "v2" {
 			t.Errorf("request after the redeployment: got the status %d, the release %q and the error %v, want 200 from the version v2", status, release, err)
 		}
 		if got := containersOf(ctx, t, first, "web"); len(got) != 1 {
@@ -504,10 +550,10 @@ func TestIntegrationIngress(t *testing.T) {
 	})
 
 	// A new container that never becomes ready leaves the traffic on the
-	// former one. Case ING-033-1.
+	// former one.
 	t.Run("new_container_that_never_becomes_ready", func(t *testing.T) {
 		slow := project.site(t, webShape{startup: "10m"})
-		before := pointerOf(ctx, t, first, "web")
+		before := pointerOf(ctx, t, first)
 		requests := project.startLoad(ctx)
 		got := deploy(t, slow, exit.Failed, exit.RolloutNotReady, invocation{args: []string{"deploy", "--version", "v3", "--yes"}})
 		sent, failures, releases := requests.end()
@@ -517,7 +563,7 @@ func TestIntegrationIngress(t *testing.T) {
 		if len(failures) != 0 || releases["v3"] != 0 || releases["v2"] == 0 {
 			t.Errorf("requests during the failed deployment: got %d failed of %d and the versions %v, want none failed and only the version v2", len(failures), sent, releases)
 		}
-		if after := pointerOf(ctx, t, first, "web"); after != before {
+		if after := pointerOf(ctx, t, first); after != before {
 			t.Errorf("pointer file of web: got %q, want the former container %q", after, before)
 		}
 		if got := containersOf(ctx, t, first, "web"); len(got) != 1 {
@@ -529,11 +575,10 @@ func TestIntegrationIngress(t *testing.T) {
 	// the point at which its current container changed, so the run
 	// completes it, and the next run finds nothing to do. An event
 	// stream on the former container keeps the drain open, so that the
-	// signal arrives while the run still works on the service. Cases
-	// REL-033-2 and ING-032-3.
+	// signal arrives while the run still works on the service.
 	t.Run("signal_after_the_pointer_file_was_replaced", func(t *testing.T) {
-		held := project.openStream(ctx, t, webHost)
-		before := pointerOf(ctx, t, first, "web")
+		held := project.openStream(ctx, t, webHost, false)
+		before := pointerOf(ctx, t, first)
 		requests := project.startLoad(ctx)
 		ready := make(chan struct{})
 		watched := make(chan struct{})
@@ -544,7 +589,7 @@ func TestIntegrationIngress(t *testing.T) {
 			// file. The bound only guards against a hang.
 			deadline := time.Now().Add(3 * time.Minute)
 			for time.Now().Before(deadline) {
-				out, err := exec.CommandContext(ctx, "docker", "container", "exec", "--", first.Name(), "cat", "/var/lib/starshift/ingress/upstreams/shop-default/web").Output() //nolint:gosec // The arguments are constants and the name of the test server.
+				out, err := exec.CommandContext(ctx, "docker", "container", "exec", "--", first.Name(), "cat", webPointer).Output() //nolint:gosec // The arguments are constants and the name of the test server.
 				if err == nil && strings.TrimSpace(string(out)) != before {
 					return
 				}
@@ -559,7 +604,7 @@ func TestIntegrationIngress(t *testing.T) {
 		if !strings.Contains(got.stderr, "SIGINT received: stopping in an orderly way") {
 			t.Errorf("standard error:\n%s\nwant the line of the signal", got.stderr)
 		}
-		after := pointerOf(ctx, t, first, "web")
+		after := pointerOf(ctx, t, first)
 		if after == before {
 			t.Fatalf("pointer file of web: got %q, want the new container", after)
 		}
@@ -570,20 +615,19 @@ func TestIntegrationIngress(t *testing.T) {
 			t.Errorf("requests around the signal: got %d failed of %d, want none failed: %v", len(failures), sent, failures[:min(len(failures), 5)])
 		}
 		held.cancel()
-		if got := pointerOf(ctx, t, first, "web"); got != after {
+		if got := pointerOf(ctx, t, first); got != after {
 			t.Errorf("pointer file of web after the second run: got %q, want %q", got, after)
 		}
 		if got := containersOf(ctx, t, first, "web"); len(got) != 1 {
 			t.Errorf("containers of web: got %v, want the new container alone: the former one was drained and retired", got)
 		}
-		if status, release, err := project.request(ctx, client, 0, webHost, "/"); err != nil || status != http.StatusOK || release != "v3" {
+		if status, release, err := project.request(ctx, client, 0, webHost); err != nil || status != http.StatusOK || release != "v3" {
 			t.Errorf("request after the runs: got the status %d, the release %q and the error %v, want 200 from the version v3", status, release, err)
 		}
 	})
 
 	// An existing ingress keeps its image when the tag of the line names a
-	// newer one, and the final report shows the notice. Cases ING-002-7
-	// and ING-002-8.
+	// newer one, and the final report shows the notice.
 	t.Run("existing_ingress_keeps_its_image", func(t *testing.T) {
 		newer := project.registry.Name() + "-ingress:newer"
 		hostDocker(ctx, t, 20*time.Minute, "build", "--quiet", "--label", "test=newer", "--tag", newer, "--", filepath.Join(packageDir, "..", "..", "caddy"))
@@ -602,13 +646,19 @@ func TestIntegrationIngress(t *testing.T) {
 		if got := recordedImage(ctx, t, first); got != recorded {
 			t.Errorf("recorded image: got %q, want %q: a deployment never replaces the image of the ingress", got, recorded)
 		}
+		// server check shows the notice under the heading of the ingress,
+		// and it is no problem of the server.
+		checked := changed.run(invocation{args: []string{"server", "check", "--servers", "web1"}, clock: true})
+		if checked.class != exit.Success || !strings.Contains(checked.stdout, "Ingress") || !strings.Contains(checked.stdout, "ing.image_update_available") || !strings.Contains(checked.stdout, moved) {
+			t.Errorf("server check: got the exit class %d and\n%s\n%s\nwant 0 and the notice %s with the digest %s under the heading of the ingress", checked.class, checked.stdout, checked.stderr, "ing.image_update_available", moved)
+		}
 		if image := strings.TrimSpace(first.Docker(ctx, t, "container", "inspect", "--format", "{{.Config.Image}}", "starshift-ingress")); image != recorded {
 			t.Errorf("image of the ingress container: got %q, want %q", image, recorded)
 		}
 	})
 
 	// An image without the switch module is refused before anything is
-	// created. Cases ING-002-2 and ING-003-3.
+	// created.
 	t.Run("image_without_the_switch_module", func(t *testing.T) {
 		hostDocker(ctx, t, 10*time.Minute, "pull", "--quiet", officialCaddy)
 		project.plainDigest = project.registry.PublishLocal(ctx, t, officialCaddy, "plain-caddy", "2.11.9")
@@ -631,7 +681,7 @@ func TestIntegrationIngress(t *testing.T) {
 	t.Run("binary_as_a_process", func(t *testing.T) {
 		dir := t.TempDir()
 		binary := filepath.Join(dir, "starshift")
-		build := exec.CommandContext(ctx, "go", "build", "-o", binary, "github.com/brmnl/starshift/cmd/starshift")
+		build := exec.CommandContext(ctx, "go", "build", "-o", binary, "github.com/brmnl/starshift/cmd/starshift") //nolint:gosec // The arguments are constants and a path of the temporary directory of the test.
 		build.Dir = packageDir
 		build.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if out, err := build.CombinedOutput(); err != nil {
@@ -652,7 +702,7 @@ func TestIntegrationIngress(t *testing.T) {
 		}
 		runCtx, cancelRun := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancelRun()
-		cmd := exec.CommandContext(runCtx, binary, "deploy", "--version", "v1", "--ssh-profile", "isolated", "--yes")
+		cmd := exec.CommandContext(runCtx, binary, "deploy", "--version", "v1", "--ssh-profile", "isolated", "--yes") //nolint:gosec // The program is the one that the test built, and the arguments are constants.
 		cmd.Dir = filepath.Join(dir, "project")
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + folders["home"], "XDG_RUNTIME_DIR=" + folders["run"], "XDG_STATE_HOME=" + folders["state"]}
 		var stdout, stderr strings.Builder
@@ -663,7 +713,7 @@ func TestIntegrationIngress(t *testing.T) {
 		if got := recordedImage(ctx, t, second); got != recorded {
 			t.Errorf("recorded image of web2: got %q, want the fixed image %q", got, recorded)
 		}
-		status, release, err := project.request(ctx, client, 1, webHost, "/")
+		status, release, err := project.request(ctx, client, 1, webHost)
 		if err != nil || status != http.StatusOK || release != "v1" {
 			t.Errorf("request for %s through the ingress of web2: got the status %d, the release %q and the error %v, want 200 from the version v1", webHost, status, release, err)
 		}

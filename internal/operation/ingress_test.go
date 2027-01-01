@@ -129,8 +129,7 @@ func texts(events *recorder) (notices, warnings []string) {
 // added after the new container passed its probes. The second
 // deployment is a traffic switch, and an existing ingress keeps its
 // image when the tag of the line has moved: the final report shows the
-// notice. Cases ING-012-1, ING-002-1, ING-002-10, ING-002-7 and
-// ING-030-1.
+// notice.
 //
 // Spec: ING-002, ING-012, ING-030, ING-001, ING-011, NET-002, NET-005, REL-014
 func TestDeploy_ServiceWithARoute(t *testing.T) {
@@ -219,7 +218,6 @@ func TestDeploy_ServiceWithARoute(t *testing.T) {
 // is created: an image without the switch module, an image of another
 // line, a registry that does not answer, and an ingress that is
 // installed and does not run refuse the deployment with nothing changed.
-// Cases ING-002-2, ING-002-3, ING-002-9, ING-001-3 and ING-048-1.
 //
 // Spec: ING-002, ING-003, ING-001, ING-012, ING-048, REL-029
 func TestDeploy_IngressRefusedInThePreflightPhase(t *testing.T) {
@@ -289,8 +287,7 @@ func TestDeploy_IngressRefusedInThePreflightPhase(t *testing.T) {
 
 // The signature of an image of the project is verified on the operator
 // machine where that is possible, and the output states the result. An
-// image whose signature is not confirmed is not used. Cases ING-002-11,
-// ING-002-12 and ING-002-13.
+// image whose signature is not confirmed is not used.
 //
 // Spec: ING-002, DST-043
 func TestDeploy_SignatureOfTheIngressImage(t *testing.T) {
@@ -355,7 +352,7 @@ func TestDeploy_SignatureOfTheIngressImage(t *testing.T) {
 }
 
 // A host name that another project and environment has on a server is
-// found in the preflight phase. Case ING-025-2.
+// found in the preflight phase.
 //
 // Spec: ING-025, ING-048
 func TestDeploy_HostConflict(t *testing.T) {
@@ -408,7 +405,10 @@ func TestDeploy_HostConflict(t *testing.T) {
 // Spec: ING-018, ING-030, ING-032, ING-033, REL-032, STA-020
 func TestScenario_ServiceWithARoute(t *testing.T) {
 	t.Parallel()
-	build := func(tb testing.TB) *world { return newRoutedWorld(tb, edgeRepository).world }
+	build := func(tb testing.TB) *world {
+		tb.Helper()
+		return newRoutedWorld(tb, edgeRepository).world
+	}
 	deployment := func(release func(w *world) planner.Release) func(ctx context.Context, w *world, attempt int, reach fleet, events *recorder, held *locks) Result {
 		return func(ctx context.Context, w *world, attempt int, reach fleet, events *recorder, held *locks) Result {
 			request := w.request(attempt, release(w), reach, events)
@@ -438,6 +438,7 @@ func TestScenario_ServiceWithARoute(t *testing.T) {
 	t.Run("traffic switch", func(t *testing.T) {
 		t.Parallel()
 		over := func(tb testing.TB) *world {
+			tb.Helper()
 			w := build(tb)
 			events := &recorder{}
 			request := w.request(90, w.one(), w.direct(), events)

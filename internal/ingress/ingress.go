@@ -275,9 +275,9 @@ var errNoStatus = errors.New("the exit status of the process could not be read")
 // output. limit bounds the process. The exit status is read from the
 // inspection of the exec after its stream ended (F-662). An error means
 // that the process may not have run or may still run.
-func (s *Server) exec(ctx context.Context, container string, limit time.Duration, stdin []byte, keepStdout bool, command ...string) (ran, error) {
+func (s *Server) exec(ctx context.Context, container string, limit time.Duration, keepStdout bool, command ...string) (ran, error) {
 	requestCtx, cancel := s.deadline(ctx)
-	id, err := s.Engine.ExecCreate(requestCtx, container, engine.ExecSpec{Command: command, Stdin: stdin != nil})
+	id, err := s.Engine.ExecCreate(requestCtx, container, engine.ExecSpec{Command: command})
 	cancel()
 	if err != nil {
 		return ran{}, err
@@ -286,9 +286,6 @@ func (s *Server) exec(ctx context.Context, container string, limit time.Duration
 	streams := engine.Streams{Stdout: io.Discard, Stderr: stderr}
 	if keepStdout {
 		streams.Stdout = stdout
-	}
-	if stdin != nil {
-		streams.Stdin = bytes.NewReader(stdin)
 	}
 	requestCtx, cancel = s.Clock.WithTimeout(ctx, limit)
 	err = s.Engine.ExecStart(requestCtx, id, streams)

@@ -44,8 +44,10 @@ func TestBuild_Routes(t *testing.T) {
 	c := one(t, routedKeys)
 	want := []Route{
 		{Hosts: []string{"shop.example.com", "www.shop.example.com"}, Port: 8080, TLS: TLSOff, ConnectTimeout: Duration(3 * time.Second)},
-		{Hosts: []string{"shop.example.com"}, Paths: []string{"/api", "/api/v2"}, StripPrefix: true, Port: 9000, TLS: TLSOff,
-			ConnectTimeout: Duration(500 * time.Millisecond), ResponseHeaderTimeout: Duration(10 * time.Second)},
+		{
+			Hosts: []string{"shop.example.com"}, Paths: []string{"/api", "/api/v2"}, StripPrefix: true, Port: 9000, TLS: TLSOff,
+			ConnectTimeout: Duration(500 * time.Millisecond), ResponseHeaderTimeout: Duration(10 * time.Second),
+		},
 	}
 	if !reflect.DeepEqual(c.Routes, want) {
 		t.Errorf("routes:\n got %+v\nwant %+v", c.Routes, want)

@@ -83,8 +83,7 @@ func (s *Server) Resolve(ctx context.Context, repository, fixed string) (Image, 
 		asked = repository + ":" + LineTag(Line)
 	} else {
 		name, digest := SplitReference(fixed)
-		bare, _, _ := cutTag(name)
-		image.Project = bare == Repository
+		image.Project = withoutTag(name) == Repository
 		if digest != "" {
 			image.Reference = fixed
 			return image, nil
@@ -102,18 +101,18 @@ func (s *Server) Resolve(ctx context.Context, repository, fixed string) (Image, 
 	if _, digest := SplitReference("x@" + descriptor.Digest); digest == "" {
 		return Image{}, s.unresolved(asked, errors.New("the answer names no digest"))
 	}
-	bare, _, _ := cutTag(asked)
-	image.Reference = bare + "@" + descriptor.Digest
+	image.Reference = withoutTag(asked) + "@" + descriptor.Digest
 	return image, nil
 }
 
-// cutTag splits the name of an image into the repository and its tag.
-func cutTag(name string) (repository, tag string, tagged bool) {
+// withoutTag returns the name of an image without its tag: the
+// repository.
+func withoutTag(name string) string {
 	colon := strings.LastIndexByte(name, ':')
 	if colon < 0 || strings.Contains(name[colon:], "/") {
-		return name, "", false
+		return name
 	}
-	return name[:colon], name[colon+1:], true
+	return name[:colon]
 }
 
 // Latest asks which digest the tag of a line names now, for the notice
@@ -122,8 +121,7 @@ func cutTag(name string) (repository, tag string, tagged bool) {
 // caller reports as unknown and never as a failure.
 func (s *Server) Latest(ctx context.Context, recorded string, line int) (string, error) {
 	repository, _ := SplitReference(recorded)
-	bare, _, _ := cutTag(repository)
-	asked := bare + ":" + LineTag(line)
+	asked := withoutTag(repository) + ":" + LineTag(line)
 	requestCtx, cancel := s.Clock.WithTimeout(ctx, noticeTimeout)
 	defer cancel()
 	descriptor, err := s.Engine.ImageResolve(requestCtx, asked, s.auth(asked))

@@ -42,8 +42,15 @@ func routed(ctx context.Context, files Files, containers []engine.ContainerSumma
 	}
 	first, _, _ := strings.Cut(string(live), "\n")
 	digits, _, _ := strings.Cut(strings.TrimPrefix(first, liveHeading), ";")
+	// A file that names no generation names no service with a route.
+	if digits == "" || strings.Trim(digits, "0123456789") != "" || len(digits) > 18 || !strings.HasPrefix(first, liveHeading) {
+		return current, nil
+	}
 	number, err := strconv.ParseUint(digits, 10, 63)
-	if err != nil || number == 0 || !strings.HasPrefix(first, liveHeading) {
+	if err != nil {
+		return nil, err
+	}
+	if number == 0 {
 		return current, nil
 	}
 	sites := state.Generation(number).SitesDir()

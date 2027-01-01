@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +17,7 @@ import (
 // created with its upstream alias on the ingress network, its readiness
 // is probed from inside the ingress container, its pointer file is
 // written first, and its routes are then added by one change of the
-// ingress configuration. No drain follows. Cases ING-030-5, ING-023-1
-// and NET-012-1.
+// ingress configuration. No drain follows.
 //
 // Spec: ING-030, ING-023, ING-014, ING-031, NET-012, NET-004, SVC-016
 func TestDeployRouted_FirstDeployment(t *testing.T) {
@@ -71,8 +71,7 @@ func TestDeployRouted_FirstDeployment(t *testing.T) {
 // pointer file is replaced by one that names the new container, the
 // switch module confirms it, and only then is the former container
 // drained and retired. It is no change of the ingress configuration:
-// no generation is written and nothing is reloaded. Cases ING-030-1,
-// ING-030-2 and ING-016-5.
+// no generation is written and nothing is reloaded.
 //
 // Spec: ING-030, ING-016, ING-032, ING-034, ING-049, REL-014
 func TestDeployRouted_Replacement(t *testing.T) {
@@ -112,7 +111,7 @@ func TestDeployRouted_Replacement(t *testing.T) {
 
 // The drain ends at the first answer of the switch module that no
 // admitted request is left, and at the drain timeout otherwise, which is
-// no failure. Cases ING-032-1 and ING-032-2.
+// no failure.
 //
 // Spec: ING-032
 func TestDeployRouted_Drain(t *testing.T) {
@@ -163,7 +162,7 @@ func TestDeployRouted_Drain(t *testing.T) {
 // A new container that never becomes ready leaves the traffic on the
 // former one: the pointer file and the ingress are untouched, the new
 // container is removed, and the report names the last result of the
-// probe. Cases ING-033-1 and SVC-016-3.
+// probe.
 //
 // Spec: ING-033, ING-031, SVC-016, SVC-020, REL-015
 func TestDeployRouted_NotReady(t *testing.T) {
@@ -214,8 +213,7 @@ func TestDeployRouted_NotReady(t *testing.T) {
 
 // Caddy rejects the configuration with the routes of a first deployment:
 // what is served is unchanged, the active generation stays, the new
-// container is removed, and the report holds the message of Caddy. Cases
-// ING-016-2 and ING-033-3.
+// container is removed, and the report holds the message of Caddy.
 //
 // Spec: ING-016, ING-033
 func TestDeployRouted_RejectedConfiguration(t *testing.T) {
@@ -248,8 +246,7 @@ func TestDeployRouted_RejectedConfiguration(t *testing.T) {
 }
 
 // A release that changes only the routes of a service replaces no
-// container: one change of the ingress configuration applies them. Case
-// REL-021-2.
+// container: one change of the ingress configuration applies them.
 //
 // Spec: REL-021, ING-023
 func TestDeployRouted_RoutesOnly(t *testing.T) {
@@ -286,7 +283,7 @@ func TestDeployRouted_RoutesOnly(t *testing.T) {
 // between the rename of the pointer file and its own request left the
 // module forwarding to the former container: the next run makes the
 // module agree with the file, drains the former container and retires
-// it. Cases ING-030-4 and ING-032-4.
+// it.
 //
 // Spec: ING-030, ING-032, ING-018
 func TestDeployRouted_AfterAnInterruptedSwitch(t *testing.T) {
@@ -343,7 +340,7 @@ func TestDeployRouted_AfterAnInterruptedSwitch(t *testing.T) {
 }
 
 // An ingress that is installed and does not run is not created, started
-// or repaired by an operation of a project. Case ING-001-3.
+// or repaired by an operation of a project.
 //
 // Spec: ING-001, ING-033
 func TestDeployRouted_IngressNotRunning(t *testing.T) {
@@ -370,5 +367,114 @@ func TestDeployRouted_IngressNotRunning(t *testing.T) {
 	again, err := w.ingress().Observe(context.WithoutCancel(t.Context()))
 	if err != nil || again.State != ingress.NotRunning || again.Container != nil {
 		t.Errorf("ingress afterwards: got the state %q and the container %v, want not running and no container", again.State, again.Container)
+	}
+}
+
+// A pointer file that is missing or does not hold exactly one upstream
+// alias refuses a run that handles the service, with nothing changed: a
+// running ingress keeps forwarding to the container that it read last.
+//
+// Spec: ING-019, ING-048
+func TestDeployRouted_PointerUnreadable(t *testing.T) {
+	requireTools(t)
+	tests := []struct {
+		name string
+		harm func(t *testing.T, w *world)
+	}{
+		{"a file that was cut short", func(t *testing.T, w *world) {
+			t.Helper()
+			w.server.Files().WriteFile(t, ingress.PointerFile(w.namespace, serviceName), []byte("worker-"))
+		}},
+		{"two lines", func(t *testing.T, w *world) {
+			t.Helper()
+			w.server.Files().WriteFile(t, ingress.PointerFile(w.namespace, serviceName), []byte("worker-a\nworker-b\n"))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newRoutedWorld(t)
+			servingRouted(w)
+			old := w.record().Container
+			tt.harm(t, w)
+			for _, run := range []func(s *Server) error{
+				func(s *Server) error { _, err := deployRouted(t.Context(), w, s); return err },
+				func(s *Server) error {
+					_, err := s.Compare(t.Context(), w.routed(routedDefinition(newRelease, newImage, newHash)))
+					return err
+				},
+			} {
+				reported := structured(t, run(w.direct(1)))
+				if reported.Class != exit.Refused || reported.Code != exit.IngPointerUnreadable {
+					t.Errorf("error: got the class %d and the code %q, want 4 and %q", reported.Class, reported.Code, exit.IngPointerUnreadable)
+				}
+			}
+			if got := w.running(); len(got) != 1 || got[0].ID != old.ID {
+				t.Errorf("running containers: got %v, want the former container alone", got)
+			}
+			if got := w.caddy.Current(app, serviceName); got != aliasOf(w.target(), old.Name) {
+				t.Errorf("target of the switch module: got %q, want the container that it read last", got)
+			}
+		})
+	}
+}
+
+// A traffic switch that the ingress does not confirm within 60s stops
+// neither container: the pointer file names the new container, which is
+// current, and the run ends with an unknown outcome for the server. The
+// next run asks the ingress to load the pointer file, drains the former
+// container and retires it.
+//
+// Spec: ING-030, ING-033, ING-018
+func TestDeployRouted_SwitchNotConfirmed(t *testing.T) {
+	requireTools(t)
+	w := newRoutedWorld(t)
+	servingRouted(w)
+	old := w.record().Container
+	oldAlias := aliasOf(w.target(), old.Name)
+	live, reloads := w.live(), w.caddy.Reloads()
+	w.caddy.Stuck = func(alias string) bool { return alias != oldAlias }
+	begin := w.clock.Now()
+	out, err := deployRouted(t.Context(), w, w.direct(1))
+	unknown := unknownOf(t, err)
+	var unconfirmed *ingress.UnconfirmedError
+	if !errors.As(unknown, &unconfirmed) || !unknown.Changed {
+		t.Fatalf("error: got %v, want an *UnknownError of a run that changed the server, with the switch that was not confirmed as its cause", err)
+	}
+	if waited := w.clock.Now().Sub(begin); waited < time.Minute {
+		t.Errorf("time of the run: got %s, want at least the 60s for which the confirmation is awaited", waited)
+	}
+	if out.Current == nil || out.Current.ID == old.ID {
+		t.Fatalf("current container: got %v, want the new container, which the pointer file names", out.Current)
+	}
+	alias := aliasOf(w.target(), out.Current.Name)
+	if got := w.pointer(); got != alias {
+		t.Errorf("pointer file: got %q, want %q", got, alias)
+	}
+	if got := w.aliases(); len(got) != 2 {
+		t.Errorf("running containers: got %v, want both: neither is stopped", got)
+	}
+	if got := w.caddy.Current(app, serviceName); got != oldAlias {
+		t.Errorf("target of the switch module: got %q, want the former container %q", got, oldAlias)
+	}
+	// The run that completes. The ingress container is not replaced
+	// because of a switch.
+	ingressBefore, err := w.ingress().Observe(t.Context())
+	if err != nil {
+		t.Fatalf("Observe: got %v, want no error", err)
+	}
+	w.caddy.Stuck = nil
+	again, err := deployRouted(t.Context(), w, w.direct(2))
+	if err != nil || again.Result != state.ResultDone {
+		t.Fatalf("second run: got the result %q and the error %v, want done and no error", again.Result, err)
+	}
+	if got := w.aliases(); len(got) != 1 || got[0] != alias {
+		t.Errorf("running containers after the second run: got %v, want %q alone", got, alias)
+	}
+	if got := w.caddy.Current(app, serviceName); got != alias {
+		t.Errorf("target of the switch module after the second run: got %q, want %q", got, alias)
+	}
+	ingressAfter, err := w.ingress().Observe(t.Context())
+	if err != nil || ingressAfter.Container == nil || ingressAfter.Container.ID != ingressBefore.Container.ID || w.live() != live || w.caddy.Reloads() != reloads {
+		t.Errorf("ingress: got the container %v, the generation %d and %d reloads, want the same container, the generation %d and %d reloads", ingressAfter.Container, w.live(), w.caddy.Reloads(), live, reloads)
 	}
 }

@@ -18,7 +18,6 @@ import (
 // configuration without routes and the container, with the recorded
 // digest of the image, the mounts, the published ports, the restart and
 // log settings and the safety settings that the specification fixes.
-// Cases ING-012-1, ING-005-1, ING-006-1, ING-007-1 and ING-008-1.
 //
 // Spec: ING-001, ING-002, ING-004, ING-005, ING-006, ING-007, ING-008, ING-009, ING-012, ING-014, NET-006
 func TestCreate(t *testing.T) {
@@ -114,7 +113,7 @@ func TestCreate(t *testing.T) {
 
 // A new ingress container that fails its check is removed, and the
 // ingress stays not installed. A later creation starts from its first
-// step. Case ING-012-4.
+// step.
 //
 // Spec: ING-012, ING-043
 func TestCreate_ContainerFailsItsCheck(t *testing.T) {
@@ -139,7 +138,7 @@ func TestCreate_ContainerFailsItsCheck(t *testing.T) {
 }
 
 // An object that holds a name of the ingress without its label is never
-// used, changed or removed. Cases ING-001-2 and OPR-025-1.
+// used, changed or removed.
 //
 // Spec: ING-001, ING-008, NET-002
 func TestCreate_NameCollision(t *testing.T) {
@@ -148,17 +147,20 @@ func TestCreate_NameCollision(t *testing.T) {
 		setup func(t *testing.T, w *world)
 	}{
 		{"a container", func(t *testing.T, w *world) {
+			t.Helper()
 			w.server.AddImage(model.Image{}, "registry.example.com/other@"+nextDigest)
 			if _, err := w.server.ContainerCreate(t.Context(), engine.ContainerSpec{Name: ContainerName, Image: "registry.example.com/other@" + nextDigest}); err != nil {
 				t.Fatalf("ContainerCreate: got %v, want no error", err)
 			}
 		}},
 		{"the edge network", func(t *testing.T, w *world) {
+			t.Helper()
 			if _, err := w.server.NetworkCreate(t.Context(), engine.NetworkSpec{Name: EdgeNetwork}); err != nil {
 				t.Fatalf("NetworkCreate: got %v, want no error", err)
 			}
 		}},
 		{"a volume", func(t *testing.T, w *world) {
+			t.Helper()
 			if _, err := w.server.VolumeCreate(t.Context(), engine.VolumeSpec{Name: DataVolume}); err != nil {
 				t.Fatalf("VolumeCreate: got %v, want no error", err)
 			}
@@ -179,7 +181,7 @@ func TestCreate_NameCollision(t *testing.T) {
 // An activation whose outcome was not recorded is never trusted: the
 // next holder of the server-wide lock replaces the ingress container
 // before it does anything else, and the new container starts from the
-// generation that live.caddy names. Cases ING-018-1 and ING-018-2.
+// generation that live.caddy names.
 //
 // Spec: ING-018, ING-015, ING-019
 func TestSettle_ReplacesTheContainerAfterAnUnknownOutcome(t *testing.T) {
@@ -234,7 +236,7 @@ func TestSettle_ReplacesTheContainerAfterAnUnknownOutcome(t *testing.T) {
 }
 
 // The states of an ingress whose files cannot be read, and of one whose
-// container does not run. Cases ING-019-1, ING-019-2 and ING-001-3.
+// container does not run.
 //
 // Spec: ING-019, ING-001, ING-040
 func TestObserve_States(t *testing.T) {
@@ -244,15 +246,19 @@ func TestObserve_States(t *testing.T) {
 		want State
 	}{
 		{"a marker that cannot be read", func(t *testing.T, w *world) {
+			t.Helper()
 			w.server.Files().WriteFile(t, state.ActivationFile, []byte("{"))
 		}, Interrupted},
 		{"live.caddy that names no generation", func(t *testing.T, w *world) {
+			t.Helper()
 			w.server.Files().WriteFile(t, state.LiveFile, []byte("# changed by hand\n"))
 		}, NotRunning},
 		{"settings that cannot be read", func(t *testing.T, w *world) {
+			t.Helper()
 			w.server.Files().WriteFile(t, state.Generation(1).SettingsFile(), []byte("{}"))
 		}, NotRunning},
 		{"a container that was removed", func(t *testing.T, w *world) {
+			t.Helper()
 			if err := w.server.ContainerRemove(t.Context(), w.observe().Container.ID, engine.RemoveOptions{Force: true}); err != nil {
 				t.Fatalf("ContainerRemove: got %v, want no error", err)
 			}
@@ -272,14 +278,13 @@ func TestObserve_States(t *testing.T) {
 
 // A change of the ingress configuration is one complete generation that
 // Caddy checks and then loads as a whole. A change that would produce
-// the configuration in effect is not made. Cases ING-016-1, ING-016-4
-// and ING-014-1.
+// the configuration in effect is not made.
 //
 // Spec: ING-016, ING-014, ING-015, ING-023
 func TestActivate(t *testing.T) {
 	w := installed(t)
 	ctx := t.Context()
-	activated, err := w.shared.Activate(ctx, w.observe(), w.route("web", "shop.example.com", "web-r1-k3x9"))
+	activated, err := w.shared.Activate(ctx, w.observe(), w.route("shop.example.com", "web-r1-k3x9"))
 	if err != nil || !activated.Changed || activated.Generation != 2 {
 		t.Fatalf("Activate: got %+v and the error %v, want the generation 2", activated, err)
 	}
@@ -306,7 +311,7 @@ func TestActivate(t *testing.T) {
 	}
 	// The same change again is not made.
 	reloads := w.caddy.Reloads()
-	again, err := w.shared.Activate(ctx, w.observe(), w.route("web", "shop.example.com", "web-r1-k3x9"))
+	again, err := w.shared.Activate(ctx, w.observe(), w.route("shop.example.com", "web-r1-k3x9"))
 	if err != nil || again.Changed || again.Generation != 2 || w.caddy.Reloads() != reloads {
 		t.Errorf("same change again: got %+v, the error %v and %d reloads, want no change and %d reloads", again, err, w.caddy.Reloads(), reloads)
 	}
@@ -314,7 +319,7 @@ func TestActivate(t *testing.T) {
 
 // A configuration that Caddy rejects, at the check or when it loads, is
 // discarded: what is served is unchanged and the active generation
-// stays. Cases ING-016-2 and ING-016-3.
+// stays.
 //
 // Spec: ING-016
 func TestActivate_Rejected(t *testing.T) {
@@ -340,7 +345,7 @@ func TestActivate_Rejected(t *testing.T) {
 				}
 				return "/etc/caddy/gen/2/sites/shop-production.caddy:2: refused by the test"
 			}
-			_, err := w.shared.Activate(t.Context(), w.observe(), w.route("web", "refused.example.com", "web-r1-k3x9"))
+			_, err := w.shared.Activate(t.Context(), w.observe(), w.route("refused.example.com", "web-r1-k3x9"))
 			var rejected *RejectedError
 			if !errors.As(err, &rejected) || !strings.Contains(rejected.Message, "shop-production.caddy:2") {
 				t.Fatalf("Activate: got %v, want a *RejectedError with the message of Caddy", err)
@@ -360,20 +365,20 @@ func TestActivate_Rejected(t *testing.T) {
 }
 
 // A host name belongs to exactly one project and environment on a
-// server. Cases ING-025-2 and ING-025-3.
+// server.
 //
 // Spec: ING-025
 func TestActivate_HostConflict(t *testing.T) {
 	w := installed(t)
 	ctx := t.Context()
-	if _, err := w.shared.Activate(ctx, w.observe(), w.route("web", "shop.example.com", "web-r1-k3x9")); err != nil {
+	if _, err := w.shared.Activate(ctx, w.observe(), w.route("shop.example.com", "web-r1-k3x9")); err != nil {
 		t.Fatalf("Activate: got %v, want no error", err)
 	}
 	other, err := state.NewNamespace("blog", "production")
 	if err != nil {
 		t.Fatalf("NewNamespace: got %v, want no error", err)
 	}
-	activation := w.route("web", "shop.example.com", "web-r2-a1b2")
+	activation := w.route("shop.example.com", "web-r2-a1b2")
 	activation.Namespace = other
 	_, err = w.shared.Activate(ctx, w.observe(), activation)
 	finding := findingOf(t, err, check.IngHostConflict)
@@ -388,7 +393,7 @@ func TestActivate_HostConflict(t *testing.T) {
 		t.Errorf("Conflicts: got %+v and the error %v, want one finding for shop.example.com", findings, err)
 	}
 	// Another host name of another project is added beside the first.
-	activation = w.route("web", "blog.example.com", "web-r2-a1b2")
+	activation = w.route("blog.example.com", "web-r2-a1b2")
 	activation.Namespace = other
 	if _, err := w.shared.Activate(ctx, w.observe(), activation); err != nil {
 		t.Fatalf("Activate of another project: got %v, want no error", err)
@@ -401,8 +406,7 @@ func TestActivate_HostConflict(t *testing.T) {
 }
 
 // The active generation and the 5 generations before it are kept; the
-// files of older ones are deleted after a successful change. Case
-// ING-014-2.
+// files of older ones are deleted after a successful change.
 //
 // Spec: ING-014
 func TestActivate_KeepsFiveGenerations(t *testing.T) {
@@ -410,7 +414,7 @@ func TestActivate_KeepsFiveGenerations(t *testing.T) {
 	ctx := t.Context()
 	for n := 1; n <= 7; n++ {
 		host := "shop" + string(rune('a'+n)) + ".example.com"
-		if _, err := w.shared.Activate(ctx, w.observe(), w.route("web", host, "web-r1-k3x9")); err != nil {
+		if _, err := w.shared.Activate(ctx, w.observe(), w.route(host, "web-r1-k3x9")); err != nil {
 			t.Fatalf("Activate %d: got %v, want no error", n, err)
 		}
 	}
@@ -427,13 +431,13 @@ func TestActivate_KeepsFiveGenerations(t *testing.T) {
 }
 
 // A traffic switch is the durable replacement of the pointer file and its
-// confirmation by the switch module. Cases ING-030-1 and ING-049-3.
+// confirmation by the switch module.
 //
 // Spec: ING-030, ING-049
 func TestSwitch(t *testing.T) {
 	w := installed(t)
 	ctx := t.Context()
-	if _, err := w.shared.Activate(ctx, w.observe(), w.route("web", "shop.example.com", "web-r1-k3x9")); err != nil {
+	if _, err := w.shared.Activate(ctx, w.observe(), w.route("shop.example.com", "web-r1-k3x9")); err != nil {
 		t.Fatalf("Activate: got %v, want no error", err)
 	}
 	id := w.observe().Container.ID
@@ -476,13 +480,12 @@ func TestSwitch(t *testing.T) {
 
 // A switch that the ingress does not confirm within 60s is reported, and
 // a drain that ends by its timeout reports the requests still in flight.
-// Cases ING-030-3 and ING-032-2.
 //
 // Spec: ING-030, ING-032, ING-033
 func TestSwitch_NotConfirmedAndDrainTimeout(t *testing.T) {
 	w := installed(t)
 	ctx := t.Context()
-	if _, err := w.shared.Activate(ctx, w.observe(), w.route("web", "shop.example.com", "web-r1-k3x9")); err != nil {
+	if _, err := w.shared.Activate(ctx, w.observe(), w.route("shop.example.com", "web-r1-k3x9")); err != nil {
 		t.Fatalf("Activate: got %v, want no error", err)
 	}
 	id := w.observe().Container.ID
@@ -537,8 +540,7 @@ func TestSwitch_NotConfirmedAndDrainTimeout(t *testing.T) {
 
 // The image of an ingress is established once: the digest that the tag
 // of the supported line names, as the registry answers the engine of the
-// server, or the fixed image of the configuration. Cases ING-002-1,
-// ING-002-4, ING-002-9 and ING-003-1.
+// server, or the fixed image of the configuration.
 //
 // Spec: ING-002, ING-003, DST-043
 func TestResolve(t *testing.T) {
@@ -592,7 +594,7 @@ func TestResolve(t *testing.T) {
 				want = append(want, "ImageResolve "+tt.asked)
 			}
 			// The question pulls nothing.
-			if !slices.Equal(asked, want) && !(len(asked) == 0 && len(want) == 0) {
+			if !slices.Equal(asked, want) && len(asked)+len(want) > 0 {
 				t.Errorf("requests to the registry: got %v, want %v", asked, want)
 			}
 		})
@@ -606,8 +608,7 @@ func TestResolve(t *testing.T) {
 
 // The checks of an image before it is used to create an ingress: the
 // switch module, its line, the minimum version of Caddy, and that the
-// image accepts the generated configuration. Cases ING-002-2, ING-002-3,
-// ING-003-3 and ING-003-4.
+// image accepts the generated configuration.
 //
 // Spec: ING-002, ING-003, ING-048, ING-049
 func TestCheck(t *testing.T) {
@@ -663,7 +664,7 @@ func TestCheck(t *testing.T) {
 }
 
 // A running ingress states its Caddy version and the line of its switch
-// module. Cases ING-002-5 and ING-002-6.
+// module.
 //
 // Spec: ING-002, ING-048
 func TestInspect(t *testing.T) {
@@ -705,8 +706,7 @@ func TestInspect(t *testing.T) {
 
 // The notice of a newer image: the tag of the line names another digest
 // than the recorded one. The question pulls nothing, a fixed image gets
-// no notice, and a registry that does not answer gives none. Cases
-// ING-002-7, ING-002-8 and ING-003-2.
+// no notice, and a registry that does not answer gives none.
 //
 // Spec: ING-002, ING-003, ING-048
 func TestNotice(t *testing.T) {
@@ -749,8 +749,7 @@ func TestNotice(t *testing.T) {
 
 // The ingress container is attached to the ingress network of a project
 // and environment, and a container that replaces it is attached to every
-// such network on the server, found by label. Cases NET-005-1 and
-// ING-004-2.
+// such network on the server, found by label.
 //
 // Spec: ING-004, NET-005, NET-002, NET-003
 func TestAttach(t *testing.T) {
@@ -801,7 +800,7 @@ func TestAttach(t *testing.T) {
 }
 
 // The ingress container is never created without the kernel setting that
-// passes waiting connections to a new listener. Case ING-008-3.
+// passes waiting connections to a new listener.
 //
 // Spec: ING-008, ING-048
 func TestKernel(t *testing.T) {

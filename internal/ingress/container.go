@@ -540,7 +540,7 @@ func (s *Server) verify(ctx context.Context, id string, live state.Generation, s
 	began := s.Clock.Now()
 	var last string
 	for loaded := false; !loaded; {
-		result, err := s.exec(ctx, id, requestTimeout, nil, false, reload(live)...)
+		result, err := s.exec(ctx, id, requestTimeout, false, reload(live)...)
 		switch {
 		case err == nil && result.code == 0:
 			loaded = true
@@ -673,9 +673,9 @@ func (s *Server) ensureNetwork(ctx context.Context, spec engine.NetworkSpec, kin
 	}
 }
 
-// IngressNetwork returns the name of the ingress network of a project
-// and environment (docs/spec/00-overview.md, section 4.1).
-func IngressNetwork(namespace state.Namespace) string {
+// NetworkName returns the name of the ingress network of a project and
+// environment (docs/spec/00-overview.md, section 4.1).
+func NetworkName(namespace state.Namespace) string {
 	return namespace.Project() + "-" + namespace.Environment() + "-ingress"
 }
 
@@ -684,7 +684,7 @@ func IngressNetwork(namespace state.Namespace) string {
 // labels of the project and environment. A network of that name that is
 // not internal or lacks the labels is never used (NET-003).
 func (s *Server) EnsureNetwork(ctx context.Context, namespace state.Namespace, ipv6 bool) (engine.Network, error) {
-	spec := engine.NetworkSpec{Name: IngressNetwork(namespace), Internal: true, IPv4Prefix: prefixIPv4}
+	spec := engine.NetworkSpec{Name: NetworkName(namespace), Internal: true, IPv4Prefix: prefixIPv4}
 	if ipv6 {
 		spec.IPv6Prefix = prefixIPv6
 	}

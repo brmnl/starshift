@@ -146,7 +146,7 @@ func (s *Server) ask(ctx context.Context, container string, limit time.Duration,
 		command = append(command, "--post-data", "")
 	}
 	command = append(command, address)
-	result, err := s.exec(ctx, container, limit, nil, true, command...)
+	result, err := s.exec(ctx, container, limit, true, command...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -333,7 +333,7 @@ func (s *Server) Probe(ctx context.Context, container string, probe Probe) (Answ
 		command = append(command, "--header", name+": "+probe.Headers[name])
 	}
 	command = append(command, "http://"+net.JoinHostPort(probe.Alias, strconv.Itoa(probe.Port))+probe.Path)
-	result, err := s.exec(ctx, container, probe.Timeout+requestTimeout, nil, false, command...)
+	result, err := s.exec(ctx, container, probe.Timeout+requestTimeout, false, command...)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -355,8 +355,8 @@ func (s *Server) Connect(ctx context.Context, container, alias string, port int,
 	}
 	// A response without a status line that wget could read still shows
 	// an open connection, unless wget names a failure to connect.
-	opened := answer.Status != 0 || !(strings.Contains(answer.Detail, "can't connect") || strings.Contains(answer.Detail, "bad address") || strings.Contains(answer.Detail, "timed out") || answer.Detail == "")
-	return opened, answer.Detail, nil
+	failed := answer.Detail == "" || strings.Contains(answer.Detail, "can't connect") || strings.Contains(answer.Detail, "bad address") || strings.Contains(answer.Detail, "timed out")
+	return answer.Status != 0 || !failed, answer.Detail, nil
 }
 
 // lastLine returns the last line of a text that is not empty.

@@ -128,7 +128,7 @@ func (s *Server) Activate(ctx context.Context, obs Observed, activation Activati
 	}
 	wanted := current.normal()
 	wanted.Format, wanted.Project, wanted.Environment = state.Format, namespace.Project(), namespace.Environment()
-	wanted.Network = IngressNetwork(namespace)
+	wanted.Network = NetworkName(namespace)
 	activation.Change(&wanted)
 	wanted = wanted.normal()
 	if sameEntries(current, wanted) {
@@ -249,7 +249,7 @@ func (s *Server) Activate(ctx context.Context, obs Observed, activation Activati
 	// Step A6: Caddy converts the main file and reports its errors, with
 	// no lasting effect (F-335).
 	id := obs.Container.ID
-	adapted, err := s.exec(ctx, id, requestTimeout, nil, false, "caddy", "adapt", "--config", ConfigDir+"/"+strings.TrimPrefix(n.MainFile(), state.IngressDir+"/"), "--adapter", "caddyfile")
+	adapted, err := s.exec(ctx, id, requestTimeout, false, "caddy", "adapt", "--config", ConfigDir+"/"+strings.TrimPrefix(n.MainFile(), state.IngressDir+"/"), "--adapter", "caddyfile")
 	switch {
 	case lost(err):
 		return result, s.unknown(stepActivate, true, err)
@@ -286,7 +286,7 @@ func (s *Server) Activate(ctx context.Context, obs Observed, activation Activati
 	if err := s.Lock.Check(ctx); err != nil {
 		return result, s.unknown(stepActivate, true, err)
 	}
-	reloaded, err := s.exec(ctx, id, reloadTimeout, nil, false, reload(n)...)
+	reloaded, err := s.exec(ctx, id, reloadTimeout, false, reload(n)...)
 
 	// Step A9: the outcome.
 	switch {
@@ -434,7 +434,7 @@ func (s *Server) Point(ctx context.Context, namespace state.Namespace, service, 
 // comes, the error is an *UnconfirmedError.
 func (s *Server) Confirm(ctx context.Context, container, app, service, alias string) (Loaded, time.Time, error) {
 	began := s.Clock.Now()
-	last := "no answer"
+	var last string
 	for {
 		answer, err := s.Load(ctx, container, app, service)
 		switch {

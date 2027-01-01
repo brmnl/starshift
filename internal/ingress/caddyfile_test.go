@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,21 +11,29 @@ import (
 	"github.com/brmnl/starshift/internal/state"
 )
 
-var update = flag.Bool("update", false, "write the golden files of the package again")
+// updateFlag is the flag that writes the golden files again.
+const updateFlag = "update"
 
-// golden compares a text with a golden file of testdata.
+// TestMain adds the flag -update to the tests of this package.
+func TestMain(m *testing.M) {
+	flag.Bool(updateFlag, false, "write the golden files in testdata again")
+	m.Run()
+}
+
+// golden compares a text with a golden file of testdata. With the flag
+// -update it writes the file first.
 func golden(t *testing.T, name, got string) {
 	t.Helper()
 	file := filepath.Join("testdata", name)
-	if *update {
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+	if update := flag.Lookup(updateFlag); update != nil && update.Value.String() == "true" {
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
 			t.Fatalf("MkdirAll: %v", err)
 		}
-		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+		if err := os.WriteFile(file, []byte(got), 0o600); err != nil {
 			t.Fatalf("WriteFile: %v", err)
 		}
 	}
-	want, err := os.ReadFile(file)
+	want, err := fs.ReadFile(os.DirFS("testdata"), name)
 	if err != nil {
 		t.Fatalf("golden file: %v; run the test with -update", err)
 	}

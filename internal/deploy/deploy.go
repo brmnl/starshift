@@ -1,8 +1,9 @@
 // Package deploy holds the procedures that change one application service
 // on one server, as docs/design/design.md, section 5, states them: the
-// replacement of the container of a service without a route, start-first
-// (section 5.2) and stop-first (section 5.3), and the stop and the removal
-// of a service (section 5.6). It holds what a deployment does for a
+// replacement of the container of a service with a route, start-first
+// (section 5.1), and of a service without a route, start-first (section
+// 5.2) and stop-first (section 5.3), and the stop and the removal of a
+// service without a route (section 5.6). It holds what a deployment does for a
 // stateful service on its server: the creation of section 5.4, and nothing
 // for a service that exists. On top of them it holds the run of a release
 // on one server with its release record (section 7), and the retention of
@@ -91,7 +92,9 @@
 //
 // # Not in this package yet
 //
-// The procedure for a service with a route (design, section 5.1), the
+// Of a service with a route (file routed.go): the stop-first replacement
+// (section 5.3), the stop and the removal (section 5.6), and the
+// withdrawal of its routes. The
 // update of a stateful service (section 5.5) with "service start" and
 // "service restart" of one, the check for a second instance of a stateful
 // service on another server (docs/design/locking.md, section 6), the

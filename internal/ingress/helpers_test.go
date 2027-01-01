@@ -127,9 +127,10 @@ func (w *world) marker() Marker {
 	return marker
 }
 
-// route returns an activation that gives a service of the project one
-// route, with the pointer file of its container.
-func (w *world) route(service, host, alias string) Activation {
+// route returns an activation that gives the service web of the project
+// one route, with the pointer file of its container.
+func (w *world) route(host, alias string) Activation {
+	const service = "web"
 	return Activation{
 		Namespace: w.namespace,
 		Change: func(site *Site) {

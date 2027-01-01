@@ -33,7 +33,7 @@ func (s *Server) Inspect(ctx context.Context, container string) (Program, []chec
 	var running Program
 	var findings []check.Finding
 	remedy := "run `starshift ingress upgrade`, which replaces the image of the ingress"
-	version, err := s.exec(ctx, container, requestTimeout, nil, true, "caddy", "version")
+	version, err := s.exec(ctx, container, requestTimeout, true, "caddy", "version")
 	switch {
 	case lost(err):
 		return running, nil, s.unknown(stepImage, false, err)

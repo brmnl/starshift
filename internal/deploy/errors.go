@@ -5,6 +5,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/exit"
+
 	// The package is named ending here, because the tests of this
 	// package have a function stop.
 	ending "github.com/brmnl/starshift/internal/stop"

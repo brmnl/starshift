@@ -77,6 +77,10 @@ type Caddy struct {
 	// another container: it returns the status of the response, or zero
 	// where no connection can be opened. Nil answers 200.
 	Probe func(alias string, port int, path string) int
+	// Stuck makes the module answer a request "load" with an error and
+	// change nothing, for a pointer file that holds the given upstream
+	// alias: the switch is then not confirmed. Nil lets every load pass.
+	Stuck func(alias string) bool
 
 	mu    sync.Mutex
 	root  string
@@ -209,7 +213,7 @@ func (c *Caddy) configuration(path string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("reading config from file: open %s: no such file or directory", path)
 	}
-	main, err := os.ReadFile(file)
+	main, err := os.ReadFile(file) //nolint:gosec // The file is one of the state directory of the test.
 	if err != nil {
 		return "", fmt.Errorf("reading config from file: open %s: no such file or directory", path)
 	}
@@ -222,9 +226,9 @@ func (c *Caddy) configuration(path string) (string, error) {
 		sites, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "*.caddy"))
 		slices.Sort(sites)
 		for _, site := range sites {
-			content, err := os.ReadFile(site)
+			content, err := os.ReadFile(site) //nolint:gosec // The file is one of the state directory of the test.
 			if err != nil {
-				return "", fmt.Errorf("reading config from file: %v", err)
+				return "", fmt.Errorf("reading config from file: %w", err)
 			}
 			text += string(content)
 		}
@@ -482,6 +486,12 @@ func (c *Caddy) wget(command []string) model.ExecResult {
 		}
 		if !c.named[key] {
 			return answer(404, nil, 0)
+		}
+		if c.Stuck != nil {
+			content, _ := os.ReadFile(filepath.Join(c.root, "ingress", "upstreams", filepath.FromSlash(key)))
+			if c.Stuck(strings.TrimSuffix(string(content), "\n")) {
+				return answer(500, nil, 0)
+			}
 		}
 		s := c.table[key]
 		former := slices.Clone(s.former)
