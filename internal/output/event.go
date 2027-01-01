@@ -53,6 +53,7 @@ const (
 	StepCheckServer     Step = "check_server"
 	StepPullImage       Step = "pull_image"
 	StepCreateNetwork   Step = "create_network"
+	StepCreateVolume    Step = "create_volume"
 	StepCreateContainer Step = "create_container"
 	StepStartContainer  Step = "start_container"
 	StepWaitReady       Step = "wait_ready"

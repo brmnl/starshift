@@ -345,12 +345,16 @@ func (r *run) exclusive(ctx context.Context, obs *observation, definition Defini
 					continue
 				}
 				r.out.Result = state.ResultFailed
+				which := "which"
+				if used.Source != mount.Source {
+					which = fmt.Sprintf("which overlaps %q, which", mount.Source)
+				}
 				return &exit.StructuredError{
 					Class:    exit.Failed,
 					Code:     exit.MountInUse,
 					Message:  "another container writes to storage of " + r.target.Name,
 					Scope:    r.scope(),
-					Cause:    fmt.Sprintf("the container %q has %q mounted for writing, which the service mounts at %q without sharing it", c.Name, used.Source, mount.Target),
+					Cause:    fmt.Sprintf("the container %q has %q mounted for writing, %s the service mounts at %q without sharing it", c.Name, used.Source, which, mount.Target),
 					Observed: "nothing was changed for the service; " + obs.serving(),
 					Next: []exit.Action{
 						{Action: "stop the other container, or declare the mount as shared where the application allows it, then deploy again", Command: "starshift deploy"},
