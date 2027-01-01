@@ -443,7 +443,7 @@ func (s Scenario) once(ctx context.Context, tb testing.TB, result *Result, inter
 	// Steps 2 to 4.
 	first, observed := s.run(ctx, result, stage, NewInjector(interruption), interruption, 1)
 	if !first.injector.Fired() {
-		result.fail(interruption, 1, "the interruption was not applied: the run had %d boundaries", first.injector.Boundaries())
+		result.fail(interruption, 1, "the interruption was not applied: the run had %d boundaries and ended with the error: %v", first.injector.Boundaries(), first.err)
 		return 0
 	}
 	if !observed {

@@ -32,7 +32,8 @@ type LocalRunner struct {
 // Run starts the shell with an argument list and an environment that
 // holds the search path and the locale only. Without a deadline in ctx,
 // the deadline of a fixed script applies. When the deadline passes or ctx
-// is cancelled, the shell and every process it started are killed.
+// is cancelled, the shell and every process it started are killed. The
+// error of a passed deadline lists the processes that ran shortly before.
 func (r LocalRunner) Run(ctx context.Context, s Script, values []byte) (Output, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -48,7 +49,12 @@ func (r LocalRunner) Run(ctx context.Context, s Script, values []byte) (Output, 
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err = cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return Output{}, fmt.Errorf("run the shell: %w", err)
+	}
+	group := watchGroup(ctx, cmd.Process.Pid)
+	err = cmd.Wait()
+	group.stop()
 	out := Output{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 	var exited *exec.ExitError
 	switch {
@@ -57,6 +63,8 @@ func (r LocalRunner) Run(ctx context.Context, s Script, values []byte) (Output, 
 	case errors.As(err, &exited) && exited.ExitCode() >= 0:
 		out.Status = exited.ExitCode()
 		return out, nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return out, fmt.Errorf("%w; %s", ctx.Err(), group)
 	case ctx.Err() != nil:
 		return out, ctx.Err()
 	default:
