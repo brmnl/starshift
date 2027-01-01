@@ -48,6 +48,10 @@ const (
 	LockSessionFailed               Code = "lock.session_failed"
 	LockStatusBusy                  Code = "lock.status_busy"
 	LogDirectoryNotPrivate          Code = "log.directory_not_private"
+	LogsConnectionLost              Code = "logs.connection_lost"
+	LogsNoContainer                 Code = "logs.no_container"
+	LogsNoKeptTail                  Code = "logs.no_kept_tail"
+	LogsReadFailed                  Code = "logs.read_failed"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
 	NetGatewayMode                  Code = "net.gateway_mode"
@@ -125,6 +129,8 @@ const (
 	StateRecordTooLarge             Code = "state.record_too_large"
 	StateRecordUnreadable           Code = "state.record_unreadable"
 	StateUnsupportedFormat          Code = "state.unsupported_format"
+	StatusProblems                  Code = "status.problems"
+	StatusUnobserved                Code = "status.unobserved"
 	TaskAlreadyRunning              Code = "task.already_running"
 	TaskFailedToStart               Code = "task.failed_to_start"
 	TaskImageUnavailable            Code = "task.image_unavailable"
@@ -143,6 +149,7 @@ const (
 	UsageConflictingOptions         Code = "usage.conflicting_options"
 	UsageEmptySelection             Code = "usage.empty_selection"
 	UsageEnvironmentRequired        Code = "usage.environment_required"
+	UsageFollowLimit                Code = "usage.follow_limit"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
 	UsageMissingArgument            Code = "usage.missing_argument"
@@ -401,6 +408,30 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A folder of `starshift` that holds the local log files exists and grants access to the group or to others",
 			Next:    "Set the mode of the named folder to 0700",
+		},
+		{
+			Code:    LogsConnectionLost,
+			Classes: []Class{Failed},
+			Meaning: "The connection to a server was lost while `logs --follow` followed its containers, and every stream that remained ended this way. The lines that were received were printed. Nothing was changed",
+			Next:    "Run the command again; `--since` with the time of the last line continues from there",
+		},
+		{
+			Code:    LogsNoContainer,
+			Classes: []Class{Failed},
+			Meaning: "No container matches the selection of `logs` on any selected server. The log of a container exists as long as the container: the logs of removed containers are not available",
+			Next:    "See which containers exist with `starshift status --containers --all`; `starshift logs <service> --kept` prints the kept log tail of a container that failed",
+		},
+		{
+			Code:    LogsNoKeptTail,
+			Classes: []Class{Failed},
+			Meaning: "No selected server has a kept log tail of the service that `logs --kept` names",
+			Next:    "See the kept log tails of the servers with `starshift status`",
+		},
+		{
+			Code:    LogsReadFailed,
+			Classes: []Class{Failed},
+			Meaning: "The Docker Engine of a server refused to return the log of a container, for another reason than a log driver that cannot be read. The logs of the other containers were printed. Nothing was changed",
+			Next:    "Check the server with `starshift server check`, then run the command again",
 		},
 		{
 			Code:    MountInUse,
@@ -865,6 +896,18 @@ func Codes() []CodeDeclaration {
 			Next:    "Run the command with the version of `starshift` that the message names, or a later one",
 		},
 		{
+			Code:    StatusProblems,
+			Classes: []Class{ProblemsFound},
+			Meaning: "`status` observed every targeted server and found one or more problems: a service that is down, without a container, being replaced or without its record, a leftover, an unhealthy container, drift, an interrupted run or a hook entry with an unknown outcome. Nothing was changed",
+			Next:    "Take the next action that the status names for each problem, then run `starshift status` again",
+		},
+		{
+			Code:    StatusUnobserved,
+			Classes: []Class{Partial},
+			Meaning: "A command that reads what the servers hold could not read a value on a server that it reached: the Docker Engine, the state directory, the locks or the ingress. The values from that source are shown as unknown, and the rest is shown. Nothing was changed",
+			Next:    "Check the server with `starshift server check`, then run the command again",
+		},
+		{
 			Code:    TaskAlreadyRunning,
 			Classes: []Class{Refused},
 			Meaning: "The container of a run of a task runs on the server. A further run of a named task is refused while an earlier run of it runs there, and the container of a running task is not removed. No container was created or changed",
@@ -971,6 +1014,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Usage},
 			Meaning: "No environment is selected, and the configuration declares more than one environment or the environment `production`",
 			Next:    "Select an environment with `--environment`; the message lists the declared ones",
+		},
+		{
+			Code:    UsageFollowLimit,
+			Classes: []Class{Usage},
+			Meaning: "`logs --follow` selects more containers than are followed at the same time: more than 4 on one server, or more than 32 in total. Nothing was followed",
+			Next:    "Narrow the selection with `--services`, `--servers` or `--release`",
 		},
 		{
 			Code:    UsageInvalidEnvironmentVariable,
