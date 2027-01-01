@@ -9,6 +9,7 @@ import (
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/fault"
+	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/removal"
 )
 
@@ -135,4 +136,17 @@ func objects(list []removal.Object) string {
 		parts = append(parts, part)
 	}
 	return strings.Join(parts, " ")
+}
+
+// warned reports whether a warning with the code was reported for a
+// server.
+func (r *recorder) warned(code output.WarningCode, server string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.events {
+		if warning, is := e.(output.Warned); is && warning.Code == code && warning.Server == server {
+			return true
+		}
+	}
+	return false
 }

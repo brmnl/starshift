@@ -31,6 +31,19 @@ func (e *removed) Error() string {
 	return fmt.Sprintf("the removal ended with the exit class %d: %s; %s", e.result.Class, outcomes(e.result.Result), codes(e.result.Result))
 }
 
+// unaudited is the error of a removal of a scenario that ended with the
+// exit class 0 although its end entry is missing in the audit log of
+// servers: the connection to such a server was lost when nothing but the
+// end entry was left. A missing end entry is a warning and changes no
+// exit class of a removal (STA-025).
+type unaudited struct {
+	servers []string
+}
+
+func (e *unaudited) Error() string {
+	return "the removal ended with the exit class 0 without its end entry in the audit log of " + strings.Join(e.servers, ", ")
+}
+
 // removalScenario returns the scenario of a removal from a starting
 // state. setup builds the state on new servers, and change changes the
 // request of every run, or is nil.
@@ -45,7 +58,8 @@ func removalScenario(setup func(w *world), change func(*RemoveRequest)) fault.Sc
 			return fault.Stage{
 				Targets: w.targets(),
 				Run: func(ctx context.Context, servers []fault.Server, attempt int) error {
-					request := w.removeRequest(attempt, w.through(servers), &recorder{})
+					events := &recorder{}
+					request := w.removeRequest(attempt, w.through(servers), events)
 					request.take = held.take
 					if change != nil {
 						change(&request)
@@ -62,15 +76,30 @@ func removalScenario(setup func(w *world), change func(*RemoveRequest)) fault.Sc
 					}
 					// A removal that changed a server has its two entries
 					// in the audit log of every server, and one that found
-					// nothing to remove took no lock and has none.
+					// nothing to remove took no lock and has none. Where
+					// the append of the end entry was not answered, the
+					// removal warned: the log then holds the start entry
+					// alone, or both entries where only the answer was
+					// lost.
+					var missing []string
 					for index, name := range w.names {
 						want := "start end:" + string(result.Servers[index].Outcome) + ":0"
 						if result.Outcome == output.OutcomeUnchanged {
 							want = ""
 						}
-						if got := w.entriesIn(context.WithoutCancel(ctx), name, attempt); got != want {
+						got := w.entriesIn(context.WithoutCancel(ctx), name, attempt)
+						if events.warned(warningEndEntry, name) {
+							missing = append(missing, name)
+							if got == "start" {
+								continue
+							}
+						}
+						if got != want {
 							return fmt.Errorf("the audit log of %s holds %q for the command, want %q", name, got, want)
 						}
+					}
+					if len(missing) > 0 {
+						return &unaudited{servers: missing}
 					}
 					return nil
 				},
@@ -86,6 +115,16 @@ func removalScenario(setup func(w *world), change func(*RemoveRequest)) fault.Sc
 // (OPR-030, OPR-035, STA-012, CLI-029, CLI-032).
 func survivedRemoval(interruption fault.Interruption, err error) error {
 	var end *removed
+	var missing *unaudited
+	if errors.As(err, &missing) {
+		// Everything was removed, and the connection was lost at the end
+		// entry of the audit log: the removal succeeded with a warning.
+		lost := interruption.Kind == fault.LostBefore || interruption.Kind == fault.LostAfter
+		if lost && len(missing.servers) == 1 && missing.servers[0] == interruption.Server {
+			return nil
+		}
+		return err
+	}
 	if err != nil && !errors.As(err, &end) {
 		return err
 	}
