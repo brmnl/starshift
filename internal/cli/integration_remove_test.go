@@ -53,6 +53,7 @@ func shopObjects(ctx context.Context, t *testing.T, server *testserver.Server) s
 // the cases of status and logs, which leave a deployment there; every
 // expectation below is relative to what the servers hold when it begins.
 func removeAll(t *testing.T, project *deployProject, packageDir string) {
+	t.Helper()
 	ctx := context.Background()
 	first, second := project.servers[0], project.servers[1]
 	shape := deployShape{names: []string{"web1", "web2"}}

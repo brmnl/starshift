@@ -93,6 +93,7 @@ func TestIntegrationStatusLogsAndRemove(t *testing.T) {
 // statusAndLogs runs the cases of status and logs on servers on which
 // nothing of the project is deployed yet.
 func statusAndLogs(t *testing.T, project *deployProject) {
+	t.Helper()
 	ctx := context.Background()
 	first, second := project.servers[0], project.servers[1]
 	validators := schemaValidators(t)
