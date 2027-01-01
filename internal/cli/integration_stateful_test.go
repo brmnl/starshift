@@ -1,0 +1,130 @@
+//go:build integration
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/brmnl/starshift/internal/exit"
+	operations "github.com/brmnl/starshift/internal/operation"
+)
+
+// statefulService returns the stateful service db of the project of the
+// tests, as text that follows its other services: it writes a file to its
+// managed volume when the volume has none, and receives the secret of the
+// project. mode is the value of its variable MODE.
+func (p *deployProject) statefulService(tag, mode string) string {
+	return "  db:\n    stateful: true\n    servers: [web1]\n    image: " + p.registry.Address + "/shop/data:" + tag + "\n" +
+		"    command: [/usr/bin/sh, -c, 'test -e /data/first || date +%s%N > /data/first; exec /usr/bin/sleep 600']\n" +
+		"    environment:\n      MODE: " + mode + "\n      PASSWORD: {secret: token}\n" +
+		"    volumes: [\"pgdata:/data\"]\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n"
+}
+
+// A stateful service over its life in deployments against a test server:
+// it is created before the application services, left as it is when the
+// version, its definition and its tag change, created again from its
+// record on its volume when its container is gone, and not failed by a
+// registry that is stopped.
+//
+// Cases DAT-003-1, DAT-003-3, DAT-004-1, DAT-007-1, DAT-007-7, DAT-008-1,
+// DAT-022-1, DAT-022-2 and REL-023-1.
+//
+// Spec: REL-023, DAT-001, DAT-003, DAT-004, DAT-007, DAT-008, DAT-022, IMG-029, SCT-016, SCT-026
+func TestIntegrationStatefulService(t *testing.T) {
+	ctx := context.Background()
+	project := startShop(ctx, t)
+	server, registry := project.servers[0], project.registry
+	server.SetUp(ctx, t)
+	digestOne := registry.Publish(ctx, t, "shop/data", "17", "LABEL data=1")
+	validators := schemaValidators(t)
+	shape := deployShape{more: project.statefulService("17", "one")}
+	s := project.site(t, shape)
+
+	// deploy deploys a version and returns the entry of db in the
+	// document of the command.
+	deploy := func(t *testing.T, version string) (operations.StatefulEntry, result) {
+		t.Helper()
+		got := s.run(invocation{args: []string{"deploy", "--version", version, "--yes", "--output", "json"}, clock: true})
+		if got.class != exit.Success {
+			t.Fatalf("deploy of %s: got the exit class %d, want 0\nstandard output: %s\nstandard error: %s", version, got.class, got.stdout, got.stderr)
+		}
+		if strings.Contains(got.stdout+got.stderr, deployToken) {
+			t.Errorf("streams of the run: got the value of the secret in them, want it nowhere")
+		}
+		var document operations.Document
+		if err := json.Unmarshal([]byte(got.stdout), &document); err != nil {
+			t.Fatalf("document of the command: got error %v, want JSON", err)
+		}
+		checkDocument(t, validators, got)
+		if len(document.Servers) != 1 || len(document.Servers[0].Stateful) != 1 {
+			t.Fatalf("document: got the servers %+v, want web1 with the service db", document.Servers)
+		}
+		return document.Servers[0].Stateful[0], got
+	}
+	inspect := func(t *testing.T, format string) string {
+		t.Helper()
+		return strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", format, "shop-default-db"))
+	}
+	written := func(t *testing.T) string {
+		t.Helper()
+		return strings.TrimSpace(server.Docker(ctx, t, "container", "exec", "shop-default-db", "/usr/bin/cat", "/data/first"))
+	}
+
+	entry, _ := deploy(t, "v1")
+	if entry.Action != "create" || entry.Outcome == nil || *entry.Outcome != "done" {
+		t.Errorf("first deployment: got %+v, want db created", entry)
+	}
+	created, data := inspect(t, "{{.Id}} {{.State.StartedAt}}"), written(t)
+	if image := inspect(t, "{{.Config.Image}}"); image != registry.Address+"/shop/data@"+digestOne {
+		t.Errorf("image of db: got %q, want the digest %s", image, digestOne)
+	}
+	if environment := inspect(t, "{{.Config.Env}}"); !strings.Contains(environment, "PASSWORD="+deployToken) {
+		t.Errorf("environment of db: got no PASSWORD with the value of the secret, want it")
+	}
+	if labels := server.Docker(ctx, t, "volume", "inspect", "--format", "{{json .Labels}}", "shop-default-pgdata"); !strings.Contains(labels, `"dev.starshift.project":"shop"`) || !strings.Contains(labels, `"dev.starshift.environment":"default"`) {
+		t.Errorf("labels of the volume: got %s, want those of the project and environment", labels)
+	}
+	// db was ready before the first container of an application service.
+	web := strings.TrimSpace(server.Docker(ctx, t, "container", "ls", "--filter", "label=dev.starshift.service=web", "--format", "{{.ID}}"))
+	if db, app := inspect(t, "{{.State.StartedAt}}"), strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", "{{.Created}}", web)); db >= app {
+		t.Errorf("order: got db started at %s and web created at %s, want db first", db, app)
+	}
+
+	// The next version, with a changed definition and a tag that moved.
+	registry.Publish(ctx, t, "shop/data", "17", "LABEL data=2")
+	shape.more = project.statefulService("17", "two")
+	project.rewrite(t, s, shape)
+	entry, _ = deploy(t, "v2")
+	if entry.Action != "none" || entry.Outcome != nil || !slices.Equal(entry.NotApplied, []string{"definition", "image"}) {
+		t.Errorf("next version: got %+v, want db left as it is with both changes not applied", entry)
+	}
+	if got := inspect(t, "{{.Id}} {{.State.StartedAt}}"); got != created {
+		t.Errorf("container of db: got %q, want %q untouched", got, created)
+	}
+
+	// The container is gone: it is created again from the record.
+	server.Docker(ctx, t, "container", "rm", "--force", "shop-default-db")
+	entry, _ = deploy(t, "v2")
+	if entry.Action != "create_from_record" || entry.Outcome == nil || *entry.Outcome != "done" {
+		t.Errorf("after the loss of the container: got %+v, want db created from its record", entry)
+	}
+	if image, mode := inspect(t, "{{.Config.Image}}"), inspect(t, "{{.Config.Env}}"); image != registry.Address+"/shop/data@"+digestOne || !strings.Contains(mode, "MODE=one") {
+		t.Errorf("container of db: got the image %q, want the recorded digest and the recorded environment", image)
+	}
+	if got := written(t); got != data {
+		t.Errorf("data of db: got %q, want %q of the kept volume", got, data)
+	}
+
+	// A tag that no registry holds does not fail a deployment of a
+	// service that exists.
+	shape.more = project.statefulService("gone", "one")
+	project.rewrite(t, s, shape)
+	entry, got := deploy(t, "v1")
+	if entry.Action != "none" || !strings.Contains(got.stdout, "service.image_not_checked") {
+		t.Errorf("tag that does not exist: got %+v, want db left as it is and the warning service.image_not_checked", entry)
+	}
+}

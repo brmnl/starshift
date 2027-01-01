@@ -638,7 +638,10 @@ func normalise(data []byte) string {
 
 // normaliseWithout returns the content of a state file as normalise
 // does, with the top-level member of the given name replaced by a word
-// as well. An empty name replaces no further member.
+// as well, and with it the action of every stateful service: a run after
+// a closed record writes a record of its own, which states what that run
+// did with a stateful service that the run before it may have created. An
+// empty name replaces no further member.
 func normaliseWithout(data []byte, member string) string {
 	var value any
 	if err := json.Unmarshal(data, &value); err != nil {
@@ -648,6 +651,13 @@ func normaliseWithout(data []byte, member string) string {
 	if object, isObject := value.(map[string]any); isObject && member != "" {
 		if _, held := object[member]; held {
 			object[member] = "not compared"
+		}
+		if stateful, isMap := object["stateful"].(map[string]any); isMap {
+			for _, entry := range stateful {
+				if service, isObject := entry.(map[string]any); isObject && service["action"] != nil {
+					service["action"] = "not compared"
+				}
+			}
 		}
 	}
 	blank(value, false)

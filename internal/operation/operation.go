@@ -43,7 +43,9 @@
 //     been touched up to here.
 //   - prepare: it writes the pending release record on every server on
 //     which the plan holds a change (REL-005), and creates the default
-//     network of the project where a server holds none (NET-002).
+//     network of the project where a server holds none (NET-002). It then
+//     creates the stateful services that the servers lack, before an
+//     application service on any server is touched (REL-023).
 //   - rollout: it rolls out the servers in the batches of the plan. The
 //     servers of a batch are processed at the same time, each by its own
 //     run. After a server that did not succeed, its batch runs to its end
@@ -113,8 +115,9 @@
 // without a route, with an existing version. A plan that holds a service
 // of a later milestone, the removal of a service, or hook entries is
 // refused before anything changes: the operation never acts on what is
-// not planned. Stateful services are left as they are, as the plan
-// states. No hook entry runs. Of the output of a container that failed
+// not planned. A stateful service that its server lacks is created from
+// the configuration or from its record, and every other one is left as it
+// is: none is updated. No hook entry runs. Of the output of a container that failed
 // (docs/spec/14-operations.md, OPR-028) the operation shows the kept log
 // tail, and not the state, the readiness checks and the timing. A server
 // that was not set up is refused with the finding of its state directory;
@@ -244,7 +247,8 @@ type Request struct {
 	// Clock is the time of the operation: the pause between two batches
 	// and every duration come from it. Nil means the clock of the system.
 	Clock deploy.Clock
-	// Images names the image of every enabled application service as the
+	// Images names the image of every enabled application service, and of
+	// every enabled stateful service on a targeted server, as the
 	// configuration and the command line state it. The operation has the
 	// engine of one targeted server resolve each to its digest before the
 	// lock phase, fixes the image set and computes the manifest hash, and
@@ -322,6 +326,9 @@ type site struct {
 	// server.
 	images  map[string]engine.Image
 	secrets map[string]bool
+	// stateful holds what the last comparison of each stateful service of
+	// the server found, by the name of the service.
+	stateful map[string]deploy.StatefulComparison
 	// edge is what the operation holds about the ingress of the server,
 	// or nil where it does not use the ingress.
 	edge *edge
@@ -362,10 +369,16 @@ type deployment struct {
 	// reference, and auths the credentials that were resolved for a
 	// registry. mu guards both and the images of the sites while the
 	// servers are processed at the same time.
-	resolved bool
-	mu       sync.Mutex
-	sources  map[string]string
-	auths    map[string]engine.RegistryAuth
+	// withheld holds, by the name of a stateful service that its server
+	// holds already, the refusal of its configured image: it is reported
+	// only when the service turns out to be created from that image.
+	// unchecked names those of them whose image has no digest.
+	resolved  bool
+	withheld  map[string]*exit.StructuredError
+	unchecked map[string]bool
+	mu        sync.Mutex
+	sources   map[string]string
+	auths     map[string]engine.RegistryAuth
 	// set holds the locks, and endHold ends the context under which they
 	// are held.
 	set     *lock.Set
@@ -456,7 +469,10 @@ func (d *deployment) invalid(err error) Result {
 // begin checks a request and returns its run. With an error the run only
 // reports.
 func begin(request Request) (*deployment, error) {
-	d := &deployment{request: request, clock: request.Clock, sources: map[string]string{}, auths: map[string]engine.RegistryAuth{}}
+	d := &deployment{
+		request: request, clock: request.Clock, sources: map[string]string{}, auths: map[string]engine.RegistryAuth{},
+		withheld: map[string]*exit.StructuredError{}, unchecked: map[string]bool{},
+	}
 	if d.clock == nil {
 		d.clock = deploy.SystemClock{}
 	}
@@ -471,7 +487,7 @@ func begin(request Request) (*deployment, error) {
 		result := Server{Name: server.Name, BeforeUnknown: true, CurrentUnknown: true}
 		d.sites = append(d.sites, &site{
 			server: server, result: result, told: map[string]bool{},
-			images: map[string]engine.Image{}, secrets: map[string]bool{},
+			images: map[string]engine.Image{}, secrets: map[string]bool{}, stateful: map[string]deploy.StatefulComparison{},
 		})
 	}
 	for _, service := range request.Plan.Scope.Services {
@@ -761,10 +777,11 @@ func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory
 }
 
 // watch returns what the run of a server tells its progress to: the
-// events of the services and of their steps, in the rollout phase.
+// events of the services and of their steps, in the rollout phase, and
+// for the stateful services in the prepare phase.
 func (d *deployment) watch(s *site) func(deploy.Progress) {
 	return func(p deploy.Progress) {
-		place := output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: p.Service}
+		place := output.Place{Phase: d.working(), Server: s.server.Name, Service: p.Service}
 		switch {
 		case len(p.Output) > 0:
 			// The output of a new container that failed, with every
@@ -791,6 +808,16 @@ func (d *deployment) watch(s *site) func(deploy.Progress) {
 			d.emit(output.StepFinished{Place: place, Step: output.Step(p.Step), State: stateOf(p.Err)})
 		}
 	}
+}
+
+// working returns the phase in which the runs of the servers work: the
+// prepare phase while it is in progress, and otherwise the rollout phase.
+// The phase does not change while a run works.
+func (d *deployment) working() output.Phase {
+	if d.phase == output.PhasePrepare {
+		return output.PhasePrepare
+	}
+	return output.PhaseRollout
 }
 
 // computed is a plan as the phases of an operation use it: the plan in
@@ -875,6 +902,12 @@ func (d *deployment) observe(ctx context.Context) (computed, bool) {
 		result.Batch = server.Batch
 		result.Before, result.BeforeUnknown = server.Current, server.CurrentUnknown
 		result.Current, result.CurrentUnknown = server.Current, server.CurrentUnknown
+		result.Stateful = nil
+		for _, stateful := range server.Stateful {
+			result.Stateful = append(result.Stateful, Stateful{
+				Name: stateful.Name, Action: stateful.Action, Left: stateful.Left, NotApplied: slices.Clone(stateful.Differs),
+			})
+		}
 	}
 	return plan, true
 }
@@ -1084,9 +1117,11 @@ func (d *deployment) stored(ctx context.Context, runs []planner.Run) (map[string
 	return byServer, errs
 }
 
-// compare compares every selected service of every run with what its
-// server holds: the services of the servers at the same time, those of
-// one server one after another. It returns the comparisons by the name
+// compare compares every selected service and every stateful service of
+// every run with what its server holds: the services of the servers at
+// the same time, those of one server one after another. The stateful
+// services of a run without their definition, such as that of a rollback,
+// are not compared. It returns the comparisons by the name
 // of the server and of the service, and the error of each server in the
 // order of the sites.
 func (d *deployment) compare(ctx context.Context, runs []planner.Run) (map[string]map[string]planner.Compared, []error) {
@@ -1109,6 +1144,21 @@ func (d *deployment) compare(ctx context.Context, runs []planner.Run) (map[strin
 				}
 				compared[index][service.Name] = handoff.Compared(comparison)
 			}
+			stateful, err := handoff.Stateful(run)
+			if err != nil {
+				return err
+			}
+			for _, service := range stateful {
+				comparison, err := s.reached.CompareStateful(ctx, service)
+				if err != nil {
+					return err
+				}
+				if comparison, err = d.withholds(service.Name, comparison); err != nil {
+					return err
+				}
+				s.stateful[service.Name] = comparison
+				compared[index][service.Name] = handoff.ComparedStateful(comparison)
+			}
 		}
 		return nil
 	})
@@ -1117,6 +1167,23 @@ func (d *deployment) compare(ctx context.Context, runs []planner.Run) (map[strin
 		byServer[s.server.Name] = compared[index]
 	}
 	return byServer, errs
+}
+
+// withholds applies to the comparison of a stateful service what is known
+// about its configured image. Where the image was refused and the service
+// is to be created from it, the error is that refusal. An image without a
+// digest is not compared with the recorded one (IMG-029).
+func (d *deployment) withholds(service string, comparison deploy.StatefulComparison) (deploy.StatefulComparison, error) {
+	refusal, withheld := d.withheld[service]
+	if withheld && comparison.Action == deploy.ActionCreate {
+		reported := *refusal
+		reported.Observed = nothingChanged
+		return comparison, &reported
+	}
+	if d.unchecked[service] {
+		comparison.Differs = slices.DeleteFunc(slices.Clone(comparison.Differs), func(name string) bool { return name == deploy.DiffersImage })
+	}
+	return comparison, nil
 }
 
 // identifierAttempts is the number of attempts to decide a release whose
@@ -1523,9 +1590,10 @@ func (d *deployment) rolling() []*site {
 
 // prepare makes the prepare phase: it writes the pending release record
 // on every server on which the plan holds a change, before the first
-// change there. When a record cannot be written, the records that were
-// opened are closed as not started, and the rollout does not begin
-// (REL-029).
+// change there, and then provides the networks, the ingress and the
+// stateful services. When a record cannot be written, or a step that
+// follows fails, the records that were opened are closed as not started,
+// and the rollout does not begin (REL-029, REL-023).
 func (d *deployment) prepare(ctx context.Context) bool {
 	d.begins(output.PhasePrepare)
 	sites := d.rolling()
@@ -1543,6 +1611,7 @@ func (d *deployment) prepare(ctx context.Context) bool {
 			d.fail(d.internal(err))
 			return d.ends(false)
 		}
+		d.declaredStateful(s, plan)
 		plans[index] = plan
 	}
 	place := func(s *site) output.Place {
@@ -1581,6 +1650,12 @@ func (d *deployment) prepare(ctx context.Context) bool {
 	// server has none, and attached to the ingress network of the
 	// project (ING-012, NET-005).
 	if opened && !d.provideIngress(ctx, sites) {
+		opened = false
+	}
+	// The stateful services that a server lacks are created on every
+	// server before an application service on any server is touched
+	// (REL-023).
+	if opened && !d.provideStateful(ctx, sites) {
 		opened = false
 	}
 	if !opened {
@@ -1711,6 +1786,7 @@ func (d *deployment) close(s *site, report deploy.Report, err error) {
 			detail = failure.Scope.Service + ": " + failure.Message
 		}
 	}
+	d.keepStateful(s, report.Stateful)
 	for _, later := range report.Later {
 		d.later = true
 		d.fail(later)

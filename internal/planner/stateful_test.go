@@ -62,6 +62,12 @@ func withStateful(r Request, digest string) Request {
 	return r
 }
 
+// imageOfStateful returns the image that the record of a stateful service
+// of the tests holds.
+func imageOfStateful(service string) string {
+	return "registry.example.com/library/" + service + "@" + digestDatabase
+}
+
 // only returns the one server of a plan of the tests of this file.
 func only(t *testing.T, plan *Plan) Server {
 	t.Helper()
@@ -167,7 +173,7 @@ func TestPlan_ActionOfAStatefulService(t *testing.T) {
 func TestPlan_StatefulService_Created(t *testing.T) {
 	r := withStateful(load(t, shopStorage).request(t, nil, nil), digestDatabase)
 	created := func(volumes ...Volume) Compared {
-		return Compared{Action: statefulCreate, Stateful: &Found{State: foundNotDeployed, Volumes: volumes}}
+		return Compared{Action: statefulCreate, Stateful: &Found{State: foundNotDeployed, Volumes: volumes, Image: "registry.example.com/library/db@" + digestDatabase}}
 	}
 	draft, plan := plannedWith(t, r, map[string]Compared{
 		"db": created(newVolumes()...), "search": created(), "queue": created(), "cache": created(),
@@ -399,13 +405,14 @@ services:
     image: "postgres:17"
     environment:
       POSTGRES_PASSWORD: {secret: db_password}
+    secrets: [db_password]
 `
 	_, plan := planned(t, withStateful(load(t, text).request(t, nil, nil), digestDatabase))
 	server := only(t, plan)
 	if server.Status != StatusNotPlanned {
 		t.Errorf("web1: got the status %s, want %s", server.Status, StatusNotPlanned)
 	}
-	if db := statefulOf(t, plan, "db"); db.Container != nil || db.Compared || db.Why != reasonFeature || !strings.Contains(db.Reason, "secrets in the environment of a stateful service") {
+	if db := statefulOf(t, plan, "db"); db.Container != nil || db.Compared || db.Why != reasonFeature || !strings.Contains(db.Reason, "secrets delivered as files") {
 		t.Errorf("db: got %+v, want it not planned because of its secret", db)
 	}
 	if _, runs := plan.Run("web1"); runs {

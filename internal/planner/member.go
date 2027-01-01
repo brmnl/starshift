@@ -96,6 +96,12 @@ type Stateful struct {
 	// Leftovers is the number of leftovers of the service, which a run
 	// removes first.
 	Leftovers int
+	// Image is the reference of the image, with its digest, that the
+	// container of the service runs or is created from, as the comparison
+	// of the service states it: that of its record, and for a first
+	// creation that of the configuration. It is empty where the service
+	// was not compared or its record could not be read.
+	Image string
 	// Needs names the stateful services that the service needs.
 	Needs []string
 	// Container is the complete definition of the container of the
@@ -304,8 +310,6 @@ func featureOf(key string) (feature, milestone string) {
 	switch key {
 	case "secrets":
 		return "secrets delivered as files", "M7"
-	case "environment":
-		return "secrets in the environment of a stateful service", "M7"
 	case "files":
 		return "provisioned files", ""
 	case "assets":
@@ -474,10 +478,6 @@ func stateful(r Request, s *site, service string, selected bool) (Stateful, *Unp
 		return entry, &Unplanned{Service: service, Key: unsupported.Key, Feature: feature, Milestone: milestone}, nil
 	case err != nil:
 		return Stateful{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
-	}
-	if secrets := container.Definition.Secrets(); len(secrets) > 0 {
-		feature, milestone := featureOf("environment")
-		return entry, &Unplanned{Service: service, Key: "environment", Feature: feature, Milestone: milestone}, nil
 	}
 	rendered, err := container.Definition.Encode()
 	if err != nil {

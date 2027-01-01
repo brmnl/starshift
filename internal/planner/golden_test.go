@@ -272,12 +272,12 @@ func scenarios() map[string]func(t *testing.T) *Plan {
 			t.Helper()
 			// A first deployment to a server that holds an external volume
 			// and nothing else: every stateful service is created.
-			created := func(volumes ...Volume) Compared {
-				return Compared{Action: statefulCreate, Stateful: &Found{State: foundNotDeployed, Volumes: volumes}}
+			created := func(service string, volumes ...Volume) Compared {
+				return Compared{Action: statefulCreate, Stateful: &Found{State: foundNotDeployed, Volumes: volumes, Image: imageOfStateful(service)}}
 			}
 			r := withStateful(load(t, shopStorage).request(t, nil, nil), digestDatabase)
 			_, plan := plannedWith(t, r, map[string]Compared{
-				"db": created(newVolumes()...), "search": created(), "queue": created(), "cache": created(),
+				"db": created("db", newVolumes()...), "search": created("search"), "queue": created("queue"), "cache": created("cache"),
 			})
 			return plan
 		},
@@ -293,12 +293,12 @@ func scenarios() map[string]func(t *testing.T) *Plan {
 			r := withStateful(newVersion(later(t, Request{Observed: deployed(first, plan)}, shopStorage, nil, nil)), digestLater)
 			_, plan = plannedWith(t, r, map[string]Compared{
 				"db": {Action: statefulFromRecord, Leftovers: 1, Stateful: &Found{
-					State: foundNoContainer, Differs: []string{"definition", "image"},
+					State: foundNoContainer, Differs: []string{"definition", "image"}, Image: imageOfStateful("db"),
 					Volumes: []Volume{{Name: "legacy_reports", External: true, Exists: true}, {Name: "shop-default-pgdata", Exists: true}},
 				}},
-				"search": {Action: statefulNone, Stateful: &Found{State: foundUpdate, Left: true, Differs: []string{"image"}}},
-				"queue":  {Action: statefulNone, Stateful: &Found{State: foundDown, Differs: []string{"image"}}},
-				"cache":  {Action: statefulStop, Stateful: &Found{State: foundStopped, Differs: []string{"image"}}},
+				"search": {Action: statefulNone, Stateful: &Found{State: foundUpdate, Left: true, Differs: []string{"image"}, Image: imageOfStateful("search")}},
+				"queue":  {Action: statefulNone, Stateful: &Found{State: foundDown, Differs: []string{"image"}, Image: imageOfStateful("queue")}},
+				"cache":  {Action: statefulStop, Stateful: &Found{State: foundStopped, Differs: []string{"image"}, Image: imageOfStateful("cache")}},
 			})
 			return plan
 		},

@@ -78,10 +78,11 @@ func deployCommand() command {
 			"nothing. Without it the command builds the project image from a\n" +
 			"snapshot of the commit, for a project without a registry, and delivers\n" +
 			"it through a local registry on 127.0.0.1 of this machine, which each\n" +
-			"server reaches through its SSH connection. It deploys application\n" +
-			"services without a route. A service that needs a part which this version\n" +
-			"does not hold yet is refused before a server is changed, and the error\n" +
-			"names the part. With --dry-run --offline the command prints the plan\n" +
+			"server reaches through its SSH connection. A stateful service that its\n" +
+			"server lacks is created before an application service is touched, and\n" +
+			"an existing one is left as it is. A service that needs a part which\n" +
+			"this version does not hold yet is refused before a server is changed,\n" +
+			"and the error names the part. With --dry-run --offline it prints the plan\n" +
 			"without contacting a server: the targeted servers, their order and\n" +
 			"batches, the services of each with their rendered definitions, and the\n" +
 			"hook points that would run.",
@@ -276,13 +277,14 @@ type deployImages struct {
 }
 
 // imagesOf returns the image of every enabled application service of the
-// environment (docs/spec/03-build-and-images.md, IMG-001, IMG-005): the
+// environment, and of every enabled stateful service on one of the
+// targeted servers (docs/spec/03-build-and-images.md, IMG-001, IMG-005): the
 // reference of an external image as the configuration writes it, and for
 // the project image its repository with the version as the tag. A
 // service whose image starshift builds, and a project image without a
 // registry, which is delivered through the local registry, are named as
 // not built.
-func imagesOf(effective *config.Effective, inv *inventory.Inventory, version string) deployImages {
+func imagesOf(effective *config.Effective, inv *inventory.Inventory, scope inventory.Scope, version string) deployImages {
 	var found deployImages
 	document := effective.Document
 	add := func(service, reference string) {
@@ -302,7 +304,7 @@ func imagesOf(effective *config.Effective, inv *inventory.Inventory, version str
 		project = server + "/" + project
 	}
 	for _, service := range inv.Services {
-		if !service.Enabled || service.Stateful {
+		if !service.Enabled || service.Stateful && !targeted(scope, service.Name) {
 			continue
 		}
 		held := valueAt(document, "services", service.Name)
@@ -312,6 +314,10 @@ func imagesOf(effective *config.Effective, inv *inventory.Inventory, version str
 			found.unbuilt = append(found.unbuilt, "the service "+service.Name+" has the key build: an image of its own that is built with the version")
 		case own != "":
 			add(service.Name, own)
+		case config.RegistryOf(project) == "" && service.Stateful:
+			// The build delivers the project image to application services
+			// only, so the service is named also where the command builds.
+			found.unbuilt = append(found.unbuilt, "the stateful service "+service.Name+" runs the project image "+project+", which has no registry: the delivery of that image to a stateful service")
 		case config.RegistryOf(project) == "":
 			found.unbuilt = append(found.unbuilt, "the service "+service.Name+" runs the project image "+project+", which has no registry: the delivery through the local registry")
 		default:
@@ -321,19 +327,18 @@ func imagesOf(effective *config.Effective, inv *inventory.Inventory, version str
 	return found
 }
 
+// targeted reports whether a service is placed on a targeted server.
+func targeted(scope inventory.Scope, service string) bool {
+	return slices.ContainsFunc(scope.Services, func(placed inventory.Service) bool { return placed.Name == service })
+}
+
 // unbuiltParts names what a deployment of the configuration needs that
-// this version does not hold yet, beside the images: stateful services
-// on a targeted server, and the keys of registry for further registries,
-// separate pull credentials and the verification of signatures. The
-// services with a key of a later part, such as routes, are named by the
-// plan.
-func unbuiltParts(effective *config.Effective, scope inventory.Scope) []string {
+// this version does not hold yet, beside the images: the keys of registry
+// for further registries, separate pull credentials and the verification
+// of signatures. The services with a key of a later part, such as routes,
+// are named by the plan.
+func unbuiltParts(effective *config.Effective) []string {
 	var parts []string
-	for _, service := range scope.Services {
-		if service.Stateful {
-			parts = append(parts, "the stateful service "+service.Name+" on "+strings.Join(service.Servers, ", ")+": stateful services in a deployment")
-		}
-	}
 	registry := valueAt(effective.Document, "registry")
 	for _, key := range []string{"additional", "pull", "verify"} {
 		if filled(valueAt(registry, key)) {
@@ -398,7 +403,7 @@ func (d *deployRun) run(ctx context.Context) error {
 		}
 	}
 	parts := slices.Clone(d.options.unbuilt)
-	images := imagesOf(r.effective, r.inventory, d.options.version)
+	images := imagesOf(r.effective, r.inventory, scope, d.options.version)
 	var p *publisher
 	if d.options.version == "" {
 		// A deployment that builds builds the project image and delivers
@@ -424,7 +429,7 @@ func (d *deployRun) run(ctx context.Context) error {
 	} else {
 		parts = append(parts, images.unbuilt...)
 	}
-	parts = append(parts, unbuiltParts(r.effective, scope)...)
+	parts = append(parts, unbuiltParts(r.effective)...)
 	// The settings of the shared ingress concern a deployment whose
 	// configuration has a service with a route (ING-001).
 	shared, unapplied, err := ingress.ConfigOf(r.effective.Document)
@@ -586,7 +591,7 @@ func (a *app) offlinePlan(ctx context.Context, options deployOptions) error {
 	// The digest of an image is known without a registry only where the
 	// configuration names it.
 	images := map[string]definition.Image{}
-	for _, image := range imagesOf(loaded.Effective, inv, options.version).images {
+	for _, image := range imagesOf(loaded.Effective, inv, scope, options.version).images {
 		if digest, named := definition.Digest(image.Reference); named {
 			name, _, _ := strings.Cut(image.Reference, "@")
 			if colon := strings.LastIndexByte(name, ':'); colon > strings.LastIndexByte(name, '/') {

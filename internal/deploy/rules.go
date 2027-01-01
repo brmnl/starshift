@@ -322,6 +322,16 @@ func (r *run) create(ctx context.Context, definition Definition, keep string) (c
 	return r.createNamed(ctx, definition, containerName(r.target, definition.Release, suffix), keep)
 }
 
+// unresolved returns the failure of a container whose definition names
+// secrets without their values.
+func unresolved(definition Definition) *failure {
+	return &failure{
+		kind: failedCreate,
+		text: "the definition names secrets without their values: " + strings.Join(definition.Unresolved, ", "),
+		note: "no container was created",
+	}
+}
+
 // createNamed creates a container of a definition under a name, as create
 // does: the container of a stateful service has one name for every
 // creation (rule R3, step 1).
@@ -330,11 +340,7 @@ func (r *run) createNamed(ctx context.Context, definition Definition, name, keep
 	ctx = context.WithoutCancel(ctx)
 	c := created{name: name}
 	if len(definition.Unresolved) > 0 {
-		return created{}, &failure{
-			kind: failedCreate,
-			text: "the definition names secrets without their values: " + strings.Join(definition.Unresolved, ", "),
-			note: "no container was created",
-		}
+		return created{}, unresolved(definition)
 	}
 	spec := definition.spec(r.target, c.name, r.server.Operation)
 	var err error

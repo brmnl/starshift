@@ -199,7 +199,7 @@ func (w *world) readDB() (*state.Stateful, []byte) {
 func (w *world) dbCreated(record state.Stateful, running bool) *state.Container {
 	w.tb.Helper()
 	r := &run{server: &Server{Name: serverName}, target: w.targetOf(dbName)}
-	definition, err := r.recorded(w.dbFile(), record.Current)
+	definition, err := r.recorded(w.dbFile(), record.Current, StatefulService{})
 	if err != nil {
 		w.tb.Fatalf("recorded: got %v, want a definition", err)
 	}

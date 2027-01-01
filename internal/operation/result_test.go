@@ -34,9 +34,11 @@ func TestClassOf(t *testing.T) {
 		// changed and later are what the command had done, and first is
 		// the class of the error because of which it ended early.
 		changed, later bool
-		first          exit.Class
-		signal         stop.Signal
-		want           exit.Class
+		// stateful states that a stateful service was created.
+		stateful bool
+		first    exit.Class
+		signal   stop.Signal
+		want     exit.Class
 	}{
 		// Row 7: the command completed its work.
 		{name: "every_server_succeeded", outcomes: []output.ServerOutcome{succeeded, succeeded}, changed: true, want: exit.Success},
@@ -58,6 +60,12 @@ func TestClassOf(t *testing.T) {
 		// Case REL-034-3: a later step failed on the server that
 		// succeeded, and another server failed.
 		{name: "later_step_and_a_failed_server", outcomes: []output.ServerOutcome{succeeded, failed}, changed: true, later: true, want: exit.Partial},
+
+		// Row 2: a stateful service was created, and the command failed
+		// before every targeted server served the release.
+		{name: "stateful_service_created_and_a_failed_server", outcomes: []output.ServerOutcome{failed, unstarted}, changed: true, stateful: true, want: exit.Partial},
+		{name: "stateful_service_created_and_nothing_started", outcomes: []output.ServerOutcome{unstarted}, changed: true, stateful: true, want: exit.Partial},
+		{name: "stateful_service_created_and_every_server_succeeded", outcomes: []output.ServerOutcome{succeeded}, changed: true, stateful: true, want: exit.Success},
 
 		// Row 3: every targeted server serves the release, and a later
 		// step failed. Cases CLI-029-8 and REL-031-4.
@@ -93,7 +101,7 @@ func TestClassOf(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := classOf(tt.outcomes, tt.changed, tt.first, tt.later, tt.signal); got != tt.want {
+			if got := classOf(tt.outcomes, tt.changed, tt.stateful, tt.first, tt.later, tt.signal); got != tt.want {
 				t.Errorf("classOf(%v, changed %t, first error %d, later %t, %s): got %d, want %d", tt.outcomes, tt.changed, tt.first, tt.later, tt.signal, got, tt.want)
 			}
 		})
@@ -108,6 +116,7 @@ func TestStateAfter(t *testing.T) {
 	tests := []struct {
 		name     string
 		outcomes []output.ServerOutcome
+		stateful bool
 		want     output.StateAfter
 	}{
 		{name: "every_change_made", outcomes: []output.ServerOutcome{succeeded, succeeded}, want: output.AfterChanged},
@@ -122,6 +131,8 @@ func TestStateAfter(t *testing.T) {
 		{name: "succeeded_and_failed", outcomes: []output.ServerOutcome{succeeded, failed, unstarted}, want: output.AfterPartial},
 		{name: "partial_server", outcomes: []output.ServerOutcome{partial, unstarted}, want: output.AfterPartial},
 		{name: "succeeded_and_partial", outcomes: []output.ServerOutcome{succeeded, partial}, want: output.AfterPartial},
+		{name: "stateful_service_created_and_a_failed_server", outcomes: []output.ServerOutcome{failed, unstarted}, stateful: true, want: output.AfterPartial},
+		{name: "stateful_service_created", outcomes: []output.ServerOutcome{succeeded}, stateful: true, want: output.AfterChanged},
 		// Case CLI-023-4.
 		{name: "unknown_server", outcomes: []output.ServerOutcome{succeeded, unknown}, want: output.AfterUnknown},
 		{name: "unknown_and_partial", outcomes: []output.ServerOutcome{partial, unknown}, want: output.AfterUnknown},
@@ -129,7 +140,7 @@ func TestStateAfter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := stateAfter(tt.outcomes); got != tt.want {
+			if got := stateAfter(tt.outcomes, tt.stateful); got != tt.want {
 				t.Errorf("stateAfter(%v): got %s, want %s", tt.outcomes, got, tt.want)
 			}
 		})

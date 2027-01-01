@@ -195,6 +195,10 @@ type Found struct {
 	// Differs names what differs between the configuration and the record
 	// of the service: definition and image.
 	Differs []string
+	// Image is the reference of the image, with its digest, that the
+	// container of the service runs or is created from, or empty where
+	// the record of the service could not be read.
+	Image string
 	// Volumes holds, for a creation, the volumes of the service.
 	Volumes []Volume
 }

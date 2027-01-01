@@ -362,7 +362,7 @@ func (d *deployment) ran(server string, err error) (failure *exit.StructuredErro
 		return d.lost(server, stopped, exit.Partial, "what the server holds is not known: a request that it had received is not held back, and its release record may still be pending"), true
 	case errors.As(err, &reported):
 		if reported.Scope.Phase == "" {
-			reported.Scope.Phase = string(output.PhaseRollout)
+			reported.Scope.Phase = string(d.working())
 		}
 		return reported, false
 	}

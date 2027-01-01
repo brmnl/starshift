@@ -40,6 +40,9 @@ type Server struct {
 	// Services holds the selected services of a server that took part in
 	// the run, in the order in which the run handles them.
 	Services []Service
+	// Stateful holds the stateful services of the server, in the order of
+	// the plan.
+	Stateful []Stateful
 	// Detail names, for a failed or partial server, the service and the
 	// cause, and for a partial one which services run the release.
 	Detail string
@@ -113,24 +116,26 @@ func (r Result) Err() error {
 //   - Row 1: a server is partial or unknown, or the command left the
 //     targeted servers on different releases: it brought some to the
 //     release and not others. Class 5.
+//   - Row 2: a stateful service was created, and a later step failed
+//     before every targeted server served the release. Class 5.
 //   - Row 3: every targeted server serves the release, and a later step
 //     failed. Class 6.
 //   - Row 6: the command failed or was refused, and nothing that is being
 //     served changed. Class 1, or 4 for a refusal before any change.
 //   - Row 7: every targeted server succeeded or is unchanged. Class 0.
 //
-// Rows 2, 4 and 5 concern stateful services, hook entries and "service
-// stop", which a deployment of application services does not have yet.
+// Rows 4 and 5 concern hook entries and "service stop", which a
+// deployment does not have yet.
 // The classes 2, 3 and 4 arise before any server is changed and do not
 // combine with the outcomes of the servers: an operation that ended with
 // such an error before any change has the class of that error.
 //
 // changed states that a change was made on a server, such as a release
-// record. first is the class of the error because of which the operation
+// record, and stateful that a stateful service was created. first is the class of the error because of which the operation
 // ended before its work was complete, or 0. later states that a later
 // step failed (REL-031). signal is the signal because of which the
 // operation did not complete its work, or zero.
-func classOf(outcomes []output.ServerOutcome, changed bool, first exit.Class, later bool, signal stop.Signal) exit.Class {
+func classOf(outcomes []output.ServerOutcome, changed, stateful bool, first exit.Class, later bool, signal stop.Signal) exit.Class {
 	if signal != 0 {
 		return signal.Class()
 	}
@@ -141,7 +146,7 @@ func classOf(outcomes []output.ServerOutcome, changed bool, first exit.Class, la
 	switch {
 	case has(output.ServerPartial, output.ServerUnknown):
 		return exit.Partial
-	case has(output.ServerSucceeded) && behind:
+	case (stateful || has(output.ServerSucceeded)) && behind:
 		return exit.Partial
 	case behind && !changed && (first == exit.Usage || first == exit.InvalidConfiguration || first == exit.Refused):
 		return first
@@ -160,10 +165,12 @@ func classOf(outcomes []output.ServerOutcome, changed bool, first exit.Class, la
 //   - unknown when it could not be established for a server;
 //   - changed when every change of the plan was made;
 //   - partial when some were made: a server reached the release, or a
-//     service of a server was made current, and another server did not;
+//     service of a server was made current, and another server did not,
+//     or a stateful service was created and a server did not reach the
+//     release;
 //   - unchanged when no service was made current and none is left without
 //     its container.
-func stateAfter(outcomes []output.ServerOutcome) output.StateAfter {
+func stateAfter(outcomes []output.ServerOutcome, stateful bool) output.StateAfter {
 	count := map[output.ServerOutcome]int{}
 	for _, outcome := range outcomes {
 		count[outcome]++
@@ -174,7 +181,7 @@ func stateAfter(outcomes []output.ServerOutcome) output.StateAfter {
 		return output.AfterUnknown
 	case count[output.ServerPartial] > 0:
 		return output.AfterPartial
-	case count[output.ServerSucceeded] > 0 && behind > 0:
+	case (stateful || count[output.ServerSucceeded] > 0) && behind > 0:
 		return output.AfterPartial
 	case count[output.ServerSucceeded] > 0:
 		return output.AfterChanged
@@ -219,7 +226,7 @@ func (d *deployment) class() exit.Class {
 	if d.halt != nil {
 		signal = d.halt.Signal
 	}
-	return classOf(d.outcomes(), d.changed, first, d.later, signal)
+	return classOf(d.outcomes(), d.changed, d.createdAny(), first, d.later, signal)
 }
 
 // result returns the result of the operation with the given exit class.
@@ -229,7 +236,7 @@ func (d *deployment) result(class exit.Class) Result {
 		Version:    d.request.Plan.Release.Version,
 		Class:      class,
 		Outcome:    outcomeOf(class, d.outcomes(), d.declined),
-		StateAfter: stateAfter(d.outcomes()),
+		StateAfter: stateAfter(d.outcomes(), d.createdAny()),
 		Plan:       d.plan,
 		Errors:     slices.Clone(d.errors),
 	}

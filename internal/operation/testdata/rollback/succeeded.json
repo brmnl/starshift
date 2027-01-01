@@ -63,7 +63,8 @@
           "outcome": "done",
           "duration_ms": 0
         }
-      ]
+      ],
+      "stateful": []
     },
     {
       "name": "web2",
@@ -84,7 +85,8 @@
           "outcome": "done",
           "duration_ms": 0
         }
-      ]
+      ],
+      "stateful": []
     },
     {
       "name": "web3",
@@ -105,7 +107,8 @@
           "outcome": "done",
           "duration_ms": 0
         }
-      ]
+      ],
+      "stateful": []
     }
   ],
   "mixed": false,
