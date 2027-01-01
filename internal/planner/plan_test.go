@@ -291,7 +291,7 @@ func TestPlan_ServiceThatIsNotPlanned(t *testing.T) {
 			t.Errorf("not planned %q: got no milestone or no detail, want both", entry.Feature)
 		}
 	}
-	for _, want := range []string{"routes and the ingress", "secrets delivered as files, and the secrets of a stateful service", "stateful services", "hooks", "builds"} {
+	for _, want := range []string{"parts of routes and of the ingress", "secrets delivered as files, and the secrets of a stateful service", "stateful services", "hooks", "builds"} {
 		if !slices.Contains(features, want) {
 			t.Errorf("not planned: got %q, want %q among them", features, want)
 		}
