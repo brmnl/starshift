@@ -406,6 +406,14 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 		if remediation, _ := entry["remediation"].(string); results[id] != findingPass && results[id] != findingSkipped && remediation == "" {
 			t.Errorf("finding %s with the result %s: got no remediation, want one", id, results[id])
 		}
+		// Case OPR-023-11: nothing is to be done for a check that was
+		// skipped or that passed, and the member is null, not absent. The
+		// one pass whose fact can call for an action is the one that
+		// names variables which are not recognised.
+		idle := results[id] == findingSkipped || results[id] == findingPass && id != findingVariables
+		if remediation, held := entry["remediation"]; idle && (!held || remediation != nil) {
+			t.Errorf("finding %s with the result %s: got the remediation %v, want the member with the value null", id, results[id], remediation)
+		}
 		scope, _ := entry["scope"].(map[string]any)
 		if server, service := scope["server"], scope["service"]; len(scope) != 2 || server != nil || service != nil {
 			t.Errorf("scope of %s: got %v, want server and service null for a local check", id, entry["scope"])
@@ -428,6 +436,11 @@ func (c doctorCase) run(t *testing.T, golden goldenFiles) {
 // every local check passes and the exit class is 0. The run needs no
 // network: it starts the client for its version and the docker program
 // for its two queries, and nothing else.
+//
+// Case OPR-024-8: the configuration builds an image, Git is installed,
+// and it is not started. Case OPR-023-10: no file below the project
+// folder, the home directory and the directory of the local log files is
+// created or changed. Every run of a case checks both.
 //
 // Spec: OPR-023
 // Spec: OPR-024
@@ -468,7 +481,7 @@ func TestDoctor_EverythingInOrder(t *testing.T) {
 // blocking findings.
 //
 // Cases OPR-023-2, OPR-023-4, OPR-023-8, OPR-024-1, OPR-024-2, OPR-024-4,
-// OPR-024-5, OPR-024-6 and OPR-024-9 to OPR-024-12.
+// OPR-024-5 to OPR-024-7 and OPR-024-9 to OPR-024-12.
 //
 // Spec: OPR-023
 // Spec: OPR-024
@@ -718,6 +731,21 @@ func TestDoctor_Findings(t *testing.T) {
 			wantStdout: []string{
 				"  warn     local.known_servers\n      observed:     no host key is recorded for: web1 (192.0.2.11), db1 (db1.example.com), tools (192.0.2.14)\n",
 				"record the keys with starshift server trust --servers web1,db1,tools\n",
+			},
+		},
+		{
+			// Case OPR-024-7: the key that the account has recorded does
+			// not count, and the exit class is 0.
+			name:  "host_key_recorded_for_the_account_only",
+			files: map[string]string{"starshift.yaml": oneServerConfiguration, ".git/HEAD": "ref: refs/heads/main\n"},
+			prepare: func(t *testing.T, s *site) {
+				t.Helper()
+				s.write(s.home, ".ssh/known_hosts", knownHostsLine(addressWeb1, hostKey(t, 1), "web1"))
+			},
+			want: map[findingID]findingResult{findingKnownServers: findingWarn},
+			wantStdout: []string{
+				"  warn     local.known_servers\n      observed:     no host key is recorded for: web1 (192.0.2.11)\n",
+				"record the keys with starshift server trust --servers web1\n",
 			},
 		},
 		{
