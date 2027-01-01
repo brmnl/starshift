@@ -165,8 +165,8 @@ type Observation struct {
 // server returns.
 type Compared struct {
 	// Action is what the procedure of the service would do, apart from
-	// the removal of leftovers: unchanged, create, replace, record or
-	// stop.
+	// the removal of leftovers: unchanged, create, replace, routes,
+	// record or stop.
 	Action string
 	// Leftovers is the number of leftovers of the service, which a run
 	// removes first.
@@ -206,6 +206,7 @@ const (
 	comparedReplace   = "replace"
 	comparedRecord    = "record"
 	comparedStop      = "stop"
+	comparedRoutes    = "routes"
 )
 
 // settled reports whether a run would change nothing for the service.

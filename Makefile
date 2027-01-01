@@ -86,6 +86,14 @@ build:
 ingress-image:
 	docker build --tag $(INGRESS_IMAGE) caddy
 
+# The integration test of the ingress at the level of the command: it
+# builds the image of the ingress and deploys a web application through it
+# to test servers. The essential integration run builds no image and skips
+# the test. Needs Docker.
+.PHONY: integration-ingress
+integration-ingress: ingress-image
+	STARSHIFT_INGRESS_IMAGE=$(INGRESS_IMAGE) go test -race -tags integration -count=1 -timeout 30m -run '^TestIntegrationIngress$$' -v ./internal/cli
+
 # Needs Docker.
 .PHONY: integration
 integration:

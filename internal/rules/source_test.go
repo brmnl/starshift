@@ -97,6 +97,10 @@ type rule struct {
 func testSupport() []place {
 	return []place{
 		{
+			pkg:    "internal/ingress/caddymodel",
+			reason: "the model of the program of the ingress image for the tests against the model server",
+		},
+		{
 			pkg:    "internal/ingress/switchtest",
 			reason: "the harness that measures the traffic switch in integration tests, with its sample application",
 		},

@@ -88,10 +88,9 @@ type Variable struct {
 	Secret string `json:"secret"`
 }
 
-// Health holds the keys under health of a service without a route, each
-// with the value in effect. A duration of zero and a count of zero mean
-// that the key has no value: the health check of the image, or Docker
-// Engine, then gives it.
+// Health holds the keys under health of a service, each with the value in
+// effect. A duration of zero and a count of zero mean that the key has no
+// value: the health check of the image, or Docker Engine, then gives it.
 type Health struct {
 	// Command is the command of the command check (health.command,
 	// SVC-017), or null for a service that declares none.
@@ -115,6 +114,12 @@ type Health struct {
 	// ReadinessTimeout bounds every readiness check
 	// (health.readiness_timeout, SVC-020).
 	ReadinessTimeout Duration `json:"readiness_timeout"`
+	// HTTP holds the keys of the HTTP probe of a service with a route
+	// (SVC-016), whose interval and timeout are Interval and Timeout. It
+	// is nil for a service without a route, and the member is then absent
+	// from the JSON form and from the canonical form, so that the hash of
+	// such a definition is the one of scheme 1 as it was.
+	HTTP *Probe `json:"http,omitempty"`
 }
 
 // Restart is the restart policy of a container.
@@ -294,6 +299,15 @@ func (d Definition) normal() Definition {
 	}
 	n.Command = optional(d.Command)
 	n.Health.Command = optional(d.Health.Command)
+	if d.Health.HTTP != nil {
+		probe := *d.Health.HTTP
+		probe.Headers = make(map[string]string, len(d.Health.HTTP.Headers))
+		for key, value := range d.Health.HTTP.Headers {
+			probe.Headers[key] = value
+		}
+		probe.Status = set(d.Health.HTTP.Status)
+		n.Health.HTTP = &probe
+	}
 
 	n.Environment = append([]Variable{}, d.Environment...)
 	slices.SortStableFunc(n.Environment, func(a, b Variable) int { return cmp.Compare(a.Name, b.Name) })

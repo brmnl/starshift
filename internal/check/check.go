@@ -75,6 +75,25 @@ const (
 	NetIPv6Mismatch        = "net.ipv6_network_mismatch"
 	NetOptionsDiffer       = "net.network_options_differ"
 	NetIPv6KernelDisabled  = "net.ipv6_kernel_disabled"
+	NetBindingMismatch     = "net.binding_mismatch"
+	NetIngressNotInternal  = "net.ingress_network_not_internal"
+)
+
+// The identifiers of the findings of the ingress
+// (docs/spec/06-ingress.md, ING-048).
+const (
+	IngNotRunning            = "ing.not_running"
+	IngVersionBelowMinimum   = "ing.version_below_minimum"
+	IngModuleMissing         = "ing.module_missing"
+	IngModuleIncompatible    = "ing.module_incompatible"
+	IngImageUpdateAvailable  = "ing.image_update_available"
+	IngImageUnresolved       = "ing.image_unresolved"
+	IngImageSignatureInvalid = "ing.image_signature_invalid"
+	IngImageIncompatible     = "ing.image_incompatible"
+	IngKernelSettingMissing  = "ing.kernel_setting_missing"
+	IngAdminExposed          = "ing.admin_exposed"
+	IngPointerUnreadable     = "ing.pointer_unreadable"
+	IngHostConflict          = "ing.host_conflict"
 )
 
 // Finding is the result of one check on one server.
@@ -181,6 +200,32 @@ func (f Finding) Refusal() *exit.StructuredError {
 		e.Code = exit.NameCollision
 	case NetGatewayMode:
 		e.Code = exit.NetGatewayMode
+	case NetBindingMismatch:
+		e.Code = exit.NetBindingMismatch
+	case NetIngressNotInternal:
+		e.Code = exit.NetIngressNetworkNotInternal
+	case IngNotRunning:
+		e.Code = exit.IngNotRunning
+	case IngVersionBelowMinimum:
+		e.Code = exit.IngVersionBelowMinimum
+	case IngModuleMissing:
+		e.Code = exit.IngModuleMissing
+	case IngModuleIncompatible:
+		e.Code = exit.IngModuleIncompatible
+	case IngImageUnresolved:
+		e.Code = exit.IngImageUnresolved
+	case IngImageSignatureInvalid:
+		e.Code = exit.IngImageSignatureInvalid
+	case IngImageIncompatible:
+		e.Code = exit.IngImageIncompatible
+	case IngKernelSettingMissing:
+		e.Code = exit.IngKernelSettingMissing
+	case IngAdminExposed:
+		e.Code = exit.IngAdminExposed
+	case IngPointerUnreadable:
+		e.Code = exit.IngPointerUnreadable
+	case IngHostConflict:
+		e.Code = exit.IngHostConflict
 	case StateDirectory:
 		switch f.Condition {
 		case ConditionMissing:

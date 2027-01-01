@@ -81,9 +81,20 @@ func ServeApp(ctx context.Context, args []string) error {
 		return err
 	}
 	started := time.Now()
-	file, err := os.OpenFile(*record, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
+	// Without a release of its own the application names the version of
+	// the release that its container was created for, which starshift
+	// gives every container of an application service (SVC-007): the
+	// integration tests of the ingress deploy the application that way.
+	if *release == "" {
+		*release = os.Getenv("STARSHIFT_VERSION")
+	}
+	// An application that is given no file records no request.
+	var file *os.File
+	if *record != "" {
+		var err error
+		if file, err = os.OpenFile(*record, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err != nil {
+			return err
+		}
 	}
 	a := &app{release: *release, slowShortest: *slowShortest, slowLongest: *slowLongest, starting: started.Add(*startup), record: file}
 	mux := http.NewServeMux()
@@ -148,6 +159,9 @@ func (a *app) work(w http.ResponseWriter, r *http.Request) {
 // line is written with one call, so that it is complete in the file when
 // the container is removed with force.
 func (a *app) note(id string) error {
+	if a.record == nil {
+		return nil
+	}
 	line := strconv.AppendInt(nil, time.Now().UnixNano(), 10)
 	line = append(line, ' ')
 	line = append(line, id...)

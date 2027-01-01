@@ -3,7 +3,9 @@ package deploy
 import (
 	"fmt"
 
+	"github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/exit"
+
 	// The package is named ending here, because the tests of this
 	// package have a function stop.
 	ending "github.com/brmnl/starshift/internal/stop"
@@ -95,6 +97,13 @@ const (
 	// failedVolume is a volume that a container needs and that does not
 	// exist.
 	failedVolume
+	// failedIngress is a step of a change of the shared ingress that
+	// failed, failedRejected a configuration that Caddy rejected, and
+	// failedFinding a condition that the specification names as a
+	// finding of the ingress.
+	failedIngress
+	failedRejected
+	failedFinding
 )
 
 // failure states why a step of a rule failed, before the procedure that
@@ -110,6 +119,8 @@ type failure struct {
 	// reason is the reason for which the work of the invocation ended,
 	// for a step that was stopped because of it.
 	reason *ending.EndError
+	// finding is the finding of a failedFinding.
+	finding *check.Finding
 }
 
 // Error returns the text.
@@ -166,6 +177,30 @@ func (r *run) failed(f *failure, class exit.Class, observed string, next []exit.
 			Cause:    f.text,
 			Observed: observed,
 			Next:     []exit.Action{{Action: "remove or rename the named container on the server, then run the command again"}},
+		}
+	case failedFinding:
+		e := f.finding.Refusal()
+		e.Class, e.Scope, e.Observed = class, r.scope(), observed
+		return e
+	case failedRejected:
+		return &exit.StructuredError{
+			Class:    class,
+			Code:     exit.IngressChangeRejected,
+			Message:  "Caddy rejected the ingress configuration with the routes of " + r.target.Name + " on " + r.server.Name,
+			Scope:    r.scope(),
+			Cause:    f.text,
+			Observed: observed + "; the ingress configuration is unchanged",
+			Next:     next,
+		}
+	case failedIngress:
+		return &exit.StructuredError{
+			Class:    class,
+			Code:     exit.IngressChangeFailed,
+			Message:  "the change of the ingress for " + r.target.Name + " on " + r.server.Name + " failed",
+			Scope:    r.scope(),
+			Cause:    f.text,
+			Observed: observed + "; the ingress configuration is unchanged",
+			Next:     next,
 		}
 	case failedRemoval:
 		return &exit.StructuredError{

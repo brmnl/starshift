@@ -33,8 +33,8 @@ func entriesOf(document *config.Node, point string) int {
 func unbuilt() []Unbuilt {
 	return []Unbuilt{
 		{
-			Feature: "routes and the ingress", Milestone: "M6",
-			Detail: "no route is planned and the ingress is not touched; a service with routes is not planned, and no plan holds the action routes",
+			Feature: "parts of routes and of the ingress", Milestone: "M6",
+			Detail: "a service with routes is planned where it is replaced with overlap and its routes use host names, path prefixes, the TLS modes off and internal and the timeouts towards the service; a service whose routes need more, a stateful service with a route and a stop-first replacement with a route are not planned, and no route is withdrawn",
 		},
 		{
 			Feature: "secrets delivered as files, and the secrets of a stateful service", Milestone: "M7",

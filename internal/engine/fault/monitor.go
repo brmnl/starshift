@@ -120,11 +120,16 @@ type Options struct {
 //     network, volume or image, and changes no file of the state
 //     directory but a kept log tail (TSK-003, TSK-009).
 //
+// The current container of a service with a route is the one that its
+// pointer file names, where the site record of the live ingress
+// generation has an entry with an upstream for the service (design,
+// section 4.2, rule 1): invariants 2, 3 and 5 are checked against it, and
+// the change of live.caddy or of a pointer file is then the one write at
+// which the current container changes.
+//
 // Not checked yet. Invariants 4 and 10, and the invariants of
-// docs/design/ingress.md, section 11, need the site record of the live
-// ingress generation and come with milestone M6: their checks go into
-// Before, After and Check, and the rule for the current container into
-// record.current. Invariant 6 comes with the gate of hook entries in
+// docs/design/ingress.md, section 11, are not checked: their checks go
+// into Before, After and Check. Invariant 6 comes with the gate of hook entries in
 // milestone M9. The invariants of docs/design/locking.md, section 10,
 // belong to the tests of the locks.
 type Monitor struct {
@@ -507,6 +512,7 @@ func (m *Monitor) After(ctx context.Context, call Call) {
 		if call.Changes {
 			m.recordChanged(ctx, call)
 			m.releaseChanged(ctx, call)
+			m.ingressChanged(ctx, call)
 		}
 	case call.Op == "ContainerCreate" && call.Err == nil:
 		m.created[call.Created] = true
@@ -586,6 +592,9 @@ func (m *Monitor) recordChanged(ctx context.Context, call Call) {
 			return
 		}
 		after = read.records[key]
+		// What the ingress configuration states for the service is no
+		// part of its record.
+		after.routed, after.pointed = before.routed, before.pointed
 		m.records[key] = after
 	}
 

@@ -297,7 +297,25 @@
         "object",
         "null"
       ],
-      "properties": {},
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "minimum_caddy_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "lines",
+        "minimum_caddy_version"
+      ],
       "additionalProperties": true
     }
   },

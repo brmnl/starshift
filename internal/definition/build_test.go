@@ -937,7 +937,11 @@ func TestBuild_Unsupported(t *testing.T) {
 		text string
 		key  string
 	}{
-		{"routes", header + "services:\n  app:\n    port: 3000\n    routes: [{hosts: [shop.example.com]}]\n", "routes"},
+		{"a certificate of a public authority", header + "services:\n  app:\n    port: 3000\n    routes: [{hosts: [shop.example.com]}]\n", "routes[0].tls"},
+		{"a supplied certificate", header + "secrets:\n  c: {environment: C}\n  k: {environment: K}\nservices:\n  app:\n    port: 3000\n    routes: [{hosts: [shop.example.com], tls: {mode: files, certificate: {secret: c}, key: {secret: k}}}]\n", "routes[0].tls"},
+		{"an allow-list", header + "services:\n  app:\n    port: 3000\n    routes: [{hosts: [shop.example.com], tls: \"off\", allow_ips: [192.0.2.0/24]}]\n", "routes[0].allow_ips"},
+		{"a limit of the body", header + "services:\n  app:\n    port: 3000\n    routes: [{hosts: [shop.example.com], tls: \"off\", max_body_size: 1MiB}]\n", "routes[0].max_body_size"},
+		{"a stop-first replacement with a route", header + "services:\n  app:\n    port: 3000\n    replacement: stop-first\n    routes: [{hosts: [shop.example.com], tls: \"off\"}]\n", "routes"},
 		{"secrets", header + "secrets:\n  api_key: {environment: KEY}\nservices:\n  app:\n    secrets: [api_key]\n", "secrets"},
 		{"files", header + "services:\n  app:\n    files: [{content: hello, target: /etc/motd}]\n", "files"},
 		{"assets", header + "services:\n  app:\n    assets: /app/public/assets\n", "assets"},

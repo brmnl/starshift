@@ -167,7 +167,7 @@ func TestVersion_Text(t *testing.T) {
 				"State format:          1\n" +
 				"Schemas:               config-show/v1, config-validate/v1, containers/v1, doctor/v1, error/v1, lock-status/v1, operation/v1, releases/v1, remove/v1, server-check/v1, server-setup/v1, server-trust/v1, status/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
-				"Ingress:               not set\n",
+				"Ingress:               ghcr.io/brmnl/starshift-ingress, line 1, Caddy 2.11.9 or later\n",
 		},
 		{name: "short", args: []string{"version", "--short"}, want: "1.4.2\n"},
 		{name: "explicit_text", args: []string{"version", "--output", "text", "--short"}, want: "1.4.2\n"},
@@ -280,7 +280,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "state_formats", want: []any{float64(1)}},
 		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "containers/v1", "doctor/v1", "error/v1", "lock-status/v1", "operation/v1", "releases/v1", "remove/v1", "server-check/v1", "server-setup/v1", "server-trust/v1", "status/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
-		{member: "ingress", want: nil},
+		{member: "ingress", want: map[string]any{"repository": "ghcr.io/brmnl/starshift-ingress", "lines": []any{float64(1)}, "minimum_caddy_version": "2.11.9"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.member, func(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/brmnl/starshift/internal/config"
@@ -47,6 +48,11 @@ type Member struct {
 	// Rendered is the rendered definition as the release record holds
 	// it: the JSON form of the definition.
 	Rendered json.RawMessage
+	// Routes holds the routes of a selected service with a route, as a
+	// JSON list, and is empty for a selected service without one. Files
+	// and Assets are empty for a selected service, because neither is
+	// planned yet.
+	//
 	// Files, Assets and Routes are what the release record holds for the
 	// provisioned files, the asset file list and the routes of the
 	// service. They are empty for a selected service, because none of the
@@ -292,9 +298,10 @@ func needsOf(document *config.Node, service string) []string {
 // featureOf names the feature and the milestone of a key of a service
 // whose part of the definition is not built.
 func featureOf(key string) (feature, milestone string) {
+	if key == "routes" || strings.HasPrefix(key, "routes[") {
+		return "a part of routes and of the ingress", "M6"
+	}
 	switch key {
-	case "routes":
-		return "routes and the ingress", "M6"
 	case "secrets":
 		return "secrets delivered as files", "M7"
 	case "environment":
@@ -420,6 +427,13 @@ func wanted(r Request, s *site, service string) (Member, *Unplanned, error) {
 		Platform:  s.server.Platform,
 		Rendered:  rendered,
 	}
+	// The routes of the service, as the release record holds them
+	// (REL-004). A service without a route records an empty list.
+	if len(container.Routes) > 0 {
+		if member.Routes, err = json.Marshal(container.Routes); err != nil {
+			return Member{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
+		}
+	}
 	if container.Mode == state.ModeStopFirst {
 		if entry, record, found := describing(s.obs.Records, service); found {
 			if former, usable := recorded(container.Project, container.Environment, service, s.server.Name, record, entry); usable {
@@ -525,6 +539,16 @@ func recorded(project, environment, service, server string, record state.Release
 	// What the image declares is not recorded. The check is that of an
 	// image without a health check.
 	container.Readiness, container.HealthCheck = held.Check(definition.Image{Reference: entry.Image})
+	// The routes of the service are recorded beside its definition. A
+	// definition with an HTTP probe belongs to a service with a route.
+	if len(entry.Routes) > 0 {
+		if err := json.Unmarshal(entry.Routes, &container.Routes); err != nil {
+			return definition.Container{}, false
+		}
+	}
+	if (held.Health.HTTP != nil) != (len(container.Routes) > 0) {
+		return definition.Container{}, false
+	}
 	return container, true
 }
 

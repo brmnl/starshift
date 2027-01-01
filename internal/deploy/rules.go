@@ -576,12 +576,22 @@ func (r *run) ready(ctx context.Context, c created, readiness Readiness) error {
 		}
 		return nil
 	}
+	// probed is the last result of the HTTP probe, and passes the number
+	// of consecutive probes that passed.
+	probed, passes := "", 0
 	late := func(last *engine.Container) *failure {
 		text := fmt.Sprintf("the readiness timeout of %s passed", readiness.Timeout)
-		if last != nil && readiness.Check == CheckHealth {
+		if last != nil && (readiness.Check == CheckHealth || readiness.Command) {
 			text += fmt.Sprintf("; the health check of the container reported %q last", last.Health)
 		}
+		if probed != "" {
+			text += "; the last result of the probe: " + probed
+		}
 		return &failure{kind: failedReady, text: text}
+	}
+	pause := readyPause
+	if readiness.Check == CheckHTTP {
+		pause = readiness.Interval
 	}
 	var last *engine.Container
 	for {
@@ -619,8 +629,22 @@ func (r *run) ready(ctx context.Context, c created, readiness Readiness) error {
 			if r.server.Clock.Now().Sub(begin) >= readiness.StablePeriod {
 				return nil
 			}
+		case CheckHTTP:
+			if !readiness.Command || inspected.Health == engine.HealthHealthy {
+				ready, result, err := r.probe(ctx, c, readiness, &passes)
+				switch {
+				case err != nil:
+					if f := stopped(); f != nil {
+						return f
+					}
+					return err
+				case ready:
+					return nil
+				}
+				probed = result
+			}
 		}
-		if err := r.server.Clock.Sleep(ctx, readyPause); err != nil {
+		if err := r.server.Clock.Sleep(ctx, pause); err != nil {
 			if f := stopped(); f != nil {
 				return f
 			}

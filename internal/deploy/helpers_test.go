@@ -17,6 +17,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress/caddymodel"
 	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/state"
 )
@@ -89,6 +90,9 @@ type world struct {
 	suffix int
 	// hold is the lock of the last run that direct began.
 	hold *model.Hold
+	// caddy is the program of the ingress of a world that has one, or
+	// nil.
+	caddy *caddymodel.Caddy
 }
 
 // newWorld returns a server that holds the images of the tests and the
@@ -304,7 +308,7 @@ func (w *world) direct(run int) *Server {
 // step boundary of a scenario.
 func (w *world) reach(eng engine.Engine, runner script.Runner, hold *model.Hold, run int) *Server {
 	lock := w.namespace.Lock()
-	return &Server{
+	s := &Server{
 		Name:   serverName,
 		Engine: eng,
 		Lock:   held{hold: hold},
@@ -318,6 +322,10 @@ func (w *world) reach(eng engine.Engine, runner script.Runner, hold *model.Hold,
 		Clock:     w.clock,
 		Operation: operationOf(run),
 	}
+	if w.caddy != nil {
+		return w.withIngress(s, run)
+	}
+	return s
 }
 
 // errLockGone is the error of a run that ended without its lock. A

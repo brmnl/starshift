@@ -333,6 +333,7 @@ func kept(spec engine.ContainerSpec) engine.ContainerSpec {
 	copied.HealthCheck.Command = slices.Clone(spec.HealthCheck.Command)
 	copied.Security.CapDrop = slices.Clone(spec.Security.CapDrop)
 	copied.Security.CapAdd = slices.Clone(spec.Security.CapAdd)
+	copied.Security.Sysctls = maps.Clone(spec.Security.Sysctls)
 	copied.Logging.Options = maps.Clone(spec.Logging.Options)
 	return copied
 }

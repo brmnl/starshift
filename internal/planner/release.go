@@ -170,8 +170,7 @@ func differs(entry state.ReleaseService, held bool, member Member) string {
 		return "another image"
 	case !sameHash(entry, member.Container.Hash):
 		return "another definition"
-	case len(entry.Routes) > 0 && !sameJSON(entry.Routes, json.RawMessage("[]")):
-		// No route is planned yet: the routes of a run are none.
+	case !sameJSON(orEmptyList(entry.Routes), orEmptyList(member.Routes)):
 		return "other routes"
 	}
 	return ""
@@ -211,4 +210,13 @@ func stamp(all []*site, d Decision) {
 			s.members[i].Recreate = d.Recreate
 		}
 	}
+}
+
+// orEmptyList returns a JSON value, or an empty list for a value that is
+// missing.
+func orEmptyList(value json.RawMessage) json.RawMessage {
+	if len(value) == 0 {
+		return json.RawMessage("[]")
+	}
+	return value
 }

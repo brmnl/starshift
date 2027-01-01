@@ -140,14 +140,18 @@ jobs:
   # The image of the ingress: Caddy with the switch module of the folder
   # caddy, built for the architecture of the runner. The job checks the image
   # and runs the short form of the measurement of the traffic switch against
-  # it: 10 switches under load, in which no request may fail. Nothing is
-  # pushed or signed, and the job logs in to no registry. From outside the
-  # runner it downloads the Go toolchain and modules and the base images of
-  # the build. The job "required" does not need this job yet.
+  # it: 10 switches under load, in which no request may fail. It then runs
+  # the integration test of the ingress of starshift, which deploys a web
+  # application through the image to test servers. Nothing is pushed or
+  # signed, and the job logs in to no registry. From outside the runner it
+  # downloads the Go toolchain and modules, the base images of the build and
+  # of the test servers, and the official image of Caddy, which the test
+  # uses as an image without the switch module. The job "required" does not
+  # need this job yet.
   ingress-image:
     name: ingress image (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
@@ -185,6 +189,8 @@ jobs:
           STARSHIFT_SWITCHTEST_FORM: short
           STARSHIFT_SWITCHTEST_MECHANISM: module
         run: go test -tags integration -count=1 -timeout 25m -run '^TestTrafficSwitch$' -v ./internal/ingress/switchtest
+      - name: Ingress of starshift, at the level of the command
+        run: make integration-ingress
 
   required:
     name: required

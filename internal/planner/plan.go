@@ -24,8 +24,9 @@ const (
 	// ActionReplace: the current container does not match the release,
 	// or does not run, or the service is recreated.
 	ActionReplace Action = "replace"
-	// ActionRoutes: only the routes of the service differ. No plan holds
-	// it yet, because routes are not planned.
+	// ActionRoutes: the current container runs and matches the release,
+	// and only the routes of the service differ: no container is
+	// replaced (REL-021).
 	ActionRoutes Action = "routes"
 	// ActionRecord: the service is stopped on purpose. No container is
 	// created; a stop that was interrupted is completed. A service that
@@ -72,6 +73,7 @@ const (
 	reasonStoppedKept = "stopped_and_settled"
 	reasonMatches     = "matches"
 	reasonLeftovers   = "matches_with_leftovers"
+	reasonRoutes      = "routes_differ"
 	reasonUndeclared  = "not_declared"
 	reasonUnplaced    = "not_placed"
 	reasonNotNamed    = "not_named"
@@ -857,6 +859,8 @@ func reasoned(observed Compared, member Member, first bool, changes []string) (A
 			return ActionReplace, reasonChanged, "these settings differ from the recorded definition: " + strings.Join(changes, ", ")
 		}
 		return ActionReplace, reasonNoMatch, "the current container does not match the release, or it does not run"
+	case comparedRoutes:
+		return ActionRoutes, reasonRoutes, "the current container runs and matches the release, and the routes of the service differ from those that the ingress holds: the ingress configuration is changed, and no container is replaced"
 	case comparedRecord:
 		return ActionRecord, reasonStopped, "the service is stopped on purpose: no container is created, and the kept container is removed when the definition changed"
 	case comparedStop:

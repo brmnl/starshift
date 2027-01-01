@@ -11,6 +11,7 @@ import (
 	// package have a function definition.
 	rendered "github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -57,6 +58,11 @@ const (
 	// CheckRunning makes a container ready when it has run for the stable
 	// period without a restart (SVC-019).
 	CheckRunning
+	// CheckHTTP makes a container of a service with a route ready when
+	// the HTTP probe from the ingress container has passed as often as
+	// the service asks, and a connection to every port of a route could
+	// be opened from there (SVC-016, ING-031).
+	CheckHTTP
 )
 
 // Readiness states how a new container becomes ready.
@@ -68,6 +74,21 @@ type Readiness struct {
 	Timeout time.Duration
 	// StablePeriod is the running period of CheckRunning.
 	StablePeriod time.Duration
+	// Probe is the HTTP probe of CheckHTTP, Interval the time from the
+	// end of one probe to the start of the next, and Limit the time
+	// allowed for one probe.
+	Probe    *rendered.Probe
+	Interval time.Duration
+	Limit    time.Duration
+	// Host is the Host header of a probe whose headers name none: the
+	// first host name of the first route (SVC-016).
+	Host string
+	// Ports are the ports that the routes of the service use, for the
+	// connection check of CheckHTTP.
+	Ports []int
+	// Command makes CheckHTTP wait for the health check of the container
+	// as well, which is the command check of the service (SVC-015).
+	Command bool
 }
 
 // Mount is one mount of a container of a service.
@@ -146,6 +167,14 @@ type Definition struct {
 	Ports []engine.Port
 	// Readiness states how a container of the definition becomes ready.
 	Readiness Readiness
+	// Routes holds the routes of the service as the site record of the
+	// ingress takes them, and Drain its drain timeout (ING-020, ING-032).
+	// Both are empty for a service without a route. IngressNetwork names
+	// the ingress network among Networks: a container of the definition
+	// carries its upstream alias there (NET-012).
+	Routes         []ingress.Route
+	Drain          time.Duration
+	IngressNetwork string
 	// Unresolved names the secrets that the environment refers to and
 	// that have no value in the definition. No container is created from
 	// a definition that names one.
@@ -225,6 +254,27 @@ func joined(c rendered.Container, spec engine.ContainerSpec) Definition {
 		d.Readiness.Check = CheckHealth
 	case rendered.CheckRunning:
 		d.Readiness.Check = CheckRunning
+	case rendered.CheckHTTP:
+		d.Readiness.Check = CheckHTTP
+		d.Readiness.Probe = c.Readiness.Probe
+		d.Readiness.Interval, d.Readiness.Limit = c.Readiness.Interval, c.Readiness.Limit
+		d.Readiness.Command = c.Readiness.Command
+	}
+	for _, route := range c.Routes {
+		d.Routes = append(d.Routes, ingress.Route{
+			Hosts: slices.Clone(route.Hosts), Paths: slices.Clone(route.Paths), StripPrefix: route.StripPrefix, Port: route.Port,
+			TLS: route.TLS, RedirectToHTTPS: route.RedirectToHTTPS,
+			ConnectTimeout: route.ConnectTimeout.String(), ResponseHeaderTimeout: route.ResponseHeaderTimeout.String(),
+			Snippets: []string{}, Files: []string{},
+		})
+		if !slices.Contains(d.Readiness.Ports, route.Port) {
+			d.Readiness.Ports = append(d.Readiness.Ports, route.Port)
+		}
+	}
+	if len(c.Routes) > 0 {
+		d.Drain = c.Drain
+		d.IngressNetwork = rendered.IngressNetwork(c.Project, c.Environment)
+		d.Readiness.Host = c.Routes[0].Hosts[0]
 	}
 	// A mount is shared, and a volume external, where the definition says
 	// so (DAT-023, DAT-026).
@@ -336,8 +386,14 @@ func (d Definition) complete(field string) error {
 		problem = "the stop timeout is not above zero"
 	case d.Readiness.Timeout <= 0:
 		problem = "the readiness timeout is not above zero"
-	case d.Readiness.Check != CheckHealth && d.Readiness.Check != CheckRunning:
+	case d.Readiness.Check != CheckHealth && d.Readiness.Check != CheckRunning && d.Readiness.Check != CheckHTTP:
 		problem = "the readiness check is of no known kind"
+	case d.Readiness.Check == CheckHTTP && (d.Readiness.Probe == nil || d.Readiness.Probe.Passes < 1 || d.Readiness.Limit <= 0 || d.Readiness.Interval <= 0):
+		problem = "the HTTP probe is not complete"
+	case (d.Readiness.Check == CheckHTTP) != d.routed():
+		problem = "the HTTP probe and the routes do not belong together"
+	case d.routed() && d.IngressNetwork == "":
+		problem = "the ingress network of a service with a route is not named"
 	case d.Readiness.Check == CheckRunning && (d.Readiness.StablePeriod <= 0 || d.Readiness.StablePeriod >= d.Readiness.Timeout):
 		problem = "the stable period is not above zero and below the readiness timeout"
 	}
@@ -412,6 +468,13 @@ func (d Definition) spec(target Target, name, operation string) engine.Container
 		Networks:       append([]engine.Attachment(nil), d.Networks...),
 		Mounts:         mounts,
 		Ports:          append([]engine.Port(nil), d.Ports...),
+	}
+	// A container of a service with a route carries its upstream alias on
+	// the ingress network, and no other alias there (NET-012).
+	for i, attachment := range spec.Networks {
+		if d.IngressNetwork != "" && attachment.Network == d.IngressNetwork {
+			spec.Networks[i].Aliases = []string{aliasOf(target, name)}
+		}
 	}
 	// The specification shares no list and no map with the definition.
 	spec.HealthCheck.Command = slices.Clone(d.HealthCheck.Command)

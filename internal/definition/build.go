@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/inventory"
@@ -59,7 +60,6 @@ type Request struct {
 // each with the requirement that owns it.
 func unsupported() [][2]string {
 	return [][2]string{
-		{"routes", "ING-020, SVC-016 and NET-012: the ingress network, the upstream alias and the HTTP probe"},
 		{"secrets", "SCT-017: secrets delivered as files"},
 		{"files", "DAT-031: provisioned files"},
 		{"assets", "SVC-045: the asset volume"},
@@ -141,7 +141,7 @@ func build(request Request, base bool) (Container, error) {
 	}
 
 	names := names{project: project, environment: applied.Environment, service: request.Service}
-	d := r.render(service, names, digest)
+	d := r.render(service, names, digest, !base && routed(service))
 	mode := state.ModeStopFirst
 	if !placed.Stateful {
 		switch r.required(service, "replacement") {
@@ -151,6 +151,24 @@ func build(request Request, base bool) (Container, error) {
 		default:
 			r.fail("replacement", "is neither overlap nor stop-first")
 		}
+	}
+	var routes []Route
+	var drain Duration
+	if routed(service) && !base {
+		// The routes of a service whose container is replaced stop-first,
+		// and those of a stateful service, need the routes that answer 503
+		// while the service has no container (ING-024, ING-027).
+		switch {
+		case placed.Stateful:
+			return Container{}, &UnsupportedError{Service: request.Service, Key: "routes", Requirement: "ING-027: the routes of a stateful service"}
+		case mode == state.ModeStopFirst:
+			return Container{}, &UnsupportedError{Service: request.Service, Key: "routes", Requirement: "ING-024: the routes of a service that is replaced stop-first"}
+		}
+		var err error
+		if routes, err = r.routes(request.Service, service); err != nil {
+			return Container{}, err
+		}
+		drain = r.period(service, "drain_timeout", false)
 	}
 	if r.err != nil {
 		return Container{}, r.err
@@ -167,6 +185,8 @@ func build(request Request, base bool) (Container, error) {
 		Mode:        mode,
 		Definition:  d,
 		Hash:        d.Hash(),
+		Routes:      routes,
+		Drain:       time.Duration(drain),
 	}
 	if !placed.Stateful {
 		c.Release, c.Version = request.Release.ID, request.Release.Version
@@ -178,8 +198,10 @@ func build(request Request, base bool) (Container, error) {
 // render reads the definition of the container of a service from the map
 // of the service. The map is that of the service as it applies to one
 // server, or, for the manifest of a release, as the configuration states
-// it for every server.
-func (r *reader) render(service *config.Node, names names, digest string) Definition {
+// it for every server. routed states that the container is one of a
+// service with a route: the container of a task is none, also where its
+// base service has a route (NET-004).
+func (r *reader) render(service *config.Node, names names, digest string, routed bool) Definition {
 	return Definition{
 		ImageDigest: digest,
 		Entrypoint:  r.command(service, "entrypoint", true),
@@ -190,13 +212,13 @@ func (r *reader) render(service *config.Node, names names, digest string) Defini
 		Hostname:    r.required(service, "hostname"),
 		Labels:      r.strings(service, "labels"),
 		Init:        r.flag(service, "init"),
-		Health:      r.health(service),
+		Health:      r.health(service, routed),
 		Restart:     r.restart(service),
 		Stop:        Stop{Signal: r.word(service, "stop_signal"), Timeout: r.period(service, "stop_timeout", true)},
 		Resources:   r.resources(service),
 		Safety:      r.safety(service),
 		Logging:     r.logging(service),
-		Networks:    r.networks(service, names),
+		Networks:    r.networks(service, names, routed),
 		Mounts:      r.mounts(service, names),
 	}
 }
@@ -279,8 +301,9 @@ func (r *reader) environment(service *config.Node) []Variable {
 	return variables
 }
 
-// health reads the keys under health of a service without a route.
-func (r *reader) health(service *config.Node) Health {
+// health reads the keys under health of a service, among them those of
+// the HTTP probe where the service has a route.
+func (r *reader) health(service *config.Node, routed bool) Health {
 	held := child(service, "health")
 	if held == nil {
 		r.fail("health", "has no value")
@@ -305,6 +328,11 @@ func (r *reader) health(service *config.Node) Health {
 		h.Command, h.Shell = []string{command.Text}, true
 	} else {
 		h.Command = keys.command(held, "command", false)
+	}
+	if routed {
+		sub := &reader{path: r.path}
+		h.HTTP = sub.probe(service)
+		r.take(sub)
 	}
 	return h
 }
@@ -407,12 +435,15 @@ func (r *reader) logging(service *config.Node) Logging {
 	return Logging{Driver: keys.required(held, "driver"), Options: keys.strings(held, "options")}
 }
 
-// networks returns the networks of a service without a route (NET-004):
-// the default network of the project and environment, on which the
-// container carries the name of its service and its further aliases
-// (NET-011, NET-023), and the external networks, on each of which it
-// carries the alias <project>-<environment>-<service> (NET-024).
-func (r *reader) networks(service *config.Node, names names) []Network {
+// networks returns the networks of a service (NET-004): the default
+// network of the project and environment, on which the container carries
+// the name of its service and its further aliases (NET-011, NET-023), the
+// external networks, on each of which it carries the alias
+// <project>-<environment>-<service> (NET-024), and, for a service with a
+// route, the ingress network of the project and environment. The
+// definition names no alias there: the upstream alias belongs to one
+// container and is set when that container is created (NET-012).
+func (r *reader) networks(service *config.Node, names names, routed bool) []Network {
 	held := child(service, "network")
 	keys := r.below("network")
 	defer r.take(keys)
@@ -420,6 +451,9 @@ func (r *reader) networks(service *config.Node, names names) []Network {
 	networks := []Network{{Name: names.namespace() + "default", Aliases: aliases, GatewayPriority: PriorityDefault}}
 	for _, external := range keys.list(held, "external") {
 		networks = append(networks, Network{Name: external, Aliases: []string{names.namespace() + names.service}, GatewayPriority: PriorityOther})
+	}
+	if routed {
+		networks = append(networks, Network{Name: IngressNetwork(names.project, names.environment), Aliases: []string{}, GatewayPriority: PriorityOther})
 	}
 	return networks
 }

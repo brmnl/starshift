@@ -679,7 +679,7 @@ func situations() []situation {
 				StopSignal:    "SIGINT",
 				StopTimeout:   3 * time.Second,
 				Resources:     engine.Resources{Memory: 64 << 20, NanoCPUs: 500_000_000, PidsLimit: 32},
-				Security:      engine.Security{NoNewPrivileges: true, CapDrop: []string{"ALL"}, CapAdd: []string{"NET_BIND_SERVICE"}, ReadOnly: true},
+				Security:      engine.Security{NoNewPrivileges: true, CapDrop: []string{"ALL"}, CapAdd: []string{"NET_BIND_SERVICE"}, ReadOnly: true, Sysctls: map[string]string{"net.ipv4.ip_unprivileged_port_start": "0"}},
 				Logging:       engine.Logging{Driver: "local", Options: map[string]string{"max-size": "1m"}},
 				Networks:      []engine.Attachment{{Network: "contract-properties", Aliases: []string{"web"}}},
 				Mounts:        []engine.Mount{{Type: engine.MountTmpfs, Target: "/scratch", Size: 1 << 20}},
@@ -725,6 +725,7 @@ func situations() []situation {
 				"CapAdd":          {strings.Join(got.Security.CapAdd, "|"), "NET_BIND_SERVICE"},
 				"ReadOnly":        {got.Security.ReadOnly, true},
 				"Privileged":      {got.Security.Privileged, false},
+				"Sysctl":          {got.Security.Sysctls["net.ipv4.ip_unprivileged_port_start"], "0"},
 				"Logging driver":  {got.Logging.Driver, "local"},
 				"Logging option":  {got.Logging.Options["max-size"], "1m"},
 			}

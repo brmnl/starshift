@@ -153,6 +153,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/handoff"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/lock"
 	"github.com/brmnl/starshift/internal/output"
@@ -255,6 +256,10 @@ type Request struct {
 	// Engines is the record of the engine identities of the project. Nil
 	// means that no identity is compared or recorded.
 	Engines Engines
+	// Ingress states what the command knows about the shared ingress: the
+	// settings of one that the operation creates, and the image of the
+	// project.
+	Ingress Ingress
 	// Redact returns a text that came from a container with every known
 	// form of a resolved secret replaced (docs/spec/12-secrets.md,
 	// SCT-028). Nil leaves the text as it is.
@@ -308,6 +313,9 @@ type site struct {
 	// server.
 	images  map[string]engine.Image
 	secrets map[string]bool
+	// edge is what the operation holds about the ingress of the server,
+	// or nil where it does not use the ingress.
+	edge *edge
 }
 
 // deployment is one run of Deploy or of Rollback.
@@ -713,7 +721,7 @@ func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory
 	if root == "" {
 		root = state.Dir
 	}
-	return &deploy.Server{
+	reached := &deploy.Server{
 		Name:      s.server.Name,
 		Engine:    s.link.Engine,
 		Lock:      held,
@@ -724,6 +732,23 @@ func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory
 		Watch:     d.watch(s),
 		Auth:      d.auth,
 	}
+	// The shared ingress of the server, which a service with a route
+	// needs, and the server-wide lock where the operation holds its lock.
+	reached.Ingress = &ingress.Server{
+		Name:      s.server.Name,
+		Engine:    s.link.Engine,
+		Lock:      held,
+		Directory: directory,
+		Reader:    reached.Reader,
+		Clock:     clock,
+		Operation: d.request.Operation,
+		Root:      root,
+		Auth:      d.auth,
+	}
+	if wide, ok := held.(deploy.ServerWide); ok {
+		reached.Wide = wide
+	}
+	return reached
 }
 
 // watch returns what the run of a server tells its progress to: the
@@ -1460,6 +1485,11 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	if !d.images(ctx) || !d.secrets(ctx) {
 		return d.ends(false)
 	}
+	// The checks of the ingress, on the servers on which the run has a
+	// route (ING-048), before anything is created there (ING-012).
+	if !d.checkIngress(ctx) {
+		return d.ends(false)
+	}
 	// A server on which the plan holds no change takes no part in the
 	// run and gets no record (REL-019).
 	for _, server := range plan.Servers {
@@ -1536,6 +1566,12 @@ func (d *deployment) prepare(ctx context.Context) bool {
 	// The networks of the project are created where they are missing,
 	// after the pending record and before a service is touched (NET-002).
 	if opened && !d.provide(ctx, sites) {
+		opened = false
+	}
+	// The ingress, where the release has routes: it is created where the
+	// server has none, and attached to the ingress network of the
+	// project (ING-012, NET-005).
+	if opened && !d.provideIngress(ctx, sites) {
 		opened = false
 	}
 	if !opened {
@@ -1758,6 +1794,11 @@ func (d *deployment) end(ctx context.Context) Result {
 			d.later, done = true, false
 			d.fail(d.notRetained(live[index].server.Name, err))
 		}
+	}
+	// The notice of a newer image of the ingress (ING-002). It never
+	// changes the result.
+	if !d.stopped(ctx) {
+		d.noticeIngress(ctx)
 	}
 	// A server without an outcome was not started.
 	for _, s := range d.sites {
