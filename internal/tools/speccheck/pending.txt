@@ -294,7 +294,6 @@ OPR-017 partial
 OPR-019 partial
 OPR-020 partial
 OPR-023 partial
-OPR-024 partial
 OPR-027 partial
 OPR-028 partial
 OPR-029 partial
