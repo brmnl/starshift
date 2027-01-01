@@ -52,7 +52,11 @@ func rollbackCommand() command {
 			"\n" +
 			"A rollback restores the image and the stored definition of each\n" +
 			"application service. It restores no data, no database schema and no\n" +
-			"stateful service. The values of secrets are those that their sources\n" +
+			"stateful service: an existing one is left as it is, and one that has\n" +
+			"a record and no container is created again from that record, unless\n" +
+			"--services limits the rollback.\n" +
+			"\n" +
+			"The values of secrets are those that their sources\n" +
 			"return at the time of the rollback: a credential that was revoked at\n" +
 			"its source is not brought back. A secret that a record names is\n" +
 			"delivered only where the configuration gives it to the same service on\n" +

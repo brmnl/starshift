@@ -24,7 +24,7 @@ import (
 // project. mode is the value of its variable MODE.
 func (p *deployProject) statefulService(tag, mode string) string {
 	return "  db:\n    stateful: true\n    servers: [web1]\n    image: " + p.registry.Address + "/shop/data:" + tag + "\n" +
-		"    command: [/usr/bin/sh, -c, 'test -e /data/first || date +%s%N > /data/first; exec /usr/bin/sleep 600']\n" +
+		"    command: [/usr/bin/sh, -c, 'test -e /data/first || /usr/bin/cat /proc/sys/kernel/random/uuid > /data/first; exec /usr/bin/sleep 600']\n" +
 		"    environment:\n      MODE: " + mode + "\n      PASSWORD: {secret: token}\n" +
 		"    volumes: [\"pgdata:/data\"]\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n"
 }
@@ -80,9 +80,15 @@ func TestIntegrationStatefulService(t *testing.T) {
 		t.Helper()
 		return strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", format, "shop-default-db"))
 	}
+	// written returns the value that db wrote when its volume was new. It
+	// differs for every volume, so an equal value means kept data.
 	written := func(t *testing.T) string {
 		t.Helper()
-		return strings.TrimSpace(server.Docker(ctx, t, "container", "exec", "shop-default-db", "/usr/bin/cat", "/data/first"))
+		content := strings.TrimSpace(server.Docker(ctx, t, "container", "exec", "shop-default-db", "/usr/bin/cat", "/data/first"))
+		if content == "" {
+			t.Fatal("/data/first in db: got an empty file, want the value that the service wrote")
+		}
+		return content
 	}
 
 	// An image with a volume path that no entry covers is refused before

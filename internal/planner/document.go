@@ -403,6 +403,9 @@ func (s Server) document() ServerDocument {
 		if stateful.Container != nil {
 			entry.Image, entry.DefinitionHash = optional(stateful.Image), optional(stateful.Container.Hash)
 		}
+		if stateful.RecordOnly {
+			entry.Image = optional(stateful.Image)
+		}
 		for _, volume := range stateful.Volumes {
 			entry.Volumes = append(entry.Volumes, VolumeEntry(volume))
 		}

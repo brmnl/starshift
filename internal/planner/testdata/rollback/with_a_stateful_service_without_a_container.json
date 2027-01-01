@@ -1,0 +1,291 @@
+{
+  "mode": "rollback",
+  "observed": true,
+  "version": "4f2a91c",
+  "release": {
+    "id": "20261229-143015-3f9a1c2b",
+    "manifest_hash": "sha256:3f9a1c2b00000000000000000000000000000000000000000000000000000001",
+    "kind": "restored",
+    "recreate": false,
+    "reason_code": "previous_release",
+    "reason": "the previous release of every targeted server",
+    "decided_without": []
+  },
+  "limited_to_servers": false,
+  "limited_to_services": false,
+  "not_targeted": [],
+  "services": [
+    "web",
+    "worker"
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "host": "203.0.113.11",
+      "account": "deploy",
+      "status": "rollout",
+      "batch": 1,
+      "first_deployment": false,
+      "record_only": false,
+      "interrupted": false,
+      "current_release": "20261230-143015-7c4d2e9a",
+      "unreadable_records": [],
+      "cause": null,
+      "order": [
+        "web",
+        "worker"
+      ],
+      "stages": [],
+      "services": [
+        {
+          "name": "web",
+          "action": "replace",
+          "reason_code": "definition_changed",
+          "reason": "these settings of the record that is restored differ from the definition of the current container: image_digest",
+          "replacement": "overlap",
+          "place": 1,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "definition_hash": "1:ef989d1ad0f8fc3bcd9f92d045fd6a3fd7dea718bdba2830b3fcec88a4f015ab",
+          "needs": [],
+          "changes": [
+            "image_digest"
+          ],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        },
+        {
+          "name": "worker",
+          "action": "replace",
+          "reason_code": "definition_changed",
+          "reason": "these settings of the record that is restored differ from the definition of the current container: image_digest",
+          "replacement": "overlap",
+          "place": 2,
+          "stage": null,
+          "image": "registry.example.com/shop@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "definition_hash": "1:c8700a090efa29f717b337e065e8b541a6898623a32c20a18e8f82419ee3d1d1",
+          "needs": [
+            "db"
+          ],
+          "changes": [
+            "image_digest"
+          ],
+          "leftovers": 0,
+          "held_by": null,
+          "definition": null
+        }
+      ],
+      "stateful": [
+        {
+          "name": "db",
+          "action": "create_from_record",
+          "reason_code": "no_container",
+          "reason": "the service has a record and no container; the configuration is not applied",
+          "planned": true,
+          "left": false,
+          "image": "docker.io/library/postgres@sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "definition_hash": null,
+          "not_applied": [],
+          "volumes": [
+            {
+              "name": "shop-default-pgdata",
+              "external": false,
+              "exists": true
+            }
+          ],
+          "needs": [],
+          "leftovers": 0
+        }
+      ]
+    }
+  ],
+  "order": [
+    "web1"
+  ],
+  "batches": {
+    "configured": "100%",
+    "size": 1,
+    "pause_ms": 0,
+    "parallel_services": false,
+    "list": [
+      {
+        "number": 1,
+        "servers": [
+          "web1"
+        ]
+      }
+    ]
+  },
+  "unchanged": false,
+  "confirmation": {
+    "needed": true,
+    "impact": [
+      "Project shop, environment default, rollback to release 20261229-143015-3f9a1c2b, version 4f2a91c",
+      "Servers: web1",
+      "Created or replaced from the record of release 20261229-143015-3f9a1c2b: web on web1, worker on web1",
+      "Removed: none",
+      "Interrupted by a stop-first replacement: none",
+      "Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected",
+      "Not rolled back: data in volumes, databases and external systems, database schemas, and stateful services"
+    ]
+  },
+  "warnings": [],
+  "notices": [
+    {
+      "code": "runs_twice",
+      "service": "web",
+      "text": "web has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice"
+    },
+    {
+      "code": "runs_twice",
+      "service": "worker",
+      "text": "worker has no route and is replaced with overlap: two containers of it run on a server from the start of the new one until the former one has stopped; set replacement: stop-first for a service that must never run twice"
+    }
+  ],
+  "safety": [
+    {
+      "service": "web",
+      "exceptions": []
+    },
+    {
+      "service": "worker",
+      "exceptions": []
+    }
+  ],
+  "hooks": [],
+  "not_planned": [
+    {
+      "feature": "routes and the ingress",
+      "milestone": "M6",
+      "detail": "no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked"
+    },
+    {
+      "feature": "stateful services",
+      "milestone": "Release 1",
+      "detail": "a stateful service that has a record and no container is created again from its record; every other one is left as it is, as a rollback leaves it in every case, and no update is planned"
+    },
+    {
+      "feature": "removal of services that the record does not hold",
+      "milestone": "Release 1",
+      "detail": "the plan shows the action remove for a service that runs on a server and that the record to be restored does not hold; the run of a server does not carry out a removal"
+    },
+    {
+      "feature": "parallel replacement of the services of one server",
+      "milestone": "Release 1",
+      "detail": "with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another"
+    },
+    {
+      "feature": "recover --abort",
+      "milestone": "M5",
+      "detail": "the return to the current release from the complete snapshot of its newest succeeded record, also where that record is limited to services, is not planned"
+    }
+  ],
+  "rollback": {
+    "target": {
+      "release": "20261229-143015-3f9a1c2b",
+      "version": "4f2a91c",
+      "manifest_hash": "sha256:3f9a1c2b00000000000000000000000000000000000000000000000000000001",
+      "named": false,
+      "reason_code": "previous_release",
+      "reason": "the previous release of every targeted server"
+    },
+    "again": "starshift rollback 20261229-143015-3f9a1c2b",
+    "refused": false,
+    "sources": [
+      {
+        "server": "web1",
+        "records": [
+          {
+            "seq": 1,
+            "kind": "deploy",
+            "all": true,
+            "scope": [],
+            "created_at": "2026-12-29T14:30:15Z",
+            "services": [
+              "web",
+              "worker"
+            ]
+          }
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "name": "source_record",
+        "condition": "the source record of the release exists and has a format that this version of starshift reads",
+        "results": [
+          {
+            "server": "web1",
+            "result": "passed",
+            "detail": "record 1"
+          }
+        ]
+      },
+      {
+        "name": "images",
+        "condition": "every image of the record is present with the recorded digest and platform, or can be pulled by digest",
+        "results": [
+          {
+            "server": "web1",
+            "result": "not_made",
+            "detail": "the command did not look for the images on the server"
+          }
+        ]
+      },
+      {
+        "name": "secrets",
+        "condition": "every secret that the recorded definitions name is declared in the current configuration and can be resolved",
+        "results": [
+          {
+            "server": "web1",
+            "result": "passed",
+            "detail": "the recorded definitions name no secret"
+          }
+        ]
+      },
+      {
+        "name": "server_checks",
+        "condition": "the server passes the server checks",
+        "results": [
+          {
+            "server": "web1",
+            "result": "not_made",
+            "detail": "the command did not make the server checks"
+          }
+        ]
+      },
+      {
+        "name": "hook_outcomes",
+        "condition": "no hook entry has an unknown outcome",
+        "results": [
+          {
+            "server": "web1",
+            "result": "not_made",
+            "detail": "the command did not read the records of the hook entries"
+          }
+        ]
+      },
+      {
+        "name": "route_host_names",
+        "condition": "the host names of the recorded routes are not in use by another project or environment on the server",
+        "results": [
+          {
+            "server": "web1",
+            "result": "passed",
+            "detail": "the record holds no route"
+          }
+        ]
+      }
+    ],
+    "not_restored": [
+      "data in volumes, databases and external systems, and database schemas; changes that pre-switch entries of later releases made",
+      "stateful services: an existing one is left as it is, and starshift service update \u003cservice\u003e --previous returns one to its previous definition",
+      "the values of secrets: a container that is created takes the values that the sources of the configuration return at the time of the rollback, and no earlier value is restored",
+      "the inventory and the placement of services on other servers",
+      "the ingress container, its image and its server-level settings",
+      "asset files, other than as a deployment handles them",
+      "hooks: they are taken from the current configuration"
+    ]
+  }
+}

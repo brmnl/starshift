@@ -122,6 +122,11 @@ type Stateful struct {
 	// service that the run does not handle: one whose image the command
 	// did not give, and one that the operation does not select.
 	Container *definition.Container
+	// RecordOnly states that the run handles the service from its record
+	// alone, as a rollback does: it creates again what has a record and no
+	// container, and never makes a first creation (DAT-007). Such a service
+	// has no Container.
+	RecordOnly bool
 	// Platform is the platform of the image on the server, and Rendered
 	// the rendered definition as the record of the service holds it. Both
 	// are empty without a Container.
@@ -182,6 +187,7 @@ const (
 	whyUpdate        = "update_interrupted"
 	whyNoRecord      = "record_missing"
 	whyRemoval       = "removal_interrupted"
+	whyNotCreated    = "first_creation_by_deploy"
 	whyNoImage       = "image_not_given"
 )
 

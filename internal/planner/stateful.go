@@ -24,7 +24,7 @@ func (d *Draft) found(s *site, compared map[string]Compared) error {
 		case !s.observed:
 			entry.Action, entry.Why, entry.Reason = statefulUnknown, reasonUnobserved, "the server was not observed"
 			continue
-		case entry.Container == nil:
+		case entry.Container == nil && !entry.RecordOnly:
 			entry.Action = statefulNone
 			entry.Why, entry.Reason = d.unhandled(s, *entry)
 			continue
@@ -92,6 +92,8 @@ func statefulReason(name string, observed Compared) (action, why, reason string)
 	case foundNoRecord:
 		return statefulNone, whyNoRecord, "containers of the service exist, and its record is missing or cannot be read: no command creates, replaces or removes its container; starshift service update " + name +
 			" records the configured definition after a confirmation"
+	case foundNotDeployed:
+		return statefulNone, whyNotCreated, "the server holds neither a record nor a container of the service; only a deployment creates it for the first time: starshift deploy"
 	case foundRemoval:
 		return statefulNone, whyRemoval, "the record of the service states its removal, which was interrupted; a deployment removes no stateful service"
 	default:

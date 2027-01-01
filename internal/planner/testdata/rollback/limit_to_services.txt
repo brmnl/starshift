@@ -65,7 +65,7 @@ Safety exceptions:
 
 Not planned yet:
   - routes and the ingress (M6): no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked
-  - stateful services (Release 1): the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet
+  - stateful services (Release 1): a stateful service that has a record and no container is created again from its record; every other one is left as it is, as a rollback leaves it in every case, and no update is planned
   - removal of services that the record does not hold (Release 1): the plan shows the action remove for a service that runs on a server and that the record to be restored does not hold; the run of a server does not carry out a removal
   - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another
   - recover --abort (M5): the return to the current release from the complete snapshot of its newest succeeded record, also where that record is limited to services, is not planned

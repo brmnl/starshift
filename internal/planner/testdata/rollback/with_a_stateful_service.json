@@ -82,9 +82,9 @@
           "action": "none",
           "reason_code": "not_rolled_back",
           "reason": "a rollback never restores or changes a stateful service; starshift service update db --previous returns it to its previous definition",
-          "planned": false,
+          "planned": true,
           "left": false,
-          "image": null,
+          "image": "docker.io/library/postgres@sha256:5555555555555555555555555555555555555555555555555555555555555555",
           "definition_hash": null,
           "not_applied": [],
           "volumes": [],
@@ -157,7 +157,7 @@
     {
       "feature": "stateful services",
       "milestone": "Release 1",
-      "detail": "the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet"
+      "detail": "a stateful service that has a record and no container is created again from its record; every other one is left as it is, as a rollback leaves it in every case, and no update is planned"
     },
     {
       "feature": "removal of services that the record does not hold",

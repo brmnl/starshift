@@ -97,12 +97,19 @@ const phasePrepare = "prepare"
 // StatefulService is the wanted state of one stateful service on its
 // server, as the configuration states it. A procedure uses it for a first
 // creation and for the comparison with the record; every container is
-// created from the record.
+// created from the record. With RecordOnly the record alone counts, as in a
+// rollback.
 type StatefulService struct {
 	Target
 	// Container is the complete definition of the container of the
 	// service on the server. It names no release.
 	Container rendered.Container
+	// RecordOnly states that the service is handled from its record alone,
+	// and that Container is empty: what the configuration states is not
+	// compared, and a service without a record is left as it is, because a
+	// rollback never makes a first creation
+	// (docs/spec/09-stateful-services-and-storage.md, DAT-007).
+	RecordOnly bool
 	// Platform is the platform of the image on the server, for example
 	// linux/amd64.
 	Platform string
@@ -215,6 +222,9 @@ func (s StatefulService) validate(server *Server) error {
 	}
 	c := s.Container
 	field := "stateful service " + s.Name
+	if s.RecordOnly {
+		return nil
+	}
 	switch {
 	case !c.Stateful:
 		return &InputError{Field: field, Problem: "the definition is that of an application service"}
@@ -491,12 +501,26 @@ func (obs *statefulObservation) decide(target Target, server string) (statefulDe
 	}
 }
 
+// decideFor returns the decision for a service as the caller wants it: one
+// that is handled from its record alone has no first creation.
+func (obs *statefulObservation) decideFor(service StatefulService, server string) (statefulDecision, error) {
+	decision, err := obs.decide(service.Target, server)
+	if service.RecordOnly && decision.action == ActionCreate {
+		decision.action = ActionNone
+	}
+	return decision, err
+}
+
 // differences names what differs between the configuration and the
-// authorised definition of a record. A hash of an earlier scheme is not
+// authorised definition of a record, and nothing for a service that is
+// handled from its record alone. A hash of an earlier scheme is not
 // compared as it is: the hash of the recorded definition in the scheme of
 // this version stands in (docs/spec/04-deployment-and-releases.md,
 // REL-002).
 func differences(service StatefulService, current state.Definition) []string {
+	if service.RecordOnly {
+		return nil
+	}
 	var differs []string
 	wanted := service.Container.Definition
 	if !sameImage(current.Image, service.Container.Image) {
@@ -598,10 +622,10 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 	if err != nil {
 		return StatefulComparison{}, err
 	}
-	if obs.application != "" {
+	if obs.application != "" && !service.RecordOnly {
 		return StatefulComparison{}, r.kindChanged(obs.application, exit.Refused)
 	}
-	decision, err := obs.decide(r.target, s.Name)
+	decision, err := obs.decideFor(service, s.Name)
 	if err != nil {
 		return StatefulComparison{}, err
 	}
@@ -1022,10 +1046,10 @@ func (s *Server) DeployStateful(ctx context.Context, service StatefulService) (S
 	if err != nil {
 		return done(err)
 	}
-	if obs.application != "" {
+	if obs.application != "" && !service.RecordOnly {
 		return fail(r.kindChanged(obs.application, exit.Failed))
 	}
-	decision, err := obs.decide(r.target, s.Name)
+	decision, err := obs.decideFor(service, s.Name)
 	if err != nil {
 		return done(err)
 	}
