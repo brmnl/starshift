@@ -288,6 +288,21 @@ func TestCompute_Leftovers(t *testing.T) {
 				return s
 			}(),
 		},
+		{
+			// A deployment that changes the definition of a service that is
+			// stopped on purpose takes the kept container out of the entry
+			// before it removes it (design, sections 4.2 and 5.6). When it
+			// dies between the two, the entry has no upstream and no mark,
+			// and the record still names the container. The entry decides:
+			// the service has no current container, and the former one goes.
+			name: "kept_container_that_was_taken_out", want: "container:web-r9-aaaa",
+			service: func() deploy.Surveyed {
+				s := service(first)
+				s.Record.Wanted = state.WantedStopped
+				return s
+			}(),
+			forwarding: forwarding(deploy.Forwarded{}),
+		},
 		{name: "stateful_service_stopped_on_purpose", service: stateful(func(*state.Stateful) {}), want: "container:web-r8-bbbb"},
 		{name: "update_of_a_stateful_service", service: stateful(func(s *state.Stateful) { s.Updating = true }), why: "being replaced", next: []string{"starshift service update web"}},
 		{name: "update_with_a_displaced_definition", service: stateful(func(s *state.Stateful) { s.Earlier = &state.Definition{} }), why: "being replaced", next: []string{"starshift service update web"}},
