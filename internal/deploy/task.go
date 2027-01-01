@@ -300,6 +300,9 @@ type TaskRun struct {
 	// container, or empty.
 	Image   string
 	Release string
+	// ImageLabels are the labels of the reserved namespace that the image
+	// carries and that the container replaces (SEC-022).
+	ImageLabels []string
 	// State is the state of the container as it was observed last.
 	State TaskState
 	// Outcome is the outcome of the task: audit.Started after StartTask,
@@ -363,7 +366,8 @@ type TaskRetention struct {
 //
 //   - an *exit.StructuredError of the class 4 for a refusal before a
 //     container was created: an earlier run of the task runs, storage is
-//     missing or in use, or the image cannot be pulled;
+//     missing or in use, or the image cannot be pulled or carries a
+//     reserved label that the container would inherit;
 //   - an *exit.StructuredError with the code task.failed_to_start for a
 //     creation or a start that the Engine answered with an error. The
 //     container is removed (TSK-009);
@@ -438,6 +442,13 @@ func (s *Server) StartTask(ctx context.Context, task Task) (TaskRun, error) {
 		return out, err
 	}
 
+	// The labels of the image are checked before a container is created
+	// from it. An image that the server does not hold is pulled for this
+	// (TSK-008).
+	if err := r.taskImage(ctx, halt, task, &out); err != nil {
+		return out, err
+	}
+
 	// The creation. From here on a container of the run may exist.
 	spec := task.spec(s.Operation)
 	for pulled := false; ; {
@@ -468,24 +479,8 @@ func (s *Server) StartTask(ctx context.Context, task Task) (TaskRun, error) {
 			// and the creation is repeated once (TSK-008; rule R3, step
 			// 2).
 			pulled = true
-			if err := r.pull(halt, spec.Image); err != nil {
-				var failed *failure
-				switch {
-				case !errors.As(err, &failed):
-					return out, err
-				case failed.kind == failedHalted:
-					out.Outcome = audit.Cancelled
-					return out, r.taskHalted(taskWords(task.Name, task.Target.Name), failed.reason, failed.note)
-				}
-				return out, &exit.StructuredError{
-					Class:    exit.Refused,
-					Code:     exit.TaskImageUnavailable,
-					Message:  "the image of " + taskWords(task.Name, task.Target.Name) + " is not available on " + s.Name,
-					Scope:    r.scope(),
-					Cause:    failed.text,
-					Observed: "no container was created",
-					Next:     []exit.Action{{Action: "make the image available to the server, then run the task again"}},
-				}
+			if err := r.pullTask(halt, task, &out); err != nil {
+				return out, err
 			}
 			continue
 		default:
@@ -536,6 +531,69 @@ func (s *Server) StartTask(ctx context.Context, task Task) (TaskRun, error) {
 		out.State, out.Removed = TaskNotFound, true
 	}
 	return out, r.failedToStart(task, fmt.Sprintf("the start of the container %q failed: %v", out.Name, err), note)
+}
+
+// taskImage makes sure that the server holds the image of a task and that
+// the container of the run inherits no reserved label from it (SEC-022).
+// The reserved labels that the container replaces are noted in out.
+func (r *run) taskImage(ctx, halt context.Context, task Task, out *TaskRun) error {
+	if reason := halted(halt); reason != nil {
+		out.Outcome = audit.Cancelled
+		return r.taskHalted(taskWords(task.Name, task.Target.Name), reason, "no container was created")
+	}
+	image, held, err := r.server.ImageHeld(ctx, task.Spec.Image)
+	if err == nil && !held {
+		if err := r.pullTask(halt, task, out); err != nil {
+			return err
+		}
+		image, held, err = r.server.ImageHeld(ctx, task.Spec.Image)
+	}
+	switch {
+	case err != nil:
+		return err
+	case !held:
+		return r.taskImageMissing(task, "the pull ended without an error, and the reference does not resolve on the server")
+	}
+	kind := TaskContainer
+	if task.Release == "" {
+		kind = StatefulTaskContainer
+	}
+	replaced, inherited := ReservedLabels(image, kind)
+	if len(inherited) > 0 {
+		return RefusedLabels(r.scope(), task.Spec.Image, inherited)
+	}
+	out.ImageLabels = replaced
+	return nil
+}
+
+// pullTask pulls the image of a task by its digest.
+func (r *run) pullTask(halt context.Context, task Task, out *TaskRun) error {
+	err := r.pull(halt, task.Spec.Image)
+	var failed *failure
+	switch {
+	case err == nil:
+		return nil
+	case !errors.As(err, &failed):
+		return err
+	case failed.kind == failedHalted:
+		out.Outcome = audit.Cancelled
+		return r.taskHalted(taskWords(task.Name, task.Target.Name), failed.reason, failed.note)
+	}
+	return r.taskImageMissing(task, failed.text)
+}
+
+// taskImageMissing returns the refusal of a run whose image the server
+// does not hold and cannot obtain.
+func (r *run) taskImageMissing(task Task, cause string) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.TaskImageUnavailable,
+		Message:  "the image of " + taskWords(task.Name, task.Target.Name) + " is not available on " + r.server.Name,
+		Scope:    r.scope(),
+		Cause:    cause,
+		Observed: "no container was created",
+		Next:     []exit.Action{{Action: "make the image available to the server, then run the task again"}},
+	}
 }
 
 // matches reports whether labels hold every wanted label with its value.

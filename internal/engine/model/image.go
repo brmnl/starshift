@@ -145,7 +145,7 @@ func (s *Server) ImageInspect(ctx context.Context, reference string) (engine.Ima
 	if !ok {
 		return engine.Image{}, &engine.NoSuchImageError{Reference: reference}
 	}
-	inspected := engine.Image{ID: img.id, Volumes: slices.Clone(img.definition.Volumes)}
+	inspected := engine.Image{ID: img.id, Volumes: slices.Clone(img.definition.Volumes), Labels: copyLabels(img.definition.Labels)}
 	inspected.OS, inspected.Architecture = img.definition.platform()
 	// An image declares a health check when its process scripts one. An
 	// image whose health check is switched off declares none (F-954).

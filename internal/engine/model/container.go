@@ -273,7 +273,7 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 		createdAt:   s.clock.Now(),
 		image:       spec.Image,
 		imageID:     img.id,
-		labels:      copyLabels(spec.Labels),
+		labels:      mergedLabels(img.definition.Labels, spec.Labels),
 		policy:      spec.RestartPolicy,
 		stopSignal:  spec.StopSignal,
 		stopTimeout: spec.StopTimeout,

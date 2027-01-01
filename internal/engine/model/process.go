@@ -129,6 +129,10 @@ type Image struct {
 	// Platform is the platform of the image, as <operating system>/
 	// <architecture>. Empty means DefaultPlatform.
 	Platform string
+	// Labels are the labels of the image. A container that is created
+	// from it carries each of them, unless its specification sets a label
+	// of the same name.
+	Labels map[string]string
 }
 
 // DefaultPlatform is the platform of an image of the model that names

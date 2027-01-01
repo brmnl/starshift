@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"runtime"
@@ -55,13 +56,14 @@ const (
 	// The repository of the images that the registry of a world holds, and
 	// their tags: an image without a health check, one whose health check
 	// has a start period, one whose health check has none, one whose
-	// health check is switched off, and an image index that names the
-	// first image.
+	// health check is switched off, one with labels, and an image index
+	// that names the first image.
 	repository = "contract/web"
 	tagPlain   = "plain"
 	tagPeriod  = "period"
 	tagCheck   = "check"
 	tagNone    = "none"
+	tagLabels  = "labels"
 	tagIndex   = "index"
 
 	// modelRegistry is the address of the registry of the model.
@@ -89,7 +91,13 @@ func instructions() map[string][]string {
 		tagPeriod: {"HEALTHCHECK --start-period=5s --interval=7s CMD /usr/bin/true"},
 		tagCheck:  {"HEALTHCHECK CMD /usr/bin/true"},
 		tagNone:   {"HEALTHCHECK NONE"},
+		tagLabels: {"LABEL org.example.kept=image org.example.replaced=image"},
 	}
+}
+
+// imageLabels returns the labels of the image with the tag "labels".
+func imageLabels() map[string]string {
+	return map[string]string{"org.example.kept": "image", "org.example.replaced": "image"}
 }
 
 // imagesScript makes the images of the situations on the test server from
@@ -161,6 +169,7 @@ func modelRegistryImages(s *model.Server) map[string]string {
 		{tagPeriod, model.Image{Process: checked, StartPeriod: true}},
 		{tagCheck, model.Image{Process: checked}},
 		{tagNone, model.Image{Process: plain}},
+		{tagLabels, model.Image{Process: plain, Labels: imageLabels()}},
 		{tagIndex, model.Image{Process: plain}},
 	}
 	digests := map[string]string{}
@@ -1663,6 +1672,7 @@ func situations() []situation {
 				{tag: tagPeriod, check: true, startPeriod: true},
 				{tag: tagCheck, check: true},
 				{tag: tagNone},
+				{tag: tagLabels},
 				// The image of an index is the image for the platform of
 				// the server.
 				{tag: tagIndex},
@@ -1693,6 +1703,20 @@ func situations() []situation {
 					t.Errorf("ImageInspect after the second pull: got %+v and %v, want the image as before", again, err)
 				}
 			}
+			// F-2001: an inspection states the labels of an image. A
+			// container has each of them, apart from those that its
+			// creation sets itself. SEC-022.
+			if got, err := e.ImageInspect(w.request(t), w.pinned(tagLabels)); err != nil || !maps.Equal(got.Labels, imageLabels()) {
+				t.Errorf("labels of the image: got %v and %v, want %v", got.Labels, err, imageLabels())
+			}
+			labelled := w.start(t, engine.ContainerSpec{
+				Name: "contract-labelled", Image: w.pinned(tagLabels), Command: sleeping(),
+				Labels: map[string]string{"org.example.replaced": "container"},
+			})
+			if got := w.inspect(t, labelled).Labels; got["org.example.kept"] != "image" || got["org.example.replaced"] != "container" {
+				t.Errorf("labels of the container: got %v, want the one label of the image and the other of the creation", got)
+			}
+			want(t, "ContainerRemove of the labelled container", e.ContainerRemove(w.request(t), labelled, engine.RemoveOptions{Force: true}), ok)
 			// A container is created from the reference that was pulled.
 			id := w.start(t, engine.ContainerSpec{Name: "contract-pulled", Image: w.pinned(tagPlain), Command: sleeping()})
 			if c := w.inspect(t, id); c.State != engine.StateRunning || c.Image != w.pinned(tagPlain) {

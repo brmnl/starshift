@@ -34,9 +34,9 @@ const (
 	// baseSteps reads the image of the base service: its containers, its
 	// record, and the record of the release of its current container.
 	baseSteps = "ContainerList state-read state-list state-read"
-	// startSteps lists the task containers, creates the container of the
-	// run and starts it.
-	startSteps = "ContainerList ContainerCreate ContainerStart"
+	// startSteps lists the task containers, reads the labels of the image,
+	// creates the container of the run and starts it.
+	startSteps = "ContainerList ImageInspect ContainerCreate ContainerStart"
 	// exitSteps awaits a task that ends by itself and reads its log.
 	exitSteps = "ContainerInspect ContainerWait ContainerLogs"
 	// stopSteps awaits a task until its time limit or a signal, stops it,
@@ -112,13 +112,13 @@ func TestScenario_Task(t *testing.T) {
 			// The Engine answers the start with an error: the container
 			// is removed under the lock, and nothing is awaited.
 			name: "fails_to_start", setup: live, how: invocation{command: unstartable, limit: taskLimit}, want: failedToStart,
-			base: baseSteps, locked: startSteps + " ContainerLogs ContainerRemove", from: count(baseSteps+" ContainerList ContainerCreate") + 1,
+			base: baseSteps, locked: startSteps + " ContainerLogs ContainerRemove", from: count(baseSteps+" ContainerList ImageInspect ContainerCreate") + 1,
 		},
 		{
 			// The server does not hold the image: it is pulled by its
-			// digest, and the creation is repeated once.
+			// digest, and its labels are read before the creation.
 			name: "image_pulled_first", setup: withoutContainer, how: invocation{command: succeeds, limit: taskLimit}, want: exitedWith(0, true),
-			base: baseSteps, locked: "ContainerList ContainerCreate ImagePull ContainerCreate ContainerStart", rest: exitSteps + " ContainerRemove",
+			base: baseSteps, locked: "ContainerList ImageInspect ImagePull ImageInspect ContainerCreate ContainerStart", rest: exitSteps + " ContainerRemove",
 			from: count(baseSteps+" ContainerList") + 1,
 		},
 		{
