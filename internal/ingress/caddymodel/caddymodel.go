@@ -73,9 +73,11 @@ type Caddy struct {
 	// is the main file with every site file that it imports. Nil accepts
 	// every configuration that names the line of the module.
 	Reject func(text string) string
-	// Probe answers a request that a process in the container sends to
+	// Probe answers a probe that the subcommand starshift-probe sends to
 	// another container: it returns the status of the response, or zero
-	// where no connection can be opened. Nil answers 200.
+	// where no connection can be opened. A connection check asks it with
+	// the path "/" and opens a connection where it returns a status. Nil
+	// answers 200.
 	Probe func(alias string, port int, path string) int
 	// Stuck makes the module answer a request "load" with an error and
 	// change nothing, for a pointer file that holds the given upstream
@@ -408,10 +410,52 @@ func (c *Caddy) exec(command []string, _ []byte) model.ExecResult {
 		return model.ExecResult{After: 100 * time.Millisecond}
 	case len(command) >= 2 && command[0] == "caddy" && command[1] == "version":
 		return model.ExecResult{Stdout: []byte("v" + c.Version + " h1:model\n"), After: 50 * time.Millisecond}
+	case len(command) >= 2 && command[0] == "caddy" && command[1] == "starshift-probe":
+		return c.probe(command)
 	case len(command) >= 2 && command[0] == "wget":
 		return c.wget(command)
 	}
 	return model.ExecResult{Code: 127, Stderr: []byte("exec: " + strings.Join(command, " ") + ": not found\n")}
+}
+
+// probe answers the subcommand starshift-probe of the switch module: a
+// probe or a connection check of another container, whose result is one
+// line of JSON.
+func (c *Caddy) probe(command []string) model.ExecResult {
+	if !c.Module {
+		return model.ExecResult{Code: 1, Stderr: []byte("Error: unknown command \"starshift-probe\" for \"caddy\"\n"), After: 20 * time.Millisecond}
+	}
+	address := argument(command, "--address")
+	colon := strings.LastIndexByte(address, ':')
+	if colon < 0 {
+		colon = len(address)
+	}
+	host, portText := address[:colon], strings.TrimPrefix(address[colon:], ":")
+	port, _ := strconv.Atoi(portText)
+	if host == "" || port == 0 || argument(command, "--timeout") == "" {
+		return model.ExecResult{Code: 2, Stderr: []byte("starshift-probe: --address is no host and port\n"), After: 20 * time.Millisecond}
+	}
+	path := argument(command, "--path")
+	if slices.Contains(command, "--connect") {
+		path = "/"
+	}
+	status := 200
+	if c.Probe != nil {
+		status = c.Probe(host, port, path)
+	}
+	refused := "dial tcp " + address + ": connect: connection refused"
+	var line string
+	switch {
+	case slices.Contains(command, "--connect") && status == 0:
+		line = fmt.Sprintf(`{"line":%d,"connected":false,"error":%q}`, c.Line, refused)
+	case slices.Contains(command, "--connect"):
+		line = fmt.Sprintf(`{"line":%d,"connected":true}`, c.Line)
+	case status == 0:
+		line = fmt.Sprintf(`{"line":%d,"status":0,"error":%q}`, c.Line, "Get \"http://"+address+path+"\": "+refused)
+	default:
+		line = fmt.Sprintf(`{"line":%d,"status":%d}`, c.Line, status)
+	}
+	return model.ExecResult{Stdout: []byte(line + "\n"), After: 20 * time.Millisecond}
 }
 
 // statusText names a status as a response line does.
@@ -442,15 +486,9 @@ func (c *Caddy) wget(command []string) model.ExecResult {
 		return model.ExecResult{Stdout: body, Stderr: stderr, After: 20*time.Millisecond + after}
 	}
 	if address.Host != "127.0.0.1:2019" {
-		status := 200
-		port, _ := strconv.Atoi(address.Port())
-		if c.Probe != nil {
-			status = c.Probe(address.Hostname(), port, address.RequestURI())
-		}
-		if status == 0 {
-			return model.ExecResult{Code: 1, Stderr: []byte("wget: can't connect to remote host (" + address.Hostname() + "): Connection refused\n"), After: 20 * time.Millisecond}
-		}
-		return answer(status, nil, 0)
+		// The switch module sends the probes; wget reaches the address of
+		// another container in no request of starshift.
+		return model.ExecResult{Code: 1, Stderr: []byte("wget: can't connect to remote host (" + address.Hostname() + "): Connection refused\n"), After: 20 * time.Millisecond}
 	}
 	request, found := strings.CutPrefix(address.Path, "/starshift/")
 	if !c.Module || !found {

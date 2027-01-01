@@ -3,6 +3,7 @@ package ingress
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -832,5 +833,59 @@ func TestKernel(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The probe and the connection check are sent by the subcommand
+// starshift-probe of the switch module in the ingress container: the
+// status is that of the first response, a redirect among them, and a
+// port without a listener is reported with the reason.
+//
+// Spec: ING-031, SVC-016
+func TestProbe(t *testing.T) {
+	w := installed(t)
+	ctx := t.Context()
+	id := w.observe().Container.ID
+	var asked []string
+	w.caddy.Probe = func(alias string, port int, path string) int {
+		asked = append(asked, fmt.Sprintf("%s:%d%s", alias, port, path))
+		switch port {
+		case 8080:
+			return 308
+		case 8081:
+			return 204
+		}
+		return 0
+	}
+	tests := []struct {
+		name   string
+		probe  Probe
+		status int
+		detail string
+	}{
+		{"a redirect is reported with its own status", Probe{Alias: "web-r1-k3x9", Port: 8080, Path: "/ready?deep=1", Headers: map[string]string{"Host": "shop.example.com"}, Timeout: 5 * time.Second}, 308, ""},
+		{"HEAD", Probe{Alias: "web-r1-k3x9", Port: 8081, Path: "/", Head: true, Timeout: 5 * time.Second}, 204, ""},
+		{"no listener", Probe{Alias: "web-r1-k3x9", Port: 9090, Path: "/", Timeout: 5 * time.Second}, 0, "connection refused"},
+	}
+	for _, tt := range tests {
+		answer, err := w.shared.Probe(ctx, id, tt.probe)
+		if err != nil || answer.Status != tt.status || (tt.detail == "") != (answer.Detail == "") || !strings.Contains(answer.Detail, tt.detail) {
+			t.Errorf("%s: got %+v and the error %v, want the status %d and the detail %q", tt.name, answer, err, tt.status, tt.detail)
+		}
+	}
+	if want := []string{"web-r1-k3x9:8080/ready?deep=1", "web-r1-k3x9:8081/", "web-r1-k3x9:9090/"}; !slices.Equal(asked, want) {
+		t.Errorf("probes: got %q, want %q", asked, want)
+	}
+	if opened, detail, err := w.shared.Connect(ctx, id, "web-r1-k3x9", 8081, 5*time.Second); err != nil || !opened || detail != "" {
+		t.Errorf("Connect to a listener: got %t, %q and the error %v, want opened", opened, detail, err)
+	}
+	if opened, detail, err := w.shared.Connect(ctx, id, "web-r1-k3x9", 9090, 5*time.Second); err != nil || opened || !strings.Contains(detail, "connection refused") {
+		t.Errorf("Connect to no listener: got %t, %q and the error %v, want not opened with the reason", opened, detail, err)
+	}
+	// An ingress whose program holds no switch module has no probe: the
+	// answer that cannot be read is an error.
+	w.caddy.Module = false
+	if _, err := w.shared.Probe(ctx, id, tests[0].probe); err == nil || !strings.Contains(err.Error(), "starshift-probe") {
+		t.Errorf("Probe without the module: got the error %v, want one that names the subcommand", err)
 	}
 }
