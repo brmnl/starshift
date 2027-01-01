@@ -747,7 +747,12 @@ func TestRecordedKeys_EffectiveConfiguration(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := newFake(t, behaviour{Effective: test.effective}, Settings{Profile: ProfileOperator}, servers)
 			f.dialer.trust.system = nil
-			f.dialer.resolveLimit = 200 * time.Millisecond
+			// Only the case without an answer waits for the limit; the others
+			// get a limit that a loaded machine never reaches.
+			f.dialer.resolveLimit = 30 * time.Second
+			if test.effective.Hang {
+				f.dialer.resolveLimit = 200 * time.Millisecond
+			}
 			keys, err := f.dialer.RecordedKeys(context.Background(), HostKeyOffer{Server: "web1", Name: lookupWeb1, Keys: []HostKey{offered}})
 			e := structured(t, err)
 			if e.Class != exit.Refused || e.Code != exit.SSHUnclassified || e.Scope.Server != "web1" || len(keys) != 0 {
