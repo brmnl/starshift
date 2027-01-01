@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/cli/static"
 	"github.com/brmnl/starshift/internal/config"
+	"github.com/brmnl/starshift/internal/cosign"
 	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress"
@@ -446,11 +446,7 @@ func (d *deployRun) run(ctx context.Context) error {
 				Secrets:     resolved{resolver: s.resolver, messages: a.messages},
 				Engines:     s.engines,
 				Redact:      redactor(s.known),
-				Ingress: operations.Ingress{
-					Config:     shared,
-					Repository: a.inv.hooks.ingressRepository,
-					Cosign:     programOnPath(a.inv.Getenv("PATH"), "cosign"),
-				},
+				Ingress:     a.ingressRequest(shared),
 			}))
 		},
 	})
@@ -471,21 +467,17 @@ func routesDeclared(effective *config.Effective) bool {
 	return false
 }
 
-// programOnPath returns the path of a program that the search path of the
-// invocation holds, or an empty text. Only an absolute directory of the
-// search path is looked at, and only the kind and the mode of the file
-// are read. It starts nothing.
-func programOnPath(search, name string) string {
-	for _, dir := range filepath.SplitList(search) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		candidate := filepath.Join(dir, name)
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-			return candidate
-		}
+// ingressRequest returns what the command states about the shared
+// ingress: its settings, the repository of the image of the project, and
+// the verification of the signature of that image by cosign where the
+// search path of the invocation holds the program (ING-002).
+func (a *app) ingressRequest(settings ingress.Config) operations.Ingress {
+	request := operations.Ingress{Config: settings, Repository: a.inv.hooks.ingressRepository}
+	verifier := cosign.New(cosign.NewEnvironment(a.inv.Getenv), 0)
+	if path, found := verifier.Path(); found {
+		request.Cosign, request.Verify = path, verifier.Verify
 	}
-	return ""
+	return request
 }
 
 // renders checks that the definition of every enabled application service

@@ -55,6 +55,17 @@ func startSites() []startSite {
 				"internal/subprocess starts the command, in a session of its own and as a child process of the invocation (internal/stop)",
 		},
 		{
+			pkg:      "internal/cosign",
+			function: "Verifier.command",
+			program:  fromLookup,
+			lookup:   "lookPath",
+			reason: "cosign on the operator machine, for the verification of the signature of an image of the ingress of the project (ING-002): " +
+				"the one function of the package that creates a command, with the program that the lookup finds in the absolute entries of PATH (SEC-014); " +
+				"the argument lists are those of the package, with the identity and the issuer of DST-043 as constants and \"--\" before the reference (SEC-016), " +
+				"which the package accepts only with a digest; the environment holds the search path, the home directory, the proxy and the trust settings, " +
+				"and nothing else of the environment of starshift; every verification has a deadline and is a child process of the invocation (internal/stop)",
+		},
+		{
 			pkg:      "internal/localdocker",
 			function: "Client.command",
 			program:  fromLookup,

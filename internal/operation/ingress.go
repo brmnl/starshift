@@ -35,15 +35,13 @@ type Ingress struct {
 	// means the one that the build names.
 	Repository string
 	// Verify verifies the signature of an image of the project by its
-	// reference, which names a digest, on the operator machine. It
-	// returns nil for a signature that was confirmed. Nil means that the
-	// command cannot verify a signature.
+	// reference, which names a digest, with cosign on the operator
+	// machine. It returns nil for a signature that was confirmed. Nil
+	// means that cosign was not found there: the image is then used and
+	// stated as not verified (ING-002).
 	Verify func(ctx context.Context, reference string) error
 	// Cosign is the path of the program cosign on the operator machine,
-	// or empty where it is not found there. Where it is found and the
-	// command cannot verify a signature, an image of the project is not
-	// used: an image is never used unverified on a machine that could
-	// verify it (ING-002).
+	// which the output names, or empty where it is not found there.
 	Cosign string
 }
 
@@ -237,17 +235,6 @@ func (d *deployment) newIngress(ctx context.Context, creating []*site) ([]check.
 	// operator machine where cosign is found there (ING-002).
 	verified := "its signature was not verified: the image is not an image of the project"
 	switch {
-	case image.Project && d.request.Ingress.Verify == nil && d.request.Ingress.Cosign != "":
-		d.fail(&exit.StructuredError{
-			Class:    exit.Refused,
-			Code:     exit.PlanNotBuilt,
-			Message:  "the signature of the image of the ingress cannot be verified by this version of starshift",
-			Scope:    exit.Scope{Server: first.server.Name, Operation: d.request.Operation, Phase: string(output.PhasePreflight)},
-			Cause:    "cosign was found at " + d.request.Ingress.Cosign + ", so the signature of " + image.Reference + " is to be verified before the image is used (ING-002), and this version does not run cosign yet",
-			Observed: nothingChanged,
-			Next:     []exit.Action{{Action: "use a later version of starshift, or run the command with a search path that does not hold cosign: the image is then used and stated as not verified"}},
-		})
-		return nil, false
 	case image.Project && d.request.Ingress.Verify == nil:
 		verified = "its signature was not verified: cosign was not found on this machine"
 	case image.Project:
@@ -263,6 +250,9 @@ func (d *deployment) newIngress(ctx context.Context, creating []*site) ([]check.
 			}}, true
 		}
 		verified = "its signature was verified"
+		if d.request.Ingress.Cosign != "" {
+			verified += " by " + d.request.Ingress.Cosign
+		}
 	}
 	names := make([]string, 0, len(creating))
 	for _, s := range creating {

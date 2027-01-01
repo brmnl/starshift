@@ -215,6 +215,36 @@ func (p *webProject) site(t *testing.T, shape webShape) *site {
 	return s
 }
 
+// cosignStandIn places a stand-in for cosign in a folder of the test and
+// returns the folder. It records each start in the file starts.txt beside
+// it, answers the question for the version with cosign 3.1.7, and ends a
+// verification with the status given. No test starts cosign or contacts
+// a signing service.
+func cosignStandIn(t *testing.T, status int) string {
+	t.Helper()
+	folder := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/starts.txt\"\n" +
+		"case \"$1\" in\n" +
+		"version) printf '{\\n  \"gitVersion\": \"v3.1.7\"\\n}\\n' ;;\n" +
+		"verify) [ " + strconv.Itoa(status) + " -eq 0 ] || echo 'Error: no matching signatures' >&2; exit " + strconv.Itoa(status) + " ;;\n" +
+		"*) exit 64 ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(folder, "cosign"), []byte(script), 0o700); err != nil { //nolint:gosec // The stand-in is a program of the test and must be executable.
+		t.Fatalf("place the stand-in for cosign: %v", err)
+	}
+	return folder
+}
+
+// cosignStarts returns the starts that a stand-in for cosign recorded,
+// one argument list on each line.
+func cosignStarts(t *testing.T, folder string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(folder, "starts.txt")) //nolint:gosec // The file lies in a temporary directory of the test.
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("read the starts of the stand-in for cosign: %v", err)
+	}
+	return string(data)
+}
+
 // request sends one request to the ingress of a server, for a host name,
 // on a new connection, and returns the status and the version that the
 // application named.
@@ -479,9 +509,31 @@ func TestIntegrationIngress(t *testing.T) {
 	// the image that the tag of the line names, its digest is recorded,
 	// and requests through the ingress reach the application.
 	t.Run("first_deployment_of_a_web_service", func(t *testing.T) {
-		got := deploy(t, main, exit.Success, "", invocation{args: []string{"deploy", "--version", "v1", "--yes", "-v"}})
-		if want := "the ingress of web1 is created from the image " + recorded + "; its signature was not verified: the image is not an image of the project"; !strings.Contains(got.stderr, want) {
+		// cosign on the operator machine does not confirm the signature of
+		// the image: it is not used, and nothing is created (ING-002).
+		refusing := cosignStandIn(t, 1)
+		got := deploy(t, main, exit.Refused, exit.IngImageSignatureInvalid, invocation{
+			args: []string{"deploy", "--version", "v1", "--yes"},
+			env:  map[string]string{"PATH": refusing + string(os.PathListSeparator) + os.Getenv("PATH")},
+		})
+		if !strings.Contains(got.stderr, recorded) || !strings.Contains(got.stderr, "no matching signatures") {
+			t.Errorf("standard error:\n%s\nwant the image %s and the answer of cosign", got.stderr, recorded)
+		}
+		if inspected := first.Docker(ctx, t, "container", "ls", "--all", "--quiet", "--filter", "name=starshift-ingress"); strings.TrimSpace(inspected) != "" {
+			t.Errorf("ingress container after the refusal: got %q, want none", inspected)
+		}
+		// cosign confirms the signature: the ingress is created from the
+		// digest that it verified.
+		confirming := cosignStandIn(t, 0)
+		got = deploy(t, main, exit.Success, "", invocation{
+			args: []string{"deploy", "--version", "v1", "--yes", "-v"},
+			env:  map[string]string{"PATH": confirming + string(os.PathListSeparator) + os.Getenv("PATH")},
+		})
+		if want := "the ingress of web1 is created from the image " + recorded + "; its signature was verified by " + filepath.Join(confirming, "cosign"); !strings.Contains(got.stderr, want) {
 			t.Errorf("standard error:\n%s\nwant %q", got.stderr, want)
+		}
+		if want := "verify --certificate-identity https://github.com/brmnl/starshift/.github/workflows/ingress-image.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com -- " + recorded; !strings.Contains(cosignStarts(t, confirming), want) {
+			t.Errorf("starts of cosign: got %q, want %q", cosignStarts(t, confirming), want)
 		}
 		if got := recordedImage(ctx, t, first); got != recorded {
 			t.Errorf("recorded image: got %q, want the digest that the tag of the line named, %q", got, recorded)

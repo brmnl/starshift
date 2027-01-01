@@ -93,8 +93,8 @@ func pathSites() []pathSite {
 			reason: "the same file, opened for reading without blocking and read up to the limit of 1 MiB; nothing is written",
 		},
 		{
-			pkg: "internal/cli", function: "programOnPath", call: "os.Stat",
-			reason: "the lookup of the program cosign, which is not started: a constant name in an absolute directory of PATH; only kind and mode are read",
+			pkg: "internal/cosign", function: "lookPath", call: "os.Stat",
+			reason: "the lookup of the program cosign: a constant name in an absolute directory of PATH; only kind and mode are read",
 		},
 		{
 			pkg: "internal/localdocker", function: "lookPath", call: "os.Stat",

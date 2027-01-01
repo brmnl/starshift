@@ -556,15 +556,16 @@ func TestResolve(t *testing.T) {
 		// empty where none is asked.
 		asked string
 	}{
-		{name: "the tag of the line", want: Image{Reference: firstImage, Line: 1}, asked: repository + ":line-1"},
+		{name: "the tag of the line", want: Image{Reference: firstImage, Line: 1, Project: true}, asked: repository + ":line-1"},
 		{name: "the tag of the line after it moved", setup: func(w *world) {
 			w.server.Publish(w.caddy.Image(), repository+":line-1", nextImage)
-		}, want: Image{Reference: nextImage, Line: 1}, asked: repository + ":line-1"},
-		{name: "a fixed digest", fixed: nextImage, want: Image{Reference: nextImage, Setting: nextImage}},
-		{name: "a fixed digest with a tag", fixed: precise + "@" + nextDigest, want: Image{Reference: precise + "@" + nextDigest, Setting: precise + "@" + nextDigest}},
+		}, want: Image{Reference: nextImage, Line: 1, Project: true}, asked: repository + ":line-1"},
+		{name: "a fixed digest", fixed: nextImage, want: Image{Reference: nextImage, Setting: nextImage, Project: true}},
+		{name: "a fixed digest with a tag", fixed: precise + "@" + nextDigest, want: Image{Reference: precise + "@" + nextDigest, Setting: precise + "@" + nextDigest, Project: true}},
+		{name: "a fixed digest of another image", fixed: "registry.example.com/caddy@" + nextDigest, want: Image{Reference: "registry.example.com/caddy@" + nextDigest, Setting: "registry.example.com/caddy@" + nextDigest}},
 		{name: "a precise tag", fixed: precise, setup: func(w *world) {
 			w.server.Publish(w.caddy.Image(), precise, nextImage)
-		}, want: Image{Reference: nextImage, Setting: precise}, asked: precise},
+		}, want: Image{Reference: nextImage, Setting: precise, Project: true}, asked: precise},
 		{name: "a registry that does not answer", setup: func(w *world) {
 			w.server.RefuseRegistry("registry.example.com")
 		}, finding: check.IngImageUnresolved, asked: repository + ":line-1"},

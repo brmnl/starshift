@@ -43,7 +43,8 @@ type Image struct {
 	// Line is the line that the image follows, or zero for a fixed image.
 	Line int
 	// Project states that the image is one of the project: its
-	// repository is the one that the build names.
+	// repository is the one that the build names, or the one that a test
+	// names in its place.
 	Project bool
 }
 
@@ -79,11 +80,11 @@ func (s *Server) Resolve(ctx context.Context, repository, fixed string) (Image, 
 	image := Image{Setting: fixed}
 	asked := fixed
 	if fixed == "" {
-		image.Line, image.Project = Line, repository == Repository
+		image.Line, image.Project = Line, true
 		asked = repository + ":" + LineTag(Line)
 	} else {
 		name, digest := SplitReference(fixed)
-		image.Project = withoutTag(name) == Repository
+		image.Project = withoutTag(name) == repository
 		if digest != "" {
 			image.Reference = fixed
 			return image, nil
