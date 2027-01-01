@@ -100,6 +100,73 @@ func (h *Hooks) run(ctx context.Context, point hook.Point, place output.Place) h
 	return result
 }
 
+// Building gives the hook entries what is known once the source of a build
+// is prepared: the version and the directory that is built (HKS-007).
+func (h *Hooks) Building(version, sourceDir string) {
+	if h != nil {
+		h.variables.Version, h.variables.SourceDir = version, sourceDir
+	}
+}
+
+// Built gives the hook entries the project image of a build: the image ID
+// of an image that was built and is not published yet, without a digest,
+// or the reference of a published image with its release digest.
+func (h *Hooks) Built(reference, digest string, platforms []string) {
+	if h != nil {
+		h.variables.Image, h.variables.Images = reference, []string{reference}
+		h.variables.ImageDigest, h.variables.ImagePlatforms = digest, slices.Clone(platforms)
+	}
+}
+
+// Declared reports whether a hook point has entries.
+func (h *Hooks) Declared(point hook.Point) bool { return len(h.entries(point)) > 0 }
+
+// ResolveBuild resolves the secrets of the entries of pre-build and
+// post-build, before the first of them runs, and returns every failure
+// (docs/spec/12-secrets.md, SCT-013): a secret without a value, and one
+// that cannot be the environment variable of an entry.
+func (h *Hooks) ResolveBuild(ctx context.Context) []*exit.StructuredError {
+	entries := slices.Concat(h.entries(hook.PreBuild), h.entries(hook.PostBuild))
+	var names []string
+	for _, entry := range entries {
+		for _, name := range entry.Secrets {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if failures := h.setup.Secrets.Resolve(ctx, names); len(failures) > 0 {
+		return failures
+	}
+	return h.setup.Runner.CheckSecrets(entries)
+}
+
+// RunBuild runs the entries of pre-build or post-build in a phase of a
+// build. An error means that the command does not continue past the hook
+// point: the failure of an entry, with the exit class 1 (HKS-012), or the
+// end of ctx.
+func (h *Hooks) RunBuild(ctx context.Context, point hook.Point, phase output.Phase) error {
+	if !h.Declared(point) {
+		return nil
+	}
+	result := h.run(ctx, point, output.Place{Phase: phase})
+	if result.Succeeded() {
+		return nil
+	}
+	if stopped, found := result.Stopped(); found {
+		if failure := stopped.Failure(exit.Failed); failure != nil {
+			return failure
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return errors.New("the hook point " + string(point) + " did not run to its end")
+}
+
 // Ending is how a command ended, as the entries of on-failure and finally
 // receive it.
 type Ending struct {

@@ -58,6 +58,8 @@ type failure struct {
 	// signalled states that the line of a signal stands before the error
 	// on standard error.
 	signalled bool
+	// progress states that the lines of the phases stand before the error.
+	progress bool
 	// class is the exit class of the command where it is not the class
 	// that the error leads to on its own: a command that only reads ends
 	// with the class 1 when a server could not be read, whatever the
@@ -386,7 +388,7 @@ func failures() []failure {
 	return []failure{
 		{name: "no_command", args: nil, wantCode: "usage.missing_command"},
 		{
-			name: "deploy_that_builds_without_docker", args: []string{"deploy"}, wantCode: "build.prerequisite_missing",
+			name: "deploy_that_builds_without_docker", args: []string{"deploy"}, progress: true, wantCode: "build.prerequisite_missing",
 			remote: &remoteFailure{configuration: strings.Replace(oneServerConfiguration, "image: registry.example.com/myapp/web", "image: myapp/web", 1) + "registry:\n  transfer:\n    image: registry@sha256:" + strings.Repeat("a", 64) + "\n"},
 		},
 		{name: "build_with_a_skipped_hook", args: []string{"build", "--skip-hook", "pre-build"}, wantCode: "build.not_built", remote: &remoteFailure{configuration: oneServerConfiguration}},
@@ -717,6 +719,10 @@ func TestEveryErrorIsComplete(t *testing.T) {
 			case f.signalled:
 				if !isLast || before != signalLine("SIGINT") {
 					t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the line of the signal", asJSON.stderr, want)
+				}
+			case f.progress:
+				if !isLast || !strings.Contains(before, "validate: done") || strings.Contains(before, "build: started") {
+					t.Errorf("standard error with JSON output:\n got %q\nwant the content of the document, %q, after the lines of the phase validate", asJSON.stderr, want)
 				}
 			case f.impact:
 				// The impact is written at every verbosity, before the error.

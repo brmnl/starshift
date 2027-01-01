@@ -231,6 +231,12 @@ Each entry names what the specification states and what the code or another docu
 |---|---|---|---|---|---|
 | D-339 | ING-036; [proposal 0003](proposals/0003-traffic-switch-by-a-caddy-module.md); [plan 0003](plans/0003-switch-module-and-ingress-image.md) | ING-036 counts in a part of its own only the failed requests during the changes of the configuration that the client library wrote more than once, whose later attempt got a complete and correct 2xx response and whose first attempt no application recorded. The column `repeated` of the harness `internal/ingress/switchtest` counts every failed request that the client library wrote more than once, during the switches as well | a: the harness follows ING-036 and counts in that column only the requests that ING-036 names. b: ING-036 also states the wider count as a measured value | a | The harness is unchanged |
 
+## Question from the work on hook entries
+
+| No. | Subject | Question | Options | Recommendation | Reading in the code |
+|---|---|---|---|---|---|
+| D-524 | HKS-013; [spec/00-overview.md](spec/00-overview.md), section 7 | By HKS-013 the failure of an entry of `on-failure` or `finally` is a warning and never changes the exit class. A command that succeeded and whose `finally` entry failed therefore ends with exit class 0, although `starshift` detected a failure. After every other outcome the exit class is not 0 already, and `on-failure` does not run after a success, so the question concerns `finally` after the outcome `succeeded` or `unchanged` only | a: such a failure ends the command with exit class 6, and the error states that the command itself completed, so that nobody repeats it. The recorded state of the release stays as it is, and every exit class other than 0 stays. HKS-013, and CLI-029 where it lists the cases of class 6, are amended. A pipeline then reports a failed notification or clean-up as a failed step. b: as today, a warning and exit class 0 | a | b: a warning, and the exit class stays |
+
 ## Question from the answer on the local registry
 
 The answer to the finding O-05 of [design/threat-model.md](design/threat-model.md) is carried out in IMG-033, SEC-002 and SEC-021: the local registry answers only requests with a random credential of the invocation. The form in which the registry is given the credential is a fact to establish in milestone M10.

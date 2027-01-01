@@ -37,8 +37,10 @@ type operating struct {
 	// and reports them (docs/spec/04-deployment-and-releases.md,
 	// REL-012).
 	// It resolves the registry credentials of the build and the push
-	// through the resolver of the invocation (SCT-013).
-	publish func(ctx context.Context, operation string, resolver *secret.Resolver, events operations.Reporter) error
+	// through the resolver of the invocation (SCT-013), runs the hook
+	// points pre-build and post-build, and keeps in the session where it
+	// is.
+	publish func(ctx context.Context, s *session) error
 	// output states that standard output belongs to the command, as that
 	// of "run" belongs to the output of its task: the final summary is
 	// then not written there.
@@ -108,10 +110,12 @@ type session struct {
 	// hooks holds the hook entries of the invocation, or nil for a
 	// command that runs none.
 	hooks *operations.Hooks
+	// at is the phase or the hook point of a build that is in progress.
+	at string
 }
 
 // hooksOf returns the hook entries of an invocation that runs the hook
-// points of a deployment or a rollback.
+// points of a deployment, a rollback or a build.
 func (a *app) hooksOf(r *remote, work operating, s *session, definitions []secret.Definition) (*operations.Hooks, error) {
 	declared, err := hook.Entries(r.effective)
 	if err != nil {
@@ -142,14 +146,23 @@ func (a *app) hooksOf(r *remote, work operating, s *session, definitions []secre
 }
 
 // endingOf returns how a command ended that failed before its operation
-// began. phase is the phase in progress, where the error names none.
-func endingOf(err error, phase output.Phase) operations.Ending {
+// began. at is the phase or the hook point in progress, where the error
+// names none.
+func endingOf(err error, at string) operations.Ending {
 	class := exit.ClassOf(err)
-	ending := operations.Ending{Outcome: output.OutcomeOf(class), Class: class, FailedAt: string(phase), Err: structured(err)}
+	ending := operations.Ending{Outcome: output.OutcomeOf(class), Class: class, FailedAt: at, Err: structured(err)}
 	if ending.Err.Scope.Phase != "" {
 		ending.FailedAt = ending.Err.Scope.Phase
 	}
 	return ending
+}
+
+// cutShort returns the error of work that a signal or the limit of
+// --timeout ended, as the frame reports it, and every other error as it
+// is. The hook entries then receive the outcome with which the command
+// ends.
+func cutShort(ctx context.Context, err error) error {
+	return stopped(ctx, err, "", stepAtWork, observedCutShort)
 }
 
 // operate runs an operation on the servers of the remote, which the
@@ -194,35 +207,37 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 		presentation.Emit(output.PhaseFinished{Phase: phase, State: output.StateSkipped})
 	}
 	s := &session{operation: operation, resolver: resolver, known: known, presentation: presentation}
-	// fails ends a command that failed in the given phase, before its
-	// operation began: on-failure and finally run for it as well.
-	fails := func(err error, phase output.Phase) error {
+	// fails ends a command that failed in the given phase or at the given
+	// hook point, before its operation began: on-failure and finally run
+	// for it as well.
+	fails := func(err error, at string) error {
+		err = cutShort(ctx, err)
 		a.ending.after()
-		s.hooks.Close(ctx, endingOf(err, phase))
+		s.hooks.Close(ctx, endingOf(err, at))
 		_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
 		closeLogs()
 		return err
 	}
 	if work.hooks {
 		if s.hooks, err = a.hooksOf(r, work, s, definitions); err != nil {
-			return fails(err, output.PhaseValidate)
+			return fails(err, string(output.PhaseValidate))
 		}
 	}
 	if work.publish != nil {
-		if err := work.publish(ctx, operation, resolver, presentation); err != nil {
-			return fails(err, output.PhaseBuild)
+		if err := work.publish(ctx, s); err != nil {
+			return fails(err, s.at)
 		}
 	}
 
 	contacts, err := r.connect(ctx)
 	if err != nil {
-		return fails(err, output.PhaseLock)
+		return fails(err, string(output.PhaseLock))
 	}
 	reached := newReach(contacts)
 
 	engines, err := transport.NewProjectEngines(r.root)
 	if err != nil {
-		return fails(fmt.Errorf("prepare the record of the engine identities: %w", err), output.PhaseLock)
+		return fails(fmt.Errorf("prepare the record of the engine identities: %w", err), string(output.PhaseLock))
 	}
 
 	// The presentation is told of the time about once a second while the

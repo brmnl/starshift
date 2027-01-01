@@ -39,7 +39,12 @@ func buildCommand() command {
 			"no server. The output of the build is shown as it is produced; the\n" +
 			"result states the version and, for the image, its repository, its image\n" +
 			"ID, its reference with the release digest, its media type, its\n" +
-			"platforms, and whether it was built and published.",
+			"platforms, and whether it was built and published.\n" +
+			"\n" +
+			"The entries of pre-build run before the build, and those of post-build\n" +
+			"on the built image before it is published: when one fails, nothing is\n" +
+			"published. Neither runs for a version that is already published. The\n" +
+			"entries of on-failure and finally run when the command has ended.",
 		options: []option{
 			{name: optionVersion, kind: kindValue, value: "version", def: "STARSHIFT_VERSION, or the commit", meaning: "The version of the build"},
 			{name: optionWorkingTree, kind: kindSwitch, def: "off", meaning: "Build from the directory on disk"},
@@ -56,7 +61,7 @@ func buildCommand() command {
 		},
 		classes: append([]classNote{
 			{class: exit.Success, when: "The image was published or was already published; without a registry it was built and checked"},
-			{class: exit.Failed, when: "The build or the push failed, the registry could not be reached or rejected the credentials, or the published image is not the built one"},
+			{class: exit.Failed, when: "The build, the push or a hook entry failed, the registry could not be reached or rejected the credentials, or the published image is not the built one"},
 			{class: exit.Usage, when: "The command line, a selection or the version is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
 			{class: exit.Refused, when: "A missing prerequisite, a refused source, a version tag that names another image, a published version with --no-cache or --pull, or a part that this version does not hold yet"},
@@ -172,11 +177,6 @@ func runBuild(a *app, cmd *cobra.Command) error {
 	r.runtimeDir = runtime.Path()
 	p := &publisher{a: a, r: r, plan: plan, options: options, docker: localdocker.New(localdocker.NewEnvironment(a.inv.Getenv), 0), command: commandBuild}
 	defer func() { _ = p.close(context.WithoutCancel(ctx)) }()
-	if len(plan.services) > 0 {
-		if err := p.check(ctx); err != nil {
-			return err
-		}
-	}
 	return a.runBuild(ctx, r, p)
 }
 
@@ -204,6 +204,7 @@ func (a *app) runBuild(ctx context.Context, r *remote, p *publisher) error {
 	if err != nil {
 		return fmt.Errorf("read the secrets of the configuration: %w", err)
 	}
+	known := &secret.Set{}
 	resolver := secret.NewResolver(secret.Options{
 		Definitions: definitions,
 		Root:        r.root,
@@ -213,7 +214,7 @@ func (a *app) runBuild(ctx context.Context, r *remote, p *publisher) error {
 		Project:     r.config.Project,
 		Environment: r.environment,
 		Operation:   operation,
-		Known:       &secret.Set{},
+		Known:       known,
 	})
 	presentation, closeLogs, err := a.presentRun(r, commandBuild, operation, false)
 	if err != nil {
@@ -222,20 +223,32 @@ func (a *app) runBuild(ctx context.Context, r *remote, p *publisher) error {
 	defer a.ending.present(presentation.Emit)()
 	presentation.Emit(output.PhaseStarted{Phase: output.PhaseValidate})
 	presentation.Emit(output.PhaseFinished{Phase: output.PhaseValidate, State: output.StateDone})
+	s := &session{operation: operation, resolver: resolver, known: known, presentation: presentation, at: string(output.PhaseValidate)}
+	if s.hooks, err = a.hooksOf(r, operating{command: commandBuild}, s, definitions); err != nil {
+		_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
+		closeLogs()
+		return err
+	}
 	if len(p.plan.services) > 0 {
-		err = p.publish(ctx, operation, resolver, presentation)
+		err = cutShort(ctx, p.publish(ctx, s))
 	} else {
 		for _, phase := range []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish} {
 			presentation.Emit(output.PhaseFinished{Phase: phase, State: output.StateSkipped})
 		}
 	}
 	class := exit.ClassOf(err)
+	ending := operations.Ending{Outcome: output.OutcomeSucceeded}
+	if err != nil {
+		ending = endingOf(err, s.at)
+	}
+	a.ending.after()
+	s.hooks.Close(ctx, ending)
 	summary, _ := presentation.Finish(output.Final{Class: class})
 	closeLogs()
 	if err != nil {
 		return err
 	}
-	result := operations.Result{Operation: operation, Version: p.result.version, Class: exit.Success, Outcome: output.OutcomeSucceeded, StateAfter: output.AfterUnchanged}
+	result := operations.Result{Operation: operation, Version: p.result.version, Class: exit.Success, Outcome: output.OutcomeSucceeded, StateAfter: output.AfterUnchanged, Hooks: s.hooks.Results()}
 	images := p.images()
 	if a.form == outputJSON {
 		doc := operations.NewDocument(a.inv.Build.Version, summary, result)
