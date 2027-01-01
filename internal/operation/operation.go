@@ -320,6 +320,10 @@ type site struct {
 	// networkMissing states that the server holds no default network of
 	// the project and environment: the prepare phase creates it.
 	networkMissing bool
+	// volumesMissing holds the application services of the run with a
+	// managed volume that the server lacks: the prepare phase creates
+	// those volumes.
+	volumesMissing []deploy.Service
 	// images holds the images of the run that the server holds, by their
 	// references, as the preflight phase read them, and secrets the names
 	// of the secrets that the configuration gives to a service on the
@@ -1556,6 +1560,11 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	if d.stopped(ctx) {
 		return d.ends(false)
 	}
+	// The storage of every application service whose container is created
+	// is checked before anything is pulled (DAT-027, DAT-028).
+	if !d.storage(ctx) {
+		return d.ends(false)
+	}
 	// Every targeted server holds every image before the rollout, and
 	// the secrets of the containers are resolved (IMG-042, SCT-013).
 	if !d.images(ctx) || !d.secrets(ctx) {
@@ -1590,8 +1599,8 @@ func (d *deployment) rolling() []*site {
 
 // prepare makes the prepare phase: it writes the pending release record
 // on every server on which the plan holds a change, before the first
-// change there, and then provides the networks, the ingress and the
-// stateful services. When a record cannot be written, or a step that
+// change there, and then provides the networks, the volumes of the
+// application services, the ingress and the stateful services. When a record cannot be written, or a step that
 // follows fails, the records that were opened are closed as not started,
 // and the rollout does not begin (REL-029, REL-023).
 func (d *deployment) prepare(ctx context.Context) bool {
@@ -1644,6 +1653,11 @@ func (d *deployment) prepare(ctx context.Context) bool {
 	// The networks of the project are created where they are missing,
 	// after the pending record and before a service is touched (NET-002).
 	if opened && !d.provide(ctx, sites) {
+		opened = false
+	}
+	// The managed volumes of the application services are created where
+	// they are missing, with their labels (DAT-022).
+	if opened && !d.provideVolumes(ctx, sites) {
 		opened = false
 	}
 	// The ingress, where the release has routes: it is created where the

@@ -189,6 +189,7 @@ const (
 	UsageUnknownEnvironment         Code = "usage.unknown_environment"
 	UsageUnknownOption              Code = "usage.unknown_option"
 	UsageUnknownTarget              Code = "usage.unknown_target"
+	VolumeCreateFailed              Code = "volume.create_failed"
 	VolumeMissing                   Code = "volume.missing"
 )
 
@@ -1283,6 +1284,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Usage},
 			Meaning: "A term of a selection names nothing that is declared: a name that is no server, group or service, or a pattern that matches nothing",
 			Next:    "Choose a name from the list of the message",
+		},
+		{
+			Code:    VolumeCreateFailed,
+			Classes: []Class{Failed},
+			Meaning: "A managed volume of an application service could not be created on a server. No service was touched there; volumes that were created stay and are used again",
+			Next:    "Correct the cause that the error names, then deploy again",
 		},
 		{
 			Code:    VolumeMissing,

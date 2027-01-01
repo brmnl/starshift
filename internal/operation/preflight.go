@@ -1026,20 +1026,27 @@ func (d *deployment) provide(ctx context.Context, sites []*site) bool {
 			continue
 		}
 		provided = false
-		var stopped *deploy.UnknownError
-		var reported *exit.StructuredError
-		switch {
-		case errors.As(errs[index], &stopped):
-			failure := d.lost(s.server.Name, stopped, exit.Partial, "whether the network of the project was created on the server is not known; no service was touched")
-			d.fail(failure)
-			d.finish(s, output.ServerUnknown, failure.Message)
-		case errors.As(errs[index], &reported):
-			failure := *reported
-			failure.Scope.Phase = string(output.PhasePrepare)
-			d.fail(&failure)
-		default:
-			d.fail(d.internal(errs[index]))
-		}
+		d.notProvided(s, errs[index], "whether the network of the project was created on the server is not known; no service was touched")
 	}
 	return provided
+}
+
+// notProvided reports the error of a server on which the prepare phase
+// could not create something that the services need. unknown states what
+// is not known where the server was lost.
+func (d *deployment) notProvided(s *site, err error, unknown string) {
+	var stopped *deploy.UnknownError
+	var reported *exit.StructuredError
+	switch {
+	case errors.As(err, &stopped):
+		failure := d.lost(s.server.Name, stopped, exit.Partial, unknown)
+		d.fail(failure)
+		d.finish(s, output.ServerUnknown, failure.Message)
+	case errors.As(err, &reported):
+		failure := *reported
+		failure.Scope.Phase = string(output.PhasePrepare)
+		d.fail(&failure)
+	default:
+		d.fail(d.internal(err))
+	}
 }
