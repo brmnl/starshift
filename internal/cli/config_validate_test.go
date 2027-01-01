@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -115,7 +116,10 @@ func (c configCase) run(t *testing.T) (result, string) {
 	t.Helper()
 	dir := enter(t, c.files)
 	if c.in != "" {
-		t.Chdir(c.in)
+		// An absolute path keeps PWD in the form of the directory of the
+		// test: after a relative one it would hold the path with every
+		// link resolved, which on macOS begins with /private (F-1251).
+		t.Chdir(filepath.Join(dir, c.in))
 	}
 	got := run(t, c.env, c.args...)
 	if got.class != c.wantClass {
@@ -625,7 +629,8 @@ func TestConfigValidate_NoCandidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := enter(t, tt.files)
-			t.Chdir(tt.in)
+			// An absolute path keeps PWD in the form of dir (F-1251).
+			t.Chdir(filepath.Join(dir, tt.in))
 			for _, form := range []string{"text", "json"} {
 				got := run(t, nil, "config", "validate", "--output", form)
 				if got.class != exit.InvalidConfiguration || codeOf(got.err) != "config.not_found" {

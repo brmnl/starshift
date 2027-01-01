@@ -27,6 +27,25 @@ func newRuntimeDir(t *testing.T, env Environment) *RuntimeDir {
 	return directory
 }
 
+// shortPrivateDir returns a private folder as privateDir does, directly
+// in the temporary directory of the system, and removes it when the test
+// ends. A message shortens a path of more than 120 bytes, and on macOS the
+// folders of t.TempDir pass that length, because the temporary directory
+// of the system has a path of 49 bytes there (F-817).
+func shortPrivateDir(t *testing.T) string {
+	t.Helper()
+	directory, err := os.MkdirTemp("", "private")
+	if err != nil {
+		t.Fatalf("creating a private folder: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(directory); err != nil {
+			t.Errorf("removing %s: %v", directory, err)
+		}
+	})
+	return directory
+}
+
 // privateDir returns a new folder of the test that grants no access to
 // the group or to others, as a usable XDG_RUNTIME_DIR does.
 func privateDir(t *testing.T) string {
@@ -244,7 +263,8 @@ func TestNewRuntimeDir_FolderNotPrivate(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			runtime := privateDir(t)
+			// The message names the folder in full only below 120 bytes.
+			runtime := shortPrivateDir(t)
 			folder := filepath.Join(runtime, "starshift")
 			test.prepare(t, folder)
 

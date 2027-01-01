@@ -352,7 +352,11 @@ func TestProjectTrust_ConcurrentWriters(t *testing.T) {
 	}
 	group.Wait()
 	for i, err := range failures {
-		if err != nil {
+		var e *exit.StructuredError
+		switch {
+		case errors.As(err, &e):
+			t.Errorf("writer %d: got the error %v, caused by %s, want none", i, err, e.Cause)
+		case err != nil:
 			t.Errorf("writer %d: got the error %v, want none", i, err)
 		}
 	}

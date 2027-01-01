@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -56,8 +57,10 @@ func TestInfo(t *testing.T) {
 				t.Errorf("identifier: got %q and %q, want one identifier that stays", first.ID, second.ID)
 			}
 			// The host name and the kernel release are those of the machine
-			// of the test, on which the fixed scripts of the model run.
-			if first.Name == "" || first.Kernel == "" {
+			// of the test, on which the fixed scripts of the model run. The
+			// release is read from /proc, which only Linux has, and the
+			// scripts that compare it run on Linux only.
+			if first.Name == "" || (first.Kernel == "" && runtime.GOOS == "linux") {
 				t.Errorf("Info: got the host name %q and the kernel release %q, want both", first.Name, first.Kernel)
 			}
 			first.ID, first.Name, first.Kernel = "", "", ""
