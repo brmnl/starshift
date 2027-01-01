@@ -12,6 +12,7 @@ Test cases for the requirements of [05-state-locking-and-recovery.md](../spec/05
 | STA-002-3 | STA-002 | The mode of the state directory was changed to `0777`: `deploy` ends with exit class 4, reports the expected mode `2770` and changes nothing. |
 | STA-002-4 | STA-002 | Docker Engine was installed anew on a server whose state directory was set up for the former engine: `deploy` ends with exit class 4 and names `starshift server setup`. |
 | STA-002-5 | STA-002 | A state directory of format 2 that requires version 3.0.0, and a `starshift` that supports format 1: `deploy` ends with exit class 4, names version 3.0.0 and changes nothing. |
+| STA-002-6 | STA-002 | The mode of the state directory was changed to `2777`, or its group to a group that is not the group of the Docker socket, and the account can still use it: `deploy` ends with exit class 4 in the preflight phase, reports the found and the expected value and changes nothing. |
 | STA-003-1 | STA-003 | Two operators with different accounts, both in the group of the Docker socket: the first deploys release P, the second deploys release Q; both succeed, and `releases` of the second operator lists P. |
 | STA-003-2 | STA-003 | An account that is not in the group of the Docker socket lists `/var/lib/starshift`: access is denied. |
 | STA-003-3 | STA-003 | An account with the file mode mask `077` deploys a project with routes: the directories below `ingress/` have mode `2775`, the files there `0664`, and the release record `0660`. |

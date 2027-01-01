@@ -21,6 +21,60 @@ func RootShell() []string {
 	return append([]string{"sudo", "-n"}, Shell()...)
 }
 
+// The reasons for which RootCommand did not start the shell as root, as
+// RootRefusal reads them from the answer of the probe.
+const (
+	// RootNotInstalled: the login shell of the account found no sudo.
+	RootNotInstalled = "not-installed"
+	// RootPasswordNeeded: sudo ran and needs a password for the account,
+	// which it never asks for with -n. sudo gives this answer to an
+	// account that no rule names as well, and to one whose rule names
+	// another command: it tells them apart only once it has a password
+	// (docs/design/assumptions.md, F-967).
+	RootPasswordNeeded = "password-needed"
+	// RootNotPermitted: no rule of sudo names the account. Only the
+	// implementation of sudo in Rust, which Ubuntu 26.04 offers, states
+	// this apart from a password that is needed (F-969).
+	RootNotPermitted = "not-permitted"
+	// RootOther: the session ended in another way. The error of the probe
+	// shows what it printed.
+	RootOther = "other"
+)
+
+// rootNotFound is the status with which a shell ends when it does not
+// find the program of its command line (F-968).
+const rootNotFound = 127
+
+// The beginnings of the lines with which sudo states, under -n, why it
+// runs nothing: that it would have to ask for a password, by sudo and by
+// its implementation in Rust, and that no rule names the account, by that
+// implementation (F-967, F-969).
+const (
+	rootPasswordLine    = "sudo: a password is required"
+	rootInteractiveLine = "sudo: interactive authentication is required"
+	rootSorryLine       = "sudo: I'm sorry "
+)
+
+// RootRefusal returns the reason for which the probe under RootCommand
+// did not print its line, from what the session printed: one of
+// RootNotInstalled, RootPasswordNeeded, RootNotPermitted and RootOther.
+// Every reason means that the shell did not start as root and that
+// nothing ran. The reason only words the report: a line of sudo that this
+// function does not know is RootOther, and the report shows it.
+func RootRefusal(e *OutputError) string {
+	switch {
+	case e.Status == rootNotFound:
+		return RootNotInstalled
+	case e.Status == 0 || e.Stdout != "":
+		return RootOther
+	case strings.HasPrefix(e.Stderr, rootPasswordLine), strings.HasPrefix(e.Stderr, rootInteractiveLine):
+		return RootPasswordNeeded
+	case strings.HasPrefix(e.Stderr, rootSorryLine):
+		return RootNotPermitted
+	}
+	return RootOther
+}
+
 // probeText prints one line that names the effective user of the session
 // and then waits for the end of its input. It takes no value, reads no
 // file and changes nothing. It starts no program.

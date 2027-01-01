@@ -20,7 +20,7 @@ import (
 const (
 	freshFacts  = "starshift facts\nbash 5 2\nsocket missing\nipv6 yes\nstate missing\nhost web1\nkernel 6.12.57-amd64\nend\n"
 	freshSurvey = "starshift survey\neuid 1000\naccount deploy\nostype Linux\narch x86_64 kernel\nos debian 13\nosname Debian GNU/Linux 13 (trixie)\ncpus 4\nmemory 8141204\nsh yes\n" +
-		"dpkg yes\npackage ca-certificates 20250419\nclient no\ndaemon no\nsocketaccess no\nmember no\nkey no\nsource no\nsystemd yes\nboot no\nflock yes\nsync yes\nend\n"
+		"dpkg yes\npackage ca-certificates 20250419\nclient no\ndaemon no\nsocketaccess no\nmember no\nkey no\nsource no\nsystemd yes\nboot no\nflock yes\nsync yes\nstat yes\ndf yes\nend\n"
 )
 
 // freshServer returns a server of Tier 1 without a Docker Engine. Each
@@ -440,8 +440,37 @@ func TestServerSetup_Apply(t *testing.T) {
 			name: "sudo_needs_a_password", hosts: map[string]standInHost{addressWeb1: freshServer(nil, nil)},
 			in:        invocation{args: []string{"server", "setup", "--apply", "--yes"}},
 			wantClass: exit.Refused, wantCode: exit.SetupRootUnavailable,
-			wantStderr: []string{"the account is not root, and sudo -n did not start the shell", "sudo: a password is required", "starshift never asks for, accepts, stores or sends a password for sudo"},
+			wantStderr: []string{"the account is not root, and a password is needed: sudo -n runs nothing where it would have to ask for one", "sudo: a password is required", "starshift never asks for, accepts, stores or sends a password for sudo"},
 			wantStdout: []string{"web1 (deploy@192.0.2.11, port 22, SSH profile isolated): not started (setup.root_unavailable)\n"},
+		}, false, 1},
+		{serverCase{
+			// The login shell of the account finds no sudo (F-968).
+			name: "sudo_is_not_installed", hosts: map[string]standInHost{addressWeb1: freshServer(nil, map[string]standInScript{
+				rootProbe: {Stderr: "bash: line 1: sudo: command not found\n", Status: 127},
+			})},
+			in:        invocation{args: []string{"server", "setup", "--apply", "--yes"}},
+			wantClass: exit.Refused, wantCode: exit.SetupRootUnavailable,
+			wantStderr: []string{"the account is not root, and sudo is not installed on the server, or the search path of the account does not hold it", "command not found", "the status 127"},
+			wantStdout: []string{"): not started (setup.root_unavailable)\n"},
+		}, false, 1},
+		{serverCase{
+			// The implementation of sudo in Rust names an account that no
+			// rule permits (F-969).
+			name: "no_rule_of_sudo_permits_the_account", hosts: map[string]standInHost{addressWeb1: freshServer(nil, map[string]standInScript{
+				rootProbe: {Stderr: "sudo: I'm sorry deploy. I'm afraid I can't do that\n", Status: 1},
+			})},
+			in:        invocation{args: []string{"server", "setup", "--apply", "--yes"}},
+			wantClass: exit.Refused, wantCode: exit.SetupRootUnavailable,
+			wantStderr: []string{"the account is not root, and no rule of sudo permits the account to run the shell as root", "I'm afraid I can't do that"},
+		}, false, 1},
+		{serverCase{
+			// A line that starshift does not know is shown as it is.
+			name: "sudo_answers_something_else", hosts: map[string]standInHost{addressWeb1: freshServer(nil, map[string]standInScript{
+				rootProbe: {Stderr: "sudo: unable to resolve host web1\nsudo: a terminal is required\n", Status: 1},
+			})},
+			in:        invocation{args: []string{"server", "setup", "--apply", "--yes"}},
+			wantClass: exit.Refused, wantCode: exit.SetupRootUnavailable,
+			wantStderr: []string{"the account is not root, and sudo -n did not start the shell", "unable to resolve host web1"},
 		}, false, 1},
 		{serverCase{
 			name: "no_terminal_and_no_yes", hosts: rooted(ran),

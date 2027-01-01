@@ -88,8 +88,8 @@
 // One further script prints what a server states about itself, for the
 // checks of a server, and ReadFacts drives it: the shell and the
 // utilities of the fixed scripts, the socket of the engine, the state
-// directory and the names of the server. It starts no program and
-// changes nothing.
+// directory with its owner, its group and its mode, and the names of the
+// server. It starts stat and no other program, and changes nothing.
 //
 // # The survey of a server and the probe of a session
 //
@@ -100,6 +100,12 @@
 // and waits for the end of its input, and Probe drives it: it shows what
 // a session prints by itself, and a caller that keeps the input open
 // counts the sessions that a server permits. Neither changes anything.
+//
+// # The free space of a server
+//
+// One further script prints the space that is free on the file system
+// that holds a path, and ReadSpace drives it. It starts df and changes
+// nothing.
 //
 // # The shell as root
 //
@@ -167,7 +173,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace())
 }
 
 // changeScripts returns the scripts that change a file of the state

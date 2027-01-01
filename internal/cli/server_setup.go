@@ -22,6 +22,7 @@ import (
 	"github.com/brmnl/starshift/internal/output"
 	runner "github.com/brmnl/starshift/internal/remote"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
 )
@@ -71,15 +72,18 @@ func serverSetupCommand() command {
 			"source of Docker; install Docker Engine and verify it; with\n" +
 			"--grant-docker-access, add the account to the group of the Docker\n" +
 			"socket, which grants access equivalent to root; create the state\n" +
-			"directory /var/lib/starshift; complete it for the engine of the server.\n" +
+			"directory /var/lib/starshift, or give one that exists the owner root,\n" +
+			"the group of the Docker socket and the mode 2770, after the command has\n" +
+			"stated what it found; complete it for the engine of the server.\n" +
 			"Docker Engine is installed on Debian 13, Ubuntu 24.04 and Ubuntu 26.04\n" +
 			"without an engine and without a conflicting package; an installed\n" +
 			"engine is never upgraded or replaced.\n" +
 			"With --apply the command runs the script of each server on that server\n" +
 			"as root, one server after another: directly when the account is root,\n" +
 			"otherwise through sudo -n. It never asks for, accepts, stores or sends a\n" +
-			"password for sudo: where sudo needs one, nothing is changed on that\n" +
-			"server. It shows the scripts and asks for a confirmation before the\n" +
+			"password for sudo: where sudo needs one, permits the account nothing or\n" +
+			"is not installed, nothing is changed on that server, and the error says\n" +
+			"which it is. It shows the scripts and asks for a confirmation before the\n" +
 			"first change; --yes answers it. After the script it opens a new\n" +
 			"connection, records the engine identity where the project has none and\n" +
 			"evaluates the items again. The script stops at the first step that\n" +
@@ -183,6 +187,11 @@ type setupServer struct {
 	// otherEngine states, for a state directory that was set up for
 	// another engine, what was found. The confirmation says so.
 	otherEngine string
+	// otherRights states, for a state directory that exists with another
+	// owner, another group or another mode than a state directory has,
+	// what was found. The notes and the confirmation say so: step 6
+	// corrects such a directory, and never without the statement.
+	otherRights string
 	// started states that the script was started, and applied that it
 	// ran to its end. failure is the error of a script that did not.
 	// unknown states that the outcome of the script is not known.
@@ -396,6 +405,12 @@ func planSetup(x *examination, grant bool) *setupServer {
 	if grant && survey.EUID == 0 {
 		s.notes = append(s.notes, name+": the account is root, for which the step that grants access to the Docker socket is never provided")
 	}
+	if found := checks.FoundRights(e.Facts); found != "" && s.steps.Has(script.SetupDirectory) {
+		s.otherRights = found
+		s.notes = append(s.notes, fmt.Sprintf("%s holds a state directory %s with other access rights than a state directory has: %s. "+
+			"Step 6 gives it and its directory of the lock files the owner root, the group of the Docker socket and the mode %s, and touches nothing below them: what another account wrote there while the rights were wider is not examined",
+			name, state.Dir, lock.Shown(found), checks.StateMode))
+	}
 	return s
 }
 
@@ -540,10 +555,28 @@ func (s *setupServer) elevate(ctx context.Context) {
 	case err == nil:
 		s.refusal = rootUnavailable(name, fmt.Sprintf("sudo -n started the shell as the user %d, not as root", euid))
 	case errors.As(err, &printed):
-		s.refusal = rootUnavailable(name, "the account is not root, and sudo -n did not start the shell: "+printed.Error())
+		s.refusal = rootUnavailable(name, rootCause(printed))
 	default:
 		s.fail(ctx, err, stepSetupRoot)
 	}
+}
+
+// rootCause states why sudo -n did not start the shell as root for an
+// account that is not root, from the answer of the probe: sudo is not
+// installed, it needs a password, or it permits the account nothing. The
+// answer of the session follows, so that a line of sudo that starshift
+// does not know is still shown.
+func rootCause(printed *script.OutputError) string {
+	reason := "sudo -n did not start the shell"
+	switch script.RootRefusal(printed) {
+	case script.RootNotInstalled:
+		reason = "sudo is not installed on the server, or the search path of the account does not hold it"
+	case script.RootPasswordNeeded:
+		reason = "a password is needed: sudo -n runs nothing where it would have to ask for one, and it gives the same answer to an account that none of its rules permits to run the shell"
+	case script.RootNotPermitted:
+		reason = "no rule of sudo permits the account to run the shell as root"
+	}
+	return "the account is not root, and " + reason + ": " + printed.Error()
 }
 
 // rootUnavailable returns the refusal of a server on which the setup
@@ -582,6 +615,10 @@ func (s *setupRun) confirm(ctx context.Context, targets []*setupServer) bool {
 		}
 		if server.otherEngine != "" {
 			impact = append(impact, fmt.Sprintf("On %s the state directory is set up for the engine that answers: %s.", server.server.Name, server.otherEngine))
+		}
+		if server.otherRights != "" {
+			impact = append(impact, fmt.Sprintf("On %s the state directory %s and its directory of the lock files receive the owner root, the group of the Docker socket and the mode %s. Found: %s. Nothing below them is touched.",
+				server.server.Name, state.Dir, checks.StateMode, lock.Shown(server.otherRights)))
 		}
 	}
 	impact = append(impact, "Nothing is removed, stopped, interrupted or deleted, and no installed package is upgraded or replaced. Completed steps are not undone.")
@@ -626,7 +663,7 @@ func (s *setupRun) applyOne(ctx context.Context, server *setupServer, described 
 	}
 	// The start entry is written on a server whose state directory exists
 	// and takes it (STA-025): a first setup leaves an end entry alone.
-	if checks.DirectoryReady(server.examined.Facts, server.examined.Survey) {
+	if checks.DirectoryWritable(server.examined.Facts, server.examined.Survey) {
 		if err := audit.Start(ctx, s.auditServer(server, scripts), described); err != nil {
 			if _, ended := stop.Reason(ctx); ended {
 				server.fail(ctx, err, stepSetupScript)
@@ -827,7 +864,7 @@ func (s *setupRun) auditEnd(ctx context.Context, server *setupServer, described 
 	if !server.started || server.connection == nil || server.after == nil || !server.after.done {
 		return
 	}
-	if !checks.DirectoryReady(server.after.examined.Facts, server.after.examined.Survey) {
+	if !checks.DirectoryWritable(server.after.examined.Facts, server.after.examined.Survey) {
 		return
 	}
 	scripts, err := runner.New(server.connection)

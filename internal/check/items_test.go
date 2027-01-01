@@ -19,7 +19,8 @@ func survey() script.Survey {
 		OSID: "debian", OSVersion: "13", OSName: "Debian GNU/Linux 13 (trixie)", CPUs: 4, MemoryKiB: 8 << 20, Shell: true, Dpkg: true,
 		Packages:      map[string]string{"docker-ce": "5:29.8.2-1~debian.13~trixie", "ca-certificates": "20250419", "curl": "8.14.1-2"},
 		DockerProgram: true, EngineProgram: true, SocketAccess: true, GroupMember: true, KeyStored: true, SourceWritten: true,
-		Systemd: true, StartAtBoot: true, FlockExit: true, SyncOperand: true, Locks: true, LocksUsable: true, LocksSetgid: true,
+		Systemd: true, StartAtBoot: true, FlockExit: true, SyncOperand: true, StatFormat: true, DfColumn: true,
+		Locks: true, LocksUsable: true, LocksSetgid: true,
 	}
 }
 
@@ -34,6 +35,8 @@ func examined(t *testing.T) Examined {
 		Link:     Link{Host: "192.0.2.11", Port: 22, Account: "deploy", Address: "192.0.2.11", Client: "9.9", KeyType: "ssh-ed25519", KeyFingerprint: "SHA256:abc", KeySource: "the project file", KeyLine: 1},
 		Sessions: SessionsAsked,
 		Survey:   survey(),
+		// 40 GiB are free on the file system of the data directory.
+		SpaceAsked: true, FreeKiB: 40 << 20,
 	}
 	e.Observed = Observed{Server: "web1", Info: info, Facts: facts(), Version: versionFile(t, info.ID)}
 	e.Identity = pass(DockerIdentity, "web1", "the engine identity "+info.ID+" equals the record", "the record")
@@ -129,6 +132,18 @@ func TestItems_Results(t *testing.T) {
 		{"a_flock_without_the_option", func(e *Examined) { e.Survey.FlockExit = false }, map[string]Result{PlatformTools: Fail}, "flock does not accept the option -E"},
 		{"a_sync_that_ignores_its_operand", func(e *Examined) { e.Survey.SyncOperand = false }, map[string]Result{PlatformTools: Fail}, "sync does not take a file or a directory"},
 		{"a_missing_utility", func(e *Examined) { e.Facts.MissingTools = []string{"sha256sum"} }, map[string]Result{PlatformTools: Fail}, "missing: sha256sum"},
+		{"a_stat_without_the_format", func(e *Examined) { e.Survey.StatFormat = false }, map[string]Result{PlatformTools: Fail}, "stat does not state the owner, the group and the mode of a path with the options -c and -L and the format %u %g %a %U %G"},
+		{"a_df_without_the_column", func(e *Examined) { e.Survey.DfColumn = false }, map[string]Result{PlatformTools: Fail}, "df does not state the free space of a file system with the options -k and --output=avail"},
+		// Case HST-044-3: 1.2 GiB are free.
+		{"little_free_space", func(e *Examined) { e.FreeKiB = 1258291 }, map[string]Result{PlatformResources: Warn}, "4 CPUs, 8.0 GiB of memory, 1.2 GiB free on the file system of /var/lib/docker, the data directory of Docker: less than 2.0 GiB is free on web1"},
+		{"one_kibibyte_below_the_threshold", func(e *Examined) { e.FreeKiB = 2<<20 - 1 }, map[string]Result{PlatformResources: Warn}, "less than 2.0 GiB is free"},
+		{"the_threshold_itself", func(e *Examined) { e.FreeKiB = 2 << 20 }, nil, "2.0 GiB free on the file system of /var/lib/docker"},
+		{"no_free_space", func(e *Examined) { e.FreeKiB = 0 }, map[string]Result{PlatformResources: Warn}, "0.0 GiB free"},
+		{"much_free_space", func(*Examined) {}, nil, "40.0 GiB free on the file system of /var/lib/docker, the data directory of Docker"},
+		{"free_space_that_could_not_be_read", func(e *Examined) {
+			e.FreeKiB, e.SpaceErr = 0, &script.FailedError{Script: "server-space", Stage: script.StageSpace, Status: 84}
+		}, map[string]Result{PlatformResources: Unknown}, "the free space on the file system of /var/lib/docker, the data directory of Docker on web1, could not be read"},
+		{"an_engine_that_names_no_data_directory", func(e *Examined) { e.SpaceAsked, e.FreeKiB, e.Info.DataRoot = false, 0, "" }, nil, "the free space on the file system of the data directory of Docker is not established: the engine did not name that directory"},
 		{"another_engine", func(e *Examined) { e.Info.Components = []string{"Podman Engine"} }, map[string]Result{DockerMode: Fail}, "Podman Engine"},
 		{"the_cgroupfs_driver", func(e *Examined) { e.Info.CgroupDriver = "cgroupfs" }, map[string]Result{DockerCgroup: Warn}, "outside Tier 1"},
 		{"no_apparmor_on_a_tier_1_distribution", func(e *Examined) { e.Info.SecurityOptions = fit().SecurityOptions }, map[string]Result{DockerSecurity: Warn}, "Tier 1 requires AppArmor"},
@@ -151,7 +166,13 @@ func TestItems_Results(t *testing.T) {
 			e.Registries, e.Info.InsecureRegistries = []string{"registry.example.com:5000"}, []string{"registry.example.com:5000"}
 		}, map[string]Result{DockerInsecureRegistry: Fail}, "registry.example.com:5000"},
 		{"no_state_directory", func(e *Examined) { e.Facts.State = script.KindMissing }, map[string]Result{StateDirectory: Fail}, "does not exist"},
-		{"lock_files_that_do_not_pass_their_group_on", func(e *Examined) { e.Survey.LocksSetgid = false }, map[string]Result{StateDirectory: Fail}, "the directory of the lock files"},
+		{"lock_files_that_do_not_pass_their_group_on", func(e *Examined) { e.Facts.LockRights.Mode = "770" }, map[string]Result{StateDirectory: Fail}, "the directory of its lock files: its mode is 770, not 2770"},
+		{"lock_files_that_the_account_may_not_use", func(e *Examined) { e.Survey.LocksUsable = false }, map[string]Result{StateDirectory: Fail}, "the account may not read, write and search it"},
+		// Cases HST-044-2 and STA-002-3: the mode found and the mode needed.
+		{"a_state_directory_with_the_mode_0777", func(e *Examined) { e.Facts.StateRights.Mode = "777" }, map[string]Result{StateDirectory: Fail}, "its mode is 777, not 2770"},
+		{"a_state_directory_that_others_may_write", func(e *Examined) { e.Facts.StateRights.Mode = "2777" }, map[string]Result{StateDirectory: Fail}, "its mode is 2777, not 2770; needed are the owner root, the group of the Docker socket and the mode 2770"},
+		{"a_state_directory_of_another_group", func(e *Examined) { e.Facts.StateRights.GID, e.Facts.StateRights.Group = 1000, "deploy" }, map[string]Result{StateDirectory: Fail}, "its group is deploy (1000), not the group of the Docker socket, docker (989)"},
+		{"a_state_directory_whose_rights_were_not_read", func(e *Examined) { e.Facts.StateRights = script.Rights{} }, map[string]Result{StateDirectory: Unknown}, "could not be read with stat"},
 		{"a_server_without_ipv6", func(e *Examined) { e.Facts.IPv6 = false }, map[string]Result{NetIPv6KernelDisabled: Pass}, "IPv4 only"},
 		{"an_engine_identity_that_differs", func(e *Examined) {
 			e.Identity = fail(DockerIdentity, "web1", "the engine of web1 reports another identity", "the record", "starshift server trust --replace")
@@ -215,10 +236,16 @@ func TestItems_EngineNotReached(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := examined(t)
-			e.Asked = false
+			e.Asked, e.SpaceAsked, e.FreeKiB = false, false, 0
 			tt.change(&e)
 			groups := Items(e)
 			got := results(t, groups)
+			// Without an engine that names its data directory, the free space
+			// is stated as not established, and the item passes: the item
+			// docker.engine reports the engine.
+			if resources := All(groups)[10]; resources.ID != PlatformResources || resources.Result != Pass || !strings.Contains(resources.Observed, "is not established: no engine answered") {
+				t.Errorf("item platform.resources: got %+v, want it passed with the statement that the free space is not established", resources)
+			}
 			if got[DockerEngine] != Fail || got[DockerVersion] != Skipped || got[DockerIdentity] != Skipped || got[StateDirectory] != Skipped || got[DockerPackage] != Pass {
 				t.Errorf("items: got %v, want docker.engine failed, the items of the engine and of the state directory skipped, and the package reported", got)
 			}
@@ -310,6 +337,18 @@ func TestSetupFacts(t *testing.T) {
 		{"another_architecture_of_a_tier_1_distribution", func(e *Examined) { fresh(e); e.Survey.Architecture = "riscv64" }, false, "67"},
 		{"the_package_of_the_distribution", func(e *Examined) { fresh(e); e.Survey.Packages["docker.io"] = "26.1.5" }, false, "67"},
 		{"an_engine_without_a_state_directory", func(e *Examined) { e.Facts.State, e.Facts.Locks, e.Survey.Locks = script.KindMissing, false, false }, false, "67"},
+		// A state directory with another owner, another group or another
+		// mode: step 6 is pending and corrects it, and step 7 is not, because
+		// the file VERSION names the engine (HST-047, step 6).
+		{"a_state_directory_that_others_may_write", func(e *Examined) { e.Facts.StateRights.Mode = "2777" }, false, "6"},
+		{"a_state_directory_of_another_group", func(e *Examined) { e.Facts.StateRights.GID = 1000 }, false, "6"},
+		{"a_state_directory_of_another_owner", func(e *Examined) { e.Facts.StateRights.UID = 1000 }, false, "6"},
+		{"lock_files_that_others_may_write", func(e *Examined) { e.Facts.LockRights.Mode = "2777" }, false, "6"},
+		{"a_state_directory_whose_rights_were_not_read", func(e *Examined) { e.Facts.StateRights = script.Rights{} }, false, "6"},
+		{"a_state_directory_that_others_may_write_and_without_the_file_version", func(e *Examined) {
+			e.Facts.StateRights.Mode = "2777"
+			e.Version = VersionFile{Err: &script.MissingError{Path: "VERSION"}}
+		}, false, "67"},
 		{"a_state_directory_without_the_file_version", func(e *Examined) { e.Version = VersionFile{Err: &script.MissingError{Path: "VERSION"}} }, false, "7"},
 		{"a_state_directory_of_another_engine", func(e *Examined) { e.Info.ID = "another-engine" }, false, "7"},
 		{"an_account_without_access", func(e *Examined) {
@@ -327,6 +366,56 @@ func TestSetupFacts(t *testing.T) {
 			tt.change(&e)
 			if got := script.PendingSetupSteps(SetupFacts(e, tt.grant)).String(); got != tt.want {
 				t.Errorf("pending steps: got %s, want %s\nfacts: %+v", got, tt.want, SetupFacts(e, tt.grant))
+			}
+		})
+	}
+}
+
+// A state directory that exists with other rights than a state directory
+// has is never adopted or corrected without a statement of what was
+// found. The audit entries of server setup go to a state directory that
+// the account can write, whatever its rights.
+//
+// Spec: HST-047
+// Spec: HST-048
+// Spec: STA-003
+func TestFoundRights(t *testing.T) {
+	tests := []struct {
+		name     string
+		change   func(f *script.Facts)
+		want     string
+		ready    bool
+		writable bool
+	}{
+		{"the_rights_of_a_state_directory", func(*script.Facts) {}, "", true, true},
+		{"writable_by_others", func(f *script.Facts) { f.StateRights.Mode = "2777" }, "its mode is 2777, not 2770", false, true},
+		{
+			"another_group_on_the_lock_files", func(f *script.Facts) { f.LockRights.GID, f.LockRights.Group = 1000, "deploy" },
+			"the directory of its lock files: its group is deploy (1000), not the group of the Docker socket, docker (989)", false, true,
+		},
+		{"no_state_directory", func(f *script.Facts) { f.State = script.KindMissing }, "", false, false},
+		{"rights_that_were_not_read", func(f *script.Facts) { f.StateRights = script.Rights{} }, "", false, true},
+		// A server without an engine has no socket whose group could be
+		// compared: the owner and the mode are stated.
+		{"no_socket_of_an_engine", func(f *script.Facts) {
+			f.Socket, f.SocketRights = script.KindMissing, script.Rights{}
+			f.StateRights = script.Rights{Read: true, UID: 1000, GID: 1000, Mode: "755", User: "deploy", Group: "deploy"}
+		}, "its owner is deploy (1000), not root; its mode is 755, not 2770", false, true},
+		{"a_network_file_system", func(f *script.Facts) { f.FileSystem = "nfs4" }, "", false, false},
+		{"not_usable_by_the_account", func(f *script.Facts) { f.Usable = false }, "", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stated := facts()
+			tt.change(&stated)
+			if got := FoundRights(stated); got != tt.want {
+				t.Errorf("FoundRights: got %q, want %q", got, tt.want)
+			}
+			if got := DirectoryReady(stated, survey()); got != tt.ready {
+				t.Errorf("DirectoryReady: got %t, want %t", got, tt.ready)
+			}
+			if got := DirectoryWritable(stated, survey()); got != tt.writable {
+				t.Errorf("DirectoryWritable: got %t, want %t", got, tt.writable)
 			}
 		})
 	}
@@ -400,7 +489,7 @@ func TestExamine(t *testing.T) {
 		freshFacts  = "starshift facts\nbash 5 2\nsocket missing\nipv6 yes\nstate missing\nhost web1\nkernel 6.12.0\nend\n"
 		socketFacts = "starshift facts\nbash 5 2\nsocket socket\nipv6 yes\nstate missing\nhost web1\nkernel 6.12.0\nend\n"
 		freshSurvey = "starshift survey\neuid 1000\naccount deploy\nostype Linux\narch x86_64 kernel\nos debian 13\nosname Debian\ncpus 4\nmemory 8141204\nsh yes\ndpkg yes\n" +
-			"client no\ndaemon no\nsocketaccess no\nmember no\nkey no\nsource no\nsystemd yes\nboot no\nflock yes\nsync yes\nend\n"
+			"client no\ndaemon no\nsocketaccess no\nmember no\nkey no\nsource no\nsystemd yes\nboot no\nflock yes\nsync yes\nstat yes\ndf yes\nend\n"
 	)
 	withEngine := strings.NewReplacer("client no", "client yes", "socketaccess no", "socketaccess yes").Replace(freshSurvey)
 	answers := func(factsText, surveyText string) map[string]script.Output {
@@ -433,6 +522,41 @@ func TestExamine(t *testing.T) {
 		}})
 		if err != nil || !e.Asked || e.Refused != nil || e.Info.ID != fit().ID || e.SessionsErr == nil {
 			t.Errorf("Examine: got %+v and %v, want the properties of the engine, and sessions that were not counted", e, err)
+		}
+		// The free space is asked for last, for the data directory that the
+		// engine names. The runner of this case does not answer the script,
+		// so the item reports that the space could not be established.
+		var failed *script.FailedError
+		if !e.SpaceAsked || !errors.As(e.SpaceErr, &failed) || runner.ran[len(runner.ran)-1] != "server-space" {
+			t.Errorf("Examine: got the free space asked %t, the error %v and the scripts %v, want the script of the free space run last and its failure", e.SpaceAsked, e.SpaceErr, runner.ran)
+		}
+		if got := results(t, Items(e)); got[PlatformResources] != Unknown {
+			t.Errorf("item platform.resources: got %s, want unknown", got[PlatformResources])
+		}
+	})
+	t.Run("a_server_with_an_engine_and_little_free_space", func(t *testing.T) {
+		with := answers(socketFacts, withEngine)
+		with["server-space"] = script.Output{Stdout: []byte("starshift space 1258291\n")}
+		runner := &probeRunner{answers: with}
+		e, err := Examine(t.Context(), Subject{Name: "web1", Runner: runner, Sessions: counted, Engine: func() (engine.Engine, error) {
+			return infoEngine{info: fit()}, nil
+		}})
+		if err != nil || !e.SpaceAsked || e.SpaceErr != nil || e.FreeKiB != 1258291 {
+			t.Errorf("Examine: got the free space asked %t, %d KiB, the error %v and %v, want 1258291 KiB", e.SpaceAsked, e.FreeKiB, e.SpaceErr, err)
+		}
+		if got := results(t, Items(e)); got[PlatformResources] != Warn {
+			t.Errorf("item platform.resources: got %s, want warn", got[PlatformResources])
+		}
+	})
+	t.Run("an_engine_that_names_no_data_directory", func(t *testing.T) {
+		info := fit()
+		info.DataRoot = ""
+		runner := &probeRunner{answers: answers(socketFacts, withEngine)}
+		e, err := Examine(t.Context(), Subject{Name: "web1", Runner: runner, Sessions: counted, Engine: func() (engine.Engine, error) {
+			return infoEngine{info: info}, nil
+		}})
+		if err != nil || e.SpaceAsked || slices.Contains(runner.ran, "server-space") {
+			t.Errorf("Examine: got the free space asked %t, the scripts %v and %v, want no script of the free space", e.SpaceAsked, runner.ran, err)
 		}
 	})
 	t.Run("an_engine_that_does_not_answer", func(t *testing.T) {

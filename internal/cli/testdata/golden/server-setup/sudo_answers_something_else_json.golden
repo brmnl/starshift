@@ -1,0 +1,424 @@
+$ starshift server setup --apply --yes --output json
+exit class: 4
+--- standard output ---
+{
+  "schema": "server-setup/v1",
+  "tool_version": "1.4.2",
+  "command": "server setup",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "refused",
+  "exit_class": 4,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "setup.root_unavailable",
+      "message": "the setup script cannot run as root on the server web1",
+      "scope": {
+        "server": "web1",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the account is not root, and sudo -n did not start the shell: the session ended with the status 1 and did not print the one line of the probe: standard error began with \"sudo: unable to resolve host web1?sudo: a terminal is required?\"",
+      "observed": {
+        "summary": "nothing was changed on the server; starshift never asks for, accepts, stores or sends a password for sudo"
+      },
+      "next": [
+        {
+          "action": "run the printed script as root on the server, or permit sudo without a password for the account, then run the command again",
+          "command": "starshift server setup --servers web1"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "apply": true,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "not_started",
+      "account": "deploy",
+      "address": "192.0.2.11",
+      "steps": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        7
+      ],
+      "script": "#!/bin/sh\n# Setup script of starshift for one server.\n#\n# starshift printed this script so that it can be read before it is run.\n# It holds the steps that were pending on the server at that moment:\n#\n#   step 1  refreshes the package lists, installs ca-certificates and curl\n#   step 2  downloads and stores the key that signs the packages of Docker\n#   step 3  writes the package source of Docker\n#   step 4  installs Docker Engine from its repository and verifies it\n#   step 6  creates the state directory /var/lib/starshift\n#   step 7  completes the state directory for the engine of the server\n#\n# Run it as root on that server, for example with \"sudo sh setup.sh\".\n#\n# Every step tests the server again before it changes anything, so the\n# script can be run again at any point: a step whose result is present\n# says so and changes nothing. The steps run in the order of their\n# numbers, and the script stops at the first step that does not succeed.\n# A refusal is a line on standard error that begins with \"refused:\",\n# followed by the exit status 82. Any other failure is a line on standard\n# error that begins with \"failed:\", followed by the exit status 84. In\n# both cases nothing of a later step has happened.\n#\n# What this script never does. It does not write the daemon configuration\n# of Docker or a service override. It does not ask the package manager to\n# remove, replace, upgrade, downgrade, pin or hold a package, and it\n# installs no package other than those that its steps name and their\n# dependencies that are not yet installed. It neither starts nor enables\n# a service by commands of its own. It creates, changes and removes no\n# account. It does not change the configuration of the SSH service, the\n# rules for sudo, a firewall rule, a kernel setting, swap or time\n# synchronisation.\n# It changes no group membership.\n\n# The two values that starshift wrote into this script: its own name and\n# the fingerprint of the key that signs the packages of Docker.\n# Everything else, the distribution, its release name and the\n# architecture among it, is determined on the server when the script runs.\nname='starshift'\nkey_fingerprint='9DC858229FC7DD38854AE2D88D81803C0EBFCD88'\n\nset -f -u\numask 0022\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nLC_ALL=C\nexport PATH LC_ALL\n\n# where names the step that runs, for the messages.\nwhere='start'\nnewline='\n'\n\n# say prints one line about the step that runs.\nsay() {\n\tprintf '%s: %s\\n' \"$where\" \"$1\"\n}\n\n# refuse ends the script with a refusal: a line on standard error that\n# begins with \"refused:\", and the exit status 82.\nrefuse() {\n\tprintf 'refused: %s: %s\\n' \"$where\" \"$1\" \u003e\u00262\n\texit 82\n}\n\n# fail ends the script after a failure that is no refusal: a line on\n# standard error that begins with \"failed:\", and the exit status 84.\nfail() {\n\tprintf 'failed: %s: %s\\n' \"$where\" \"$1\" \u003e\u00262\n\texit 84\n}\n\n# read_platform determines the distribution, its release name and the\n# architecture of this server. The steps that install Docker Engine are\n# provided for Debian 13, Ubuntu 24.04 and Ubuntu 26.04 on amd64 and\n# arm64. On any other platform Docker Engine is installed by the means of\n# the platform. The file /etc/os-release is read as data and is never\n# evaluated.\nread_platform() {\n\tos_id=''\n\tos_version=''\n\tos_codename=''\n\t[ -r /etc/os-release ] || fail '/etc/os-release cannot be read'\n\twhile IFS='=' read -r key value || [ -n \"$key\" ]; do\n\t\tvalue=${value#\\\"}\n\t\tvalue=${value%\\\"}\n\t\tvalue=${value#\\'}\n\t\tvalue=${value%\\'}\n\t\tcase \"$key\" in\n\t\tID) os_id=$value ;;\n\t\tVERSION_ID) os_version=$value ;;\n\t\tVERSION_CODENAME) os_codename=$value ;;\n\t\tesac\n\tdone \u003c/etc/os-release\n\tcase \"$os_id$os_version\" in\n\t*[!A-Za-z0-9._-]*) fail 'the distribution in /etc/os-release cannot be read' ;;\n\tesac\n\tcase \"$os_id $os_version\" in\n\t'debian 13' | 'ubuntu 24.04' | 'ubuntu 26.04') ;;\n\t*) refuse \"this script installs Docker Engine on Debian 13, Ubuntu 24.04 and Ubuntu 26.04 only, and this server reports the distribution \\\"$os_id\\\" in the version \\\"$os_version\\\". Install Docker Engine by the means of the platform\" ;;\n\tesac\n\tcase \"$os_codename\" in\n\t'' | *[!a-z]*) fail 'the release name in /etc/os-release is missing or is no word of lower-case letters' ;;\n\tesac\n\tarchitecture=$(dpkg --print-architecture) || fail 'dpkg did not name the architecture'\n\tcase \"$architecture\" in\n\tamd64 | arm64) ;;\n\t*[!a-z0-9-]*) fail 'dpkg named an architecture that cannot be read' ;;\n\t*) refuse \"this script installs Docker Engine on amd64 and arm64 only, and this server has the architecture \\\"$architecture\\\"\" ;;\n\tesac\n}\n\n# The package rules. They hold for every step that installs packages.\n#\n# Lock. The package manager waits at most 60 seconds for its lock. After\n# that the step fails, and later steps do not run. It does not wait for\n# the lock of the package lists, which another process holds while it\n# refreshes them, as a new server does right after its first start: the\n# script tries the refresh again for up to 60 seconds.\n#\n# Preview. Every installation is simulated first. When the simulated\n# transaction would upgrade or remove an installed package, the script\n# lists those packages and refuses before anything is installed.\n#\n# Enforcement. The real installation names every package of the simulated\n# transaction with the version that the simulation showed, and runs with\n# --no-install-recommends --no-remove --trivial-only. The package manager\n# is thereby instructed to install no recommended package, to abort on\n# any removal, and to abort wherever it would otherwise ask for a\n# confirmation. Such an abort means that the server changed since the\n# preview, and the script is run again.\n#\n# Limit. The preview and the installation are separate runs of the\n# package manager, and the script holds no lock across them. These rules\n# do not guarantee that the installed transaction equals the previewed\n# one: another package operation that runs on the server at the same time\n# can change which packages are installed or upgraded without an abort.\n#\n# Signatures. The package manager verifies every package against the key\n# of its source, the packages of Docker against the key of step 2. No\n# command of this script switches that verification off.\n#\n# Nothing for display. The script installs no package in order to display\n# something. gpg is not among the packages that it installs.\n#\n# Network access. These steps need access from the server to the package\n# sources of the distribution and to download.docker.com. A server\n# without it is prepared by installing Docker Engine by other means.\n\n# package_manager runs apt-get with the lock wait of 60 seconds and\n# without a question: the script has no input, and the configuration of a\n# package takes its default answers.\npackage_manager() {\n\tDEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 \"$@\"\n}\n\n# refresh_lists refreshes the package lists. A source that cannot be\n# refreshed is a failure, so that no installation works with old lists.\n#\n# The package manager ends at once while another process holds the lock\n# of the package lists, and its error names the lock file. Only then is\n# the refresh tried again, every 2 seconds for up to 60 seconds, which\n# are 30 further attempts. Every other error ends the step at once. What\n# the package manager writes to standard error is kept to look for the\n# name of the lock file, and passed on as it is.\nrefresh_lists() {\n\tsay 'refreshing the package lists'\n\tlists_lock=/var/lib/apt/lists/lock\n\tfor attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 last; do\n\t\t{\n\t\t\trefresh_errors=$(package_manager --error-on=any update 2\u003e\u00261 \u003e\u00263)\n\t\t\trefresh_status=$?\n\t\t} 3\u003e\u00261\n\t\t[ -z \"$refresh_errors\" ] || printf '%s\\n' \"$refresh_errors\" \u003e\u00262\n\t\t[ \"$refresh_status\" -eq 0 ] \u0026\u0026 return 0\n\t\tcase \"$refresh_errors\" in\n\t\t*\"$lists_lock\"*) ;;\n\t\t*) fail 'the package lists could not be refreshed' ;;\n\t\tesac\n\t\t[ \"$attempt\" != last ] ||\n\t\t\tfail 'the package lists could not be refreshed: another process held their lock for 60 seconds'\n\t\tsay 'another process holds the lock of the package lists; trying again'\n\t\tsleep 2\n\tdone\n}\n\n# is_installed reports whether the package $1 is installed.\nis_installed() {\n\tstatus=$(dpkg-query -W -f '${Status}' -- \"$1\" 2\u003e/dev/null) || return 1\n\tcase \"$status\" in\n\t*'install ok installed'*) return 0 ;;\n\tesac\n\treturn 1\n}\n\n# install_packages installs the packages \"$@\" under the package rules.\ninstall_packages() {\n\tsay \"simulating the installation of: $*\"\n\tplan=$(package_manager --simulate --no-install-recommends install -- \"$@\") ||\n\t\tfail 'the package manager could not simulate the installation'\n\tupgraded=''\n\tremoved=''\n\tset --\n\twhile [ -n \"$plan\" ]; do\n\t\tline=${plan%%\"$newline\"*}\n\t\tcase \"$plan\" in\n\t\t*\"$newline\"*) plan=${plan#*\"$newline\"} ;;\n\t\t*) plan='' ;;\n\t\tesac\n\t\tcase \"$line\" in\n\t\t'Inst '*)\n\t\t\t# \"Inst NAME (VERSION ...\" installs a package that is missing.\n\t\t\t# \"Inst NAME [OLD] (NEW ...\" changes an installed package.\n\t\t\tpackage=${line#Inst }\n\t\t\tdetail=${package#* }\n\t\t\tpackage=${package%% *}\n\t\t\tcase \"$detail\" in\n\t\t\t'('*)\n\t\t\t\tversion=${detail#'('}\n\t\t\t\tversion=${version%% *}\n\t\t\t\tversion=${version%')'}\n\t\t\t\tcase \"$package=$version\" in\n\t\t\t\t=* | *= | *[!A-Za-z0-9.+~:=-]*) fail \"the simulation showed a line that this script cannot read: $line\" ;;\n\t\t\t\tesac\n\t\t\t\tset -- \"$@\" \"$package=$version\"\n\t\t\t\t;;\n\t\t\t'['*) upgraded=\"$upgraded $package\" ;;\n\t\t\t*) fail \"the simulation showed a line that this script cannot read: $line\" ;;\n\t\t\tesac\n\t\t\t;;\n\t\t'Remv '* | 'Purg '*)\n\t\t\tpackage=${line#* }\n\t\t\tremoved=\"$removed ${package%% *}\"\n\t\t\t;;\n\t\tesac\n\tdone\n\tif [ -n \"$upgraded$removed\" ]; then\n\t\t[ -z \"$upgraded\" ] || say \"the installation would upgrade:$upgraded\"\n\t\t[ -z \"$removed\" ] || say \"the installation would remove:$removed\"\n\t\trefuse \"the installation would change installed packages, which this script never requests. To upgrade:${upgraded:- none}. To remove:${removed:- none}. Nothing was installed\"\n\tfi\n\t[ \"$#\" -gt 0 ] || fail 'the simulation showed no package to install'\n\tsay \"installing: $*\"\n\tpackage_manager --no-install-recommends --no-remove --trivial-only install -- \"$@\" ||\n\t\tfail 'the package manager did not complete the installation. If it aborted because of a removal or because the operation is not trivial, the server changed since the preview: run the script again'\n}\n\n# make_temporary creates the private temporary directory of step 2. It is\n# the only file of this script outside the paths that its steps name.\nmake_temporary() {\n\t[ -z \"$temporary\" ] || return 0\n\ttemporary=$(mktemp -d \"${TMPDIR:-/tmp}/$name-setup.XXXXXXXXXX\") ||\n\t\tfail 'the temporary directory could not be created'\n}\n\n# remove_temporary removes the temporary directory. It runs at the end of\n# step 2 and when the script ends, also after a failure and after a\n# signal that the script can catch.\nremove_temporary() {\n\tif [ -n \"$temporary\" ]; then\n\t\trm -rf -- \"$temporary\"\n\t\ttemporary=''\n\tfi\n}\n\n# check_fingerprint compares the fingerprint of the key in the file $1\n# with the one that starshift knows, and refuses with the words $2 when\n# they differ. With gpg present it prints the fingerprint of the key.\n# Without gpg it prints that the fingerprint was not checked and prints\n# the expected fingerprint. gpg works in the temporary directory and\n# keeps nothing.\ncheck_fingerprint() {\n\tif ! command -v gpg \u003e/dev/null 2\u003e\u00261; then\n\t\tsay 'gpg is not installed: the fingerprint of the key was not checked'\n\t\tsay \"the expected fingerprint is $key_fingerprint\"\n\t\tsay 'the authenticity of the key rests on the HTTPS connection to download.docker.com'\n\t\treturn 0\n\tfi\n\t[ -d \"$temporary/gnupg\" ] || mkdir -m 0700 -- \"$temporary/gnupg\" ||\n\t\tfail 'the temporary directory could not be used'\n\tlisting=$(gpg --homedir \"$temporary/gnupg\" --batch --no-tty --no-autostart --with-colons --show-keys -- \"$1\" 2\u003e/dev/null) || listing=''\n\t# The listing holds one line \"pub\" for every key of the file, and the\n\t# first line \"fpr\" after it carries the fingerprint of that key.\n\tequal=no\n\tother=no\n\tprimary=no\n\twhile [ -n \"$listing\" ]; do\n\t\tline=${listing%%\"$newline\"*}\n\t\tcase \"$listing\" in\n\t\t*\"$newline\"*) listing=${listing#*\"$newline\"} ;;\n\t\t*) listing='' ;;\n\t\tesac\n\t\tcase \"$line\" in\n\t\tpub:*) primary=yes ;;\n\t\tfpr:*)\n\t\t\t[ \"$primary\" = yes ] || continue\n\t\t\tprimary=no\n\t\t\tfound=${line#fpr:::::::::}\n\t\t\tfound=${found%%:*}\n\t\t\tcase \"$found\" in\n\t\t\t'' | *[!0-9A-F]*) found='unreadable' ;;\n\t\t\tesac\n\t\t\tsay \"the key has the fingerprint $found\"\n\t\t\tif [ \"$found\" = \"$key_fingerprint\" ]; then\n\t\t\t\tequal=yes\n\t\t\telse\n\t\t\t\tother=yes\n\t\t\tfi\n\t\t\t;;\n\t\tesac\n\tdone\n\tif [ \"$equal\" != yes ] || [ \"$other\" != no ]; then\n\t\tsay \"the expected fingerprint is $key_fingerprint\"\n\t\trefuse \"$2\"\n\tfi\n\tsay 'the fingerprint equals the one that starshift knows'\n}\n\n# read_engine asks the engine that answers on /var/run/docker.sock for its\n# identity, its version, the host name and the kernel release that it\n# reports, the version of the control groups, the state of Swarm mode and\n# its security options. The variables that could select another engine\n# are removed. It returns 1 when no engine answers.\nread_engine() {\n\t[ -S /var/run/docker.sock ] || return 1\n\tcommand -v docker \u003e/dev/null 2\u003e\u00261 || return 1\n\tfacts=$(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH -u DOCKER_CONFIG -u DOCKER_API_VERSION docker --host unix:///var/run/docker.sock info --format 'id={{.ID}}\nversion={{.ServerVersion}}\nname={{.Name}}\nkernel={{.KernelVersion}}\ncgroup={{.CgroupVersion}}\nswarm={{.Swarm.LocalNodeState}}\nsecurity={{range .SecurityOptions}} {{.}}{{end}}' 2\u003e/dev/null) || return 1\n\tengine_id=''\n\tengine_version=''\n\tengine_name=''\n\tengine_kernel=''\n\tengine_cgroup=''\n\tengine_swarm=''\n\tengine_security=''\n\twhile [ -n \"$facts\" ]; do\n\t\tline=${facts%%\"$newline\"*}\n\t\tcase \"$facts\" in\n\t\t*\"$newline\"*) facts=${facts#*\"$newline\"} ;;\n\t\t*) facts='' ;;\n\t\tesac\n\t\tcase \"$line\" in\n\t\tid=*) engine_id=${line#id=} ;;\n\t\tversion=*) engine_version=${line#version=} ;;\n\t\tname=*) engine_name=${line#name=} ;;\n\t\tkernel=*) engine_kernel=${line#kernel=} ;;\n\t\tcgroup=*) engine_cgroup=${line#cgroup=} ;;\n\t\tswarm=*) engine_swarm=${line#swarm=} ;;\n\t\tsecurity=*) engine_security=${line#security=} ;;\n\t\tesac\n\tdone\n\t[ -n \"$engine_id\" ] \u0026\u0026 [ -n \"$engine_version\" ]\n}\n\n# require_local_engine refuses unless the engine that answers on\n# /var/run/docker.sock is the engine of this server: the host name and\n# the kernel release of the server equal those that the engine reports.\nrequire_local_engine() {\n\tserver_name=$(uname -n) || fail 'the host name of the server cannot be read'\n\tserver_kernel=$(uname -r) || fail 'the kernel release of the server cannot be read'\n\tif [ \"$engine_name\" != \"$server_name\" ] || [ \"$engine_kernel\" != \"$server_kernel\" ]; then\n\t\trefuse \"the engine that answers on /var/run/docker.sock is not the engine of this server: it reports the host name \\\"$engine_name\\\" and the kernel release \\\"$engine_kernel\\\", and the server has \\\"$server_name\\\" and \\\"$server_kernel\\\"\"\n\tfi\n}\n\n# engine_version_is_supported reports whether the version $1 of an engine\n# is 29.8.2 or later. A version before the release of 29.8.2, such as\n# 29.8.2-rc.1, is older.\nengine_version_is_supported() {\n\tnumbers=${1%%[!0-9.]*}\n\tsuffix=${1#\"$numbers\"}\n\tcase \"$numbers\" in\n\t*.*.*) ;;\n\t*) return 1 ;;\n\tesac\n\tmajor=${numbers%%.*}\n\tminor=${numbers#*.}\n\tpatch=${minor#*.}\n\tminor=${minor%%.*}\n\tpatch=${patch%%.*}\n\tfor number in \"$major\" \"$minor\" \"$patch\"; do\n\t\tcase \"$number\" in\n\t\t'' | *[!0-9]* | ?????*) return 1 ;;\n\t\tesac\n\tdone\n\tif [ \"$major\" -ne 29 ]; then\n\t\t[ \"$major\" -gt 29 ]\n\t\treturn\n\tfi\n\tif [ \"$minor\" -ne 8 ]; then\n\t\t[ \"$minor\" -gt 8 ]\n\t\treturn\n\tfi\n\tif [ \"$patch\" -ne 2 ]; then\n\t\t[ \"$patch\" -gt 2 ]\n\t\treturn\n\tfi\n\tcase \"$suffix\" in\n\t-*) return 1 ;;\n\tesac\n\treturn 0\n}\n\n# verify_engine refuses an engine that starshift cannot use: one that is\n# not the engine of this server, is older than 29.8.2, runs in rootless\n# mode, lacks control groups version 2 or built-in seccomp, or has Swarm\n# mode active. An engine that does not answer is reported and left as it\n# is: this script neither starts nor enables the Docker service.\nverify_engine() {\n\tread_engine ||\n\t\tfail 'Docker Engine does not answer on /var/run/docker.sock. This script neither starts nor enables the Docker service, and the engine is left as it is. Start the Docker service and run the script again'\n\trequire_local_engine\n\tengine_version_is_supported \"$engine_version\" ||\n\t\trefuse \"the engine is older than 29.8.2: it reports the version \\\"$engine_version\\\"\"\n\tcase \"$engine_security \" in\n\t*' name=rootless '* | *' name=rootless,'*) refuse 'the engine runs in rootless mode' ;;\n\tesac\n\t[ \"$engine_cgroup\" = 2 ] ||\n\t\trefuse \"the engine lacks control groups version 2: it reports the version \\\"$engine_cgroup\\\"\"\n\tcase \"$engine_security \" in\n\t*' name=seccomp,profile=builtin '*) ;;\n\t*) refuse 'the engine lacks built-in seccomp' ;;\n\tesac\n\t[ \"$engine_swarm\" = inactive ] ||\n\t\trefuse \"the engine has Swarm mode active: it reports the state \\\"$engine_swarm\\\"\"\n\tsay \"the engine $engine_id answers with the version $engine_version\"\n}\n\n# read_socket_group determines the group of the Docker socket.\nread_socket_group() {\n\t[ -S /var/run/docker.sock ] ||\n\t\tfail '/var/run/docker.sock is no socket, so the group of the Docker socket is not known. Docker Engine must be installed and its socket present'\n\tsocket_group=$(stat -L -c %G -- /var/run/docker.sock) ||\n\t\tfail 'the group of /var/run/docker.sock cannot be read'\n\tcase \"$socket_group\" in\n\t'' | UNKNOWN | *[!A-Za-z0-9_.-]*) fail 'the group of /var/run/docker.sock has no name that this script can use' ;;\n\tesac\n}\n\n# Step 1. Refreshes the package lists and installs ca-certificates and\n# curl. A package that is installed is not named, so that it is not\n# upgraded.\n#\n# Refused when a package rule is broken.\nstep_1() {\n\twhere='step 1'\n\tset --\n\tis_installed ca-certificates || set -- \"$@\" ca-certificates\n\tis_installed curl || set -- \"$@\" curl\n\tif [ \"$#\" -eq 0 ]; then\n\t\tsay 'present: ca-certificates and curl are installed'\n\t\treturn 0\n\tfi\n\tread_platform\n\trefresh_lists\n\tinstall_packages \"$@\"\n\tsay 'ca-certificates and curl are installed'\n}\n\n# Step 2. Downloads the key that signs the packages of Docker over HTTPS\n# from download.docker.com into a private temporary directory, and stores\n# it as /etc/apt/keyrings/docker.asc. With gpg present it prints the\n# fingerprint of the downloaded key and compares it with the one that\n# starshift knows. Without gpg it prints that the fingerprint was not\n# checked and prints the expected fingerprint; the authenticity of the\n# key then rests on the HTTPS connection. A key that is stored already is\n# compared in the same way and is never rewritten.\n#\n# Refused when the fingerprints differ; the key is not stored.\n#\n# The temporary directory is removed when the script ends, also after a\n# failure and after a signal that the script can catch. Nothing that the\n# script downloads is passed to a shell: the key is data for the package\n# manager, and no installation script is downloaded, printed or run.\nstep_2() {\n\twhere='step 2'\n\tkey_file=/etc/apt/keyrings/docker.asc\n\ttemporary=''\n\ttrap remove_temporary EXIT\n\ttrap 'exit 129' HUP\n\ttrap 'exit 130' INT\n\ttrap 'exit 143' TERM\n\tif [ -e \"$key_file\" ] || [ -L \"$key_file\" ]; then\n\t\tif [ -L \"$key_file\" ] || [ ! -f \"$key_file\" ]; then\n\t\t\tfail \"$key_file exists and is no regular file. It is left as it is\"\n\t\tfi\n\t\tmake_temporary\n\t\tcheck_fingerprint \"$key_file\" \"the key in $key_file has another fingerprint than the one that starshift knows. It is left as it is\"\n\t\tremove_temporary\n\t\tsay \"present: $key_file exists\"\n\t\treturn 0\n\tfi\n\tread_platform\n\tcase \"$os_id\" in\n\tdebian) key_address=https://download.docker.com/linux/debian/gpg ;;\n\t*) key_address=https://download.docker.com/linux/ubuntu/gpg ;;\n\tesac\n\tcommand -v curl \u003e/dev/null 2\u003e\u00261 || fail 'curl is not installed. Step 1 installs it'\n\tmake_temporary\n\tsay \"downloading $key_address\"\n\tcurl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 120 --max-filesize 65536 --output \"$temporary/docker.asc\" \"$key_address\" ||\n\t\tfail 'the key could not be downloaded'\n\tfirst_line=''\n\tIFS= read -r first_line \u003c\"$temporary/docker.asc\" || :\n\t[ \"$first_line\" = '-----BEGIN PGP PUBLIC KEY BLOCK-----' ] ||\n\t\tfail 'the downloaded file is no public key in text form. It is not stored'\n\tcheck_fingerprint \"$temporary/docker.asc\" 'the fingerprints differ. The key is not stored'\n\t[ -d /etc/apt/keyrings ] || install -d -m 0755 -- /etc/apt/keyrings ||\n\t\tfail 'the directory /etc/apt/keyrings could not be created'\n\tinstall -m 0644 -- \"$temporary/docker.asc\" \"$key_file\" ||\n\t\tfail \"the key could not be stored as $key_file\"\n\tremove_temporary\n\tsay \"stored the key as $key_file\"\n}\n\n# Step 3. Writes the package source\n# /etc/apt/sources.list.d/docker.sources for the distribution, the\n# release and the architecture of the server, bound to the key of step 2\n# with Signed-By. The step does nothing when a source for the repository\n# of Docker exists at that moment; an existing source is never rewritten.\nstep_3() {\n\twhere='step 3'\n\tkey_file=/etc/apt/keyrings/docker.asc\n\tsource_file=/etc/apt/sources.list.d/docker.sources\n\texisting=$(grep -r -l -E --include='*.list' --include='*.sources' '^[^#]*download\\.docker\\.com/linux/' /etc/apt/sources.list /etc/apt/sources.list.d 2\u003e/dev/null) || :\n\tif [ -n \"$existing\" ]; then\n\t\tsay 'present: a package source for the repository of Docker exists in:'\n\t\tprintf '%s\\n' \"$existing\"\n\t\treturn 0\n\tfi\n\tif [ -e \"$source_file\" ] || [ -L \"$source_file\" ]; then\n\t\tfail \"$source_file exists and names no repository of Docker. An existing source is never rewritten\"\n\tfi\n\t[ -f \"$key_file\" ] || fail \"the key $key_file is missing. Step 2 stores it\"\n\t[ -d /etc/apt/sources.list.d ] || fail '/etc/apt/sources.list.d is no directory'\n\tread_platform\n\tcase \"$os_id\" in\n\tdebian) source_address=https://download.docker.com/linux/debian ;;\n\t*) source_address=https://download.docker.com/linux/ubuntu ;;\n\tesac\n\t# The file is created and never replaces a file that appeared in the\n\t# meantime.\n\t(\n\t\tset -C\n\t\tprintf 'Types: deb\\nURIs: %s\\nSuites: %s\\nComponents: stable\\nArchitectures: %s\\nSigned-By: %s\\n' \"$source_address\" \"$os_codename\" \"$architecture\" \"$key_file\" \u003e\"$source_file\"\n\t) || fail \"$source_file could not be written\"\n\tsay \"wrote $source_file for $os_id $os_codename on $architecture\"\n}\n\n# Step 4. Installs docker-ce, docker-ce-cli and containerd.io in the\n# newest stable version of the repository, without a pinned version or a\n# hold, and verifies the engine. A package that is installed is not\n# named.\n#\n# Refused when a package rule is broken; when the engine is older than\n# 29.8.2, runs in rootless mode, lacks control groups version 2 or\n# built-in seccomp, or has Swarm mode active; and when the engine that\n# answers on /var/run/docker.sock is not the engine of the server.\n#\n# The script neither starts nor enables the Docker service by commands of\n# its own; the packages do so. An installed engine that is stopped or not\n# enabled is reported and left as it is.\nstep_4() {\n\twhere='step 4'\n\tset --\n\tis_installed docker-ce || set -- \"$@\" docker-ce\n\tis_installed docker-ce-cli || set -- \"$@\" docker-ce-cli\n\tis_installed containerd.io || set -- \"$@\" containerd.io\n\tif [ \"$#\" -eq 0 ]; then\n\t\tsay 'present: docker-ce, docker-ce-cli and containerd.io are installed'\n\telse\n\t\tread_platform\n\t\trefresh_lists\n\t\tinstall_packages \"$@\"\n\tfi\n\tverify_engine\n\tif command -v systemctl \u003e/dev/null 2\u003e\u00261 \u0026\u0026 ! systemctl --quiet is-enabled docker.service \u003e/dev/null 2\u003e\u00261; then\n\t\tsay 'note: the Docker service is not enabled to start when the server boots. It is left as it is'\n\tfi\n}\n\n# Step 6. Creates the state directory /var/lib/starshift with its access\n# rights: the user root, the group of the Docker socket and the mode\n# 2770, and in it the directory of the lock files. A state directory that\n# exists with other access rights receives these.\n#\n# Refused when the path or /var/lib is a symbolic link, when the path\n# exists and is no directory, and when the file system that holds it is a\n# network file system or a file system in user space.\nstep_6() {\n\twhere='step 6'\n\tstate_directory=/var/lib/$name\n\tchanged=no\n\t[ ! -L /var/lib ] || refuse '/var/lib is a symbolic link'\n\t[ -d /var/lib ] || fail '/var/lib is no directory'\n\t[ ! -L \"$state_directory\" ] || refuse \"$state_directory is a symbolic link\"\n\tif [ -e \"$state_directory\" ] \u0026\u0026 [ ! -d \"$state_directory\" ]; then\n\t\trefuse \"$state_directory exists and is no directory\"\n\tfi\n\tif [ -d \"$state_directory\" ]; then\n\t\tholder=$state_directory\n\telse\n\t\tholder=/var/lib\n\tfi\n\tfile_system=$(stat -f -c %T -- \"$holder\") || fail \"the file system of $holder cannot be read\"\n\tcase \"$file_system\" in\n\tnfs* | cifs | smb* | ceph | afs | k-afs | auristorfs | coda | ncp | v9fs | 9p | lustre | gfs* | gpfs | ocfs2 | panfs | pvfs2 | snfs | acfs | fhgfs | ibrix | vxfs | vboxsf | vmhgfs | prl_fs | fuse*)\n\t\trefuse \"the file system that holds $state_directory is \\\"$file_system\\\": a network file system or a file system in user space. The state directory needs a local file system\"\n\t\t;;\n\tesac\n\tif [ -L \"$state_directory/locks\" ]; then\n\t\trefuse \"$state_directory/locks is a symbolic link\"\n\tfi\n\tif [ -e \"$state_directory/locks\" ] \u0026\u0026 [ ! -d \"$state_directory/locks\" ]; then\n\t\trefuse \"$state_directory/locks exists and is no directory\"\n\tfi\n\tread_socket_group\n\tfor directory in \"$state_directory\" \"$state_directory/locks\"; do\n\t\tif [ ! -d \"$directory\" ]; then\n\t\t\tmkdir -m 2770 -- \"$directory\" || fail \"$directory could not be created\"\n\t\t\tchanged=yes\n\t\t\tsay \"created $directory\"\n\t\tfi\n\t\trights=$(stat -c '%U %G %a' -- \"$directory\") || fail \"the access rights of $directory cannot be read\"\n\t\tif [ \"$rights\" != \"root $socket_group 2770\" ]; then\n\t\t\t# The mode follows the owner, because a change of the owner can\n\t\t\t# clear the set-group-ID bit.\n\t\t\tif ! chown -- \"root:$socket_group\" \"$directory\" || ! chmod -- 2770 \"$directory\"; then\n\t\t\t\tfail \"the access rights of $directory could not be set\"\n\t\t\tfi\n\t\t\tchanged=yes\n\t\t\tsay \"set the access rights of $directory to root, $socket_group and 2770. They were: $rights\"\n\t\tfi\n\tdone\n\tif [ \"$changed\" = no ]; then\n\t\tsay \"present: $state_directory exists with its access rights\"\n\t\treturn 0\n\tfi\n\t# The new entries are made durable before anything refers to them.\n\tsync -- \"$state_directory/locks\" \"$state_directory\" /var/lib ||\n\t\tfail \"$state_directory could not be flushed\"\n}\n\n# Step 7. Completes the state directory for the engine of the server, as\n# the last step: it writes the file VERSION, which names the engine. A\n# server is prepared only then. A state directory that was set up for\n# another engine is set up for the engine that answers. A file VERSION\n# with any other content is left as it is.\nstep_7() {\n\twhere='step 7'\n\tstate_directory=/var/lib/$name\n\tversion_file=$state_directory/VERSION\n\tif [ -L \"$state_directory\" ] || [ ! -d \"$state_directory\" ]; then\n\t\tfail \"the state directory $state_directory is missing. Step 6 creates it\"\n\tfi\n\tread_engine ||\n\t\tfail 'Docker Engine does not answer on /var/run/docker.sock, so the state directory cannot be completed for it. This script neither starts nor enables the Docker service'\n\trequire_local_engine\n\tcase \"$engine_id\" in\n\t*[!A-Za-z0-9:_-]*) fail 'the engine reports an identity that this script cannot write' ;;\n\tesac\n\tbefore='{\n  \"format\": 1,\n  \"min_tool\": \"1.0\",\n  \"engine_id\": \"'\n\tafter='\"\n}'\n\tif [ -L \"$version_file\" ]; then\n\t\trefuse \"$version_file is a symbolic link\"\n\tfi\n\tif [ -e \"$version_file\" ]; then\n\t\t[ -f \"$version_file\" ] || refuse \"$version_file exists and is no regular file\"\n\t\tcontent=$(head -c 4096 -- \"$version_file\") || fail \"$version_file cannot be read\"\n\t\tif [ \"$content\" = \"$before$engine_id$after\" ]; then\n\t\t\tsay \"present: the state directory is set up for the engine $engine_id\"\n\t\t\treturn 0\n\t\tfi\n\t\tcase \"$content\" in\n\t\t\"$before\"*\"$after\")\n\t\t\tother=${content#\"$before\"}\n\t\t\tother=${other%\"$after\"}\n\t\t\tcase \"$other\" in\n\t\t\t'' | *[!A-Za-z0-9:_-]*) refuse \"$version_file has a content that this script does not write. It is left as it is\" ;;\n\t\t\tesac\n\t\t\tsay \"the state directory was set up for the engine $other. It is now set up for the engine that answers\"\n\t\t\t;;\n\t\t*) refuse \"$version_file has a content that this script does not write. It is left as it is\" ;;\n\t\tesac\n\tfi\n\t# The file is written under another name, flushed and renamed over its\n\t# final name, and the directory is flushed: a reader finds the former\n\t# content or the new one, never a part.\n\trm -f -- \"$state_directory/.VERSION.tmp\" || fail 'the file VERSION could not be written'\n\tif ! printf '%s\\n' \"$before$engine_id$after\" \u003e\"$state_directory/.VERSION.tmp\" ||\n\t\t! chmod -- 0660 \"$state_directory/.VERSION.tmp\" ||\n\t\t! sync -- \"$state_directory/.VERSION.tmp\" ||\n\t\t! mv -f -T -- \"$state_directory/.VERSION.tmp\" \"$version_file\" ||\n\t\t! sync -- \"$state_directory\"; then\n\t\trm -f -- \"$state_directory/.VERSION.tmp\"\n\t\tfail 'the file VERSION could not be written'\n\tfi\n\tsay \"wrote $version_file for the engine $engine_id\"\n}\n\nmain() {\n\texec \u003c/dev/null\n\t[ \"$(id -u)\" = 0 ] || fail 'this script must be run as root'\n\tstep_1\n\tstep_2\n\tstep_3\n\tstep_4\n\tstep_6\n\tstep_7\n\tprintf 'done: every step of this script is complete\\n'\n\texit 0\n}\n{ main; exit 70; }\n",
+      "applied": false,
+      "notes": [],
+      "missing": [],
+      "ready": false,
+      "findings": [
+        {
+          "id": "ssh.connection",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "connected without a jump server to the address 192.0.2.11 with the OpenSSH client 9.9, as the account deploy",
+          "expected": "a connection through every hop",
+          "remediation": null
+        },
+        {
+          "id": "ssh.root_account",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "the account on the server is deploy, not root",
+          "expected": "a dedicated account that is not root",
+          "remediation": null
+        },
+        {
+          "id": "ssh.host_key",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "the client verified the host key and did not report it",
+          "expected": "a host key that a trust source holds",
+          "remediation": null
+        },
+        {
+          "id": "ssh.authentication",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "public key authentication succeeded; the identity used is not reported",
+          "expected": "an authentication that succeeds",
+          "remediation": null
+        },
+        {
+          "id": "ssh.sessions",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "the server permitted 10 of 10 sessions on one connection",
+          "expected": "8 sessions open at once on one connection, and 10 so that a command which outlives its session keeps a place",
+          "remediation": null
+        },
+        {
+          "id": "ssh.output",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "a session without a terminal prints nothing of its own",
+          "expected": "a session without a terminal that prints nothing of its own",
+          "remediation": null
+        },
+        {
+          "id": "platform.os",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "Linux, Debian GNU/Linux 13 (trixie) (distribution \"debian\", version \"13\"), a distribution of Tier 1",
+          "expected": "Linux; Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS are the distributions of Tier 1",
+          "remediation": null
+        },
+        {
+          "id": "platform.architecture",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "x86_64, by the kernel",
+          "expected": "the architecture x86_64 or aarch64",
+          "remediation": null
+        },
+        {
+          "id": "platform.kernel",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "kernel 6.12.57-amd64",
+          "expected": "no requirement",
+          "remediation": null
+        },
+        {
+          "id": "platform.tools",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "Bash 5.2 and every utility; flock accepts -E, sync takes an operand, stat and df answer in the form of the fixed scripts, and the command line of the fixed scripts runs under the login shell of the account",
+          "expected": "Bash 4.0 or later, flock of util-linux, env, chmod, date, df, head, mkdir, mv, rm, sha256sum, stat, sync, tail and wc",
+          "remediation": null
+        },
+        {
+          "id": "platform.resources",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "4 CPUs, 7.8 GiB of memory; the free space on the file system of the data directory of Docker is not established: no engine answered, and the engine names that directory",
+          "expected": "no requirement; a warning where less than 2.0 GiB is free on the file system of the data directory of Docker",
+          "remediation": null
+        },
+        {
+          "id": "docker.engine",
+          "result": "fail",
+          "severity": "blocking",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "no Docker Engine is installed on web1: the docker program is missing, and /var/run/docker.sock does not exist",
+          "expected": "an engine that answers on /var/run/docker.sock for the account",
+          "remediation": "starshift server setup shows the steps that install Docker Engine on a Tier 1 server, and with --apply it runs them"
+        },
+        {
+          "id": "docker.local",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "the engine of the server",
+          "remediation": null
+        },
+        {
+          "id": "docker.insecure_registry",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "no insecure registry",
+          "remediation": null
+        },
+        {
+          "id": "docker.version",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "Docker Engine 29.8.2 or later",
+          "remediation": null
+        },
+        {
+          "id": "docker.mode",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "a Docker Engine that does not run in rootless mode",
+          "remediation": null
+        },
+        {
+          "id": "docker.userns",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "no requirement",
+          "remediation": null
+        },
+        {
+          "id": "docker.cgroup",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "control groups version 2",
+          "remediation": null
+        },
+        {
+          "id": "docker.security",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "the security option name=seccomp,profile=builtin",
+          "remediation": null
+        },
+        {
+          "id": "docker.swarm",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "an engine whose swarm mode is inactive",
+          "remediation": null
+        },
+        {
+          "id": "docker.identity",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "the recorded engine identity",
+          "remediation": null
+        },
+        {
+          "id": "docker.package",
+          "result": "pass",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "no package of dpkg holds a Docker Engine; no package source names the repository of Docker",
+          "expected": "no requirement",
+          "remediation": null
+        },
+        {
+          "id": "docker.storage_driver",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "no requirement",
+          "remediation": null
+        },
+        {
+          "id": "docker.logging_driver",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "no requirement",
+          "remediation": null
+        },
+        {
+          "id": "docker.live_restore",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "no requirement",
+          "remediation": null
+        },
+        {
+          "id": "docker.firewall_backend",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "no requirement",
+          "remediation": null
+        },
+        {
+          "id": "docker.start_at_boot",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "the Docker service enabled to start when the server boots",
+          "remediation": null
+        },
+        {
+          "id": "docker.warnings",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "no warning of the engine",
+          "remediation": null
+        },
+        {
+          "id": "state.directory",
+          "result": "skipped",
+          "severity": "info",
+          "scope": {
+            "server": "web1",
+            "service": null
+          },
+          "observed": "not checked: the check docker.engine did not pass",
+          "expected": "the state directory as server setup prepares it",
+          "remediation": null
+        }
+      ]
+    }
+  ]
+}
+--- standard error ---
+Examining 1 server: web1.
+web1 (deploy@192.0.2.11, port 22, SSH profile isolated): not started (setup.root_unavailable).
+Error: the setup script cannot run as root on the server web1 (setup.root_unavailable)
+  Scope:     server web1
+  Cause:     the account is not root, and sudo -n did not start the shell: the session ended with the status 1 and did not print the one line of the probe: standard error began with "sudo: unable to resolve host web1?sudo: a terminal is required?"
+  Observed:  nothing was changed on the server; starshift never asks for, accepts, stores or sends a password for sudo
+  Next:      run the printed script as root on the server, or permit sudo without a password for the account, then run the command again
+               starshift server setup --servers web1
+--- no .starshift/known_hosts ---

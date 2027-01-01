@@ -168,14 +168,20 @@ type execOptions struct {
 	detach bool
 	// timeout replaces setupCommandTimeout when it is not zero.
 	timeout time.Duration
+	// user is the account that runs the program, in the place of root.
+	user string
 }
 
-// exec runs a program in the container as root and returns its outcome.
+// exec runs a program in the container, as root unless the options name
+// another account, and returns its outcome.
 func (c *setupContainer) exec(ctx context.Context, options execOptions, program string, args ...string) outcome {
 	c.t.Helper()
 	command := []string{"container", "exec"}
 	if options.stdin != nil {
 		command = append(command, "--interactive")
+	}
+	if options.user != "" {
+		command = append(command, "--user", options.user)
 	}
 	if options.detach {
 		command = append(command, "--detach")

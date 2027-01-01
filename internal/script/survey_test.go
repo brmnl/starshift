@@ -54,6 +54,9 @@ func TestReadSurvey(t *testing.T) {
 		if !survey.Shell || !survey.FlockExit || !survey.SyncOperand {
 			t.Errorf("shell and utilities: got sh %t, flock with -E %t and sync with an operand %t, want all three", survey.Shell, survey.FlockExit, survey.SyncOperand)
 		}
+		if !survey.StatFormat || !survey.DfColumn {
+			t.Errorf("stat and df: got the format of stat %t and the column of df %t, want both", survey.StatFormat, survey.DfColumn)
+		}
 		if !survey.SocketAccess {
 			t.Errorf("socket: got no access, want the access of the account that created it")
 		}
@@ -84,6 +87,38 @@ func TestReadSurvey(t *testing.T) {
 		survey, err := ReadSurvey(t.Context(), local, state, filepath.Join(dir, "absent.sock"))
 		if err != nil || survey.SocketAccess {
 			t.Errorf("ReadSurvey: got access %t and %v, want no access to a socket that does not exist", survey.SocketAccess, err)
+		}
+	})
+	t.Run("only_the_stated_utilities", func(t *testing.T) {
+		// Besides the shell the survey starts flock, sync, stat and df.
+		survey, err := ReadSurvey(t.Context(), LocalRunner{Path: toolDir(t, "bash", "flock", "sync", "stat", "df")}, state, socket)
+		if err != nil || !survey.FlockExit || !survey.SyncOperand || !survey.StatFormat || !survey.DfColumn {
+			t.Errorf("ReadSurvey with the four utilities alone: got %+v and %v, want each with the options of the fixed scripts", survey, err)
+		}
+	})
+	t.Run("a_stat_and_a_df_without_the_options_of_the_fixed_scripts", func(t *testing.T) {
+		// A stat that does not know the format and a df that does not know
+		// the column answer in another form, or fail.
+		tests := []struct {
+			name     string
+			utility  string
+			text     string
+			wantStat bool
+			wantDf   bool
+		}{
+			{"no_stat", "stat", "#!/bin/sh\nexit 127\n", false, true},
+			{"a_stat_with_another_format", "stat", "#!/bin/sh\necho '  File: /'\n", false, true},
+			{"no_df", "df", "#!/bin/sh\nexit 127\n", true, false},
+			{"a_df_with_the_whole_table", "df", "#!/bin/sh\nprintf 'Filesystem 1K-blocks Used Available Use%% Mounted on\\noverlay 100 50 50 50%% /\\n'\n", true, false},
+			{"a_df_with_another_heading", "df", "#!/bin/sh\nprintf 'Free\\n 4096\\n'\n", true, false},
+			{"a_df_with_a_second_file_system", "df", "#!/bin/sh\nprintf 'Avail\\n 4096\\n 4096\\n'\n", true, false},
+			{"a_df_with_a_number_of_text", "df", "#!/bin/sh\nprintf 'Avail\\n 4.0M\\n'\n", true, false},
+		}
+		for _, tt := range tests {
+			survey, err := ReadSurvey(t.Context(), LocalRunner{Path: searchPath(standIn(t, tt.utility, tt.text))}, state, socket)
+			if err != nil || survey.StatFormat != tt.wantStat || survey.DfColumn != tt.wantDf {
+				t.Errorf("%s: got the format of stat %t, the column of df %t and %v, want %t and %t", tt.name, survey.StatFormat, survey.DfColumn, err, tt.wantStat, tt.wantDf)
+			}
 		}
 	})
 	t.Run("values_without_their_form", func(t *testing.T) {
@@ -123,6 +158,8 @@ systemd yes
 boot yes
 flock yes
 sync yes
+stat yes
+df yes
 locks yes yes no
 end
 `
@@ -135,7 +172,8 @@ func TestParseSurvey(t *testing.T) {
 		OSID: "debian", OSVersion: "13", OSName: "Debian GNU/Linux 13 (trixie)", CPUs: 4, MemoryKiB: 8141204,
 		Shell: true, Dpkg: true, Packages: map[string]string{"ca-certificates": "20250419", "docker-ce": "5:29.8.2-1~debian.13~trixie"},
 		DockerProgram: true, EngineProgram: true, SocketAccess: true, GroupMember: true, KeyStored: true, SourceWritten: true,
-		Systemd: true, StartAtBoot: true, FlockExit: true, SyncOperand: true, Locks: true, LocksUsable: true, LocksSetgid: true,
+		Systemd: true, StartAtBoot: true, FlockExit: true, SyncOperand: true, StatFormat: true, DfColumn: true,
+		Locks: true, LocksUsable: true, LocksSetgid: true,
 	}
 	if !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseSurvey: got %+v and %t, want %+v", got, ok, want)
@@ -150,6 +188,8 @@ func TestParseSurvey(t *testing.T) {
 		"no_end":            strings.TrimSuffix(surveyOfDebian, "end\n"),
 		"a_line_twice":      strings.Replace(surveyOfDebian, "sh yes\n", "sh yes\nsh yes\n", 1),
 		"a_line_missing":    strings.Replace(surveyOfDebian, "flock yes\n", "", 1),
+		"no_line_of_stat":   strings.Replace(surveyOfDebian, "stat yes\n", "", 1),
+		"no_line_of_df":     strings.Replace(surveyOfDebian, "df yes\n", "", 1),
 		"an_unknown_line":   strings.Replace(surveyOfDebian, "sh yes\n", "sh yes\nother yes\n", 1),
 		"a_flag_that_is_no": strings.Replace(surveyOfDebian, "sync yes", "sync perhaps", 1),
 		"a_negative_user":   strings.Replace(surveyOfDebian, "euid 1000", "euid -1", 1),
@@ -218,6 +258,44 @@ func TestProbe(t *testing.T) {
 	}
 	if _, err := Probe(t.Context(), probeRunner{err: context.DeadlineExceeded}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Probe of a session that did not end: got %v, want the error of the runner", err)
+	}
+}
+
+// The answer of the probe under the command line of the shell as root
+// tells why the shell did not start: no sudo, a password that is needed,
+// or an account that no rule permits. The lines are those that sudo and
+// its implementation in Rust printed in the containers of
+// TestRootIntegration_TierOne (F-967 to F-969).
+//
+// Spec: HST-046, HST-048
+func TestRootRefusal(t *testing.T) {
+	tests := []struct {
+		name string
+		out  Output
+		want string
+	}{
+		{"no_sudo", Output{Status: 127, Stderr: []byte("bash: line 1: sudo: command not found\n")}, RootNotInstalled},
+		{"no_sudo_and_another_shell", Output{Status: 127, Stderr: []byte("sh: 1: sudo: not found\n")}, RootNotInstalled},
+		{"a_password_is_required", Output{Status: 1, Stderr: []byte("sudo: a password is required\n")}, RootPasswordNeeded},
+		{"interactive_authentication", Output{Status: 1, Stderr: []byte("sudo: interactive authentication is required\n")}, RootPasswordNeeded},
+		{"no_rule_for_the_account", Output{Status: 1, Stderr: []byte("sudo: I'm sorry deploy. I'm afraid I can't do that\n")}, RootNotPermitted},
+		{"another_line_of_sudo", Output{Status: 1, Stderr: []byte("sudo: unable to resolve host web1\n")}, RootOther},
+		{"a_line_before_the_line_of_sudo", Output{Status: 1, Stderr: []byte("Welcome\nsudo: a password is required\n")}, RootOther},
+		{"the_line_with_the_status_zero", Output{Status: 0, Stderr: []byte("sudo: a password is required\n")}, RootOther},
+		{"the_line_with_output", Output{Status: 1, Stdout: []byte("Welcome\n"), Stderr: []byte("sudo: a password is required\n")}, RootOther},
+		{"nothing", Output{Status: 1}, RootOther},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Probe(t.Context(), probeRunner{out: tt.out})
+			var output *OutputError
+			if !errors.As(err, &output) {
+				t.Fatalf("Probe: got %v, want an *OutputError", err)
+			}
+			if got := RootRefusal(output); got != tt.want {
+				t.Errorf("RootRefusal: got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

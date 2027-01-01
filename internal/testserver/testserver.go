@@ -34,7 +34,8 @@ const (
 )
 
 // Account is the account of a test server that may log in. It is a member
-// of the group of the Docker socket and has no other privilege.
+// of the group of the Docker socket and has no other privilege, unless an
+// option of Start gives it a rule of sudo.
 const Account = "deploy"
 
 const (
@@ -50,7 +51,13 @@ const (
 	hostKeyFile           = "/etc/ssh/ssh_host_ed25519_key.pub"
 	authorizedKeyVariable = "TESTSERVER_AUTHORIZED_KEY"
 	rootLoginVariable     = "TESTSERVER_ROOT_LOGIN"
+	rootRuleVariable      = "TESTSERVER_ROOT_RULE"
 	sshGreeting           = "SSH-2.0-"
+
+	// The values of rootRuleVariable, as the entry point of the image
+	// reads them.
+	ruleWithoutPassword = "without-password"
+	ruleWithPassword    = "with-password"
 
 	// The state directory of a server, the directory of its lock files in
 	// it, the group of the Docker socket of the test server, the mode of
@@ -226,14 +233,56 @@ func (s *Server) KnownHostsLine() string {
 	return "[" + s.Address + "]:" + strconv.Itoa(s.Port) + " " + s.HostKey + "\n"
 }
 
+// Option changes one property of a test server that Start or
+// StartAdministered starts. Without an option the server is the one that
+// every test had before the options existed: sudo is installed and no rule
+// of it names Account, and the data directory of the engine is a volume.
+type Option func(*settings)
+
+// settings is what the options of one test server ask for.
+type settings struct {
+	// rootLogin lets the key of the test log in as the administrator.
+	rootLogin bool
+	// rootRule is the value of rootRuleVariable, or empty.
+	rootRule string
+	// dataMegabytes is the size of the file system in memory that holds
+	// the data directory of the engine, or zero for a volume.
+	dataMegabytes int
+}
+
+// RootWithoutPassword gives Account the right to run every command as
+// root through sudo without a password, as the account of most servers
+// has it. "server setup --apply" then runs its script through "sudo -n".
+// The rule is a file of its own in /etc/sudoers.d of the server, with the
+// owner and the mode that sudo requires, and visudo checks it before the
+// server answers.
+func RootWithoutPassword() Option {
+	return func(s *settings) { s.rootRule = ruleWithoutPassword }
+}
+
+// RootWithPassword names Account in a rule of sudo that asks for the
+// password of the account. The account has none, so "sudo -n" refuses it
+// with the answer of an account whose password is needed.
+func RootWithPassword() Option {
+	return func(s *settings) { s.rootRule = ruleWithPassword }
+}
+
+// DataDirectory holds the data directory of the engine of the server on a
+// file system in memory of the given size in mebibytes, in the place of a
+// volume. A test of the free space of a server uses it; such an engine has
+// room for no image of a size worth naming.
+func DataDirectory(megabytes int) Option {
+	return func(s *settings) { s.dataMegabytes = megabytes }
+}
+
 // Start builds the image of the test server with Docker Engine at the given
 // version, starts a test server and waits until its SSH server and its
 // engine answer. The server, its image, its network and its volume are
 // removed when the test ends, also when the test fails. A failure ends the
 // test, so Start is called from the goroutine of the test.
-func Start(ctx context.Context, t *testing.T, engineVersion string) *Server {
+func Start(ctx context.Context, t *testing.T, engineVersion string, options ...Option) *Server {
 	t.Helper()
-	return start(ctx, t, engineVersion, false)
+	return start(ctx, t, engineVersion, options)
 }
 
 // Administrator is the account of a test server of StartAdministered
@@ -241,19 +290,25 @@ func Start(ctx context.Context, t *testing.T, engineVersion string) *Server {
 const Administrator = "root"
 
 // StartAdministered starts a test server as Start does, on which the key
-// of the test may log in as the administrator as well. The tests of
-// "server setup --apply" use it: the setup script runs as root, which an
-// account that is root is without a program that raises rights. The
-// server holds no such program, and Account has no way to become root.
-func StartAdministered(ctx context.Context, t *testing.T, engineVersion string) *Server {
+// of the test may log in as the administrator as well. The one case of
+// "server setup --apply" for an account that is root uses it: the setup
+// script then runs directly, without sudo. Every other test reaches a
+// server as Account.
+func StartAdministered(ctx context.Context, t *testing.T, engineVersion string, options ...Option) *Server {
 	t.Helper()
-	return start(ctx, t, engineVersion, true)
+	return start(ctx, t, engineVersion, append([]Option{func(s *settings) { s.rootLogin = true }}, options...))
 }
 
-// start starts a test server. rootLogin lets the key of the test log in
-// as the administrator.
-func start(ctx context.Context, t *testing.T, engineVersion string, rootLogin bool) *Server {
+// start starts a test server with the options.
+func start(ctx context.Context, t *testing.T, engineVersion string, options []Option) *Server {
 	t.Helper()
+	var asked settings
+	for _, option := range options {
+		option(&asked)
+	}
+	if asked.dataMegabytes < 0 {
+		t.Fatalf("testserver: the size %d of the data directory is negative", asked.dataMegabytes)
+	}
 
 	if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(engineVersion) {
 		t.Fatalf("testserver: the engine version %q is not of the form 29.8.2", engineVersion)
@@ -278,10 +333,17 @@ func start(ctx context.Context, t *testing.T, engineVersion string, rootLogin bo
 	}
 	removeWhenDone(ctx, t, "network", "rm", "--", name)
 
-	if _, err := docker(ctx, commandTimeout, "volume", "create", "--", name); err != nil {
-		t.Fatalf("testserver: create the volume: %v", err)
+	// The data directory of the engine: a volume, or a file system in
+	// memory on which programs run and devices work, as on a disk.
+	dataDir := []string{"--mount", "type=volume,src=" + name + ",dst=" + engineDataDir}
+	if asked.dataMegabytes > 0 {
+		dataDir = []string{"--tmpfs", engineDataDir + ":rw,exec,suid,dev,size=" + strconv.Itoa(asked.dataMegabytes) + "m"}
+	} else {
+		if _, err := docker(ctx, commandTimeout, "volume", "create", "--", name); err != nil {
+			t.Fatalf("testserver: create the volume: %v", err)
+		}
+		removeWhenDone(ctx, t, "volume", "rm", "--", name)
 	}
-	removeWhenDone(ctx, t, "volume", "rm", "--", name)
 
 	if _, err := docker(ctx, buildTimeout, "build",
 		"--progress", "plain",
@@ -309,11 +371,14 @@ func start(ctx context.Context, t *testing.T, engineVersion string, rootLogin bo
 		"--cgroupns", "private",
 		"--network", name,
 		"--publish", loopback + "::22/tcp",
-		"--mount", "type=volume,src=" + name + ",dst=" + engineDataDir,
 		"--env", authorizedKeyVariable + "=" + publicKey,
 	}
-	if rootLogin {
+	run = append(run, dataDir...)
+	if asked.rootLogin {
 		run = append(run, "--env", rootLoginVariable+"=yes")
+	}
+	if asked.rootRule != "" {
+		run = append(run, "--env", rootRuleVariable+"="+asked.rootRule)
 	}
 	if _, err := docker(ctx, commandTimeout, append(run, "--", name)...); err != nil {
 		t.Fatalf("testserver: start the container: %v", err)

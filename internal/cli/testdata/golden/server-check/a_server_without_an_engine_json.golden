@@ -168,8 +168,8 @@ exit class: 7
             "server": "web1",
             "service": null
           },
-          "observed": "Bash 5.2 and every utility; flock accepts -E, sync takes an operand, and the command line of the fixed scripts runs under the login shell of the account",
-          "expected": "Bash 4.0 or later, flock of util-linux, env, chmod, date, head, mkdir, mv, rm, sha256sum, sync, tail and wc",
+          "observed": "Bash 5.2 and every utility; flock accepts -E, sync takes an operand, stat and df answer in the form of the fixed scripts, and the command line of the fixed scripts runs under the login shell of the account",
+          "expected": "Bash 4.0 or later, flock of util-linux, env, chmod, date, df, head, mkdir, mv, rm, sha256sum, stat, sync, tail and wc",
           "remediation": null
         },
         {
@@ -180,8 +180,8 @@ exit class: 7
             "server": "web1",
             "service": null
           },
-          "observed": "4 CPUs, 7.8 GiB of memory; the free space on the file system of the data directory of Docker is not established",
-          "expected": "no requirement",
+          "observed": "4 CPUs, 7.8 GiB of memory; the free space on the file system of the data directory of Docker is not established: no engine answered, and the engine names that directory",
+          "expected": "no requirement; a warning where less than 2.0 GiB is free on the file system of the data directory of Docker",
           "remediation": null
         },
         {
