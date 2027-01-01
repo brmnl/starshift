@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -175,10 +176,25 @@ type Definition struct {
 	Routes         []ingress.Route
 	Drain          time.Duration
 	IngressNetwork string
-	// Unresolved names the secrets that the environment refers to and
-	// that have no value in the definition. No container is created from
-	// a definition that names one.
+	// Files holds the secrets that the container receives as files, each
+	// with its value (docs/spec/12-secrets.md, SCT-018). Rule R3 copies
+	// them into the container before its first start.
+	Files []File
+	// Unresolved names the secrets that the environment or the files
+	// refer to and that have no value in the definition. No container is
+	// created from a definition that names one.
 	Unresolved []string
+}
+
+// File is one secret that a container receives as a file: the name of the
+// secret, the absolute path of the file in the container, its mode and
+// the value (docs/spec/12-secrets.md, SCT-017 and SCT-018). The value
+// leaves through the archive of the upload alone.
+type File struct {
+	Secret string
+	Path   string
+	Mode   fs.FileMode
+	Value  engine.Secret
 }
 
 // DefinitionOf returns what the procedures create a container from, for
@@ -217,7 +233,20 @@ func DefinitionOf(c rendered.Container) (Definition, error) {
 func DefinitionWith(c rendered.Container, secrets rendered.Secrets) Definition {
 	spec, missing := c.SpecWith(secrets)
 	d := joined(c, spec)
-	d.Unresolved = missing
+	for _, file := range c.Definition.SecretFiles {
+		var value engine.Secret
+		resolved := false
+		if secrets != nil {
+			value, resolved = secrets(file.Secret)
+		}
+		if !resolved || value == nil {
+			missing = append(missing, file.Secret)
+			continue
+		}
+		d.Files = append(d.Files, File{Secret: file.Secret, Path: file.Target, Mode: file.Permissions(), Value: value})
+	}
+	slices.Sort(missing)
+	d.Unresolved = slices.Compact(missing)
 	return d
 }
 

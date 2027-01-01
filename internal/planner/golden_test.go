@@ -85,7 +85,8 @@ services:
     stateful: true
     image: "postgres:17"
 `
-	// shopSealed is shop with a service that refers to a secret.
+	// shopSealed is shop with a service that receives a secret as a file
+	// and has a read-only root filesystem, which is not planned yet.
 	shopSealed = `version: 1
 project: shop
 servers:
@@ -97,6 +98,7 @@ services:
     command: [bin/web]
   worker:
     command: [bin/worker]
+    read_only: true
     secrets: [db_password]
 `
 	// fourServers has four servers and batches of half of them.

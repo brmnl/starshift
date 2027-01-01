@@ -37,8 +37,8 @@ func unbuilt() []Unbuilt {
 			Detail: "a service with routes is planned where it is replaced with overlap and its routes use host names, path prefixes, the TLS modes off and internal and the timeouts towards the service; a service whose routes need more, a stateful service with a route and a stop-first replacement with a route are not planned, and no route is withdrawn",
 		},
 		{
-			Feature: "secrets delivered as files", Milestone: "M7",
-			Detail: "a secret in the environment of a service is named in its definition, and the command resolves and delivers it; a service with the key secrets is not planned",
+			Feature: "secret files of a stateful service", Milestone: "M8",
+			Detail: "a secret in the environment of a service, or in the list secrets of an application service, is named in its definition, and the command resolves and delivers it; the secret files of a stateful service, and those of a service with a read-only root filesystem, are not planned",
 		},
 		{
 			Feature: "stateful services", Milestone: "Release 1",

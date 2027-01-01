@@ -143,7 +143,7 @@ func (d Definition) tree() object {
 			"passes":  int64(probe.Passes),
 		}
 	}
-	return object{
+	tree := object{
 		"image_digest": d.ImageDigest,
 		"entrypoint":   texts(d.Entrypoint),
 		"command":      texts(d.Command),
@@ -174,6 +174,16 @@ func (d Definition) tree() object {
 		"networks": networks,
 		"mounts":   mounts,
 	}
+	// The member is absent from a definition without secret files, as in
+	// its JSON form, so that the hash of such a definition stays as it was.
+	if len(d.SecretFiles) > 0 {
+		files := make(list, 0, len(d.SecretFiles))
+		for _, file := range d.SecretFiles {
+			files = append(files, object{"secret": file.Secret, "target": file.Target, "mode": file.Mode})
+		}
+		tree["secret_files"] = files
+	}
+	return tree
 }
 
 // appendValue appends a value of the canonical form to out.

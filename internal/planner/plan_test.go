@@ -272,7 +272,7 @@ func TestPlan_RunOfAServer(t *testing.T) {
 func TestPlan_ServiceThatIsNotPlanned(t *testing.T) {
 	draft, plan := planned(t, load(t, shopSealed).request(t, nil, nil))
 	step := stepOf(t, plan, "web1", "worker")
-	if step.Action != ActionNotPlanned || !strings.Contains(step.Reason, "secrets delivered as files") || !strings.Contains(step.Reason, "M7") {
+	if step.Action != ActionNotPlanned || !strings.Contains(step.Reason, "secret files of a service with a read-only root filesystem") || !strings.Contains(step.Reason, "Release 1") {
 		t.Errorf("step of worker: got %+v, want not_planned with the feature and its milestone", step)
 	}
 	if server := serverOf(t, plan, "web1"); server.Status != StatusNotPlanned || server.Batch != 0 {
@@ -291,7 +291,7 @@ func TestPlan_ServiceThatIsNotPlanned(t *testing.T) {
 			t.Errorf("not planned %q: got no milestone or no detail, want both", entry.Feature)
 		}
 	}
-	for _, want := range []string{"parts of routes and of the ingress", "secrets delivered as files", "stateful services", "hooks", "builds"} {
+	for _, want := range []string{"parts of routes and of the ingress", "secret files of a stateful service", "stateful services", "hooks", "builds"} {
 		if !slices.Contains(features, want) {
 			t.Errorf("not planned: got %q, want %q among them", features, want)
 		}

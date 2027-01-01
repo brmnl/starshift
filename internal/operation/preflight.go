@@ -849,9 +849,21 @@ func (d *deployment) secrets(ctx context.Context) bool {
 		return false
 	}
 	var names []string
+	// variables holds the secrets that reach a container through its
+	// environment, whose values must fit an environment variable
+	// (SCT-016). A secret that only a file receives may hold any bytes.
+	variables := map[string]bool{}
 	granted := true
 	for _, s := range d.sites {
 		for _, member := range d.created(s) {
+			for _, name := range member.Container.Definition.Variables() {
+				variables[name] = true
+			}
+			if member.Former != nil {
+				for _, name := range member.Former.Definition.Variables() {
+					variables[name] = true
+				}
+			}
 			named := member.Container.Definition.Secrets()
 			// The definitions of a deployment are rendered from the
 			// configuration, so what they name is what the configuration
@@ -918,7 +930,7 @@ func (d *deployment) secrets(ctx context.Context) bool {
 	usable := true
 	for _, name := range names {
 		value, resolved := d.request.Secrets.Value(name)
-		if resolved && value != nil && deliverable(value) {
+		if resolved && value != nil && (!variables[name] || deliverable(value)) {
 			continue
 		}
 		usable = false

@@ -253,12 +253,16 @@ func BuildTask(request TaskRequest) (Task, error) {
 			}
 		}
 	}
-	for _, key := range unsupported() {
-		taken := key[0] == "files" || (key[0] == "secrets" && !request.NoSecrets)
+	for _, key := range append(unsupported(), taskSecrets()) {
+		taken := key[0] == "files" || (key[0] == keySecrets && !request.NoSecrets)
 		if held := child(holder, key[0]); taken && held != nil && len(held.Items) > 0 {
 			return Task{}, &UnsupportedError{Service: place.Service, Task: unsupportedBy, Key: key[0], Requirement: key[1]}
 		}
 	}
+	// A task takes over none of the secret files of its base service
+	// (TSK-002): it receives those of its own list, which are not built
+	// yet.
+	d.SecretFiles = nil
 	if request.NoSecrets {
 		d.Environment = slices.DeleteFunc(d.Environment, func(v Variable) bool { return v.Secret != "" })
 	}

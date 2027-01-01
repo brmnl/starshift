@@ -1,8 +1,12 @@
 package operation
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -635,6 +639,96 @@ func TestDeploy_DeliversSecrets(t *testing.T) {
 		}
 		if failure := run.result.Errors[0]; !strings.Contains(failure.Message, "token") || !strings.Contains(nextOf(failure), "as a file") || strings.Contains(fmt.Sprintf("%+v", failure), "NUL byte \x00") {
 			t.Errorf("error: got %+v, want the name of the secret, the suggestion of a file and no value", failure)
+		}
+	})
+}
+
+// A secret in the list secrets of a service reaches its container as a
+// file, copied in before the container starts, and no other container
+// receives it. It is resolved once in the preflight phase, with the
+// secrets of the environment. A value that no environment variable can
+// hold is delivered as a file, and refused where the same secret is also
+// a variable. The release record names the file with its target and its
+// mode, and holds no value.
+//
+// Spec: SCT-010, SCT-011, SCT-013, SCT-016, SCT-017, SCT-018, SCT-023
+func TestDeploy_DeliversSecretFiles(t *testing.T) {
+	t.Parallel()
+	const bundle = "a binary value \x00 of the test \xff with a NUL byte"
+	filed := strings.Replace(shopSecret, "      TOKEN: {secret: token}\n", "      TOKEN: {secret: token}\n    secrets:\n      - unused\n      - source: token\n        target: token.txt\n        mode: \"0440\"\n", 1)
+	w := newWorld(t, filed)
+	held := &vault{values: map[string]string{"token": "a-token-of-the-test", "unused": bundle}}
+	run := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) { request.Secrets = held })
+	if run.result.Class != exit.Success {
+		t.Fatalf("result: got the class %d with %s, want 0", run.result.Class, codes(run.result))
+	}
+	if len(held.asked) != 1 || !slices.Equal(held.asked[0], []string{"token", "unused"}) {
+		t.Errorf("secrets that were resolved: got %v, want both secrets of web, once", held.asked)
+	}
+	for _, name := range []string{web1, web2} {
+		listed, err := w.servers[name].ContainerList(t.Context(), map[string]string{deploy.LabelService: web})
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("container of web on %s: got %d and %v, want one", name, len(listed), err)
+		}
+		uploads := w.servers[name].Uploads(listed[0].ID)
+		if len(uploads) != 1 || uploads[0].Path != "/run" {
+			t.Fatalf("uploads into web on %s: got %+v, want one archive into /run", name, uploads)
+		}
+		files := map[string]string{}
+		r := tar.NewReader(bytes.NewReader(uploads[0].Archive))
+		for {
+			header, err := r.Next()
+			if err != nil {
+				break
+			}
+			content, _ := io.ReadAll(r)
+			files[header.Name] = fmt.Sprintf("%o %s", header.Mode, content)
+		}
+		want := map[string]string{ //nolint:gosec // The values are examples of a test, and no credential.
+			"secrets/":          "550 ",
+			"secrets/unused":    "400 " + bundle,
+			"secrets/token.txt": "440 a-token-of-the-test",
+		}
+		if !maps.Equal(files, want) {
+			t.Errorf("archive of web on %s:\n got %q\nwant %q", name, files, want)
+		}
+	}
+	listed, err := w.servers[web1].ContainerList(t.Context(), map[string]string{deploy.LabelService: worker})
+	if err != nil || len(listed) != 1 || len(w.servers[web1].Uploads(listed[0].ID)) != 0 {
+		t.Errorf("worker on %s: got %d containers and %v, want one without a secret file", web1, len(listed), err)
+	}
+	// The record names the files and holds no value.
+	root := w.servers[web1].Files().Root()
+	named := false
+	walked := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path) //nolint:gosec // a file of the state directory of the test
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(content), "a-token-of-the-test") || strings.Contains(string(content), "binary value") {
+			t.Errorf("file %s of the state directory: got a value of a secret in it, want only names", path)
+		}
+		named = named || (strings.Contains(string(content), "secret_files") && strings.Contains(string(content), "/run/secrets/token.txt"))
+		return nil
+	})
+	if walked != nil || !named {
+		t.Errorf("state directory of %s: got the error %v and the file named in a record: %t, want the record to name it", web1, walked, named)
+	}
+	if text := fmt.Sprintf("%+v %+v", run.events.events, run.result.Errors); strings.Contains(text, "a-token-of-the-test") || strings.Contains(text, "binary value") {
+		t.Errorf("events of the run: got a value of a secret in them, want it nowhere")
+	}
+
+	t.Run("binary_value_in_the_environment", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, filed)
+		run := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) {
+			request.Secrets = &vault{values: map[string]string{"token": bundle, "unused": bundle}}
+		})
+		if run.result.Class != exit.Refused || codes(run.result) != "secret.not_deliverable/4" || !strings.Contains(run.result.Errors[0].Message, "token") {
+			t.Errorf("result: got the class %d with %s, want 4 and secret.not_deliverable for token alone", run.result.Class, codes(run.result))
 		}
 	})
 }

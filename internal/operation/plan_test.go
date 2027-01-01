@@ -309,6 +309,7 @@ services:
     command: [bin/web]
   worker:
     command: [bin/worker]
+    read_only: true
     secrets: [db_password]
 `
 )
@@ -340,7 +341,7 @@ func TestDeploy_PlanThatIsNotBuilt(t *testing.T) {
 		},
 		{
 			name: "service_with_a_secret_file", text: shopSealed, yes: true,
-			cause: "worker on web1: the service uses the key secrets: secrets delivered as files are not planned yet (milestone M7)",
+			cause: "worker on web1: the service uses the key secrets: secret files of a service with a read-only root filesystem are not planned yet (milestone Release 1)",
 			audit: "start end:one:not_started:4:plan.not_built",
 		},
 	}

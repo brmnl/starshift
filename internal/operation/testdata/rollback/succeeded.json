@@ -387,11 +387,6 @@
         "detail": "no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked"
       },
       {
-        "feature": "secrets delivered as files",
-        "milestone": "M7",
-        "detail": "a secret that a recorded definition names in its environment is delivered with the value that its source returns at the time of the rollback; no definition holds a secret that is delivered as a file yet"
-      },
-      {
         "feature": "stateful services",
         "milestone": "Release 1",
         "detail": "the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet"

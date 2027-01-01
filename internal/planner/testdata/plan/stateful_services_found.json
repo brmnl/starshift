@@ -214,9 +214,9 @@
       "detail": "a service with routes is planned where it is replaced with overlap and its routes use host names, path prefixes, the TLS modes off and internal and the timeouts towards the service; a service whose routes need more, a stateful service with a route and a stop-first replacement with a route are not planned, and no route is withdrawn"
     },
     {
-      "feature": "secrets delivered as files",
-      "milestone": "M7",
-      "detail": "a secret in the environment of a service is named in its definition, and the command resolves and delivers it; a service with the key secrets is not planned"
+      "feature": "secret files of a stateful service",
+      "milestone": "M8",
+      "detail": "a secret in the environment of a service, or in the list secrets of an application service, is named in its definition, and the command resolves and delivers it; the secret files of a stateful service, and those of a service with a read-only root filesystem, are not planned"
     },
     {
       "feature": "stateful services",

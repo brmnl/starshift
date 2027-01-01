@@ -302,14 +302,18 @@ func needsOf(document *config.Node, service string) []string {
 }
 
 // featureOf names the feature and the milestone of a key of a service
-// whose part of the definition is not built.
-func featureOf(key string) (feature, milestone string) {
+// whose part of the definition is not built, by the requirement that the
+// definition names for it.
+func featureOf(key, requirement string) (feature, milestone string) {
 	if key == "routes" || strings.HasPrefix(key, "routes[") {
 		return "a part of routes and of the ingress", "M6"
 	}
 	switch key {
 	case "secrets":
-		return "secrets delivered as files", "M7"
+		if strings.Contains(requirement, "stateful") {
+			return "secret files of a stateful service", "M8"
+		}
+		return "secret files of a service with a read-only root filesystem", "Release 1"
 	case "files":
 		return "provisioned files", ""
 	case "assets":
@@ -407,7 +411,7 @@ func wanted(r Request, s *site, service string) (Member, *Unplanned, error) {
 	var unsupported *definition.UnsupportedError
 	switch {
 	case errors.As(err, &unsupported):
-		feature, milestone := featureOf(unsupported.Key)
+		feature, milestone := featureOf(unsupported.Key, unsupported.Requirement)
 		return Member{}, &Unplanned{Service: service, Key: unsupported.Key, Feature: feature, Milestone: milestone}, nil
 	case err != nil:
 		return Member{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
@@ -474,7 +478,7 @@ func stateful(r Request, s *site, service string, selected bool) (Stateful, *Unp
 	var unsupported *definition.UnsupportedError
 	switch {
 	case errors.As(err, &unsupported):
-		feature, milestone := featureOf(unsupported.Key)
+		feature, milestone := featureOf(unsupported.Key, unsupported.Requirement)
 		return entry, &Unplanned{Service: service, Key: unsupported.Key, Feature: feature, Milestone: milestone}, nil
 	case err != nil:
 		return Stateful{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}

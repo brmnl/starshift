@@ -111,6 +111,9 @@ func NewManifest(request ManifestRequest) (Manifest, error) {
 			return Manifest{}, err
 		}
 		d := r.render(service, names{project: project, environment: request.Effective.Environment, service: name}, digest, routed(service))
+		if len(d.SecretFiles) > 0 && d.Safety.ReadOnly {
+			return Manifest{}, &UnsupportedError{Service: name, Key: keySecrets, Requirement: readOnlySecrets()}
+		}
 		// The routes of a service that is replaced stop-first are refused
 		// as in the definition of its container.
 		if routed(service) && r.word(service, "replacement") == "stop-first" {
