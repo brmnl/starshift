@@ -57,6 +57,86 @@ jobs:
           make build
           bin/starshift version
 
+  # The program and its unit tests on macOS on arm64, natively, within the
+  # row of DST-020: the runner xcode-27 is the gate for macOS, and the
+  # runner macos-26 reports without blocking. The tests that run the fixed
+  # scripts of a server need Bash 4, flock and the GNU core utilities and
+  # skip themselves here, and the integration tests do not run: the
+  # runners have no container runtime. Nothing in the job connects to
+  # anything outside its runner, except the downloads of the Go toolchain
+  # and modules. The steps that read the runner only print. The job
+  # "required" does not need this job yet.
+  macos:
+    name: macos (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.runner != 'xcode-27' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Go is not on the PATH of a step on these runners.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - name: What the runner holds
+        run: |
+          sw_vers
+          printf 'ssh: %s\n' "$(command -v ssh)"
+          ssh -V 2>&1
+          printf 'TMPDIR: %s (%s bytes)\n' "$TMPDIR" "${#TMPDIR}"
+          ls -l /bin/sh
+          /bin/sh --version
+          printf 'XDG_RUNTIME_DIR: %s\n' "${XDG_RUNTIME_DIR:-not set}"
+      # Only reads, before the tests, so that it prints in every run:
+      # whether an SSH server accepts a connection on the loopback address,
+      # without a login, for a later case of DST-020.
+      - name: SSH server on the loopback address
+        run: |
+          # No command ends the step: each one reports its exit status.
+          set +e
+          nc -z -G 5 127.0.0.1 22
+          echo "nc -z -G 5 127.0.0.1 22: exit status $?"
+          netstat -a -n -p tcp | grep -w LISTEN
+          echo "listening TCP sockets: exit status $? of grep"
+          exit 0
+      # Only reads: step 3 of DST-008 with the checksum tools of macOS, on
+      # a file of the job and a checksum file that also names a file that
+      # is missing.
+      - name: Checksum tools of macOS
+        run: |
+          # No command ends the step: each one reports its exit status.
+          set +e
+          cd "$(mktemp -d)" || exit 1
+          # The SHA-256 digest of the content of the file "present".
+          printf 'content\n' >present
+          {
+            printf '%s  present\n' 434728a410a78f56fc1b5899c3593436e61ab0c731e9072d95e96db290205e53
+            printf '%s  absent\n' 0000000000000000000000000000000000000000000000000000000000000000
+          } >checksums.txt
+          cat checksums.txt
+          ls -l /sbin/sha256sum /usr/bin/shasum
+          /sbin/sha256sum --check --ignore-missing checksums.txt
+          echo "/sbin/sha256sum --check --ignore-missing: exit status $?"
+          /usr/bin/shasum -a 256 --check --ignore-missing checksums.txt
+          echo "/usr/bin/shasum -a 256 --check --ignore-missing: exit status $?"
+          exit 0
+      - name: Build and run
+        run: |
+          make build
+          bin/starshift version
+      - name: Unit tests
+        run: go test -race -timeout 20m ./...
+
   workflows:
     name: workflows
     runs-on: ubuntu-24.04
