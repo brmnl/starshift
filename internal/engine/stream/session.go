@@ -27,19 +27,20 @@ const (
 	maxDiagnostics = 4 << 10
 
 	// endWait is the time that a session has to end after its output has
-	// ended. It ends at once while the connection lives.
+	// ended or a write to it has failed. It ends at once while the connection lives.
 	endWait = 2 * time.Second
 )
 
-// errStreamClosed is the error of a read from a stream that was closed on
-// this machine: by the end of the context of its request, or by Close.
+// errStreamClosed is the error of a read or a write on a stream that was
+// closed on this machine: by the end of the context of its request, or by Close.
 var errStreamClosed = errors.New("the engine stream was closed")
 
 // RelayError reports that the relay command of an engine stream ended with
-// a status before it passed one byte of the engine: the docker program is
+// a status before one byte of the engine was read: the docker program is
 // missing on the server, the engine does not answer on its socket, or the
-// account may not use the socket. It is the cause of a NoAnswerError. The
-// request did not reach the engine.
+// account may not use the socket. It is the cause of a NoAnswerError, and
+// it does not state that the request stayed unsent: a part of it, or all
+// of it, may have reached the engine before the relay ended.
 type RelayError struct {
 	// Server is the name of the server.
 	Server string
@@ -85,36 +86,51 @@ func Over(connection *transport.Connection) Dial {
 			end()
 			return nil, errors.Join(context.Cause(ctx), session.Close())
 		}
-		s := &sessionStream{
-			server:  connection.Server(),
-			session: session,
-			end:     end,
-			read:    make(chan struct{}),
-			ended:   make(chan struct{}),
-		}
-		// The relay writes its diagnostics to standard error. They are
-		// read to their end, so that the relay never waits for a reader.
-		// Both goroutines end when the session has ended, and Close waits
-		// for them.
-		go func() {
-			defer close(s.read)
-			s.diagnostics.fill(session.Stderr())
-		}()
-		go func() {
-			defer close(s.ended)
-			s.outcome = session.Wait()
-		}()
-		return s, nil
+		return newSessionStream(connection.Server(), session, end), nil
 	}
+}
+
+// relaySession is the session that runs the relay, as the stream uses it:
+// a *transport.Session.
+type relaySession interface {
+	Stdin() io.WriteCloser
+	Stdout() io.Reader
+	Stderr() io.Reader
+	Wait() error
+	Close() error
+}
+
+// newSessionStream returns the stream of a session that was started. end
+// ends the context of the session.
+func newSessionStream(server string, session relaySession, end context.CancelFunc) *sessionStream {
+	s := &sessionStream{
+		server:  server,
+		session: session,
+		end:     end,
+		read:    make(chan struct{}),
+		ended:   make(chan struct{}),
+	}
+	// The relay writes its diagnostics to standard error. They are read to
+	// their end, so that the relay never waits for a reader. Both
+	// goroutines end when the session has ended, and Close waits for them.
+	go func() {
+		defer close(s.read)
+		s.diagnostics.fill(session.Stderr())
+	}()
+	go func() {
+		defer close(s.ended)
+		s.outcome = session.Wait()
+	}()
+	return s
 }
 
 // sessionStream is the engine stream of one session.
 type sessionStream struct {
 	server  string
-	session *transport.Session
+	session relaySession
 	end     context.CancelFunc
 
-	// received states that the relay passed at least one byte.
+	// received states that at least one byte of the engine was read.
 	received atomic.Bool
 	// diagnostics holds what the relay wrote to its standard error. The
 	// goroutine that fills it closes read at the end of that stream.
@@ -132,8 +148,8 @@ type sessionStream struct {
 // Read reads what the engine sent. At the end of the stream it returns
 // the reason where the stream did not end in order: the error of the
 // transport when the connection was lost or the session was refused, a
-// *RelayError when the relay ended with a status before it passed one
-// byte, and an error of its own when the stream was closed on this
+// *RelayError when the relay ended with a status before one byte was
+// read, and an error of its own when the stream was closed on this
 // machine.
 func (s *sessionStream) Read(p []byte) (int, error) {
 	n, err := s.session.Stdout().Read(p)
@@ -143,23 +159,30 @@ func (s *sessionStream) Read(p []byte) (int, error) {
 	if err == nil || n > 0 {
 		return n, nil
 	}
+	return 0, s.failed(err)
+}
+
+// failed returns the error of a read or a write that failed with err: the
+// reason why the session ended, where there is one, and err otherwise.
+func (s *sessionStream) failed(err error) error {
 	if errors.Is(err, os.ErrClosed) {
-		return 0, errStreamClosed
+		return errStreamClosed
 	}
 	if reason := s.reason(); reason != nil {
-		return 0, reason
+		return reason
 	}
-	return 0, err
+	return err
 }
 
 // reason returns why the session ended, or nil for a session that ended
-// in order or has not ended within its time.
+// in order or has not ended within its time. It waits no longer than
+// endWait, and a stream that is closed meanwhile ends the wait.
 func (s *sessionStream) reason() error {
-	timer := time.NewTimer(endWait)
-	defer timer.Stop()
+	limit, cancel := context.WithTimeout(context.Background(), endWait)
+	defer cancel()
 	select {
 	case <-s.ended:
-	case <-timer.C:
+	case <-limit.Done():
 		return nil
 	}
 	var status *transport.CommandError
@@ -173,7 +196,10 @@ func (s *sessionStream) reason() error {
 			// complete.
 			return nil
 		}
-		settle(s.read, endWait)
+		select {
+		case <-s.read:
+		case <-limit.Done():
+		}
 		return &RelayError{Server: s.server, Status: status.Status, Output: s.diagnostics.text()}
 	case errors.Is(s.outcome, context.Canceled), errors.Is(s.outcome, transport.ErrConnectionClosed):
 		// The stream or its connection was closed on this machine. What
@@ -184,8 +210,17 @@ func (s *sessionStream) reason() error {
 	}
 }
 
-// Write sends bytes to the engine.
-func (s *sessionStream) Write(p []byte) (int, error) { return s.session.Stdin().Write(p) }
+// Write sends bytes to the engine. A write fails when the relay has ended,
+// and returns the reason as Read does: the error of the pipe states only
+// that nobody reads any more. The number of bytes is that of the pipe. It
+// does not state what the engine received.
+func (s *sessionStream) Write(p []byte) (int, error) {
+	n, err := s.session.Stdin().Write(p)
+	if err != nil {
+		return n, s.failed(err)
+	}
+	return n, nil
+}
 
 // CloseWrite ends the standard input of the relay, which then ends the
 // direction to the engine.
@@ -206,16 +241,6 @@ func (s *sessionStream) Close() error {
 		<-s.ended
 	})
 	return s.closeErr
-}
-
-// settle waits until done is closed, and no longer than the limit.
-func settle(done <-chan struct{}, limit time.Duration) {
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-timer.C:
-	}
 }
 
 // capture keeps the first maxDiagnostics bytes of a stream and drops the
