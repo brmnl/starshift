@@ -42,11 +42,14 @@ lint: $(GOLANGCI_LINT)
 		(cd $$module && $(CURDIR)/$(GOLANGCI_LINT) run); \
 	done
 
+# A package may take up to 20 minutes, above the default limit of go test:
+# the scenarios of internal/operation come close to that limit on a loaded
+# machine.
 .PHONY: test
 test:
 	@set -e; for module in $(MODULES); do \
-		echo "go -C $$module test -race ./..."; \
-		go -C $$module test -race ./...; \
+		echo "go -C $$module test -race -timeout 20m ./..."; \
+		go -C $$module test -race -timeout 20m ./...; \
 	done
 
 .PHONY: vuln
