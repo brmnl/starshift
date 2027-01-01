@@ -117,10 +117,10 @@ func (s *Server) ContainerList(ctx context.Context, labels map[string]string) ([
 	summaries := make([]engine.ContainerSummary, 0, len(found))
 	for _, c := range found {
 		summaries = append(summaries, engine.ContainerSummary{
-			ID:     c.id,
-			Name:   c.name,
-			Image:  c.image,
-			Labels: copyLabels(c.labels),
+			ID:      c.id,
+			Name:    c.name,
+			Image:   c.image,
+			Labels:  copyLabels(c.labels),
 			State:   c.state,
 			Mounts:  slices.Clone(c.mounts),
 			Created: c.createdAt.Truncate(time.Second),
