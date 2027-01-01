@@ -21,7 +21,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 
 | Artefact | Content |
 |---|---|
-| `starshift_<version>_linux_amd64.tar.gz`, `starshift_<version>_linux_arm64.tar.gz`, `starshift_<version>_darwin_arm64.tar.gz` | The binary of the platform, the licence text and the notices file |
+| `starshift_<version>_linux_amd64.tar.gz`, `starshift_<version>_linux_arm64.tar.gz`, `starshift_<version>_darwin_arm64.tar.gz` | The binary of the platform, the licence text and the notices file (DST-033), as the files `starshift`, `LICENSE` and `NOTICE` at the top level of the archive |
 | `checksums.txt` | SHA-256 checksums (DST-003) |
 | `checksums.txt.sigstore.json` | Signature bundle of `checksums.txt` (DST-004) |
 | `starshift_<version>_amd64.deb`, `starshift_<version>_arm64.deb` | Debian and Ubuntu packages (DST-013) |
@@ -54,7 +54,7 @@ For every archive, package and software bill of materials, the release pipeline 
 
 ### DST-007 Reproducible-build check
 **Tier:** Release 1
-The content of a binary shall depend only on the source at the tag and on the version of the toolchain: no build time and no path of the build machine is embedded, and the version, commit and commit time that `starshift version` reports are derived from the tag. For every release, a separate job on a different build machine shall build the binaries again from the tag; if the SHA-256 checksum of a binary differs, the release is not published. The documentation shall give the commands that rebuild a released binary from source and state that the result has the checksum of the released binary.
+The content of a binary shall depend only on the source at the tag and on the version of the toolchain: no build time and no path of the build machine is embedded, and the version, commit and commit time that `starshift version` reports are derived from the tag. The archives, the bills of materials and `checksums.txt` shall depend on the same inputs only: every file in an archive has the commit time of the tag and the owner 0, and the files are in a fixed order. For every release, a separate job on a different build machine shall build the binaries and these files again from the tag; if the SHA-256 checksum of one of them differs, the release is not published. The documentation shall give the commands that rebuild a released binary from source and state that the result has the checksum of the released binary.
 
 ### DST-008 Verification of a download
 **Tier:** Core
