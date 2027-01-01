@@ -89,10 +89,10 @@ func testPaths() []string {
 }
 
 // contentPaths returns the paths of what the image is built from: the build
-// file and what it copies into the image.
+// file, what it copies into the image, and the file that names BuildKit.
 func contentPaths() []string {
 	return append([]string{
-		"caddy/Dockerfile", "caddy/Caddyfile", "caddy/go.mod", "caddy/go.sum",
+		"caddy/Dockerfile", "caddy/buildkit.Dockerfile", "caddy/Caddyfile", "caddy/go.mod", "caddy/go.sum",
 		"caddy/cmd", "caddy/internal", "caddy/trafficswitch",
 	}, testPaths()...)
 }

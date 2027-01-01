@@ -19,8 +19,8 @@ updates:
       tools:
         patterns: ["*"]
   # The image of the ingress (DST-044): the Caddy version of the switch
-  # module, and the base images of its build file, among them the Go
-  # toolchain. They are looked at daily, with a cooldown of 3 days, the age
+  # module, the base images of its build file, among them the Go toolchain,
+  # and the image of BuildKit in caddy/buildkit.Dockerfile. They are looked at daily, with a cooldown of 3 days, the age
   # that gate G3 confirms at the module proxy; the workflow
   # dependabot-merge.yml merges an update when the gates G1 to G8 have passed
   # on it. The modules that Caddy requires stay at the versions of Caddy

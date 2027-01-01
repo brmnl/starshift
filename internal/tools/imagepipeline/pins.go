@@ -13,9 +13,10 @@ import (
 // The files whose pinned versions an automatic update may change (gate G2 of
 // DST-044).
 const (
-	moduleFileName = "caddy/go.mod"
-	sumFileName    = "caddy/go.sum"
-	buildFileName  = "caddy/Dockerfile"
+	moduleFileName   = "caddy/go.mod"
+	sumFileName      = "caddy/go.sum"
+	buildFileName    = "caddy/Dockerfile"
+	buildkitFileName = "caddy/buildkit.Dockerfile"
 )
 
 var (
@@ -83,8 +84,9 @@ type changedLines struct {
 //
 // The module file may change only the version of a module that it lists
 // already; the file go.sum may change only lines of modules that it lists
-// already; the build file may change only the tag and the digest of a line
-// FROM, with the image, the platform and the stage unchanged.
+// already; the build file and the file that names BuildKit may change only
+// the tag and the digest of a line FROM, with the image, the platform and
+// the stage unchanged.
 func checkPins(names, diff, baseSum string) []string {
 	var problems []string
 	changed := 0
@@ -94,7 +96,7 @@ func checkPins(names, diff, baseSum string) []string {
 			continue
 		}
 		changed++
-		if len(fields) != 2 || fields[0] != "M" || !slices.Contains([]string{moduleFileName, sumFileName, buildFileName}, fields[1]) {
+		if len(fields) != 2 || fields[0] != "M" || !slices.Contains([]string{moduleFileName, sumFileName, buildFileName, buildkitFileName}, fields[1]) {
 			problems = append(problems, "a file outside the allowed list: "+strings.Join(fields[1:], " ")+" ("+fields[0]+")")
 		}
 	}
@@ -134,8 +136,10 @@ func checkPins(names, diff, baseSum string) []string {
 	if lines := files[sumFileName]; lines != nil {
 		problems = append(problems, checkSumFile(lines, baseSum)...)
 	}
-	if lines := files[buildFileName]; lines != nil {
-		problems = append(problems, checkBuildFile(lines)...)
+	for _, name := range []string{buildFileName, buildkitFileName} {
+		if lines := files[name]; lines != nil {
+			problems = append(problems, checkBuildFile(name, lines)...)
+		}
 	}
 	return problems
 }
@@ -201,11 +205,12 @@ func checkSumFile(lines *changedLines, baseSum string) []string {
 	return problems
 }
 
-// checkBuildFile allows a change of the tag and the digest of a line FROM,
-// with the image, its platform and the name of its stage unchanged.
-func checkBuildFile(lines *changedLines) []string {
+// checkBuildFile allows a change of the tag and the digest of a line FROM of
+// the build file or of the file that names BuildKit, with the image, its
+// platform and the name of its stage unchanged.
+func checkBuildFile(name string, lines *changedLines) []string {
 	if len(lines.removed) != len(lines.added) {
-		return []string{fmt.Sprintf("%s: %d lines are removed and %d added, not the same lines FROM with new tags and digests", buildFileName, len(lines.removed), len(lines.added))}
+		return []string{fmt.Sprintf("%s: %d lines are removed and %d added, not the same lines FROM with new tags and digests", name, len(lines.removed), len(lines.added))}
 	}
 	var problems []string
 	for index := range lines.removed {
@@ -213,11 +218,11 @@ func checkBuildFile(lines *changedLines) []string {
 		after := baseImageLine.FindStringSubmatch(lines.added[index])
 		switch {
 		case before == nil:
-			problems = append(problems, fmt.Sprintf("%s: the line %q is no line FROM of an image by tag and digest", buildFileName, lines.removed[index]))
+			problems = append(problems, fmt.Sprintf("%s: the line %q is no line FROM of an image by tag and digest", name, lines.removed[index]))
 		case after == nil:
-			problems = append(problems, fmt.Sprintf("%s: the line %q is no line FROM of an image by tag and digest", buildFileName, lines.added[index]))
+			problems = append(problems, fmt.Sprintf("%s: the line %q is no line FROM of an image by tag and digest", name, lines.added[index]))
 		case before[1] != after[1] || before[2] != after[2] || before[5] != after[5]:
-			problems = append(problems, fmt.Sprintf("%s: the line %q changes more than the tag and the digest of %q", buildFileName, lines.added[index], lines.removed[index]))
+			problems = append(problems, fmt.Sprintf("%s: the line %q changes more than the tag and the digest of %q", name, lines.added[index], lines.removed[index]))
 		}
 	}
 	return problems

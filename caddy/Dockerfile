@@ -16,9 +16,11 @@
 # The build is reproducible: the image pipeline sets SOURCE_DATE_EPOCH to the
 # release time of the Caddy version (F-1261) and lets BuildKit rewrite the
 # times of the files to it, and the program is built without the paths and
-# the version control data of the build machine. The final stage runs no
-# command, so one build machine builds both linux/amd64 and linux/arm64
-# without emulation, and two build machines give the same digests (F-1263).
+# the version control data of the build machine. The BuildKit that builds it
+# is the image that buildkit.Dockerfile names by digest. The final stage runs
+# no command, so one build machine builds both linux/amd64 and linux/arm64
+# without emulation, and any two build machines give the same digests
+# (F-1263, F-1267).
 
 # The Go toolchain, by the digest of its image index. Dependabot proposes a
 # new tag or digest of both base images (DST-044).

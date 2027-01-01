@@ -356,7 +356,8 @@ jobs:
           go -C caddy mod verify
           go run ./internal/tools/sumcheck -module caddy
 
-  # G6, for a pull request that changes the build file: each base image is
+  # G6, for a pull request that changes the build file or the file that names
+  # BuildKit: each base image and the image of BuildKit is
   # named by the digest that the official registry lists for its tag.
   ingress-base-images:
     name: G6 base images
@@ -370,15 +371,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: G6 the digests of the base images
+      - name: G6 the digests of the base images and of BuildKit
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --quiet "$BASE...HEAD" -- caddy/Dockerfile; then
-            echo "The pull request does not change the build file."
+          if git diff --quiet "$BASE...HEAD" -- caddy/Dockerfile caddy/buildkit.Dockerfile; then
+            echo "The pull request changes neither the build file nor the file that names BuildKit."
             exit 0
           fi
-          .github/ingress-image/base-images.sh caddy/Dockerfile
+          .github/ingress-image/base-images.sh caddy/Dockerfile caddy/buildkit.Dockerfile
 
   # G8: the tests against the built image of the architecture of the
   # runner: the checks of the image, the short form of the measurement of

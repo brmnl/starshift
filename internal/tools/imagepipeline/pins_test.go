@@ -20,6 +20,9 @@ const (
 	golangNew = "golang:1.27.6-alpine3.24@sha256:81aa0000000000000000000000000000000000000000000000000000000081aa"
 	alpineOld = "alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
 	alpineNew = "alpine:3.24.5@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+
+	buildkitOld = "moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+	buildkitNew = "moby/buildkit:v0.35.3@sha256:0000000000000000000000000000000000000000000000000000000000000002"
 )
 
 // An automatic update passes gate G2 only when it changes the versions of
@@ -34,6 +37,9 @@ func TestCheckPins(t *testing.T) {
 		"-github.com/caddyserver/caddy/v2 v2.11.9 h1:abcDEF+/0=\n-github.com/caddyserver/caddy/v2 v2.11.9/go.mod h1:abc=\n" +
 		"+github.com/caddyserver/caddy/v2 v2.12.0 h1:xyz=\n+github.com/caddyserver/caddy/v2 v2.12.0/go.mod h1:xyz=\n"
 	const caddyNames = "M\tcaddy/go.mod\nM\tcaddy/go.sum\n"
+	buildkitDiff := func(removed, added string) string {
+		return "diff --git a/caddy/buildkit.Dockerfile b/caddy/buildkit.Dockerfile\n--- a/caddy/buildkit.Dockerfile\n+++ b/caddy/buildkit.Dockerfile\n@@ -8 +8 @@\n-" + removed + "\n+" + added + "\n"
+	}
 	buildDiff := func(removed, added string) string {
 		return "diff --git a/caddy/Dockerfile b/caddy/Dockerfile\n--- a/caddy/Dockerfile\n+++ b/caddy/Dockerfile\n@@ -17 +17 @@\n-" + removed + "\n+" + added + "\n"
 	}
@@ -46,6 +52,11 @@ func TestCheckPins(t *testing.T) {
 		{name: "caddy_update", names: caddyNames, diff: caddyDiff},
 		{name: "toolchain_update", names: "M\tcaddy/Dockerfile\n", diff: buildDiff("FROM --platform=$BUILDPLATFORM "+golangOld+" AS build", "FROM --platform=$BUILDPLATFORM "+golangNew+" AS build")},
 		{name: "base_update", names: "M\tcaddy/Dockerfile\n", diff: buildDiff("FROM "+alpineOld, "FROM "+alpineNew)},
+		{name: "buildkit_update", names: "M\tcaddy/buildkit.Dockerfile\n", diff: buildkitDiff("FROM "+buildkitOld, "FROM "+buildkitNew)},
+		{
+			name: "other_buildkit", names: "M\tcaddy/buildkit.Dockerfile\n", diff: buildkitDiff("FROM "+buildkitOld, "FROM evil/buildkit:v0.35.3@sha256:0000000000000000000000000000000000000000000000000000000000000003"),
+			want: []string{`caddy/buildkit.Dockerfile: the line "FROM evil/buildkit:v0.35.3@sha256:0000000000000000000000000000000000000000000000000000000000000003" changes more than the tag and the digest of "FROM ` + buildkitOld + `"`},
+		},
 		{name: "nothing", want: []string{"the change changes no file"}},
 		{
 			name: "workflow", names: caddyNames + "M\t.github/workflows/ci.yml\n", diff: caddyDiff,
@@ -148,22 +159,24 @@ func TestRunPins(t *testing.T) {
 	}
 }
 
-// The build file of the repository passes the check of its own lines FROM,
-// so that an update of it can pass gate G2.
+// The build file and the file that names BuildKit pass the check of their own
+// lines FROM, so that an update of them can pass gate G2.
 //
 // Spec: DST-044
-func TestBuildFile_NamesItsBaseImagesByTagAndDigest(t *testing.T) {
-	r := repositoryText(t, "caddy/Dockerfile")
-	var from []string
-	for line := range strings.Lines(r) {
-		if strings.HasPrefix(line, "FROM ") {
-			from = append(from, strings.TrimSpace(line))
+func TestBuildFiles_NameTheirImagesByTagAndDigest(t *testing.T) {
+	for file, want := range map[string]int{buildFileName: 2, buildkitFileName: 1} {
+		var from []string
+		for line := range strings.Lines(repositoryText(t, file)) {
+			if strings.HasPrefix(line, "FROM ") {
+				from = append(from, strings.TrimSpace(line))
+			}
 		}
-	}
-	if len(from) != 2 {
-		t.Fatalf("build file: got the lines FROM %q, want two", from)
-	}
-	if problems := checkBuildFile(&changedLines{removed: from, added: from}); len(problems) > 0 {
-		t.Errorf("build file: %q", problems)
+		if len(from) != want {
+			t.Errorf("%s: got the lines FROM %q, want %d", file, from, want)
+			continue
+		}
+		if problems := checkBuildFile(file, &changedLines{removed: from, added: from}); len(problems) > 0 {
+			t.Errorf("%s: %q", file, problems)
+		}
 	}
 }
