@@ -22,6 +22,7 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/removal"
 	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/tools/jsonschema"
 	"github.com/brmnl/starshift/internal/version"
@@ -131,7 +132,16 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, status := range planner.Statuses() {
 		planStates = append(planStates, string(status))
 	}
+	var objectKinds, removalScopes []string
+	for _, kind := range removal.Kinds() {
+		objectKinds = append(objectKinds, string(kind))
+	}
+	for _, scope := range operations.RemovalScopes() {
+		removalScopes = append(removalScopes, string(scope))
+	}
 	return map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[removal.Kind]():              jsonschema.Closed(objectKinds...),
+		reflect.TypeFor[operations.RemovalScope]():   jsonschema.Closed(removalScopes...),
 		reflect.TypeFor[planner.Action]():            jsonschema.Closed(actions...),
 		reflect.TypeFor[planner.Status]():            jsonschema.Closed(planStates...),
 		reflect.TypeFor[json.RawMessage]():           jsonschema.Any("The rendered definition of a service in an offline plan, or null."),
@@ -227,7 +237,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust)}
+	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaRemove), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -315,6 +325,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandServerCheck:    {"server-check/v1"},
 		commandServerSetup:    {"server-setup/v1"},
 		commandRollback:       {"operation/v1"},
+		commandRemove:         {"remove/v1"},
 		commandRun:            {"operation/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandVersion:        {"version/v1"},
@@ -690,6 +701,11 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// releases that the servers record and the limit of the list, the
 	// servers, and the release that its first table shows in detail.
 	further[schemaReleases] = []string{"state", "recorded", "limit", "releases", "servers", "detail"}
+	// OPR-032 names the member plan of the document of remove, with the
+	// lists removed, kept and effect per server. The document holds
+	// beside it whether the command was a dry run, the lifecycle phases,
+	// and the servers with what was deleted and what remains (OPR-035).
+	further[operations.SchemaRemove] = []string{"dry_run", "phases", "servers", "plan"}
 	// OPR-023 names the one member of the document of doctor, and its
 	// second table the members of a finding.
 	further[schemaDoctor] = []string{"findings"}
@@ -856,6 +872,7 @@ func writtenDocuments(t *testing.T) []written {
 	all = append(all, releasesDocuments(t)...)
 	all = append(all, doctorDocuments(t)...)
 	all = append(all, deployDocuments(t)...)
+	all = append(all, removeDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},

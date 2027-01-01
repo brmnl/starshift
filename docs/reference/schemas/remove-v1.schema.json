@@ -1,0 +1,627 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "remove/v1",
+  "description": "The result of the command remove: the lifecycle phases, one entry for each targeted server with its outcome and with the objects that were deleted and those of the plan that remain, and the impact plan with the objects that are removed, the objects that are kept with their reasons, and the services that stop, per server. A reader ignores a member that it does not know, treats a value of an open enumeration that it does not know as unknown, and rejects a major version that it does not know.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "description": "Schema identifier: the kind of the document and the major version of its form.",
+      "type": "string",
+      "enum": [
+        "remove/v1"
+      ]
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "command": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "operation": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "started_at": {
+      "description": "Timestamp in RFC 3339 form in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "description": "Timestamp in RFC 3339 form in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "duration_ms": {
+      "type": "integer"
+    },
+    "outcome": {
+      "description": "Closed enumeration: no value is added within a major version.",
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "unchanged",
+        "failed",
+        "usage_error",
+        "invalid_configuration",
+        "refused",
+        "declined",
+        "partial",
+        "unknown",
+        "live_with_failures",
+        "problems_found",
+        "interrupted",
+        "exited"
+      ]
+    },
+    "exit_class": {
+      "type": "integer"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "description": "Open enumeration of warning codes: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "server",
+              "service",
+              "release",
+              "operation",
+              "phase"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "scope"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "class": {
+            "type": "integer"
+          },
+          "code": {
+            "description": "Open enumeration of error codes: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "server",
+              "service",
+              "release",
+              "operation",
+              "phase"
+            ],
+            "additionalProperties": true
+          },
+          "cause": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary"
+            ],
+            "additionalProperties": true
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "command"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "class",
+          "code",
+          "message",
+          "scope",
+          "cause",
+          "observed",
+          "next"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "log_file": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "phases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Open enumeration of lifecycle phases: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "duration_ms"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "outcome": {
+            "description": "Closed enumeration: no value is added within a major version.",
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "unchanged",
+              "failed",
+              "partial",
+              "not_started",
+              "unknown"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "description": "Closed enumeration: no value is added within a major version.",
+                  "type": "string",
+                  "enum": [
+                    "container",
+                    "network",
+                    "image",
+                    "state",
+                    "volume",
+                    "directory",
+                    "service"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "service": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "id",
+                "service",
+                "detail"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "remaining": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "description": "Closed enumeration: no value is added within a major version.",
+                  "type": "string",
+                  "enum": [
+                    "container",
+                    "network",
+                    "image",
+                    "state",
+                    "volume",
+                    "directory",
+                    "service"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "service": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "id",
+                "service",
+                "detail"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "detail",
+          "duration_ms",
+          "removed",
+          "remaining"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "plan": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "scope": {
+          "description": "Closed enumeration: no value is added within a major version.",
+          "type": "string",
+          "enum": [
+            "service",
+            "project"
+          ]
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "note"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "removed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "description": "Closed enumeration: no value is added within a major version.",
+                      "type": "string",
+                      "enum": [
+                        "container",
+                        "network",
+                        "image",
+                        "state",
+                        "volume",
+                        "directory",
+                        "service"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "service": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detail": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "id",
+                    "service",
+                    "detail"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "description": "Closed enumeration: no value is added within a major version.",
+                      "type": "string",
+                      "enum": [
+                        "container",
+                        "network",
+                        "image",
+                        "state",
+                        "volume",
+                        "directory",
+                        "service"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "service": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detail": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "removed_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "id",
+                    "service",
+                    "detail",
+                    "reason",
+                    "removed_by"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "effect": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "present": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "removed",
+              "kept",
+              "effect",
+              "present"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "scope",
+        "services",
+        "servers"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "command",
+    "project",
+    "environment",
+    "operation",
+    "started_at",
+    "finished_at",
+    "duration_ms",
+    "outcome",
+    "exit_class",
+    "warnings",
+    "errors",
+    "log_file",
+    "dry_run",
+    "phases",
+    "servers",
+    "plan"
+  ],
+  "additionalProperties": true
+}

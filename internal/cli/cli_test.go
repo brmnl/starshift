@@ -165,7 +165,7 @@ func TestVersion_Text(t *testing.T) {
 				"Platform:              linux/arm64\n" +
 				"Configuration format:  1\n" +
 				"State format:          1\n" +
-				"Schemas:               config-show/v1, config-validate/v1, doctor/v1, error/v1, lock-status/v1, operation/v1, releases/v1, server-check/v1, server-setup/v1, server-trust/v1, version/v1\n" +
+				"Schemas:               config-show/v1, config-validate/v1, doctor/v1, error/v1, lock-status/v1, operation/v1, releases/v1, remove/v1, server-check/v1, server-setup/v1, server-trust/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
 				"Ingress:               not set\n",
 		},
@@ -278,7 +278,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "platform", want: "linux/arm64"},
 		{member: "configuration_formats", want: []any{float64(1)}},
 		{member: "state_formats", want: []any{float64(1)}},
-		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "doctor/v1", "error/v1", "lock-status/v1", "operation/v1", "releases/v1", "server-check/v1", "server-setup/v1", "server-trust/v1", "version/v1"}},
+		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "doctor/v1", "error/v1", "lock-status/v1", "operation/v1", "releases/v1", "remove/v1", "server-check/v1", "server-setup/v1", "server-trust/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
 		{member: "ingress", want: nil},
 	}
