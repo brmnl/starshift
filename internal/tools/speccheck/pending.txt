@@ -393,10 +393,10 @@ SEC-024
 SEC-025 partial
 SEC-026 partial
 SEC-027 partial
-SEC-028
-SEC-029
+SEC-028 partial
+SEC-029 partial
 SEC-030 partial
-SEC-031
+SEC-031 partial
 SEC-032 partial
 STA-001 partial
 STA-002 partial

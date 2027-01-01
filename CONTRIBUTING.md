@@ -110,6 +110,7 @@ The tests of the package `internal/rules` check these rules, and the rules of "G
 - The standard library comes first.
 - At most eight direct runtime dependencies. An allow-list in the linter configuration enforces the set.
 - Adding or replacing a dependency needs a decision record.
+- `cmd/starshift/testdata/accepted-modules.txt` lists every module that the binary holds, with its licence and its origin. A test compares the list with the program, so a new module fails `make check` until it has been examined and entered (SEC-030).
 - The switch module in `caddy/` imports the standard library, Caddy and the logging package of Caddy, and nothing else ([decision 0024](docs/decisions/0024-caddy-as-the-dependency-of-the-switch-module.md)). The program of the ingress image holds the Go modules of the official program of the same Caddy version and the switch module; a test compares them with the list in `caddy/cmd/caddy/testdata/official-modules.txt`, which is written new from `caddy build-info` of the official image when the Caddy version changes.
 
 ### Testing
@@ -147,7 +148,7 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 | Lint and vet | `bin/golangci-lint run` | `(cd caddy && ../bin/golangci-lint run)` |
 | Tests | `go test -race ./...` | `go -C caddy test -race ./...` |
 | Vulnerabilities | `go tool -modfile=tools/go.mod govulncheck ./...` | `go run ./internal/tools/vulncheck -module caddy -accepted caddy/vulnerabilities-accepted.txt`, which runs the same check and compares its findings with the list of accepted findings of that module |
-| Modules | `go mod tidy -diff` and `go mod verify`, for the module and for `tools/` | `go -C caddy mod tidy -diff` and `go -C caddy mod verify` |
+| Modules | `go mod tidy -diff`, `go mod verify` and `go run ./internal/tools/sumcheck -module .`, for the module and for `tools/`. The last one compares every line of `go.sum` with the public checksum database, which the Go command asks only for a module that the file does not name yet | `go -C caddy mod tidy -diff`, `go -C caddy mod verify` and `go run ./internal/tools/sumcheck -module caddy` |
 | Requirement coverage | `go run ./internal/tools/speccheck`, which reads the test files of both modules | |
 
 One test or one package of the second module: `go -C caddy test -race -run TestName ./trafficswitch`. Its tests run Caddy in the test process and need no Docker. `go -C caddy test -run '^$' -bench . ./...` runs its benchmarks, and `go -C caddy test ./trafficswitch -update` writes the golden files of the answers of the module again.

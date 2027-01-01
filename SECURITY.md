@@ -21,9 +21,11 @@ Include, as far as known:
 
 StarShift is an open-source project maintained on a voluntary basis. Reports are handled on a best-effort basis: the maintainers aim to acknowledge a report and to assess it as soon as they can, but no response time, fix or release date is guaranteed.
 
+The project makes no promise that `starshift` is free of vulnerabilities.
+
 Disclosure is coordinated with the reporter. A vulnerability is made public once a fixed release is available, or earlier or later where the reporter and the maintainers agree on it.
 
-Fixes are published as a new release together with a security advisory. The advisory credits the reporter, unless the reporter prefers not to be named.
+Fixes are published as a new release together with a security advisory. The advisory names the affected versions, the fixed version, the severity and what users need to do. Where a vulnerability lies in the ingress image, the project publishes an image with the corrected version, and the advisory names the precise tag of the image and `starshift ingress upgrade`. An advisory credits the reporter, unless the reporter prefers not to be named.
 
 ## No bug bounty
 
@@ -31,7 +33,7 @@ The project does not run a bug bounty programme and takes part in none. Reports 
 
 ## Scope
 
-In scope: the `starshift` binary, its release artefacts and the workflows that build them.
+In scope: the `starshift` binary, its release artefacts, the ingress image that the project publishes and the workflows that build them.
 
 Out of scope: vulnerabilities in Docker, Caddy, OpenSSH or other components that `starshift` drives, unless `starshift` uses them in an unsafe way. Report those to their own projects.
 
