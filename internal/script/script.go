@@ -107,6 +107,12 @@
 // that holds a path, and ReadSpace drives it. It starts df and changes
 // nothing.
 //
+// # Paths of a server
+//
+// One further script states whether paths of a server exist and resolves
+// their symbolic links, and ReadPaths drives it. It starts no program
+// besides the shell, reads no file and changes nothing.
+//
 // # The shell as root
 //
 // RootCommand is the one command line that raises rights: the shell of
@@ -173,7 +179,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners(), ServerPaths())
 }
 
 // changeScripts returns the scripts that change a file of the state
