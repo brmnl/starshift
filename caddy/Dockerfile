@@ -54,7 +54,9 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH \
 RUN set -eux; \
     mkdir -p /rootfs/config/caddy /rootfs/data/caddy /rootfs/etc/caddy /rootfs/usr/share/caddy /rootfs/srv; \
     chmod 1777 /rootfs/config/caddy /rootfs/data/caddy
-COPY Caddyfile /rootfs/etc/caddy/Caddyfile
+# The mode is set here: COPY keeps the mode of the checkout, which depends
+# on the umask of the build machine (F-1267).
+COPY --chmod=0644 Caddyfile /rootfs/etc/caddy/Caddyfile
 
 # The base of the official image, by the digest of its image index.
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
