@@ -397,10 +397,12 @@ func TestDeploy_HostConflict(t *testing.T) {
 // boundary of one server, is completed by the next run: the ingress is
 // created or settled, the pointer file is loaded before a container is
 // retired, and the servers end as an uninterrupted run leaves them. The
-// sample covers the death of the process at the boundaries of the ingress
-// in a first deployment, and the death of the process, a lost answer and
-// a late answer at those of a traffic switch, on the second server; the
-// complete matrix covers every kind at every boundary.
+// sample covers, on the second server, the death of the process at the
+// writes of the pointer file and of live.caddy in a first deployment, the
+// death of the process at every boundary of a traffic switch, and a lost
+// and a late answer at the rename of its pointer file; the complete
+// matrix covers every kind at every boundary, and the scenarios of
+// internal/deploy cover the boundaries of one service more closely.
 //
 // Spec: ING-018, ING-030, ING-032, ING-033, REL-032, STA-020
 func TestScenario_ServiceWithARoute(t *testing.T) {
@@ -433,7 +435,9 @@ func TestScenario_ServiceWithARoute(t *testing.T) {
 	}
 	t.Run("first deployment", func(t *testing.T) {
 		t.Parallel()
-		run(t, scenarioIn(build, deployment((*world).one)), part{kinds: []fault.Kind{fault.DeathAfter}, only: switching})
+		run(t, scenarioIn(build, deployment((*world).one)), part{kinds: []fault.Kind{fault.DeathAfter}, only: func(call fault.Call) bool {
+			return switching(call) && call.Path != "" && call.Path != state.ActivationFile
+		}})
 	})
 	t.Run("traffic switch", func(t *testing.T) {
 		t.Parallel()
@@ -448,6 +452,8 @@ func TestScenario_ServiceWithARoute(t *testing.T) {
 			}
 			return w
 		}
-		run(t, scenarioIn(over, deployment((*world).two)), part{kinds: []fault.Kind{fault.DeathAfter, fault.LostAfter, fault.Late}, only: switching})
+		run(t, scenarioIn(over, deployment((*world).two)),
+			part{kinds: []fault.Kind{fault.DeathAfter}, only: switching},
+			part{kinds: []fault.Kind{fault.LostAfter, fault.Late}, only: func(call fault.Call) bool { return switching(call) && call.Path != "" }})
 	})
 }

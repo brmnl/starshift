@@ -111,6 +111,11 @@ func NewManifest(request ManifestRequest) (Manifest, error) {
 			return Manifest{}, err
 		}
 		d := r.render(service, names{project: project, environment: request.Effective.Environment, service: name}, digest, routed(service))
+		// The routes of a service that is replaced stop-first are refused
+		// as in the definition of its container.
+		if routed(service) && r.word(service, "replacement") == "stop-first" {
+			return Manifest{}, &UnsupportedError{Service: name, Key: "routes", Requirement: "ING-024: the routes of a service that is replaced stop-first"}
+		}
 		declared, err := r.routes(name, service)
 		if err != nil {
 			return Manifest{}, err

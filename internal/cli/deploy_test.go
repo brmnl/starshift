@@ -245,6 +245,21 @@ func TestDeploy_NotBuilt(t *testing.T) {
 			exit.Refused, exit.DeployNotBuilt, "the service web uses the key routes",
 		},
 		{
+			"route_with_a_key_that_is_not_built", head + "services:\n  web:\n    image: registry.example.com/shop/web:1\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n        tls: \"off\"\n        max_body_size: 1MiB\n",
+			[]string{"deploy", "--version", "1.4.0"},
+			exit.Refused, exit.DeployNotBuilt, "the service web uses the key routes[0].max_body_size (TLS-026",
+		},
+		{
+			"route_of_a_service_that_is_replaced_stop_first", head + "services:\n  web:\n    image: registry.example.com/shop/web:1\n    port: 8080\n    replacement: stop-first\n    routes:\n      - hosts: [shop.example.com]\n        tls: \"off\"\n",
+			[]string{"deploy", "--version", "1.4.0"},
+			exit.Refused, exit.DeployNotBuilt, "the service web uses the key routes (ING-024",
+		},
+		{
+			"setting_of_the_shared_ingress_that_is_not_applied", head + "ingress:\n  trusted_proxies: [192.0.2.0/24]\nservices:\n  web:\n    image: registry.example.com/shop/web:1\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n        tls: \"off\"\n",
+			[]string{"deploy", "--version", "1.4.0"},
+			exit.Refused, exit.DeployNotBuilt, "the key ingress.trusted_proxies (TLS-018",
+		},
+		{
 			"further_registries", head + "registry:\n  server: registry.example.com\n  additional:\n    ghcr.io: {username: ci, password: {secret: token}}\nsecrets:\n  token: {environment: TOKEN}\nservices:\n  web: {}\n",
 			[]string{"deploy", "--version", "1.4.0"},
 			exit.Refused, exit.DeployNotBuilt, "the key registry.additional",

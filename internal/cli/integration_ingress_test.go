@@ -462,6 +462,8 @@ func TestIntegrationIngress(t *testing.T) {
 		in.ingressRepository = repository
 		in.clock = true
 		got := s.run(in)
+		// The transcript of the command, for the log of the test.
+		t.Logf("$ starshift %s\nexit status %d\nstandard output:\n%sstandard error:\n%s", strings.Join(in.args, " "), got.class, got.stdout, got.stderr)
 		if got.class != wantClass {
 			t.Fatalf("%v: got exit class %d, want %d\nstdout:\n%s\nstderr:\n%s", in.args, got.class, wantClass, got.stdout, got.stderr)
 		}

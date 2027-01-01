@@ -472,10 +472,12 @@ func routesDeclared(effective *config.Effective) bool {
 }
 
 // programOnPath returns the path of a program that the search path of the
-// invocation holds, or an empty text. It starts nothing.
+// invocation holds, or an empty text. Only an absolute directory of the
+// search path is looked at, and only the kind and the mode of the file
+// are read. It starts nothing.
 func programOnPath(search, name string) string {
 	for _, dir := range filepath.SplitList(search) {
-		if dir == "" {
+		if !filepath.IsAbs(dir) {
 			continue
 		}
 		candidate := filepath.Join(dir, name)

@@ -17,10 +17,13 @@ import (
 // The module, the directory of this package below its root, and the
 // packages that only tests may use.
 const (
-	modulePath    = "github.com/brmnl/starshift"
-	engineDir     = "internal/engine"
-	modelPackage  = "internal/engine/model"
-	faultPackage  = "internal/engine/fault"
+	modulePath   = "github.com/brmnl/starshift"
+	engineDir    = "internal/engine"
+	modelPackage = "internal/engine/model"
+	faultPackage = "internal/engine/fault"
+	// caddyPackage is the model of the program of the ingress image, which
+	// scripts the processes of the model server in tests.
+	caddyPackage  = "internal/ingress/caddymodel"
 	moduleFile    = "go.mod"
 	testSuffix    = "_test.go"
 	sourceSuffix  = ".go"
@@ -49,7 +52,7 @@ func dockerClient(importPath string) bool {
 // testSupport reports whether a directory of the module holds a package
 // that stands for a server in tests.
 func testSupport(dir string) bool {
-	return dir == modelPackage || dir == faultPackage
+	return dir == modelPackage || dir == faultPackage || dir == caddyPackage
 }
 
 // checkImports returns one line for every import that breaks a rule:
