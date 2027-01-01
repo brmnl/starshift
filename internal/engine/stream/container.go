@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
@@ -391,6 +393,76 @@ func (e *Engine) ContainerFollow(ctx context.Context, id string, streams engine.
 	default:
 		return c.noAnswer(ctx, err)
 	}
+}
+
+// ContainerTail copies the selected part of the log of a container to the
+// streams, with the timestamps of the engine. The bounds of the selection
+// travel as seconds since the epoch with nine decimal places, which the
+// engine reads to the nanosecond (F-1033). With Follow the stream of the
+// call stays open while the container runs, so the end of the context
+// closes it, which ends the copy (F-986).
+func (e *Engine) ContainerTail(ctx context.Context, id string, selection engine.LogSelection, streams engine.Streams) error {
+	if id == "" {
+		return missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerTail")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	options := client.ContainerLogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Timestamps: true,
+		Follow:     selection.Follow,
+		Tail:       "all",
+	}
+	if selection.Tail >= 0 {
+		options.Tail = strconv.Itoa(selection.Tail)
+	}
+	if !selection.Since.IsZero() {
+		options.Since = epochSeconds(selection.Since)
+	}
+	if !selection.Until.IsZero() {
+		options.Until = epochSeconds(selection.Until)
+	}
+	logs, err := e.client.ContainerLogs(ctx, id, options)
+	if err != nil {
+		return c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	// The library ties the connection to the context only until the
+	// engine has answered. From here on this function does: the end of
+	// the context closes the stream, which ends the copy below.
+	stop := context.AfterFunc(ctx, c.end)
+	defer stop()
+	stdout, stderr := streams.Stdout, streams.Stderr
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	taken := &taking{}
+	err = demultiplex(taken.over(stdout), taken.over(stderr), logs)
+	// The stream of the call is closed when the method returns. What the
+	// close of the body says adds nothing to the error of the copy.
+	_ = logs.Close()
+	switch {
+	case err == nil:
+		return nil
+	case taken.err != nil:
+		// The stream that takes the copy failed: the error is that of the
+		// caller, and no answer of the engine is missing.
+		return taken.err
+	default:
+		return c.noAnswer(ctx, err)
+	}
+}
+
+// epochSeconds returns a time as the seconds since the epoch with nine
+// decimal places, the form in which a request names a time.
+func epochSeconds(at time.Time) string {
+	return strconv.FormatInt(at.Unix(), 10) + "." + fmt.Sprintf("%09d", at.Nanosecond())
 }
 
 // taking notes the first error of a writer that takes a copy, so that it

@@ -438,6 +438,9 @@ type ContainerSummary struct {
 	Labels map[string]string
 	State  State
 	Mounts []Mount
+	// Created is the time at which the container was created, in whole
+	// seconds (F-1030).
+	Created time.Time
 }
 
 // Container is one container as an inspection shows it.
@@ -460,6 +463,11 @@ type Container struct {
 	// An exited container states it until it is removed (F-121). The
 	// retention of task containers goes by it (TSK-017).
 	FinishedAt time.Time
+	// Created is the time at which the container was created (F-1030).
+	Created time.Time
+	// RestartCount is the number of times that the restart manager of the
+	// engine has started the container again (F-1031).
+	RestartCount int
 	// Entrypoint, Command, WorkingDir, Environment and User state what
 	// the container runs, as it was created.
 	Entrypoint  []string
@@ -521,6 +529,27 @@ type Streams struct {
 	Stdout io.Writer
 	Stderr io.Writer
 }
+
+// LogSelection selects the part of the log of a container that
+// ContainerTail copies.
+type LogSelection struct {
+	// Since selects the lines that the engine stamped at this time or
+	// later. The zero time selects from the beginning of the log.
+	Since time.Time
+	// Until selects the lines that the engine stamped at this time or
+	// earlier (F-1033). The zero time selects to the end of the log.
+	Until time.Time
+	// Tail limits the copy to the last lines that the log holds: that
+	// many, or every line for a negative number. The engine counts the
+	// lines before it applies Until (F-1034).
+	Tail int
+	// Follow keeps the copy open for the lines that the container writes
+	// later, until the container has stopped.
+	Follow bool
+}
+
+// AllLines is the value of LogSelection.Tail that selects every line.
+const AllLines = -1
 
 // Exec is the state of an exec.
 type Exec struct {

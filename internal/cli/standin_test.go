@@ -37,6 +37,9 @@ const (
 	// standInSessionsFile holds one record for every session of a
 	// stand-in.
 	standInSessionsFile = "sessions.jsonl"
+	// standInEngineStream ends the remote command of the session that
+	// carries the requests to the Docker Engine of a server.
+	standInEngineStream = "system dial-stdio"
 )
 
 // standInConnection is what a client does that opens the shared
@@ -252,6 +255,15 @@ func standInSession(directory *os.Root, host standInHost, destination string, ar
 	if host.Script.Log != "" {
 		standInAppend(log, host.Script.Log)
 		return 255
+	}
+	if strings.HasSuffix(arguments[len(arguments)-1], standInEngineStream) {
+		// The server of a stand-in holds no Docker Engine: the session of
+		// an engine stream ends as the login shell of a server without the
+		// docker program ends it, at once and before it reads its input.
+		if _, err := fmt.Fprint(os.Stderr, "env: 'docker': No such file or directory\n"); err != nil {
+			panic(err)
+		}
+		return 127
 	}
 	// The probe of a session waits for the end of its input after its
 	// line, so its text is read first: a session that received it answers

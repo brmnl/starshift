@@ -10,6 +10,7 @@ Test cases for the requirements of [14-operations.md](../spec/14-operations.md).
 | OPR-001-4 | OPR-001 | A service `legacy` that the configuration no longer declares and whose container runs on `web-1` under a record: `status --services legacy` shows it, marked as not declared, and does not end with exit class 2. |
 | OPR-001-5 | OPR-001 | An inventory of 40 servers: at no moment are more than 8 connections being established, and all 40 servers are observed. |
 | OPR-001-6 | OPR-001 | `web-1` takes its SSH identity from `identity.secret`, and the service `web` uses the secret `db_password`: `status` resolves the identity secret, observes `web-1`, makes no request for `db_password` and ends with exit class 0. |
+| OPR-001-7 | OPR-001 | `status --watch`, and `status --images`, before Release 1: each is a usage error as an unknown option, no server is contacted, and the exit class is 2. |
 | OPR-002-1 | OPR-002 | A server frozen with `lock freeze` and no other condition: `status` shows `freeze.state` `frozen` with the recorded reason and ends with exit class 0. |
 | OPR-002-2 | OPR-002 | A deployment that holds the lock on `web-1` has written its `pending` release record and started a `pre-switch` entry: `status` shows `interrupted_run.state` `none` and `hooks.state` `none` for `web-1`. |
 | OPR-002-3 | OPR-002 | A deployment failed on `web-1` yesterday and its failed `web` container was removed: `status` lists one kept log tail for `web-1` with the service `web`, its time and its file, reports no problem because of it and, with no other condition, ends with exit class 0. |
@@ -23,6 +24,8 @@ Test cases for the requirements of [14-operations.md](../spec/14-operations.md).
 | OPR-003-8 | OPR-003 | A service stopped with `service stop`: `state` is `stopped`, its kept container is listed with the role `current` and the Docker state `exited`, `route.state` of a routed service is `unavailable`, and no problem is reported. |
 | OPR-003-9 | OPR-003 | The configuration names a new image tag for the running stateful service `db` and no update was run: `change` is `pending change`, the text form shows `running, pending change`, and the exit class is 0. |
 | OPR-003-10 | OPR-003 | The first creation of the stateful service `db` failed, and `service update db` then failed because its new container did not become ready, so that the record of `db` holds no previous definition: `state` is `update interrupted` and not `being replaced`, and the exit class is 7. |
+| OPR-003-11 | OPR-003 | A removal of `web` died after it wrote the record of the removal, and the former container of `web` still runs: `state` is `not deployed`, the container has the role `leftover`, and the problem `leftover` is reported with exit class 7. |
+| OPR-003-12 | OPR-003 | The configuration declares the stateful service `db`, which was never deployed: `state` is `not deployed`, `change` is `none`, and the exit class is 0. |
 | OPR-004-1 | OPR-004 | The current container of `web` has exited on `web-1`: `state` is `down`, the container is listed with the Docker state `exited`, the problem `down` names `starshift logs` and `starshift service start web`, and the exit class is 7. |
 | OPR-004-2 | OPR-004 | A deployment of release Q was killed on `web-1` and nothing holds the lock: `interrupted_run.state` is `present` with the release Q, its operation identifier and command, no member states how far the run came, the problem names the same command again and `starshift recover`, and the exit class is 7. |
 | OPR-004-3 | OPR-004 | A deployment died after it started the new container of `web` and before the traffic switch: `web` is `running` in its former container, `leftovers` is 1, the new container has the role `leftover`, and the problem `leftover` is reported with exit class 7. |
@@ -62,6 +65,7 @@ Test cases for the requirements of [14-operations.md](../spec/14-operations.md).
 | OPR-014-3 | OPR-014 | A container `myapp-production-web-test` created by hand without labels: `status --containers --all` for project `myapp` and environment `production` shows it only in the section "Not managed by `starshift`". |
 | OPR-014-4 | OPR-014 | `status --containers --all --release 20261229-093012-8b1f4e7a`: only containers that carry that release label are listed. |
 | OPR-014-5 | OPR-014 | A stopped leftover of `web`: `status --containers` without `--all` lists it with the role `leftover`. |
+| OPR-014-6 | OPR-014 | A container `myapp-production-web-test` created by hand without labels, `status --containers --all --output json`: the container is an entry of the member `unmanaged` and none of the member `containers`. |
 | OPR-015-1 | OPR-015 | A server with the current release and two earlier releases kept for rollback, each with its own image: `status --images` lists three images, one `active` and two `retained`. |
 | OPR-015-2 | OPR-015 | The image of a kept release was deleted from the server with a standard Docker command: it is listed with the state `missing`. |
 | OPR-015-3 | OPR-015 | An image on the server that only containers of another project use: `status --images` does not list it. |
@@ -75,6 +79,7 @@ Test cases for the requirements of [14-operations.md](../spec/14-operations.md).
 | OPR-016-8 | OPR-016 | `logs web --kept --follow`, and `logs --kept` without a service name: no server is contacted and the exit class is 2. |
 | OPR-016-9 | OPR-016 | No selected server has a kept log tail of `worker`: `logs worker --kept` says so and ends with exit class 1. |
 | OPR-016-10 | OPR-016 | `web-1` takes its SSH identity from `identity.secret`, and the service `web` uses the secret `db_password`: `logs --services web` resolves the identity secret, prints the lines of `web` and makes no request for `db_password`. |
+| OPR-016-11 | OPR-016 | `web` runs on `web-1`, and an exited task container of a run based on `web` exists there: `logs --services web` prints the lines of the container of `web` and none of the task container. |
 | OPR-017-1 | OPR-017 | A container wrote 500 lines in the last 10 minutes: `logs --since 10m` prints all 500. |
 | OPR-017-2 | OPR-017 | The same container: `logs --since 10m --tail 20` prints the last 20 lines. |
 | OPR-017-3 | OPR-017 | `logs --since 2026-12-29T10:00:00Z --until 2026-12-29T09:00:00Z`: no server is contacted and the exit class is 2. |
@@ -152,13 +157,16 @@ Test cases for the requirements of [14-operations.md](../spec/14-operations.md).
 | OPR-030-8 | OPR-030 | A project with `web` and the stateful service `db`: after `remove --services all --yes` the containers of `web` are gone and `db` still runs with its record. |
 | OPR-030-9 | OPR-030 | A `finally` entry `notify` is configured: `remove --yes --skip-hook notify` removes what is in scope, does not run `notify` and reports it as `skipped`. |
 | OPR-030-10 | OPR-030 | A project with the routed application service `web` and the stateful service `db` with a route for `db.example.com` on `web-1`: after `remove --yes` the routes and containers of `web` are gone, and `db.example.com` is still served by the container of `db`. |
+| OPR-030-11 | OPR-030 | A project with the application service `web`: `remove --stateful web --yes` removes nothing, names the option and the service, and ends with exit class 2. |
 | OPR-031-1 | OPR-031 | A container `myapp-production-web-debug` created by hand without labels: after `remove --yes` for `myapp` and `production` it still exists, and the output lists it as not managed by `starshift`. |
 | OPR-031-2 | OPR-031 | An image that the project uses and that a running container of another project uses too: after `remove --yes` the image still exists, and the plan lists it as kept because it is in use. |
 | OPR-031-3 | OPR-031 | A network of the project and environment to which a container of another project was attached by hand: `remove --yes` keeps the network, and the plan names the attached container. |
+| OPR-031-4 | OPR-031 | A server without the containerd image store: after `remove --yes` every image of the project and environment still exists there, and the plan lists each as kept because the engine does not report the containerd image store. |
 | OPR-032-1 | OPR-032 | A project with a routed service for `example.com` and a declared volume `uploads`: the plan of `remove --dry-run` lists the route and the containers under "Removed", the volume `myapp-production-uploads` under "Kept" with the reason "volume" and `example.com` under "Effect"; nothing has changed and the exit class is 0. |
 | OPR-032-2 | OPR-032 | Between the confirmation and the lock a deployment by another user completes and adds containers: `remove` computes the plan again under the lock, removes nothing, lists the additional objects and ends with exit class 4. |
 | OPR-032-3 | OPR-032 | `remove --output json --dry-run`: standard output holds one JSON document whose member `plan` lists the objects per server. |
 | OPR-032-4 | OPR-032 | Between the confirmation and the lock a deployment dies and leaves a leftover of `web` that the confirmed plan did not contain: `remove` removes nothing, the leftover still exists, the difference is reported and the exit class is 4. |
+| OPR-032-5 | OPR-032 | A server on which nothing of the project and environment is left: `remove` without `--yes` and without a terminal asks no question, takes no lock, writes no audit entry and ends with exit class 0. |
 | OPR-033-1 | OPR-033 | A CI job without a terminal: `remove` without `--yes` prints the plan, removes nothing, names `--yes` in its error and ends with exit class 4. |
 | OPR-033-2 | OPR-033 | On a terminal `remove` asks and the answer is `n`: nothing is removed and the exit class is 4. |
 | OPR-033-3 | OPR-033 | On a terminal `remove --yes`: the plan is printed and the removal proceeds without a question. |

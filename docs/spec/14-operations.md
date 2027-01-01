@@ -28,6 +28,10 @@ starshift status [--servers <selection>] [--services <selection>]
 
 `--watch`, `--containers` and `--images` exclude each other. `--interval` without `--watch`, and `--all` or `--release` without `--containers`, are usage errors. A service that a record on a targeted server names and the configuration does not declare is shown, marked as not declared, and can be named with `--services` ([15-cli-and-output.md](15-cli-and-output.md), CLI-007).
 
+The options `--watch`, `--interval` and `--images` are of the tier Release 1, as the behaviour that they select is (OPR-009, OPR-015). Before Release 1, `status` accepts none of them: each is a usage error as an unknown option ([15-cli-and-output.md](15-cli-and-output.md), CLI-008).
+
+A run that ends with exit class 7 reports one error with the code `status.problems`, which names the problems; the problems themselves are part of the result. A value that could not be observed on a reachable server is reported as an error with the code `status.unobserved`, and a server that could not be reached with the error of its connection; the exit class of the command is 5 in both cases, whatever class such an error has on its own.
+
 | Outcome | Exit class |
 |---|---|
 | Every targeted server was observed and no problem (OPR-004) was found | 0 |
@@ -58,7 +62,7 @@ For each targeted server, `status` shall report the members below; the names are
 | `hooks.state` | `none`, `outcome unknown`, `unknown` | Whether a hook entry of the project and environment has an unknown outcome ([13-hooks.md](13-hooks.md), HKS-015). |
 | `hooks.entries` | List of `{name, release, service, where}` | Each such entry: its name, the release of a `pre-switch` entry or the stateful service of a `pre_update` entry, and where it ran (`operator machine` or a server name). |
 | `ingress.state` | `running`, `not running`, `not installed`, `activation interrupted`, `unknown` | State of the ingress, as [06-ingress.md](06-ingress.md) (ING-040) defines it. |
-| `ingress.image`, `ingress.version` | Strings or `unknown` | Image digest and Caddy version of the ingress container. |
+| `ingress.image`, `ingress.version` | Strings, `null` or `unknown` | Image digest and Caddy version of the ingress container. `null` where the state is `not installed`. |
 | `drift` | See OPR-012 | Drift that concerns the server and no single service. |
 | `kept_log_tails` | List of `{service, time, file}` | The kept log tails of the project and environment on the server (OPR-028), newest first, each with its service, its time and its file. They are no problem. |
 | `services` | List | One entry per service (OPR-003). |
@@ -79,6 +83,8 @@ For each service on each targeted server, `status` shall report one state and th
 | `not deployed` | The configuration declares the service; the server has neither a record nor a container of it. |
 | `unknown` | The state could not be observed. |
 
+Two cases that the table does not name are read as follows. A service whose record states its removal, which a removal that did not end leaves, is `not deployed`: the record is none of a service that is deployed, and the containers that are left of the service are leftovers. Containers that carry the label of a service without a record make the service `record missing` where the configuration declares the service; where it does not, no service is shown, and each such container is an `unexpected_container` (OPR-010). A record that exists and cannot be read makes its service `record missing` in both cases.
+
 | Member | Values | Meaning |
 |---|---|---|
 | `name` | String | Service name. |
@@ -93,7 +99,7 @@ For each service on each targeted server, `status` shall report one state and th
 | `health` | `starting`, `ready`, `running`, `unhealthy`, `exited`, `none`, `unknown` | Health state of the current container, as [08-services.md](08-services.md) (SVC-021) defines the states: `running` is a running container without a health check. `none`: the service has no current container. |
 | `route.state` | `active`, `maintenance`, `unavailable`, `none`, `unknown` | `active`: the ingress forwards to the current container. `maintenance`: the routes are in maintenance mode. `unavailable`: the routes answer 503 because the service is stopped on purpose or has no current container. `none`: the service has no route. |
 | `route.hosts` | List of strings | Host names of the routes of the service. |
-| `change` | `none`, `pending change`, `unknown` or `null` | For a stateful service. `pending change`: the definition in the configuration differs from the authorised definition, which only an explicit update changes ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-009). `null` for an application service and for a service that is not declared. |
+| `change` | `none`, `pending change`, `unknown` or `null` | For a stateful service. `pending change`: the definition in the configuration differs from the authorised definition, which only an explicit update changes ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-009). `null` for an application service and for a service that is not declared. A declared stateful service without a record has no authorised definition and so the value `none`. |
 | `drift` | See OPR-012 | Drift entries of the service. |
 
 ### OPR-004 Problems and what an interrupted run left
@@ -237,7 +243,7 @@ Each drift entry shall contain the members below. The `drift` member of a servic
 | `task` | A task container. |
 | `unaccounted` | A container that is none of the above (`unexpected_container`, OPR-010). |
 
-The JSON form has the schema identifier `containers/v1` and the member `containers`. The exit class is 0 when every targeted server was read, 5 when one could not be read, and 2 and 3 as in OPR-001.
+The JSON form has the schema identifier `containers/v1` and the member `containers`. Each entry has, beside the members of the table, the member `exit_code`: the exit code of a container that has exited, and `null` otherwise. The containers of the section "Not managed by `starshift`" are the member `unmanaged`, each with `server`, `name`, `id`, `state`, `created_at` and `image`, and never part of `containers`. The exit class is 0 when every targeted server was read, 5 when one could not be read, and 2 and 3 as in OPR-001.
 
 ### OPR-015 Listing images
 **Tier:** Release 1
@@ -259,7 +265,7 @@ The JSON form has the schema identifier `images/v1` and the member `images`. The
 
 ### OPR-016 Logs command and selection
 **Tier:** Core
-`starshift logs` shall print the output of containers of the project and environment, read through the log interface of the Docker Engine of each server. It shall change nothing on any server, take no lock, run no hook and resolve no secret other than those that supply the SSH identities of the targeted servers ([12-secrets.md](12-secrets.md), SCT-012); `starshift` keeps no log store of its own apart from kept log tails (OPR-028). Without `--release` it reads the running containers of each selected service on each selected server and, where none runs, the most recently created container of the service, such as the kept container of a service stopped on purpose. With `--release` it reads the containers of the selected services that carry that release label, whatever their state. Log lines go to standard output, notices and errors to standard error; lines from the servers that could be read are printed in every case.
+`starshift logs` shall print the output of containers of the project and environment, read through the log interface of the Docker Engine of each server. It shall change nothing on any server, take no lock, run no hook and resolve no secret other than those that supply the SSH identities of the targeted servers ([12-secrets.md](12-secrets.md), SCT-012); `starshift` keeps no log store of its own apart from kept log tails (OPR-028). Without `--release` it reads the running containers of each selected service on each selected server and, where none runs, the most recently created container of the service, such as the kept container of a service stopped on purpose. With `--release` it reads the containers of the selected services that carry that release label, whatever their state. Log lines go to standard output, notices and errors to standard error; lines from the servers that could be read are printed in every case. A task container is no container of a service for this command: its output is that of `run` ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-010), and `logs` does not read it.
 
 ```
 starshift logs [--services <selection>] [--servers <selection>] [--release <id>]
@@ -277,7 +283,7 @@ starshift logs <service> --kept [--servers <selection>]
 | `--tail` | Whole number from 0, or `all` | `100`; `all` when `--since` is given | Line limit (OPR-017). |
 | `--follow`, `-f` | None | Off | Follows the containers (OPR-019). |
 | `--no-timestamps` | None | Off | Omits the timestamp of each line. |
-| `--kept` | None; needs exactly one service name as argument | Off | Prints, for each selected server that has one, the newest kept log tail of that service (OPR-028) in place of container logs: a notice with the server, the time and the file, then the lines as they were stored, without redaction (OPR-021). It combines only with `--servers`; with another option of this table, or without the argument, it is a usage error. |
+| `--kept` | None; needs exactly one service name as argument | Off | Prints, for each selected server that has one, the newest kept log tail of that service (OPR-028) in place of container logs: a notice with the server, the time and the file, then the lines as they were stored, without redaction (OPR-021), each after its server and its service. It combines only with `--servers`; with another option of this table, or without the argument, it is a usage error. |
 
 | Outcome | Exit class |
 |---|---|
@@ -292,7 +298,7 @@ starshift logs <service> --kept [--servers <selection>]
 
 ### OPR-018 Attribution and ordering of log lines
 **Tier:** Core
-Every log line shall be attributed to its source: in the text form it starts with the server, the service and the release, followed by the timestamp of the Docker Engine in RFC 3339 form with nanoseconds and the line as the container wrote it. Where several selected containers of one service and release exist on one server, the container name replaces the service name. Standard output and standard error of the container are merged in the text form. Without `--follow` the output is grouped by server in inventory order and then by service in configuration order, and the lines of one container keep the order in which the Docker Engine returns them; `starshift` does not sort lines by timestamp and states nothing about the order of lines from different containers or servers. A container without a line in the selected range produces a notice on standard error and no error.
+Every log line shall be attributed to its source: in the text form it starts with the server, the service and the release, followed by the timestamp of the Docker Engine in RFC 3339 form with nanoseconds and the line as the container wrote it. Where several selected containers of one service and release exist on one server, the container name replaces the service name. A container that carries no release label has `-` in the place of the release. Standard output and standard error of the container are merged in the text form. Without `--follow` the output is grouped by server in inventory order and then by service in configuration order, and the lines of one container keep the order in which the Docker Engine returns them; `starshift` does not sort lines by timestamp and states nothing about the order of lines from different containers or servers. A container without a line in the selected range produces a notice on standard error and no error.
 
 ```
 web-1/web/20261229-093012-8b1f4e7a | 2026-12-29T10:15:02.184302117Z GET /health 200
@@ -334,7 +340,7 @@ Log lines are output of the application and shall be treated as untrusted.
 
 ### OPR-022 JSON form of logs
 **Tier:** Release 1
-With `--output json`, `logs` shall write JSON lines to standard output: one object per line, as lines become available. Content that is not valid UTF-8 is written with the invalid bytes replaced by the Unicode replacement character.
+With `--output json`, `logs` shall write JSON lines to standard output: one object per line, as lines become available. Content that is not valid UTF-8 is written with the invalid bytes replaced by the Unicode replacement character. Before Release 1, `logs` does not accept `--output`: the option is a usage error as an option that does not apply ([15-cli-and-output.md](15-cli-and-output.md), CLI-008). Where `STARSHIFT_OUTPUT` selects JSON, the log lines are written in the text form, and an error of the command is written, beside standard error, as one document of the kind `error` ([15-cli-and-output.md](15-cli-and-output.md), CLI-023).
 
 | `type` | Members | Meaning |
 |---|---|---|
@@ -516,7 +522,7 @@ starshift remove [--servers <selection>] [--services <selection>] [--stateful <n
 |---|---|---|---|
 | `--servers` | Selection of servers ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-006) | All servers of the environment | Servers on which to remove. |
 | `--services` | Selection of services ([15-cli-and-output.md](15-cli-and-output.md), CLI-007) | None | Selects the service scope. |
-| `--stateful` | Names of stateful services | None | In the project scope: stateful services to remove as well. With `--services`: a usage error. |
+| `--stateful` | Names of stateful services, each written in full | None | In the project scope: stateful services to remove as well. With `--services`, and with the name of an application service: a usage error. |
 | `--dry-run` | None | Off | Prints the impact plan and changes nothing (OPR-032). |
 | `--yes` | None | Off | Answers the confirmation (OPR-033). |
 | `--skip-hook` | Name of a hook point or of an entry | None | Skips entries of the `on-failure` and `finally` hook points, which `remove` runs ([13-hooks.md](13-hooks.md), HKS-004, HKS-019). |
@@ -547,9 +553,11 @@ starshift remove [--servers <selection>] [--services <selection>] [--stateful <n
 | Volume that `starshift` manages, external volume | Never. An anonymous volume belongs to its container and is removed with it ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-029). |
 | Shared ingress object | Never; only the ingress commands change them ([06-ingress.md](06-ingress.md), ING-047). |
 
+On a server without the containerd image store `remove` deletes no image, as `prune` does not (OPR-036), and its plan lists each such image as kept with that reason.
+
 ### OPR-032 Impact plan
 **Tier:** Core
-Before it changes anything, `remove` shall compute an impact plan from the observed state of the targeted servers, without a lock, and print it; with `--dry-run` it then ends with exit class 0 without a question. With `--output json` the plan is the member `plan` of the result document, with the lists `removed`, `kept` and `effect` per server. After the confirmation, `remove` takes the lock on every targeted server and computes the plan again before the first change, leftovers included; if the new plan would delete an object that the confirmed plan did not contain, it shall release the lock, change nothing, report the difference and end with exit class 4.
+Before it changes anything, `remove` shall compute an impact plan from the observed state of the targeted servers, without a lock, and print it; with `--dry-run` it then ends with exit class 0 without a question. A plan that deletes nothing on any targeted server ends the command in the same way, also without `--dry-run`: it asks no question, takes no lock and writes no audit entry. With `--output json` the plan is the member `plan` of the result document, with the lists `removed`, `kept` and `effect` per server. After the confirmation, `remove` takes the lock on every targeted server and computes the plan again before the first change, leftovers included; if the new plan would delete an object that the confirmed plan did not contain, it shall release the lock, change nothing, report the difference and end with exit class 4.
 
 | Part, per server | Content |
 |---|---|
