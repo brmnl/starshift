@@ -522,7 +522,7 @@ starshift remove [--servers <selection>] [--services <selection>] [--stateful <n
 |---|---|---|---|
 | `--servers` | Selection of servers ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-006) | All servers of the environment | Servers on which to remove. |
 | `--services` | Selection of services ([15-cli-and-output.md](15-cli-and-output.md), CLI-007) | None | Selects the service scope. |
-| `--stateful` | Names of stateful services | None | In the project scope: stateful services to remove as well. With `--services`: a usage error. |
+| `--stateful` | Names of stateful services, each written in full | None | In the project scope: stateful services to remove as well. With `--services`, and with the name of an application service: a usage error. |
 | `--dry-run` | None | Off | Prints the impact plan and changes nothing (OPR-032). |
 | `--yes` | None | Off | Answers the confirmation (OPR-033). |
 | `--skip-hook` | Name of a hook point or of an entry | None | Skips entries of the `on-failure` and `finally` hook points, which `remove` runs ([13-hooks.md](13-hooks.md), HKS-004, HKS-019). |
@@ -553,9 +553,11 @@ starshift remove [--servers <selection>] [--services <selection>] [--stateful <n
 | Volume that `starshift` manages, external volume | Never. An anonymous volume belongs to its container and is removed with it ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-029). |
 | Shared ingress object | Never; only the ingress commands change them ([06-ingress.md](06-ingress.md), ING-047). |
 
+On a server without the containerd image store `remove` deletes no image, as `prune` does not (OPR-036), and its plan lists each such image as kept with that reason.
+
 ### OPR-032 Impact plan
 **Tier:** Core
-Before it changes anything, `remove` shall compute an impact plan from the observed state of the targeted servers, without a lock, and print it; with `--dry-run` it then ends with exit class 0 without a question. With `--output json` the plan is the member `plan` of the result document, with the lists `removed`, `kept` and `effect` per server. After the confirmation, `remove` takes the lock on every targeted server and computes the plan again before the first change, leftovers included; if the new plan would delete an object that the confirmed plan did not contain, it shall release the lock, change nothing, report the difference and end with exit class 4.
+Before it changes anything, `remove` shall compute an impact plan from the observed state of the targeted servers, without a lock, and print it; with `--dry-run` it then ends with exit class 0 without a question. A plan that deletes nothing on any targeted server ends the command in the same way, also without `--dry-run`: it asks no question, takes no lock and writes no audit entry. With `--output json` the plan is the member `plan` of the result document, with the lists `removed`, `kept` and `effect` per server. After the confirmation, `remove` takes the lock on every targeted server and computes the plan again before the first change, leftovers included; if the new plan would delete an object that the confirmed plan did not contain, it shall release the lock, change nothing, report the difference and end with exit class 4.
 
 | Part, per server | Content |
 |---|---|

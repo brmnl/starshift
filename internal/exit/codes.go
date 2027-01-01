@@ -34,6 +34,7 @@ const (
 	EngineRequestFailed             Code = "engine.request_failed"
 	FindingsBlocking                Code = "findings.blocking"
 	HookFailed                      Code = "hook.failed"
+	HookOutcomeUnknown              Code = "hook.outcome_unknown"
 	HookTimedOut                    Code = "hook.timed_out"
 	ImageNotResolved                Code = "image.not_resolved"
 	ImagePlatformMismatch           Code = "image.platform_mismatch"
@@ -61,6 +62,8 @@ const (
 	PlanNotObserved                 Code = "plan.not_observed"
 	PlatformTools                   Code = "platform.tools"
 	ReleaseNotRecorded              Code = "release.not_recorded"
+	RemoveNotBuilt                  Code = "remove.not_built"
+	RemoveStepFailed                Code = "remove.step_failed"
 	RetentionFailed                 Code = "retention.failed"
 	RollbackCurrentReleaseUnknown   Code = "rollback.current_release_unknown"
 	RollbackImageUnavailable        Code = "rollback.image_unavailable"
@@ -326,6 +329,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Correct the command of the entry, or what it needs to run without input and without a terminal, then run the command again",
 		},
 		{
+			Code:    HookOutcomeUnknown,
+			Classes: []Class{Refused},
+			Meaning: "A hook entry of the project and environment was started on a server and its outcome is not known, so the command was refused before it changed anything. `starshift` never runs such an entry again by itself and never counts it as completed",
+			Next:    "State the outcome with `starshift recover --hooks completed`, or let the entry run again with `starshift recover --hooks rerun`, then run the command again",
+		},
+		{
 			Code:    HookTimedOut,
 			Classes: []Class{Failed, Partial, LiveWithFailures},
 			Meaning: "A hook entry did not end within its `timeout`, or within a shorter limit that the message names. The entry and the processes that it started were ended. The class follows the hook point and what the command had changed, as for `hook.failed`",
@@ -486,6 +495,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed},
 			Meaning: "A release that the command line of a command that only reads names is recorded on no selected server that was read. Nothing was changed",
 			Next:    "List the releases that the servers record with `starshift releases`",
+		},
+		{
+			Code:    RemoveNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line, the configuration or what a targeted server holds asks `remove` for a part that this version of `starshift` does not hold yet: the removal of a stateful service, the withdrawal of routes from the ingress, or hook entries. Nothing was changed",
+			Next:    "Limit the removal with `--services` to services that this version removes, remove what the message names from the command line or the configuration, or use a later version of `starshift`",
+		},
+		{
+			Code:    RemoveStepFailed,
+			Classes: []Class{Failed, Partial},
+			Meaning: "A step of a removal failed on a server: a network, an image or a file of the state directory was not deleted. The command stopped there and did not start the next server. The class is 1 when nothing had been removed on the server before, and 5 when the removal was completed in part",
+			Next:    "Look at `starshift status`, correct the cause that the error names, then run the same command again: it observes what is left and completes the removal",
 		},
 		{
 			Code:    RetentionFailed,

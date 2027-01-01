@@ -390,6 +390,7 @@ func failures() []failure {
 		{name: "run_detached", args: []string{"run", "migrate", "--detach"}, wantCode: "run.not_built"},
 		{name: "run_without_a_task_or_a_service", args: []string{"run"}, wantCode: "usage.missing_argument"},
 		{name: "rollback_with_a_dry_run", args: []string{"rollback", "--dry-run"}, wantCode: "rollback.not_built"},
+		{name: "remove_with_a_skipped_hook", args: []string{"remove", "--skip-hook", "finally"}, wantCode: "remove.not_built"},
 		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_command_with_a_close_name", args: []string{"versoin"}, wantCode: "usage.unknown_command"},
@@ -874,6 +875,11 @@ func notYetReachable() map[exit.Code]string {
 		exit.ServerUnreachable:     "#98",
 		exit.StateRecordMissing:    "#98",
 		exit.StateRecordUnreadable: "#98",
+		// internal/operation reports these codes for the run of a removal
+		// on a server whose engine answers. The command remove reaches
+		// them.
+		exit.HookOutcomeUnknown: "#98",
+		exit.RemoveStepFailed:   "#98",
 		// internal/planner reports these codes for the plan of a
 		// rollback: the target that cannot be resolved, and the checks
 		// that precede every change. The command rollback reaches them.
