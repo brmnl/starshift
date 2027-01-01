@@ -14,23 +14,30 @@ import (
 const rightsText = `
 # rights prints what stat states of the path $1: the numbers of its user
 # and of its group, its mode in octal form, and the names of the user and
-# of the group, each a dash where it is no plain name. With a second
+# of the group, each a dash where it is no plain name. Names that hold a
+# blank, as a directory service can give them, cannot be told apart and
+# are both a dash; the numbers are stated all the same. With a second
 # argument it follows a symbolic link. It prints the word unread where
 # stat is missing, fails or answers in another form.
 rights() {
-	local line pattern user group
+	local line pattern loose user='-' group='-'
 	if [[ $# -gt 1 ]]; then
 		line=$(stat -L -c '%u %g %a %U %G' -- "$1" 2>/dev/null) || line=''
 	else
 		line=$(stat -c '%u %g %a %U %G' -- "$1" 2>/dev/null) || line=''
 	fi
 	pattern='^([0-9]{1,10}) ([0-9]{1,10}) ([0-7]{1,4}) ([^ ]+) ([^ ]+)$'
-	if [[ ! $line =~ $pattern ]]; then
+	loose='^([0-9]{1,10}) ([0-9]{1,10}) ([0-7]{1,4}) [^ ]+( [^ ]+)+$'
+	case "$line" in
+	*$'\n'*) line='' ;;
+	esac
+	if [[ $line =~ $pattern ]]; then
+		user=${BASH_REMATCH[4]}
+		group=${BASH_REMATCH[5]}
+	elif [[ ! $line =~ $loose ]]; then
 		printf 'unread'
 		return 0
 	fi
-	user=${BASH_REMATCH[4]}
-	group=${BASH_REMATCH[5]}
 	case "$user" in
 	*[!A-Za-z0-9._-]*) user='-' ;;
 	esac

@@ -177,6 +177,13 @@ func TestReadFacts(t *testing.T) {
 		if want := (Rights{Read: true, UID: 1000, GID: 54321, Mode: "2770"}); err != nil || facts.StateRights != want {
 			t.Errorf("ReadFacts with names that are no plain names: got %+v and %v, want %+v", facts.StateRights, err, want)
 		}
+		// A name with a blank, as a directory service can give it: the
+		// numbers are stated, and no name.
+		blank := "#!/bin/sh\necho '0 1234 2770 root domain users'\n"
+		facts, err = ReadFacts(t.Context(), LocalRunner{Path: searchPath(standIn(t, "stat", blank))}, state, socket)
+		if want := (Rights{Read: true, GID: 1234, Mode: "2770"}); err != nil || facts.StateRights != want {
+			t.Errorf("ReadFacts with a name that holds a blank: got %+v and %v, want %+v", facts.StateRights, err, want)
+		}
 	})
 	t.Run("values_that_are_no_paths", func(t *testing.T) {
 		for _, values := range [][2]string{{"relative", socket}, {state, "relative"}, {"/", socket}, {state + "/", socket}} {
