@@ -435,3 +435,94 @@ func TestDescendantsOf(t *testing.T) {
 		t.Errorf("descendants of 30 in a table with a cycle: got %v, want 31 once", got)
 	}
 }
+
+// fetchJumpLog is what the processes of the jump servers write for a
+// client that fetches the host key of the server behind both.
+const fetchJumpLog = startedTwoLog + passedOne + passedTwo
+
+// Spec: HST-015, HST-022, HST-024, HST-029
+func TestFetchHopKeys(t *testing.T) {
+	key := exampleKey(t, 7)
+	const name = "one_22__two_22__10.0.0.10_22"
+	t.Run("server_behind_two_jump_servers", func(t *testing.T) {
+		f := newFake(t, behaviour{}, Settings{}, twoJumps(), sources{knownHosts: exampleLine(t, "one", 1) + "\n"})
+		program := filepath.Join(f.runtime.Path(), "no-program")
+		f.behave(behaviour{Attempts: []attempt{
+			{JumpLog: fetchJumpLog, Log: fetchLog(program, name, key), Status: 255},
+			{JumpLog: fetchJumpLog, Log: noKeyTypeLog, Status: 255},
+		}})
+		offer, err := f.dialer.FetchHopKeys(context.Background(), Target{Server: "web1"}, 2)
+		if err != nil || offer.Hop != 2 || offer.Name != name || !slices.Equal(offer.Keys, []HostKey{key}) {
+			t.Fatalf("FetchHopKeys: got %+v and the error %v, want the one key of the hop 2 under %s", offer, err, name)
+		}
+		for _, start := range f.fetching() {
+			if got := argumentAfter(start.Args, "-F"); got != "./ssh_config.web1.3" || !recordedIn(t, start.Dir, f.runtime.Path()) {
+				t.Errorf("generated file: got %q in %s, want ./ssh_config.web1.3 in the runtime directory", got, start.Dir)
+			}
+		}
+		// Only the hops before the one whose key is fetched have trust
+		// sources.
+		content, err := fs.ReadFile(os.DirFS(f.runtime.Path()), "ssh_config.web1.3")
+		if err != nil {
+			t.Fatalf("reading the generated file: %v", err)
+		}
+		directives, err := parseConfiguration(content)
+		if err != nil {
+			t.Fatalf("generated file: %v", err)
+		}
+		for host, want := range map[string]bool{"one": true, "two": true, "10.0.0.10": false} {
+			lines, _ := section(directives, directive{"Host", []string{host}})
+			if got := value(lines, "GlobalKnownHostsFile") != "none"; got != want {
+				t.Errorf("trust sources of %s: got %t, want %t", host, got, want)
+			}
+		}
+	})
+
+	t.Run("second_jump_server", func(t *testing.T) {
+		f := newFake(t, behaviour{}, Settings{}, twoJumps())
+		program := filepath.Join(f.runtime.Path(), "no-program")
+		f.behave(behaviour{Attempts: []attempt{{JumpLog: passedOne, Log: fetchLog(program, "one_22__two_22", key), Status: 255}}})
+		offer, err := f.dialer.FetchHopKeys(context.Background(), Target{Server: "web1"}, 1)
+		if err != nil || offer.Hop != 1 || !slices.Equal(offer.Keys, []HostKey{key}) {
+			t.Fatalf("FetchHopKeys: got %+v and the error %v, want the key of the hop 1", offer, err)
+		}
+		started := f.fetching()[0].Args
+		if got := started[len(started)-1]; got != "two" {
+			t.Errorf("destination: got %q, want the second jump server", got)
+		}
+	})
+
+	for _, test := range []struct {
+		name, jumps, own string
+		want             exit.Code
+		wantHop          string
+	}{
+		{name: "earlier_hop_unknown", jumps: startedTwoLog + passedOne + reachedTwo + "No ED25519 host key is known for one_22__two_22 and you have requested strict checking.\r\nHost key verification failed.\r\n", own: closedEcho, want: exit.SSHHostKeyUnknown, wantHop: "hop 2 of 3"},
+		{name: "earlier_hop_refuses_the_key", jumps: startedTwoLog + reachedOne + "ops@one: Permission denied (publickey).\r\n" + closedEcho, own: closedEcho, want: exit.SSHAuthentication, wantHop: "hop 1 of 3"},
+		{name: "server_not_reached", jumps: fetchJumpLog + "channel 0: open failed: connect failed: No route to host\r\nstdio forwarding failed\r\n", own: closedEcho, want: exit.SSHUnreachable, wantHop: "hop 3 of 3"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newFake(t, behaviour{Attempts: []attempt{{JumpLog: test.jumps, Log: test.own, Status: 255}}}, Settings{}, twoJumps())
+			offer, err := f.dialer.FetchHopKeys(context.Background(), Target{Server: "web1"}, 2)
+			e := structured(t, err)
+			if e.Code != test.want || !strings.Contains(e.Cause, test.wantHop) || len(offer.Keys) != 0 {
+				t.Errorf("FetchHopKeys: got %+v, the code %s and the cause %q, want no key, %s and %q", offer, e.Code, e.Cause, test.want, test.wantHop)
+			}
+		})
+	}
+
+	t.Run("position_outside_the_route", func(t *testing.T) {
+		f := newFake(t, behaviour{}, Settings{}, twoJumps())
+		for _, index := range []int{-1, 3} {
+			if _, err := f.dialer.FetchHopKeys(context.Background(), Target{Server: "web1"}, index); err == nil {
+				t.Errorf("FetchHopKeys of the hop %d: got no error, want one", index)
+			}
+			if _, err := f.dialer.RecordedKeys(context.Background(), HostKeyOffer{Server: "web1", Hop: index, Name: name, Keys: []HostKey{key}}); err == nil {
+				t.Errorf("RecordedKeys of the hop %d: got no error, want one", index)
+			}
+		}
+		if got := len(f.fetching()); got != 0 {
+			t.Errorf("starts of the client: got %d, want none", got)
+		}
+	})
+}

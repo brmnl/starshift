@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -40,6 +41,9 @@ const warningNotVerified output.WarningCode = "trust.not_verified"
 // the content of that file.
 const typedOnly = "; counts only when typed on the command line"
 
+// defaultSSHPort is the port of a hop whose configuration names none.
+const defaultSSHPort = 22
+
 // The statements of every display of offered keys.
 const (
 	presentedOnly = "These fingerprints are what the network presented. Compare them with values obtained through a trusted channel."
@@ -64,7 +68,10 @@ func serverTrustCommand() command {
 			"authenticating and without sending a credential. A server that the file\n" +
 			"already trusts needs no confirmation and is reported as trusted. For\n" +
 			"every other server the command shows the name, the address, the port and\n" +
-			"the type and SHA-256 fingerprint of each offered key. These fingerprints\n" +
+			"the type and SHA-256 fingerprint of each offered key. A server behind\n" +
+			"jump servers is handled hop by hop in the order of its route: each jump\n" +
+			"server and then the server, and a hop is reached only when every hop\n" +
+			"before it is trusted. On those the client authenticates. The fingerprints\n" +
 			"are what the network presented: compare them with values obtained\n" +
 			"through a trusted channel. On a terminal the keys are recorded only on\n" +
 			"the typed answer yes. Without a terminal the command asks nothing and\n" +
@@ -81,7 +88,7 @@ func serverTrustCommand() command {
 			},
 			{
 				name: optionAcceptNew, kind: kindSwitch, def: "off",
-				meaning: "Record the keys of a server that no trust source knows, without comparison; not with --fingerprint or --replace" + typedOnly,
+				meaning: "Record the keys of a server or a jump server that no trust source knows, without comparison; not with --fingerprint or --replace" + typedOnly,
 			},
 			{
 				name: optionReplace, kind: kindSwitch, def: "off",
@@ -305,28 +312,102 @@ func runServerTrust(a *app, cmd *cobra.Command) error {
 	}
 	return a.withServers(cmd.Context(), func(ctx context.Context, r *remote) error {
 		t := &trusting{a: a, r: r, options: options, file: r.knownHostsFile()}
-		hops := t.fetch(ctx)
-		for _, hop := range hops {
-			t.decide(ctx, hop)
+		routes := t.routes()
+		// A hop is reached only through hops that are trusted, so the hops
+		// are settled in the order of the route: first the first hop of
+		// every server, then the second one where the first is trusted.
+		for index := range maxHops(routes) {
+			t.fetch(ctx, routes, index)
+			for _, route := range routes {
+				if index < len(route.hops) && route.open(index) {
+					t.decide(ctx, route.hops[index])
+				}
+			}
 		}
 		// The connections are closed and the runtime directory is removed
 		// before the result is reported, also after a signal.
 		if err := r.close(ctx); err != nil {
 			_ = a.messages.Warning(fmt.Sprintf("the runtime directory of the invocation could not be removed: %v", err))
 		}
-		return t.end(ctx, hops)
+		return t.end(ctx, routes)
 	})
 }
 
-// hopTrust is the work of server trust on one server, which is reached
-// directly and is therefore its own and only hop.
+// routeTrust is the work of server trust on one server: on its jump
+// servers in the order of the route, and on the server itself, which is
+// the last hop.
+type routeTrust struct {
+	server inventory.Server
+	hops   []*hopTrust
+}
+
+// maxHops returns the number of hops of the longest route.
+func maxHops(routes []*routeTrust) int {
+	longest := 0
+	for _, route := range routes {
+		longest = max(longest, len(route.hops))
+	}
+	return longest
+}
+
+// open reports whether work on the hop with the index is due: every hop
+// before it is trusted.
+func (r *routeTrust) open(index int) bool {
+	return !slices.ContainsFunc(r.hops[:index], func(hop *hopTrust) bool { return !hop.trusted })
+}
+
+// trusted reports whether the project file trusts every hop.
+func (r *routeTrust) trusted() bool {
+	return r.open(len(r.hops))
+}
+
+// started reports whether work was started for the server.
+func (r *routeTrust) started() bool {
+	return r.hops[0].started
+}
+
+// stopped returns the hop at which the end of the work stopped the server,
+// or nil.
+func (r *routeTrust) stopped() *hopTrust {
+	if i := slices.IndexFunc(r.hops, func(hop *hopTrust) bool { return hop.stopped }); i >= 0 {
+		return r.hops[i]
+	}
+	return nil
+}
+
+// err returns the reason why the server is not trusted, or nil.
+func (r *routeTrust) err() *exit.StructuredError {
+	for _, hop := range r.hops {
+		if hop.err != nil {
+			return hop.err
+		}
+	}
+	return nil
+}
+
+// result returns the result of the work on the server.
+func (r *routeTrust) result() serverResult {
+	switch {
+	case !r.started():
+		return resultNotStarted
+	case r.err() != nil || r.stopped() != nil:
+		return resultFailed
+	default:
+		return resultSucceeded
+	}
+}
+
+// hopTrust is the work of server trust on one hop on the way to a server.
+// A server that is reached directly is its own and only hop.
 type hopTrust struct {
 	server inventory.Server
-	// started states that work was started for the server.
+	// index is the position of the hop on the route, from 0.
+	index int
+	// started states that work was started for the hop.
 	started bool
 	// stopped states that a signal or the limit of --timeout ended the
-	// work on the server before the server was settled, or kept it from
-	// being started. step then states what was in progress.
+	// work on the hop before the hop was settled, or kept it from being
+	// started. step then states what was in progress.
 	stopped bool
 	step    string
 	// name is the lookup name under which the client looks the host keys
@@ -340,27 +421,97 @@ type hopTrust struct {
 	recorded    []transport.HostKey
 	change      trustChange
 	confirmedBy trustConfirmation
-	// trusted states that the project file trusts the server.
+	// trusted states that the project file trusts the hop.
 	trusted bool
-	// err is the reason why the server is not trusted.
+	// err is the reason why the hop is not trusted.
 	err *exit.StructuredError
 }
 
 // offer returns what the server offered, as the transport returned it.
 func (h *hopTrust) offer() transport.HostKeyOffer {
-	return transport.HostKeyOffer{Server: h.server.Name, Name: h.name, Keys: h.offered}
+	return transport.HostKeyOffer{Server: h.server.Name, Hop: h.index, Name: h.name, Keys: h.offered}
 }
 
-// where states where the hop is, for a sentence: the server name with the
-// address and the port of its lookup name.
+// address returns the address and the port of the hop as the
+// configuration states them. The port is zero when it states none.
+func (h *hopTrust) address() (host string, port int) {
+	if h.index < len(h.server.Jump) {
+		jump := h.server.Jump[h.index]
+		return jump.Host, jump.Port
+	}
+	return h.server.Host, h.server.Port
+}
+
+// subject names the hop, for a sentence after the word "the".
+func (h *hopTrust) subject() string {
+	if h.index < len(h.server.Jump) {
+		host, _ := h.address()
+		return fmt.Sprintf("jump server %s of the server %s", host, h.server.Name)
+	}
+	return "server " + h.server.Name
+}
+
+// short names the hop where the sentence does not say what it is: a server
+// by its name alone.
+func (h *hopTrust) short() string {
+	if h.index < len(h.server.Jump) {
+		return "the " + h.subject()
+	}
+	return h.server.Name
+}
+
+// position states where the hop stands on a route with jump servers. It is
+// empty for a server that is reached directly.
+func (h *hopTrust) position() string {
+	if len(h.server.Jump) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("hop %d of %d", h.index+1, len(h.server.Jump)+1)
+}
+
+// where states where the hop is, for a sentence after the word "the": the
+// name of the hop with the address and the port. The first hop has those
+// of its lookup name. A later one is looked up under its route identifier,
+// which is stated beside the address.
 func (h *hopTrust) where() string {
-	host, port := h.name, "22"
+	subject := h.subject()
+	if position := h.position(); position != "" {
+		subject += ", " + position + ","
+	}
+	if h.index > 0 {
+		host, port := h.address()
+		if port == 0 {
+			port = defaultSSHPort
+		}
+		return fmt.Sprintf("%s at %s port %d, looked up under %s,", subject, host, port, h.name)
+	}
+	host, port := h.name, strconv.Itoa(defaultSSHPort)
 	if inner, ok := strings.CutPrefix(h.name, "["); ok {
 		if address, number, found := strings.Cut(inner, "]:"); found {
 			host, port = address, number
 		}
 	}
-	return fmt.Sprintf("%s at %s port %s", h.server.Name, host, port)
+	return fmt.Sprintf("%s at %s port %s", subject, host, port)
+}
+
+// nothing states that no key was recorded, as the observed state of a
+// refusal. Hops before this one can have been recorded.
+func (h *hopTrust) nothing() string {
+	if len(h.server.Jump) == 0 {
+		return nothingRecorded
+	}
+	return "nothing was recorded for this hop and for the hops behind it, and no server was changed"
+}
+
+// title begins the lines of the result about the hop: the name of the
+// server and, on a route with jump servers, the position and the address.
+func (h *hopTrust) title() string {
+	position := h.position()
+	if position == "" {
+		return h.server.Name
+	}
+	host, _ := h.address()
+	return fmt.Sprintf("%s, %s, %s", h.server.Name, position, host)
 }
 
 // trusting is one run of server trust.
@@ -374,30 +525,54 @@ type trusting struct {
 	warnings []output.WarningEntry
 }
 
-// fetch reads the host keys that every selected server offers. The
-// servers are started in the order of the inventory, as many at the same
-// time as connections are established at the same time. A failure for one
-// server does not stop the others. After the context of the work has
-// ended, no further server is started: a server that was not started is
-// marked as stopped.
-func (t *trusting) fetch(ctx context.Context) []*hopTrust {
-	names := make([]string, 0, len(t.r.servers))
+// routes returns the work on every selected server, none of it started. A
+// server that this version cannot enrol has the reason at its first hop.
+func (t *trusting) routes() []*routeTrust {
+	routes := make([]*routeTrust, 0, len(t.r.servers))
 	for _, server := range t.r.servers {
-		names = append(names, server.Name)
+		route := &routeTrust{server: server}
+		for index := range len(server.Jump) + 1 {
+			route.hops = append(route.hops, &hopTrust{server: server, index: index, change: changeNone, confirmedBy: confirmedByNothing})
+		}
+		if len(server.Jump) > 0 && server.Identity.Secret != "" {
+			// The hops behind the first one are reached only after an
+			// authentication with the identity of the server.
+			route.hops[0].err = secretIdentityUnsupported(server)
+		}
+		routes = append(routes, route)
 	}
-	_ = t.a.messages.Notice(fmt.Sprintf("Reading the host keys of %s of the environment %s: %s.",
-		counted(len(names), "server"), t.r.environment, strings.Join(names, ", ")))
+	return routes
+}
 
-	hops := make([]*hopTrust, len(t.r.servers))
+// fetch reads the host keys that the hops with the index offer, where
+// every hop before them is trusted. The servers are started in the order
+// of the inventory, as many at the same time as connections are
+// established at the same time. A failure for one server does not stop the
+// others. After the context of the work has ended, no further hop is
+// started: a hop that was not started is marked as stopped.
+func (t *trusting) fetch(ctx context.Context, routes []*routeTrust, index int) {
+	var due []*hopTrust
+	var names []string
+	for _, route := range routes {
+		if index < len(route.hops) && route.open(index) {
+			names = append(names, route.server.Name)
+			if route.hops[index].err == nil {
+				due = append(due, route.hops[index])
+			}
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	what := counted(len(names), "server") + " of the environment " + t.r.environment
+	if index > 0 {
+		what = fmt.Sprintf("hop %d on the way to %s", index+1, what)
+	}
+	_ = t.a.messages.Notice(fmt.Sprintf("Reading the host keys of %s: %s.", what, strings.Join(names, ", ")))
+
 	places := make(chan struct{}, t.r.dialer.Parallel())
 	var group sync.WaitGroup
-	for i, server := range t.r.servers {
-		hop := &hopTrust{server: server, change: changeNone, confirmedBy: confirmedByNothing}
-		hops[i] = hop
-		if refusal, unsupported := t.r.unsupported[server.Name]; unsupported {
-			hop.err = refusal
-			continue
-		}
+	for _, hop := range due {
 		taken := false
 		select {
 		case places <- struct{}{}:
@@ -409,34 +584,37 @@ func (t *trusting) fetch(ctx context.Context) []*hopTrust {
 				<-places
 			}
 			hop.stopped = true
+			hop.step = fmt.Sprintf("the %s waited for its turn", hop.subject())
 			continue
 		}
 		hop.started = true
 		group.Go(func() {
 			defer func() { <-places }()
-			offer, err := t.r.dialer.FetchHostKeys(ctx, server.Name)
+			// The client authenticates on the hops before this one: with
+			// the identity of the server and, without one, with the agent.
+			target := transport.Target{Server: hop.server.Name, Agent: hop.server.Identity.IsZero()}
+			offer, err := t.r.dialer.FetchHopKeys(ctx, target, hop.index)
 			if err != nil {
-				t.fail(ctx, hop, err, "the host keys of the server %s were being read")
+				t.fail(ctx, hop, err, "the host keys of the %s were being read")
 				return
 			}
 			hop.name, hop.offered = offer.Name, offer.Keys
 		})
 	}
 	group.Wait()
-	return hops
 }
 
 // fail settles a server whose work did not complete. When a signal or the
 // limit of --timeout ended the context of the work, and err is not the
 // structured error of another condition, the server is marked as stopped
-// in the step, a sentence with a place for the server name: the one error
+// in the step, a sentence with a place for the name of the hop: the one error
 // of that end is reported for the command and not for each server. Every
 // other error becomes the structured error of the server.
 func (t *trusting) fail(ctx context.Context, hop *hopTrust, err error, step string) {
 	var known *exit.StructuredError
 	other := errors.As(err, &known) && known.Code != exit.TimeoutInvocation
 	if _, ended := stop.Reason(ctx); ended && !other {
-		hop.stopped, hop.step = true, fmt.Sprintf(step, hop.server.Name)
+		hop.stopped, hop.step = true, fmt.Sprintf(step, hop.subject())
 		return
 	}
 	e := *structured(err)
@@ -445,7 +623,7 @@ func (t *trusting) fail(ctx context.Context, hop *hopTrust, err error, step stri
 	}
 	if known == nil {
 		// An internal error: it occurred while servers were contacted.
-		e.Observed = nothingRecorded
+		e.Observed = hop.nothing()
 	}
 	hop.err = &e
 }
@@ -478,9 +656,9 @@ func (t *trusting) decide(ctx context.Context, hop *hopTrust) {
 		// nor added to, whatever the options.
 		hop.trusted = true
 	case ctx.Err() != nil:
-		t.fail(ctx, hop, ctx.Err(), "the host keys of the server %s waited for their confirmation")
+		t.fail(ctx, hop, ctx.Err(), "the host keys of the %s waited for their confirmation")
 	case refusal != nil:
-		t.fail(ctx, hop, refusal, "the trust sources of the server %s were being read")
+		t.fail(ctx, hop, refusal, "the trust sources of the %s were being read")
 	case len(inProject) > 0, len(elsewhere) > 0 && len(held(hop.offered, elsewhere)) == 0:
 		t.changed(ctx, hop)
 	default:
@@ -529,8 +707,8 @@ func (t *trusting) enrol(ctx context.Context, hop *hopTrust, elsewhere []transpo
 		// trust source holds are recorded, and the source is named.
 		keys := held(hop.offered, elsewhere)
 		if t.record(ctx, hop, keys, confirmedByTrustSource, false) {
-			_ = t.a.messages.Notice(fmt.Sprintf("Server %s: recorded %s, which another trust source holds: %s.",
-				hop.server.Name, listKeys(keys), listSources(elsewhere, keys)))
+			_ = t.a.messages.Notice(fmt.Sprintf("%s: recorded %s, which another trust source holds: %s.",
+				capitalised(hop.subject()), listKeys(keys), listSources(elsewhere, keys)))
 		}
 		return
 	}
@@ -538,8 +716,8 @@ func (t *trusting) enrol(ctx context.Context, hop *hopTrust, elsewhere []transpo
 		return
 	}
 	// The warning is written at every verbosity.
-	text := fmt.Sprintf("the host keys of the server %s were recorded without verification: %s; compare these fingerprints with values obtained through a trusted channel",
-		hop.server.Name, listKeys(hop.recorded))
+	text := fmt.Sprintf("the host keys of the %s were recorded without verification: %s; compare these fingerprints with values obtained through a trusted channel",
+		hop.subject(), listKeys(hop.recorded))
 	_ = t.a.messages.Warning(text)
 	t.warnings = append(t.warnings, output.WarningEntry{
 		Code:    warningNotVerified,
@@ -576,9 +754,9 @@ func (t *trusting) confirm(ctx context.Context, hop *hopTrust, replace bool) ([]
 		hop.err = cannotAsk(hop, replace)
 		return nil, confirmedByNothing, false
 	}
-	question := fmt.Sprintf("Record these keys for %s in %s?", hop.server.Name, t.file)
+	question := fmt.Sprintf("Record these keys for %s in %s?", hop.short(), t.file)
 	if replace {
-		question = fmt.Sprintf("Replace the recorded keys of %s in %s with the offered keys?", hop.server.Name, t.file)
+		question = fmt.Sprintf("Replace the recorded keys of %s in %s with the offered keys?", hop.short(), t.file)
 	}
 	// The question is shown at every verbosity. An invocation without a
 	// standard input gives no answer.
@@ -596,12 +774,12 @@ func (t *trusting) confirm(ctx context.Context, hop *hopTrust, replace bool) ([]
 	}, true, stdin, t.a.inv.Stderr)
 	switch ended := ctx.Err(); {
 	case ended != nil:
-		t.fail(ctx, hop, ended, "the host keys of the server %s waited for their confirmation")
+		t.fail(ctx, hop, ended, "the host keys of the %s waited for their confirmation")
 	case answer == output.AnswerYes:
 		return hop.offered, confirmedByAnswer, true
 	case answer == output.AnswerAbsent && err != nil:
 		// The question could not be written, so it was not asked.
-		t.fail(ctx, hop, err, "the question about the host keys of the server %s was being asked")
+		t.fail(ctx, hop, err, "the question about the host keys of the %s was being asked")
 	default:
 		hop.err = declined(hop, replace)
 	}
@@ -631,12 +809,12 @@ func (h *hopTrust) display(replace bool) string {
 		}
 	}
 	if replace {
-		fmt.Fprintf(&b, "The host keys that the server %s offers differ from every key recorded for it.\n", h.where())
+		fmt.Fprintf(&b, "The host keys that the %s offers differ from every key recorded for it.\n", h.where())
 		known("Recorded keys:")
 		keys("Offered keys:")
 		b.WriteString(twoCauses + "\n")
 	} else {
-		keys(fmt.Sprintf("Server %s offers these host keys:", h.where()))
+		keys(fmt.Sprintf("%s offers these host keys:", capitalised(h.where())))
 		known("Keys that trust sources hold for it:")
 	}
 	b.WriteString(presentedOnly + "\n")
@@ -660,13 +838,13 @@ func (t *trusting) record(ctx context.Context, hop *hopTrust, keys []transport.H
 		// project file was read. The keys are read again for the error.
 		known, refusal := t.r.dialer.RecordedKeys(ctx, hop.offer())
 		if hop.known = known; refusal != nil {
-			t.fail(ctx, hop, refusal, "the trust sources of the server %s were being read")
+			t.fail(ctx, hop, refusal, "the trust sources of the %s were being read")
 			return false
 		}
 		hop.err = keyChanged(hop)
 		return false
 	case err != nil:
-		t.fail(ctx, hop, err, "the host keys of the server %s were being recorded")
+		t.fail(ctx, hop, err, "the host keys of the %s were being recorded")
 		return false
 	}
 	hop.trusted = true
@@ -674,6 +852,12 @@ func (t *trusting) record(ctx context.Context, hop *hopTrust, keys []transport.H
 		hop.recorded, hop.change, hop.confirmedBy = keys, change, by
 	}
 	return changed
+}
+
+// capitalised returns a text whose first letter is a capital. The text
+// begins with a letter of ASCII.
+func capitalised(text string) string {
+	return strings.ToUpper(text[:1]) + text[1:]
 }
 
 // listKeys names keys in a sentence, each with its type and fingerprint.
@@ -720,11 +904,11 @@ func keyChanged(hop *hopTrust) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:   exit.Refused,
 		Code:    exit.SSHHostKeyChanged,
-		Message: fmt.Sprintf("the host key of the server %s has changed", hop.server.Name),
+		Message: fmt.Sprintf("the host key of the %s has changed", hop.subject()),
 		Scope:   exit.Scope{Server: hop.server.Name},
-		Cause: fmt.Sprintf("the server %s offers %s, which differs from every key recorded for it: %s; either the server was replaced or reinstalled, or the connection is intercepted",
+		Cause: fmt.Sprintf("the %s offers %s, which differs from every key recorded for it: %s; either the server was replaced or reinstalled, or the connection is intercepted",
 			hop.where(), listKeys(hop.offered), listRecorded(recorded)),
-		Observed: nothingRecorded,
+		Observed: hop.nothing(),
 		Next:     next,
 	}
 }
@@ -735,10 +919,10 @@ func noMatch(hop *hopTrust) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.TrustFingerprintMismatch,
-		Message:  fmt.Sprintf("no given fingerprint matches a host key that the server %s offers", hop.server.Name),
+		Message:  fmt.Sprintf("no given fingerprint matches a host key that the %s offers", hop.subject()),
 		Scope:    exit.Scope{Server: hop.server.Name},
-		Cause:    fmt.Sprintf("the server %s offers %s, and --%s names none of these fingerprints", hop.where(), listKeys(hop.offered), optionFingerprint),
-		Observed: nothingRecorded,
+		Cause:    fmt.Sprintf("the %s offers %s, and --%s names none of these fingerprints", hop.where(), listKeys(hop.offered), optionFingerprint),
+		Observed: hop.nothing(),
 		Next: []exit.Action{{
 			Action: "obtain the fingerprint of a host key of the server through a trusted channel and compare it with the offered ones, which are only what the network presented; " +
 				"a fingerprint that differs from every offered one can mean that the connection is intercepted",
@@ -757,11 +941,11 @@ func cannotAsk(hop *hopTrust, replace bool) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:   exit.Refused,
 		Code:    exit.ConfirmationRequired,
-		Message: fmt.Sprintf("the host keys of the server %s need a confirmation, and no question can be asked without a terminal", hop.server.Name),
+		Message: fmt.Sprintf("the host keys of the %s need a confirmation, and no question can be asked without a terminal", hop.subject()),
 		Scope:   exit.Scope{Server: hop.server.Name},
-		Cause: fmt.Sprintf("standard input and standard error are not both terminals, and --%s was not given; the server %s offers %s",
+		Cause: fmt.Sprintf("standard input and standard error are not both terminals, and --%s was not given; the %s offers %s",
 			optionFingerprint, hop.where(), listKeys(hop.offered)),
-		Observed: nothingRecorded,
+		Observed: hop.nothing(),
 		Next: []exit.Action{
 			{Action: fmt.Sprintf("obtain the fingerprint of the host key through a trusted channel, compare it with the offered one, which is only what the network presented, and give it with --%s <fingerprint>", optionFingerprint)},
 			{Action: "or run the command on a terminal and answer after the comparison", Command: command},
@@ -779,10 +963,10 @@ func declined(hop *hopTrust, replace bool) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.ConfirmationDeclined,
-		Message:  fmt.Sprintf("the host keys of the server %s were not confirmed", hop.server.Name),
+		Message:  fmt.Sprintf("the host keys of the %s were not confirmed", hop.subject()),
 		Scope:    exit.Scope{Server: hop.server.Name},
 		Cause:    fmt.Sprintf("the answer to the question was not %s; an empty answer and the end of input decline as well", answerYes),
-		Observed: nothingRecorded,
+		Observed: hop.nothing(),
 		Next: []exit.Action{{
 			Action:  fmt.Sprintf("compare the fingerprints with values obtained through a trusted channel, then run the command again and type %s", answerYes),
 			Command: command,
@@ -797,22 +981,22 @@ func declined(hop *hopTrust, replace bool) *exit.StructuredError {
 // Otherwise it is 4 when a server was refused, otherwise the class of the
 // first error, otherwise 0. A signal that arrived when every server was
 // settled changes nothing.
-func (t *trusting) end(ctx context.Context, hops []*hopTrust) error {
+func (t *trusting) end(ctx context.Context, routes []*routeTrust) error {
 	a := t.a
 	var errs []*exit.StructuredError
-	ended := t.stopError(ctx, hops)
+	ended := t.stopError(ctx, routes)
 	if ended != nil {
 		errs = append(errs, ended)
 	}
 	trusted, changed := 0, false
-	for _, hop := range hops {
-		if hop.err != nil {
-			errs = append(errs, hop.err)
+	for _, route := range routes {
+		if err := route.err(); err != nil {
+			errs = append(errs, err)
 		}
-		if hop.trusted {
+		if route.trusted() {
 			trusted++
 		}
-		changed = changed || hop.change != changeNone
+		changed = changed || slices.ContainsFunc(route.hops, func(hop *hopTrust) bool { return hop.change != changeNone })
 	}
 	var primary *exit.StructuredError
 	switch {
@@ -828,9 +1012,11 @@ func (t *trusting) end(ctx context.Context, hops []*hopTrust) error {
 	// The keys that were recorded stay, whether or not the result can be
 	// written.
 	var recorded []string
-	for _, hop := range hops {
-		if hop.change != changeNone && !slices.Contains(recorded, hop.server.Name) {
-			recorded = append(recorded, hop.server.Name)
+	for _, route := range routes {
+		for _, hop := range route.hops {
+			if hop.change != changeNone {
+				recorded = append(recorded, hop.short())
+			}
 		}
 	}
 	done := "no server was changed, and no host key was recorded"
@@ -840,9 +1026,9 @@ func (t *trusting) end(ctx context.Context, hops []*hopTrust) error {
 	a.stands(standing{observed: done})
 	var written error
 	if a.form == outputJSON {
-		written = output.WriteDocument(a.inv.Stdout, t.document(hops, errs, primary, changed))
+		written = output.WriteDocument(a.inv.Stdout, t.document(routes, errs, primary, changed))
 	} else {
-		written = t.writeResult(hops, trusted, ended)
+		written = t.writeResult(routes, trusted, ended)
 	}
 	// Standard error is the last place to report to: a failure to write
 	// there cannot be reported anywhere.
@@ -862,23 +1048,23 @@ func (t *trusting) end(ctx context.Context, hops []*hopTrust) error {
 // limit of --timeout ended before every server was settled, or nil when
 // no server was stopped. It names the step in progress, the servers whose
 // work was ended and the servers that were not started.
-func (t *trusting) stopError(ctx context.Context, hops []*hopTrust) *exit.StructuredError {
+func (t *trusting) stopError(ctx context.Context, routes []*routeTrust) *exit.StructuredError {
 	reason, ended := stop.Reason(ctx)
 	if !ended {
 		return nil
 	}
 	var cut, waiting []string
 	step := ""
-	for _, hop := range hops {
-		switch {
-		case !hop.stopped:
-		case hop.started:
-			cut = append(cut, hop.server.Name)
+	for _, route := range routes {
+		switch hop := route.stopped(); {
+		case hop == nil:
+		case route.started():
+			cut = append(cut, route.server.Name)
 			if step == "" {
 				step = hop.step
 			}
 		default:
-			waiting = append(waiting, hop.server.Name)
+			waiting = append(waiting, route.server.Name)
 		}
 	}
 	var observed []string
@@ -910,13 +1096,13 @@ func servers(names []string) string {
 }
 
 // document returns the JSON document of the run.
-func (t *trusting) document(hops []*hopTrust, errs []*exit.StructuredError, primary *exit.StructuredError, changed bool) serverTrustDocument {
+func (t *trusting) document(routes []*routeTrust, errs []*exit.StructuredError, primary *exit.StructuredError, changed bool) serverTrustDocument {
 	doc := serverTrustDocument{
 		Document:       t.a.newDocument(schemaServerTrust, t.a.line.command, errs),
 		SSHProfile:     sshProfile(t.r.profile.String()),
 		KnownHostsFile: t.file,
 		Changed:        changed,
-		Servers:        make([]trustServerEntry, 0, len(hops)),
+		Servers:        make([]trustServerEntry, 0, len(routes)),
 	}
 	doc.Project = output.Optional(t.r.config.Project)
 	doc.Environment = output.Optional(t.r.environment)
@@ -937,41 +1123,39 @@ func (t *trusting) document(hops []*hopTrust, errs []*exit.StructuredError, prim
 	default:
 		doc.ExitClass, doc.Outcome = primary.Class, output.OutcomeOf(primary.Class)
 	}
-	for _, hop := range hops {
-		entry := trustHopEntry{
-			Host:        hop.server.Host,
-			LookupName:  output.Optional(hop.name),
-			Trusted:     hop.trusted,
-			Change:      hop.change,
-			ConfirmedBy: hop.confirmedBy,
-			Offered:     keyEntries(hop.offered),
-			Known:       make([]knownKeyEntry, 0, len(hop.known)),
-			Recorded:    keyEntries(hop.recorded),
-		}
-		for _, key := range hop.known {
-			entry.Known = append(entry.Known, knownKeyEntry{Type: key.Type, Fingerprint: key.Fingerprint, Source: key.Source, Line: key.Line})
+	for _, route := range routes {
+		entries := make([]trustHopEntry, 0, len(route.hops))
+		for _, hop := range route.hops {
+			entries = append(entries, hop.entry())
 		}
 		doc.Servers = append(doc.Servers, trustServerEntry{
-			Name:                   hop.server.Name,
-			Outcome:                hop.result(),
-			Trusted:                hop.trusted,
-			EngineIdentityDeferred: hop.trusted,
-			Hops:                   []trustHopEntry{entry},
+			Name:                   route.server.Name,
+			Outcome:                route.result(),
+			Trusted:                route.trusted(),
+			EngineIdentityDeferred: route.trusted(),
+			Hops:                   entries,
 		})
 	}
 	return doc
 }
 
-// result returns the result of the work on the server.
-func (h *hopTrust) result() serverResult {
-	switch {
-	case !h.started:
-		return resultNotStarted
-	case h.err != nil || h.stopped:
-		return resultFailed
-	default:
-		return resultSucceeded
+// entry returns the hop as a document writes it.
+func (h *hopTrust) entry() trustHopEntry {
+	host, _ := h.address()
+	entry := trustHopEntry{
+		Host:        host,
+		LookupName:  output.Optional(h.name),
+		Trusted:     h.trusted,
+		Change:      h.change,
+		ConfirmedBy: h.confirmedBy,
+		Offered:     keyEntries(h.offered),
+		Known:       make([]knownKeyEntry, 0, len(h.known)),
+		Recorded:    keyEntries(h.recorded),
 	}
+	for _, key := range h.known {
+		entry.Known = append(entry.Known, knownKeyEntry{Type: key.Type, Fingerprint: key.Fingerprint, Source: key.Source, Line: key.Line})
+	}
+	return entry
 }
 
 // keyEntries returns keys as a document writes them.
@@ -997,44 +1181,52 @@ func (c trustConfirmation) words() string {
 	}
 }
 
-// writeResult writes the result of the run as text: one block for each
-// selected server in the order of the inventory, and the number of
-// servers that the project file trusts. ended is the error of a run whose
-// work was ended before every server was settled, or nil.
-func (t *trusting) writeResult(hops []*hopTrust, trusted int, ended *exit.StructuredError) error {
+// writeResult writes the result of the run as text: one block for each hop
+// of every selected server in the order of the inventory, and the number
+// of servers that the project file trusts. ended is the error of a run
+// whose work was ended before every server was settled, or nil.
+func (t *trusting) writeResult(routes []*routeTrust, trusted int, ended *exit.StructuredError) error {
 	p := &printer{w: t.a.inv.Stdout}
-	for _, hop := range hops {
-		switch {
-		case hop.stopped && ended != nil && !hop.started:
-			p.printf("%s: not started (%s)\n", hop.server.Name, ended.Code)
-			continue
-		case hop.stopped && ended != nil:
-			p.printf("%s: not trusted (%s)\n", hop.server.Name, ended.Code)
-			for _, key := range hop.offered {
-				p.printf("  offered   %s  %s\n", key.Type(), key.Fingerprint())
-			}
-			continue
-		case hop.err != nil:
-			p.printf("%s: not trusted (%s)\n", hop.server.Name, hop.err.Code)
-			for _, key := range hop.offered {
-				p.printf("  offered   %s  %s\n", key.Type(), key.Fingerprint())
-			}
-			continue
-		case hop.change == changeNone:
-			p.printf("%s: trusted\n", hop.server.Name)
-			for _, key := range hop.known {
-				if key.InProjectFile() && slices.ContainsFunc(hop.offered, key.Holds) {
-					p.printf("  trusted   %s  %s  %s, line %d\n", key.Type, key.Fingerprint, key.Source, key.Line)
-				}
-			}
-		default:
-			p.printf("%s: %s, %s\n", hop.server.Name, hop.change, hop.confirmedBy.words())
-			for _, key := range hop.recorded {
-				p.printf("  recorded  %s  %s\n", key.Type(), key.Fingerprint())
+	for _, route := range routes {
+		for _, hop := range route.hops {
+			hop.write(p, ended)
+		}
+		if route.trusted() {
+			p.printf("  engine identity: not recorded; the first command that reaches the engine records it\n")
+		}
+	}
+	p.printf("%s trusts %d of %s.\n", t.file, trusted, counted(len(routes), "selected server"))
+	return p.err
+}
+
+// write writes the result of one hop.
+func (h *hopTrust) write(p *printer, ended *exit.StructuredError) {
+	offered := func(code exit.Code) {
+		p.printf("%s: not trusted (%s)\n", h.title(), code)
+		for _, key := range h.offered {
+			p.printf("  offered   %s  %s\n", key.Type(), key.Fingerprint())
+		}
+	}
+	switch {
+	case h.stopped && ended != nil && !h.started:
+		p.printf("%s: not started (%s)\n", h.title(), ended.Code)
+	case h.stopped && ended != nil:
+		offered(ended.Code)
+	case h.err != nil:
+		offered(h.err.Code)
+	case !h.trusted:
+		p.printf("%s: not reached, because a hop before it is not trusted\n", h.title())
+	case h.change == changeNone:
+		p.printf("%s: trusted\n", h.title())
+		for _, key := range h.known {
+			if key.InProjectFile() && slices.ContainsFunc(h.offered, key.Holds) {
+				p.printf("  trusted   %s  %s  %s, line %d\n", key.Type, key.Fingerprint, key.Source, key.Line)
 			}
 		}
-		p.printf("  engine identity: not recorded; the first command that reaches the engine records it\n")
+	default:
+		p.printf("%s: %s, %s\n", h.title(), h.change, h.confirmedBy.words())
+		for _, key := range h.recorded {
+			p.printf("  recorded  %s  %s\n", key.Type(), key.Fingerprint())
+		}
 	}
-	p.printf("%s trusts %d of %s.\n", t.file, trusted, counted(len(hops), "selected server"))
-	return p.err
 }

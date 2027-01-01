@@ -303,7 +303,7 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 
 	var connection *Connection
 	var global []string
-	attempts, err := 0, d.checkIdentity(ctx, server)
+	attempts, err := 0, d.checkIdentity(ctx, server, server.hops())
 	if err == nil {
 		global, err = d.prepare(ctx, server)
 	}
@@ -340,20 +340,10 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 // trust sources of every hop: the client passes no option of its command
 // line to the process of a jump server (F-716).
 func (d *Dialer) prepare(ctx context.Context, server Server) ([]string, error) {
-	profile := d.configuration.settings.Profile
 	hops := server.hops()
-	global := make([][]string, len(hops))
-	if profile == ProfileOperator {
-		for i, h := range hops {
-			effective, err := d.resolved(ctx, h)
-			if err != nil {
-				return nil, err
-			}
-			if err := checkAccount(h, effective); err != nil {
-				return nil, err
-			}
-			global[i], _ = d.trust.operatorGlobal(effective)
-		}
+	global, err := d.operatorFiles(ctx, hops)
+	if err != nil {
+		return nil, err
 	}
 	if len(server.Jump) > 0 {
 		if err := d.trustHops(server, global); err != nil {
@@ -361,6 +351,27 @@ func (d *Dialer) prepare(ctx context.Context, server Server) ([]string, error) {
 		}
 	}
 	return global[len(hops)-1], nil
+}
+
+// operatorFiles returns the global known hosts files of the operator for
+// each of the hops, after the check of the account of each, as prepare
+// states it. With the isolated profile there is none.
+func (d *Dialer) operatorFiles(ctx context.Context, hops []hop) ([][]string, error) {
+	global := make([][]string, len(hops))
+	if d.configuration.settings.Profile != ProfileOperator {
+		return global, nil
+	}
+	for i, h := range hops {
+		effective, err := d.resolved(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkAccount(h, effective); err != nil {
+			return nil, err
+		}
+		global[i], _ = d.trust.operatorGlobal(effective)
+	}
+	return global, nil
 }
 
 // trustHops writes the trust sources of every hop into the generated file

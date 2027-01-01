@@ -39,6 +39,11 @@ const (
 	// through the same absolute entries of PATH as starshift.
 	jumpProgram = clientProgram
 
+	// optionVerbose is the option of the client for its debug lines.
+	// Unlike LogLevel it also reaches the processes of the jump servers.
+	// The option LogLevel has no effect beside it.
+	optionVerbose = "-v"
+
 	// textAuthenticated begins the message of a client that has
 	// authenticated.
 	textAuthenticated = "Authenticated to "
@@ -154,7 +159,7 @@ type chainText struct {
 // written about it.
 func (c chainText) failedHop(server Server) (hop, clientText) {
 	h := hop{server: server, index: c.hops.passed}
-	if text := c.hops.of[h.index]; h.jump() || text.says(textOpenFailed) {
+	if text := c.hops.of[h.index]; h.index < len(c.hops.of)-1 || text.says(textOpenFailed) {
 		return h, text
 	}
 	return h, c.own
@@ -446,29 +451,29 @@ func descendantsOf(parents map[int]int, root int) []int {
 	return found
 }
 
-// runChain runs a client that reaches its server through jump servers and
-// waits for it. The client writes to the log with the given name, and the
-// processes for the jump servers to a log beside it. It returns what they
-// wrote. When the attempt fails or is given up, no process of a jump
-// server is left.
-func (d *Dialer) runChain(ctx context.Context, server Server, name string, arguments, environment []string, multiplexed bool) (chainText, error) {
+// runChain runs a client that reaches a hop through the given number of
+// jump servers and waits for it. The arguments begin with optionVerbose,
+// once or more: only then does the client pass its error output on to the
+// processes of the jump servers, and only then do they write their debug
+// lines. The client writes to the log with the given name, and those
+// processes to a log beside it. It returns what they wrote. When the
+// attempt fails or is given up, no process of a jump server is left.
+func (d *Dialer) runChain(ctx context.Context, jumps int, name string, arguments, environment []string, multiplexed bool) (chainText, error) {
 	log, err := d.runtime.createFile(name + logSuffix)
 	if err != nil {
-		return chainText{hops: splitHops(nil, len(server.Jump))}, err
+		return chainText{hops: splitHops(nil, jumps)}, err
 	}
 	if err := log.Close(); err != nil {
-		return chainText{hops: splitHops(nil, len(server.Jump))}, err
+		return chainText{hops: splitHops(nil, jumps)}, err
 	}
 	jumpLog, err := d.runtime.createFile(name + jumpLogSuffix)
 	if err != nil {
-		return chainText{hops: splitHops(nil, len(server.Jump))}, err
+		return chainText{hops: splitHops(nil, jumps)}, err
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	// At the level of "-v" the client passes its error output on to the
-	// processes of the jump servers, and they write their debug lines.
-	cmd := command(ctx, d.client.Path, append([]string{"-v"}, arguments...), environment)
+	cmd := command(ctx, d.client.Path, arguments, environment)
 	cmd.Args[0] = jumpProgram
 	cmd.Dir = d.runtime.Path()
 	cmd.Stderr = jumpLog
@@ -485,12 +490,12 @@ func (d *Dialer) runChain(ctx context.Context, server Server, name string, argum
 	}
 	forget, err := start(ctx, cmd)
 	if err != nil {
-		return chainText{hops: splitHops(nil, len(server.Jump))}, errors.Join(err, jumpLog.Close())
+		return chainText{hops: splitHops(nil, jumps)}, errors.Join(err, jumpLog.Close())
 	}
 	exited := make(chan struct{})
 	var watcher sync.WaitGroup
 	watcher.Go(func() {
-		watch := chainWatch{dialer: d, jumps: len(server.Jump), log: name + logSuffix, jumpLog: name + jumpLogSuffix}
+		watch := chainWatch{dialer: d, jumps: jumps, log: name + logSuffix, jumpLog: name + jumpLogSuffix}
 		ticker := time.NewTicker(d.watch)
 		defer ticker.Stop()
 		for {
@@ -528,8 +533,8 @@ func (d *Dialer) runChain(ctx context.Context, server Server, name string, argum
 	closeErr := jumpLog.Close()
 
 	own, readErr := d.runtime.readFile(name+logSuffix, clientTextLimit)
-	before, readJumpErr := d.readJumpLog(name+jumpLogSuffix, len(server.Jump))
-	text := chainText{hops: splitHops(before, len(server.Jump)), own: parseClientText(own)}
+	before, readJumpErr := d.readJumpLog(name+jumpLogSuffix, jumps)
+	text := chainText{hops: splitHops(before, jumps), own: parseClientText(own)}
 	if err == nil {
 		return text, errors.Join(readErr, readJumpErr, closeErr)
 	}

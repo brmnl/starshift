@@ -498,6 +498,7 @@ func TestIntegration(t *testing.T) {
 		t.Run("known_hosts_of_the_configuration", w.testKnownHostsOfTheConfiguration)
 		t.Run("jump_servers", w.testJumpServers)
 		t.Run("jump_server_host_keys", w.testJumpServerHostKeys)
+		t.Run("jump_server_hop_keys", w.testJumpServerHopKeys)
 		t.Run("jump_server_failures", w.testJumpServerFailures)
 		t.Run("jump_server_interrupted", w.testJumpServerInterrupted)
 		t.Run("jump_server_with_one_host", w.testJumpServerWithOneHost)

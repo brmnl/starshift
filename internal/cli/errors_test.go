@@ -170,7 +170,7 @@ func remoteFailures(t *testing.T) []failure {
 				t.Cleanup(holdTrustLock(t, s))
 			}},
 		},
-		{name: "server_behind_a_jump_server", args: trust("--accept-new"), ownDocument: true, remote: &remoteFailure{configuration: withJump, host: offered1}, wantCode: "ssh.jump_unsupported"},
+		{name: "server_behind_a_jump_server", args: locks(), ownDocument: true, class: exit.Failed, remote: &remoteFailure{configuration: withJump, host: offered1}, wantCode: "ssh.jump_unsupported"},
 		{
 			name: "server_that_refuses_the_connection", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.refused",
 			remote: said("ssh: connect to host 192.0.2.11 port 22: Connection refused\r\n"),

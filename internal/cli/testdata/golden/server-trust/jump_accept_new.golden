@@ -1,0 +1,22 @@
+$ starshift server trust --accept-new
+exit class: 0
+--- standard output ---
+web1, hop 1 of 3, bastion.example.com: recorded, not verified
+  recorded  ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+web1, hop 2 of 3, 10.0.0.5: recorded, not verified
+  recorded  ssh-ed25519  SHA256:JRp7tI7Meq1UAkL99HeWdwYGfeoqeGzeDjapVjNvKkA
+web1, hop 3 of 3, 192.0.2.11: recorded, not verified
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 1 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Warning: the host keys of the jump server bastion.example.com of the server web1 were recorded without verification: ssh-ed25519 SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc; compare these fingerprints with values obtained through a trusted channel
+Reading the host keys of hop 2 on the way to 1 server of the environment default: web1.
+Warning: the host keys of the jump server 10.0.0.5 of the server web1 were recorded without verification: ssh-ed25519 SHA256:JRp7tI7Meq1UAkL99HeWdwYGfeoqeGzeDjapVjNvKkA; compare these fingerprints with values obtained through a trusted channel
+Reading the host keys of hop 3 on the way to 1 server of the environment default: web1.
+Warning: the host keys of the server web1 were recorded without verification: ssh-ed25519 SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA; compare these fingerprints with values obtained through a trusted channel
+--- .starshift/known_hosts ---
+bastion.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD web1
+bastion.example.com_22__10.0.0.5_2200 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF web1
+bastion.example.com_22__10.0.0.5_2200__192.0.2.11_22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

@@ -1,0 +1,23 @@
+$ starshift server trust
+exit class: 0
+--- standard output ---
+web1, hop 1 of 2, bastion.example.com: recorded, confirmed by the typed answer
+  recorded  ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+web1, hop 2 of 2, 192.0.2.11: recorded, confirmed by the typed answer
+  recorded  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 1 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Jump server bastion.example.com of the server web1, hop 1 of 2, at bastion.example.com port 22 offers these host keys:
+  ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for the jump server bastion.example.com of the server web1 in .starshift/known_hosts? Type "yes" to confirm: Reading the host keys of hop 2 on the way to 1 server of the environment default: web1.
+Server web1, hop 2 of 2, at 192.0.2.11 port 22, looked up under bastion.example.com_22__192.0.2.11_22, offers these host keys:
+  ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for web1 in .starshift/known_hosts? Type "yes" to confirm: 
+(no line feed at the end)
+--- .starshift/known_hosts ---
+bastion.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD web1
+bastion.example.com_22__192.0.2.11_22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

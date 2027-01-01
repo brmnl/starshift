@@ -320,6 +320,8 @@ func (d *Dialer) RecordedKeys(ctx context.Context, offer HostKeyOffer) ([]Record
 	switch {
 	case !known:
 		return nil, errors.New("transport: the server has no section in the generated configuration")
+	case offer.Hop < 0 || offer.Hop > len(server.Jump):
+		return nil, errors.New("transport: the route to the server has no hop at this position")
 	case !validLookupName(offer.Name):
 		return nil, errors.New("transport: the lookup name is neither an address nor an address in brackets with a port")
 	}
@@ -330,10 +332,11 @@ func (d *Dialer) RecordedKeys(ctx context.Context, offer HostKeyOffer) ([]Record
 	ctx, release := d.whileOpen(ctx)
 	defer release()
 
+	h := hop{server: server, index: offer.Hop}
 	profile := d.configuration.settings.Profile
 	var sources operatorSources
 	if profile == ProfileOperator {
-		effective, err := d.resolved(ctx, server.own())
+		effective, err := d.resolved(ctx, h)
 		if err != nil {
 			return nil, err
 		}
@@ -341,7 +344,7 @@ func (d *Dialer) RecordedKeys(ctx context.Context, offer HostKeyOffer) ([]Record
 		if sources, stated = d.trust.operatorSources(effective); !stated {
 			// The host keys of the server were read before, so the observed
 			// state is that of a server that is not recorded.
-			e := notResolved(server.own(), "the effective configuration that the OpenSSH client printed does not name its known hosts files")
+			e := notResolved(h, "the effective configuration that the OpenSSH client printed does not name its known hosts files")
 			e.Observed = observedNotRecorded
 			return nil, e
 		}
@@ -362,22 +365,22 @@ func (d *Dialer) RecordedKeys(ctx context.Context, offer HostKeyOffer) ([]Record
 	problems := slices.Concat(sources.problems, found.problems)
 	switch revoked := holds(found.revoked); {
 	case len(revoked) > 0:
-		return found.keys, keyRevoked(offer, revoked)
+		return found.keys, keyRevoked(h, offer, revoked)
 	case len(holds(found.keys)) > 0:
 		return found.keys, nil
 	case len(problems) > 0:
-		return found.keys, sourceUnreadable(offer, profile, problems)
+		return found.keys, sourceUnreadable(h, offer, profile, problems)
 	case sources.command:
-		return found.keys, commandNamed(offer, server)
+		return found.keys, commandNamed(h, offer)
 	case len(found.authorities) > 0:
-		return found.keys, authorityNamed(offer, found.authorities)
+		return found.keys, authorityNamed(h, offer, found.authorities)
 	}
 	return found.keys, nil
 }
 
-// lookedUp names a server and its lookup name, for a message.
-func lookedUp(offer HostKeyOffer) string {
-	return fmt.Sprintf("the server %s, looked up under %s", offer.Server, offer.Name)
+// lookedUp names a hop and its lookup name, for a message.
+func lookedUp(h hop, offer HostKeyOffer) string {
+	return fmt.Sprintf("the %s, looked up under %s", h.name(), offer.Name)
 }
 
 // places lists recorded keys with their places, for a message.
@@ -391,21 +394,21 @@ func places(keys []RecordedKey) string {
 
 // keyRevoked reports a server that offers a key which a trust source
 // marks as revoked.
-func keyRevoked(offer HostKeyOffer, revoked []RecordedKey) *exit.StructuredError {
+func keyRevoked(h hop, offer HostKeyOffer, revoked []RecordedKey) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.SSHHostKeyRevoked,
-		Message:  fmt.Sprintf("the host key of the server %s is revoked", offer.Server),
+		Message:  fmt.Sprintf("the host key of the %s is revoked", h.name()),
 		Scope:    exit.Scope{Server: offer.Server},
-		Cause:    fmt.Sprintf("%s, offers a key that a trust source marks as revoked: %s; a revoked key is never accepted", lookedUp(offer), places(revoked)),
+		Cause:    fmt.Sprintf("%s, offers a key that a trust source marks as revoked: %s; a revoked key is never accepted", lookedUp(h, offer), places(revoked)),
 		Observed: observedNotRecorded,
-		Next:     []exit.Action{{Action: "replace the host key of the server, or correct the line that revokes it"}},
+		Next:     []exit.Action{{Action: "replace the host key of the " + h.kind() + ", or correct the line that revokes it"}},
 	}
 }
 
 // sourceUnreadable reports a server for which it cannot be told what a
 // trust source of the operator holds.
-func sourceUnreadable(offer HostKeyOffer, profile Profile, problems []sourceProblem) *exit.StructuredError {
+func sourceUnreadable(h hop, offer HostKeyOffer, profile Profile, problems []sourceProblem) *exit.StructuredError {
 	listed := make([]string, 0, len(problems))
 	for _, problem := range problems {
 		listed = append(listed, problem.String())
@@ -413,10 +416,10 @@ func sourceUnreadable(offer HostKeyOffer, profile Profile, problems []sourceProb
 	return &exit.StructuredError{
 		Class:   exit.Refused,
 		Code:    exit.TrustSourceUnreadable,
-		Message: fmt.Sprintf("a trust source for the server %s cannot be read", offer.Server),
+		Message: fmt.Sprintf("a trust source for the %s cannot be read", h.name()),
 		Scope:   exit.Scope{Server: offer.Server},
-		Cause: fmt.Sprintf("with the %s profile, the known hosts files of the operator and of the system are trust sources for %s, and it cannot be told what they hold: %s; no trust source that was read holds a key that the server offers, so the offered keys can be new, known or changed",
-			profile, lookedUp(offer), strings.Join(listed, "; ")),
+		Cause: fmt.Sprintf("with the %s profile, the known hosts files of the operator and of the system are trust sources for %s, and it cannot be told what they hold: %s; no trust source that was read holds a key that the %s offers, so the offered keys can be new, known or changed",
+			profile, lookedUp(h, offer), strings.Join(listed, "; "), h.kind()),
 		Observed: observedNotRecorded,
 		Next: []exit.Action{
 			{Action: "make each named file a regular file that the account which runs starshift can read, and name every file of UserKnownHostsFile and GlobalKnownHostsFile in the SSH configuration of the operator by an absolute path without a space"},
@@ -427,25 +430,25 @@ func sourceUnreadable(offer HostKeyOffer, profile Profile, problems []sourceProb
 
 // commandNamed reports a server for which the client would start a
 // program for known host keys.
-func commandNamed(offer HostKeyOffer, server Server) *exit.StructuredError {
+func commandNamed(h hop, offer HostKeyOffer) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:   exit.Refused,
 		Code:    exit.TrustKnownHostsCommand,
-		Message: fmt.Sprintf("the SSH configuration of the operator names a program for the host keys of the server %s", offer.Server),
+		Message: fmt.Sprintf("the SSH configuration of the operator names a program for the host keys of the %s", h.name()),
 		Scope:   exit.Scope{Server: offer.Server},
-		Cause: fmt.Sprintf("with the %s profile, the effective configuration of the OpenSSH client holds the setting KnownHostsCommand for %s; the program is a trust source that is not started here, so the keys that it holds are not known, and no trust source that was read holds a key that the server offers",
-			ProfileOperator, lookedUp(offer)),
+		Cause: fmt.Sprintf("with the %s profile, the effective configuration of the OpenSSH client holds the setting KnownHostsCommand for %s; the program is a trust source that is not started here, so the keys that it holds are not known, and no trust source that was read holds a key that the %s offers",
+			ProfileOperator, lookedUp(h, offer), h.kind()),
 		Observed: observedNotRecorded,
 		Next: []exit.Action{
 			{Action: fmt.Sprintf("run the command with --ssh-profile %s, which does not read the SSH configuration of the operator; a key in the project file is accepted with both profiles", ProfileIsolated)},
-			{Action: fmt.Sprintf("or remove the setting KnownHostsCommand that applies to the host %s from the SSH configuration of the operator", server.destination())},
+			{Action: fmt.Sprintf("or remove the setting KnownHostsCommand that applies to the host %s from the SSH configuration of the operator", h.settings().Host)},
 		},
 	}
 }
 
 // authorityNamed reports a server for which a trust source names a
 // certificate authority, while no source holds a key that it offers.
-func authorityNamed(offer HostKeyOffer, authorities []RecordedKey) *exit.StructuredError {
+func authorityNamed(h hop, offer HostKeyOffer, authorities []RecordedKey) *exit.StructuredError {
 	listed := make([]string, 0, len(authorities))
 	for _, authority := range authorities {
 		listed = append(listed, fmt.Sprintf("%s, line %d, with the %s key %s", authority.Source, authority.Line, authority.Type, authority.Fingerprint))
@@ -453,10 +456,10 @@ func authorityNamed(offer HostKeyOffer, authorities []RecordedKey) *exit.Structu
 	return &exit.StructuredError{
 		Class:   exit.Refused,
 		Code:    exit.TrustCertificateAuthority,
-		Message: fmt.Sprintf("a trust source names a certificate authority for the server %s", offer.Server),
+		Message: fmt.Sprintf("a trust source names a certificate authority for the %s", h.name()),
 		Scope:   exit.Scope{Server: offer.Server},
-		Cause: fmt.Sprintf("a line with the marker %s names %s: %s; the host keys of a server are read and not its certificate, so it cannot be told whether the server is trusted through the authority, and no trust source holds a key that the server offers",
-			markerAuthority, lookedUp(offer), strings.Join(listed, "; ")),
+		Cause: fmt.Sprintf("a line with the marker %s names %s: %s; the host keys of a server are read and not its certificate, so it cannot be told whether the server is trusted through the authority, and no trust source holds a key that the %s offers",
+			markerAuthority, lookedUp(h, offer), strings.Join(listed, "; "), h.kind()),
 		Observed: observedNotRecorded,
 		Next: []exit.Action{
 			{Action: "record nothing for a server that presents a host certificate of the authority: a connection accepts the certificate"},

@@ -9,7 +9,10 @@ command reads the host keys that the server offers, without
 authenticating and without sending a credential. A server that the file
 already trusts needs no confirmation and is reported as trusted. For
 every other server the command shows the name, the address, the port and
-the type and SHA-256 fingerprint of each offered key. These fingerprints
+the type and SHA-256 fingerprint of each offered key. A server behind
+jump servers is handled hop by hop in the order of its route: each jump
+server and then the server, and a hop is reached only when every hop
+before it is trusted. On those the client authenticates. The fingerprints
 are what the network presented: compare them with values obtained
 through a trusted channel. On a terminal the keys are recorded only on
 the typed answer yes. Without a terminal the command asks nothing and
@@ -22,7 +25,7 @@ reaches the engine records it.
 
 Options:
   --fingerprint <fingerprint>  Record the offered keys that have this SHA-256 fingerprint, obtained from a trusted source, and ask no question; can be repeated; not with --accept-new; counts only when typed on the command line. Default: none.
-  --accept-new                 Record the keys of a server that no trust source knows, without comparison; not with --fingerprint or --replace; counts only when typed on the command line. Default: off.
+  --accept-new                 Record the keys of a server or a jump server that no trust source knows, without comparison; not with --fingerprint or --replace; counts only when typed on the command line. Default: off.
   --replace                    Permit recorded host keys to be replaced by the confirmed keys; counts only when typed on the command line. Default: off.
 
 Global options:

@@ -126,6 +126,8 @@ func (c trustCase) run(t *testing.T, golden goldenFiles) {
 		if slices.ContainsFunc(start.Env, func(variable string) bool { return strings.HasPrefix(variable, "SSH_AUTH_SOCK=") }) {
 			t.Errorf("environment of the client: got %q, want no agent for the fetch of a host key", start.Env)
 		}
+		// A client behind jump servers gets its debug level first.
+		start.Args = slices.DeleteFunc(start.Args, func(argument string) bool { return argument == "-v" })
 		if n := len(start.Args); start.Args[0] != "-F" || start.Args[n-2] != "--" || !below(t, start.Dir, s.runtime) {
 			t.Errorf("start of the client: got %q in %s, want the generated file first, -- before the address and the runtime directory as the working directory", start.Args, start.Dir)
 		}
@@ -757,7 +759,7 @@ func TestServerTrust_BeforeAServerIsContacted(t *testing.T) {
 	key := hostKey(t, 1)
 	one := map[string]standInHost{addressWeb1: {Keys: offered(key)}}
 	withoutUser := strings.Replace(oneServerConfiguration, "    user: deploy\n", "", 1)
-	withJump := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    jump: ops@bastion.example.com\n", 1)
+	withJump := strings.Replace(oneServerConfiguration, "    user: deploy\n", "    user: deploy\n    jump: ops@bastion.example.com\n    identity: {secret: deploy_key}\n", 1)
 	tests := []struct {
 		name string
 		trustCase
@@ -843,14 +845,14 @@ func TestServerTrust_BeforeAServerIsContacted(t *testing.T) {
 			},
 		},
 		{
-			// A server behind a jump server is not contacted by this
-			// version, and the command says so for that server.
-			name: "server_behind_a_jump_server",
+			// The client would authenticate to the jump server with an
+			// identity that this version does not resolve.
+			name: "secret_identity_behind_a_jump_server",
 			trustCase: trustCase{
-				configuration: withJump,
+				configuration: withJump + "secrets:\n  deploy_key: {environment: DEPLOY_KEY}\n",
 				in:            invocation{args: []string{"server", "trust", "--accept-new"}, env: isolated()},
-				wantClass:     exit.Refused, wantCode: exit.SSHJumpUnsupported, wantNoFile: true,
-				wantStdout: []string{"web1: not trusted (ssh.jump_unsupported)\n"},
+				wantClass:     exit.Refused, wantCode: exit.SSHIdentitySecretUnsupported, wantNoFile: true,
+				wantStdout: []string{"web1, hop 1 of 2, bastion.example.com: not trusted (ssh.identity_secret_unsupported)\n"},
 			},
 		},
 	}

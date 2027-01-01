@@ -1,0 +1,21 @@
+$ starshift server trust --accept-new
+exit class: 4
+--- standard output ---
+web1, hop 1 of 2, bastion.example.com: recorded, not verified
+  recorded  ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+web1, hop 2 of 2, 192.0.2.11: not trusted (ssh.refused)
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Warning: the host keys of the jump server bastion.example.com of the server web1 were recorded without verification: ssh-ed25519 SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc; compare these fingerprints with values obtained through a trusted channel
+Reading the host keys of hop 2 on the way to 1 server of the environment default: web1.
+Server web1, hop web1: attempt 1 failed (ssh.refused: connection refused); it is made again.
+Server web1, hop web1: attempt 2 failed (ssh.refused: connection refused); it is made again.
+Server web1, hop web1: attempt 3 failed (ssh.refused: connection refused); it is made again.
+Error: the server web1 refused the connection (ssh.refused)
+  Scope:     server web1
+  Cause:     at the server web1, hop 2 of 2: the server refused the connection that the jump server bastion.example.com relays
+  Observed:  4 attempts were made; no connection was opened and no server was changed
+  Next:      check that the SSH service of the server runs and that port names its port
+--- .starshift/known_hosts ---
+bastion.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD web1

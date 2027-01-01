@@ -216,6 +216,57 @@ func (w *world) testJumpServerHostKeys(t *testing.T) {
 	}
 }
 
+// The host keys of a hop are read only through hops that are trusted, and
+// the client authenticates on those alone.
+//
+// Spec: HST-015, HST-024, HST-029
+func (w *world) testJumpServerHopKeys(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := w.startRoute(ctx, t, [2]int{2316, 2317})
+	lines := r.trusted()
+	for index := range r.server.hops() {
+		t.Run(fmt.Sprintf("hop_%d", index+1), func(t *testing.T) {
+			s := w.jumpSite(t, Settings{}, r.server, lines[:index]) //nolint:contextcheck // The site is closed with the test, without a context.
+			offer, err := s.dialer.FetchHopKeys(ctx, Target{Server: "web1"}, index)
+			if err != nil {
+				t.Fatalf("FetchHopKeys: got the error %v, want none", err)
+			}
+			var offered []string
+			for _, key := range offer.Keys {
+				offered = append(offered, offer.Name+" "+key.Type()+" "+key.Encoded()+"\n")
+			}
+			if offer.Hop != index || !slices.Contains(offered, lines[index]) {
+				t.Errorf("FetchHopKeys: got the hop %d and the keys %q, want the hop %d and %q", offer.Hop, offered, index, lines[index])
+			}
+			recorded, err := s.dialer.RecordedKeys(ctx, offer)
+			if err != nil || len(recorded) != 0 {
+				t.Errorf("RecordedKeys: got %+v and the error %v, want none", recorded, err)
+			}
+			if index == 0 {
+				return
+			}
+			// Without the key of the hop before it, the hop is not reached.
+			missing := w.jumpSite(t, Settings{}, r.server, lines[:index-1]) //nolint:contextcheck // The site is closed with the test, without a context.
+			_, err = missing.dialer.FetchHopKeys(ctx, Target{Server: "web1"}, index)
+			if e := structured(t, err); e.Code != exit.SSHHostKeyUnknown || !strings.Contains(e.Cause, fmt.Sprintf("hop %d of 3", index)) {
+				t.Errorf("FetchHopKeys without a trusted hop %d: got the code %s and the cause %q, want %s at that hop", index, e.Code, e.Cause, exit.SSHHostKeyUnknown)
+			}
+			if !endsSoon(s) || !endsSoon(missing) {
+				t.Error("processes of the jump servers: got one that still runs after the fetch, want none")
+			}
+		})
+	}
+	// The second jump server was passed for the key of the server. The
+	// server itself was asked for no authentication.
+	if log := r.second.Log(ctx, t); !strings.Contains(log, "Accepted publickey") || strings.Contains(log, "Starting session") {
+		t.Errorf("log of the second jump server: got\n%s\nwant an accepted key and no session", log)
+	}
+	if log := r.last.Log(ctx, t); strings.Contains(log, "Accepted") || strings.Contains(log, "userauth-request") {
+		t.Errorf("log of the server: got\n%s\nwant no authentication", log)
+	}
+}
+
 // Spec: HST-015, HST-038, HST-040, HST-052
 func (w *world) testJumpServerFailures(t *testing.T) {
 	t.Parallel()

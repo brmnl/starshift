@@ -374,39 +374,55 @@ func hostKeyForm(code exit.Code, h hop, report *hostKeyReport) *exit.StructuredE
 type HostKeyOffer struct {
 	// Server is the name of the server.
 	Server string
+	// Hop is the position on the route of the hop that presented the keys,
+	// from 0. It is 0 for a server that is reached directly.
+	Hop int
 	// Name is the lookup name under which the client looks the host key of
-	// the server up, and under which a key is recorded: the address, or
-	// "[address]:port" for a port other than 22.
+	// the hop up, and under which a key is recorded: the address, or
+	// "[address]:port" for a port other than 22, or the route identifier
+	// of a hop behind jump servers.
 	Name string
-	// Keys holds the host keys that the server presented, one for each
+	// Keys holds the host keys that the hop presented, one for each
 	// key type that it has and that the client accepts.
 	Keys []HostKey
 }
 
-// FetchHostKeys reads the host keys that a server presents, without
-// trusting one and without authenticating: for each group of key types
-// it starts a client that is given no trust source, so that the client
-// ends the connection when it has received the host key, before it sends
-// a credential. Host key checking is in force as for every connection.
+// FetchHostKeys reads the host keys that a server presents. For a server
+// behind jump servers, FetchHopKeys reads those of one hop.
+func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer, error) {
+	return d.FetchHopKeys(ctx, Target{Server: server}, len(d.configuration.servers[server].Jump))
+}
+
+// FetchHopKeys reads the host keys that one hop on the way to a server
+// presents, without trusting one and without authenticating on that hop:
+// for each group of key types it starts a client that is given no trust
+// source for the hop, so that the client ends the connection when it has
+// received the host key, before it sends a credential. Host key checking
+// is in force as for every connection. The index is the position of the
+// hop on the route, from 0; the server itself is the last hop.
+//
+// The hops before it are reached as for Connect: each of them is accepted
+// only with a host key that a trust source holds, and the client
+// authenticates there, with the identity of the server or, where the
+// target states it, with the SSH agent of the operator. A hop before it
+// that is not trusted ends the connection there.
 //
 // With the operator profile, the client first prints its effective
-// configuration for the server, which names the trust sources of the
+// configuration for the hop, which names the trust sources of the
 // operator: RecordedKeys reads them from it afterwards, without another
 // start of the client and also when ctx has ended meanwhile. A
 // configuration that cannot be read is reported before a connection is
 // opened.
 //
-// A failure to reach the server is reported as for Connect, and a
-// transient failure is tried again in the same way.
-func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer, error) {
-	entry, known := d.configuration.servers[server]
+// A failure to reach the hop is reported as for Connect, and a transient
+// failure is tried again in the same way.
+func (d *Dialer) FetchHopKeys(ctx context.Context, target Target, index int) (HostKeyOffer, error) {
+	entry, known := d.configuration.servers[target.Server]
 	if !known {
 		return HostKeyOffer{}, errors.New("transport: the server has no section in the generated configuration")
 	}
-	if len(entry.Jump) > 0 {
-		// The client would authenticate to the jump servers without a word
-		// about which of them are trusted.
-		return HostKeyOffer{}, errors.New("transport: the host keys of a server behind jump servers are not read")
+	if index < 0 || index > len(entry.Jump) {
+		return HostKeyOffer{}, errors.New("transport: the route to the server has no hop at this position")
 	}
 	if err := d.enter(); err != nil {
 		return HostKeyOffer{}, err
@@ -415,28 +431,33 @@ func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer
 	ctx, release := d.whileOpen(ctx)
 	defer release()
 
+	h := hop{server: entry, index: index}
 	if d.configuration.settings.Profile == ProfileOperator {
-		if _, err := d.resolved(ctx, entry.own()); err != nil {
+		if _, err := d.resolved(ctx, h); err != nil {
 			return HostKeyOffer{}, err
 		}
 	}
-	offer := HostKeyOffer{Server: entry.Name}
+	file, err := d.fetchFile(ctx, h)
+	if err != nil {
+		return HostKeyOffer{}, err
+	}
+	offer := HostKeyOffer{Server: entry.Name, Hop: index}
 	for _, algorithms := range keyAlgorithms() {
 		var fetched *fetchedKey
 		_, err := d.retry(ctx, entry, func(ctx context.Context) *failure {
 			var failed *failure
-			fetched, failed = d.fetch(ctx, entry, algorithms)
+			fetched, failed = d.fetch(ctx, h, file, algorithms, target.Agent)
 			return failed
 		})
 		if err != nil {
 			return HostKeyOffer{}, err
 		}
 		if fetched == nil {
-			// The server has no key of this group.
+			// The hop has no key of this group.
 			continue
 		}
 		if offer.Name != "" && offer.Name != fetched.name {
-			return HostKeyOffer{}, fetchFailure(entry.Name, "the OpenSSH client looked the host key up under two names in two connections")
+			return HostKeyOffer{}, fetchFailure(h, "the OpenSSH client looked the host key up under two names in two connections")
 		}
 		offer.Name = fetched.name
 		if !slices.Contains(offer.Keys, fetched.key) {
@@ -444,9 +465,48 @@ func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer
 		}
 	}
 	if len(offer.Keys) == 0 {
-		return HostKeyOffer{}, fetchFailure(entry.Name, "the server presented no host key of a type that the OpenSSH client accepts: ED25519, ECDSA or RSA")
+		return HostKeyOffer{}, fetchFailure(h, "the "+h.kind()+" presented no host key of a type that the OpenSSH client accepts: ED25519, ECDSA or RSA")
 	}
 	return offer, nil
+}
+
+// fetchFile returns the path of the generated file with which the host
+// keys of a hop are read, in the form for the option -F.
+//
+// A server that is reached directly has its own file. For a hop of a
+// server behind jump servers a further file is written, in which the hop
+// stands as the server and is reached through the hops before it: those
+// have their trust sources in it, and the hop has none. The client
+// authenticates on the hops before it, so the checks of their identity and
+// of their account are made first.
+func (d *Dialer) fetchFile(ctx context.Context, h hop) (string, error) {
+	if h.direct() {
+		return d.configuration.named(d.file, h.server.Name), nil
+	}
+	before := h.server.hops()[:h.index]
+	if len(before) > 0 {
+		if err := d.checkIdentity(ctx, h.server, before); err != nil {
+			return "", err
+		}
+	}
+	global, err := d.operatorFiles(ctx, before)
+	if err != nil {
+		return "", err
+	}
+	settings := d.configuration.settings
+	trust := make([][]option, 0, len(before)+1)
+	for _, files := range global {
+		trust = append(trust, d.trust.options(settings.Profile, files))
+	}
+	trust = append(trust, []option{{name: "UserKnownHostsFile", value: noKnownHosts}, {name: "GlobalKnownHostsFile", value: noKnownHosts}})
+	// The name of a server holds no dot, so the file is that of no server.
+	name := configurationName + "." + h.server.Name + "." + strconv.Itoa(h.index+1)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.runtime.replaceFile(name, render(settings, h.alone(), trust)); err != nil {
+		return "", err
+	}
+	return "./" + name, nil
 }
 
 // fetchedKey is the host key that a server presented in one connection,
@@ -457,12 +517,18 @@ type fetchedKey struct {
 }
 
 // fetchArguments returns the argument list of a client that fetches the
-// host key of a server. The client is given no known hosts file, so it
-// accepts no key. It is told to start a program that does not exist for
-// known host keys: it then states the lookup name, the type and the key
-// in its log, and it starts nothing.
-func (d *Dialer) fetchArguments(server Server, name, algorithms string) []string {
-	arguments := d.configuration.enforced(d.file, server.Name)
+// host key of a hop with the given generated file. The client is given no
+// known hosts file for the hop, so it accepts no key. It is told to start
+// a program that does not exist for known host keys: it then states the
+// lookup name, the type and the key in its log, and it starts nothing.
+// These options concern the hop alone: the processes of the jump servers
+// before it receive none of them.
+func (d *Dialer) fetchArguments(h hop, file, name, algorithms string) []string {
+	var arguments []string
+	if h.index > 0 {
+		arguments = append(arguments, optionVerbose, optionVerbose, optionVerbose)
+	}
+	arguments = append(arguments, d.configuration.enforcedWith(file)...)
 	return append(arguments,
 		"-o", "LogLevel="+fetchLogLevel,
 		"-E", name+logSuffix,
@@ -471,60 +537,108 @@ func (d *Dialer) fetchArguments(server Server, name, algorithms string) []string
 		"-o", "KnownHostsCommand="+quoteArgument(filepath.Join(d.runtime.Path(), absentProgram))+" %H %t %K",
 		"-o", "HostKeyAlgorithms="+algorithms,
 		"-o", "IdentityAgent=none",
-		"-N", "--", server.destination(),
+		"-N", "--", h.settings().Host,
 	)
 }
 
-// fetch makes one attempt to read the host key that a server presents for
-// one group of key types. It returns no key and no failure when the
-// server has no key of the group.
-func (d *Dialer) fetch(ctx context.Context, server Server, algorithms string) (*fetchedKey, *failure) {
+// fetch makes one attempt to read the host key that a hop presents for
+// one group of key types. It returns no key and no failure when the hop
+// has no key of the group.
+func (d *Dialer) fetch(ctx context.Context, h hop, file, algorithms string, agent bool) (*fetchedKey, *failure) {
 	name := d.next()
 	directory := d.runtime.Path()
 	if d.runtime.has(absentProgram) || !utf8.ValidString(directory) || strings.ContainsFunc(directory, unicode.IsControl) {
-		return nil, &failure{code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the runtime directory cannot be named to the OpenSSH client, or it holds a file under a name that is kept free"}
+		return nil, &failure{at: h, code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the runtime directory cannot be named to the OpenSSH client, or it holds a file under a name that is kept free"}
 	}
+	ctx, cancel := context.WithTimeoutCause(ctx, d.establishmentOf(h), errEstablishmentDeadline)
+	defer cancel()
+	// The text of a hop that is reached directly is that of its client.
+	text := chainText{hops: splitHops(nil, 0)}
+	var err error
+	arguments := d.fetchArguments(h, file, name, algorithms)
+	if h.index > 0 {
+		text, err = d.runChain(ctx, h.index, name, arguments, d.environment.Client(agent, false), false)
+		_ = d.runtime.removeFile(name + jumpLogSuffix)
+	} else {
+		text.own, err = d.runFetch(ctx, name, arguments)
+	}
+	// A file that cannot be removed goes with the runtime directory.
+	_ = d.runtime.removeFile(name + logSuffix)
+
+	var reached *hopLimitError
+	switch {
+	case err == nil:
+		// A client without a trust source cannot complete a connection.
+		return nil, &failure{at: h, code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the OpenSSH client completed a connection although it was given no trust source"}
+	case errors.As(err, &reached):
+		failed := d.deadlineFailure(reached, h.server)
+		return nil, &failed
+	case errors.Is(err, errEstablishmentDeadline):
+		return nil, &failure{
+			at:     h,
+			code:   exit.SSHTimeout,
+			reason: "establishment timed out",
+			cause:  fmt.Sprintf("the host key was not received within %s, the time limit of --connect-timeout and the time limit of the authentication together%s", spell(d.establishmentOf(h)), ofEveryHop(h)),
+		}
+	case !errors.As(err, new(*exec.ExitError)):
+		return nil, &failure{at: h, code: exit.SSHUnclassified, reason: "client not run", cause: "the OpenSSH client could not be run: " + visible(err.Error())}
+	}
+	if at, _ := text.failedHop(h.server); at.index == h.index {
+		if text.own.says(textNoKeyType) {
+			return nil, nil
+		}
+		if fetched, ok := text.own.fetchedKey(); ok {
+			return fetched, nil
+		}
+	}
+	var failed failure
+	of := text.own
+	if h.index > 0 {
+		failed, of = diagnoseChain(text, d.configuration.settings, h.server)
+	} else {
+		failed = diagnose(text.own, d.configuration.settings, h)
+	}
+	switch {
+	case failed.at.index == h.index && failed.code == exit.SSHHostKeyUnknown:
+		// The client reached the check of the host key and did not state
+		// the key in the form that is read here.
+		failed = failure{at: h, code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the OpenSSH client did not state the host key that the " + h.kind() + " presented: " + of.shown()}
+	case failed.at.index < h.index:
+		failed = d.explain(failed, of, Target{Server: h.server.Name, Agent: agent}, name)
+	}
+	return nil, &failed
+}
+
+// ofEveryHop ends the statement of a time limit that holds the limits of
+// the hops before the given one as well.
+func ofEveryHop(h hop) string {
+	if h.index == 0 {
+		return ""
+	}
+	return ", for this hop and every hop before it"
+}
+
+// runFetch runs a client that fetches the host key of a hop that is
+// reached directly, and returns what it wrote to its log.
+func (d *Dialer) runFetch(ctx context.Context, name string, arguments []string) (clientText, error) {
 	log, err := d.runtime.createFile(name + logSuffix)
 	if err != nil {
-		return nil, &failure{code: exit.SSHUnclassified, reason: "client not run", cause: "the log of the OpenSSH client could not be created: " + visible(err.Error())}
+		return clientText{}, err
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, d.establishment(), errEstablishmentDeadline)
-	defer cancel()
-	cmd := command(ctx, d.client.Path, d.fetchArguments(server, name, algorithms), d.environment.Client(false, false))
-	cmd.Dir = directory
+	cmd := command(ctx, d.client.Path, arguments, d.environment.Client(false, false))
+	cmd.Dir = d.runtime.Path()
 	cmd.Stderr = log
 	err = run(ctx, cmd)
 	closeErr := log.Close()
 	content, readErr := d.runtime.readFile(name+logSuffix, clientTextLimit)
-	// A file that cannot be removed goes with the runtime directory.
-	_ = d.runtime.removeFile(name + logSuffix)
 	text := parseClientText(content)
-
-	switch {
-	case err == nil:
-		// A client without a trust source cannot complete a connection.
-		return nil, &failure{code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the OpenSSH client completed a connection although it was given no trust source"}
-	case errors.Is(context.Cause(ctx), errEstablishmentDeadline):
-		return nil, &failure{
-			code:   exit.SSHTimeout,
-			reason: "establishment timed out",
-			cause:  fmt.Sprintf("the host key was not received within %s, the time limit of --connect-timeout and the time limit of the authentication together", spell(d.establishment())),
-		}
-	case !errors.As(err, new(*exec.ExitError)) || readErr != nil || closeErr != nil:
-		return nil, &failure{code: exit.SSHUnclassified, reason: "client not run", cause: "the OpenSSH client could not be run: " + visible(errors.Join(err, readErr, closeErr).Error())}
-	case text.says(textNoKeyType):
-		return nil, nil
+	if err != nil && errors.Is(context.Cause(ctx), errEstablishmentDeadline) {
+		return text, errEstablishmentDeadline
 	}
-	if fetched, ok := text.fetchedKey(); ok {
-		return fetched, nil
+	if readErr != nil || closeErr != nil {
+		return text, fmt.Errorf("read the log of the client: %w", errors.Join(readErr, closeErr))
 	}
-	failed := diagnose(text, d.configuration.settings, server.own())
-	if failed.code == exit.SSHHostKeyUnknown {
-		// The client reached the check of the host key and did not state
-		// the key in the form that is read here.
-		failed = failure{code: exit.SSHUnclassified, reason: "host key not fetched", cause: "the OpenSSH client did not state the host key that the server presented: " + text.shown()}
-	}
-	return nil, &failed
+	return text, err
 }
 
 // fetchedKey returns the key that the client stated for the program of
@@ -559,14 +673,14 @@ func (t clientText) fetchedKey() (*fetchedKey, bool) {
 
 // fetchFailure reports that the host keys of a server could not be read
 // although the server was reached.
-func fetchFailure(server, cause string) *exit.StructuredError {
+func fetchFailure(h hop, cause string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.SSHUnclassified,
-		Message:  fmt.Sprintf("the host keys of the server %s could not be read", server),
-		Scope:    exit.Scope{Server: server},
+		Message:  fmt.Sprintf("the host keys of the %s could not be read", h.name()),
+		Scope:    exit.Scope{Server: h.server.Name},
 		Cause:    cause,
 		Observed: "no key was recorded and no server was changed",
-		Next:     []exit.Action{{Action: "check the SSH service of the server and the version of the OpenSSH client, then run the command again"}},
+		Next:     []exit.Action{{Action: "check the SSH service of the " + h.kind() + " and the version of the OpenSSH client, then run the command again"}},
 	}
 }
