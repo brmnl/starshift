@@ -22,6 +22,7 @@ Test cases for the requirements of [17-distribution-and-compatibility.md](../spe
 | DST-007-1 | DST-007 | The release pipeline builds the binaries of a tag on two different build machines: with equal checksums of each pair it continues, with a difference it fails before publication. |
 | DST-007-2 | DST-007 | On a checkout of the tag `v<version>` with the documented toolchain version, the documented build command for Linux amd64 produces a binary with the SHA-256 checksum of the binary in the released archive. |
 | DST-007-3 | DST-007 | On the same checkout, the documented build command for macOS arm64 produces a binary with the SHA-256 checksum of the binary in the released archive. |
+| DST-007-4 | DST-007 | The release pipeline builds the archives, the bills of materials and `checksums.txt` of a tag on an amd64 and on an arm64 build machine: each file has the same SHA-256 checksum on both, and a difference fails the pipeline before publication. |
 | DST-008-1 | DST-008 | On a clean workstation of each platform of DST-001 with `cosign`, the documented steps for the current release are followed: each verification step succeeds and `starshift version` prints `<version>`. |
 | DST-008-2 | DST-008 | The installation documentation of a release is searched for commands that pass a downloaded script to a shell: none is found. |
 | DST-008-3 | DST-008 | Every `gh attestation verify` command in the installation documentation carries `--signer-workflow` with the release workflow and `--source-ref` with the tag of the version. |

@@ -10,7 +10,8 @@ GOLANGCI_LINT_ARCHIVE := golangci-lint-$(GOLANGCI_LINT_VERSION)-$(shell go env G
 GOLANGCI_LINT         := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
 # cosign, with which the image pipeline of the ingress signs and verifies the
-# image, is the released binary of this version for Linux, verified against
+# image and the release pipeline signs and verifies checksums.txt (DST-004),
+# is the released binary of this version for Linux, verified against
 # the checksums in tools/cosign-checksums.txt, which are those of the
 # checksum file of the release. To change the version, change it here and
 # replace that file with the lines of the new release.
@@ -192,7 +193,10 @@ workflows:
 .PHONY: tools
 tools: $(GOLANGCI_LINT)
 
-# cosign for the image pipeline of the ingress, as bin/cosign.
+# cosign for the image pipeline of the ingress and the release pipeline, as
+# bin/cosign. The job "verify" of .github/workflows/release.yml takes the
+# binary of each platform of DST-001 from the same release, checked against
+# the same file.
 .PHONY: cosign
 cosign: $(COSIGN)
 

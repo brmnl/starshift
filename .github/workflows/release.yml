@@ -1,0 +1,705 @@
+# The release pipeline of starshift (docs/spec/17-distribution-and-
+# compatibility.md, DST-001 to DST-009). A tag v<version> on a commit of the
+# main branch starts it. It builds the archives of the platforms of DST-001,
+# their bills of materials and checksums.txt twice, on an amd64 runner and on
+# an arm64 runner, and continues only when both builds are the same bytes
+# (DST-007). It runs the gate on them: the checks and the unit tests, the
+# essential integration tests, the tests of SEC-027 on Linux and on macOS,
+# one hour of processor time of fuzzing of the configuration loader
+# (SEC-032), and the tests of the artefacts on their platforms and in
+# containers. Only when every job of the gate has passed does it sign
+# checksums.txt with Sigstore keyless signing under the identity of this
+# workflow at the tag (DST-004), attest the provenance of every archive and
+# bill of materials (DST-006), verify the downloaded files as DST-008 states
+# on each platform, and publish the release with its files. The release is
+# created as a draft with every file and published at the end; a published
+# release is never changed (DST-009).
+#
+# Nothing is published before the settings of the repository that
+# docs/plans/0001-first-release.md lists for the release workflow are made:
+# the job "tag" fails while the environment "release" does not limit its
+# deployments to the tags v*, and while no active ruleset restricts the
+# creation of these tags and blocks their update and deletion. The jobs that
+# sign and publish run in that environment.
+#
+# From outside the runners the jobs reach GitHub, the proxy and the checksum
+# database of Go, Docker Hub for the images of the tests, the package
+# repositories from which the images of the integration tests are built, and,
+# in the jobs "sign" and "verify", the signing and transparency services of
+# Sigstore. The only credential is the token of the run. No job uses a
+# cache.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The tag names a version on the main branch, the changelog has its
+  # section, no release of the tag exists, and the settings that publishing
+  # needs are made.
+  tag:
+    name: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To read the environment "release" and its deployment policies.
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The main branch, to check that it holds the commit of the tag.
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The tag names a version on the main branch
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::The release pipeline runs for a tag v<version> only."
+            exit 1
+          fi
+          version=${TAG#v}
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [ "v$version" != "$TAG" ] || ! [[ $version =~ $semver ]]; then
+            echo "::error::The tag $TAG is no version of a release, such as v1.4.2 or v1.5.0-rc.1."
+            exit 1
+          fi
+          # The Go command records the version of a tag only for a major
+          # version that the module path allows: 0 and 1 for a path without
+          # a suffix /v<major>.
+          if [ "${version%%.*}" -gt 1 ]; then
+            echo "::error::The version $version needs the module path github.com/brmnl/starshift/v${version%%.*}; the binary would not report it."
+            exit 1
+          fi
+          commit=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "::error::The tag $TAG names the commit $commit, which the main branch does not hold. A release is made from the main branch only."
+            exit 1
+          fi
+          prerelease=false
+          if [[ $version == *-* ]]; then
+            prerelease=true
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >>"$GITHUB_OUTPUT"
+          echo "The release $version of the commit $commit; pre-release: $prerelease." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          go run ./internal/tools/release notes -version "$VERSION" >"$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 7
+      - name: No published release of the tag exists
+        run: |
+          # A published release is never replaced (DST-009). A draft is not
+          # visible to the token of this job; the job "publish" looks for one.
+          if gh release view "$TAG" --json isDraft --jq .isDraft >/dev/null 2>&1; then
+            echo "::error::The release $TAG exists. A published release is never changed; a faulty release is followed by a new version."
+            exit 1
+          fi
+          echo "No release $TAG is published."
+      - name: The ruleset for the tags of releases
+        run: |
+          # An active ruleset for the tags v* restricts their creation and
+          # blocks their update and deletion (docs/plans/0001-first-release.md,
+          # "Repository settings").
+          if ! ids=$(gh api --paginate "repos/$GH_REPO/rulesets?includes_parents=true" \
+            --jq '.[] | select(.target == "tag" and .enforcement == "active") | .id'); then
+            echo "::error::The rulesets of the repository could not be read."
+            exit 1
+          fi
+          found=""
+          for id in $ids; do
+            found+=$(gh api "repos/$GH_REPO/rulesets/$id" \
+              --jq 'select(any((.conditions.ref_name.include // [])[]; IN("refs/tags/v*", "refs/tags/**", "~ALL"))) | .rules[].type')
+            found+=$'\n'
+          done
+          missing=""
+          for rule in creation update deletion non_fast_forward; do
+            if ! grep -qx -- "$rule" <<<"$found"; then
+              missing+=" $rule"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::No active ruleset for the tags v* holds the rules:$missing. The maintainer adds them (docs/plans/0001-first-release.md, \"Repository settings\") before a release is published."
+            exit 1
+          fi
+          echo "An active ruleset restricts the creation of the tags v* and blocks their update and deletion."
+      - name: The environment of the jobs that sign and publish
+        run: |
+          # The environment "release" exists and admits deployments from the
+          # tags v* only. A job that names an environment that does not exist
+          # creates it without protection, so this job, which names none,
+          # checks it before the jobs that name it run.
+          if ! policy=$(gh api "repos/$GH_REPO/environments/release" --jq '.deployment_branch_policy // {} | "\(.protected_branches) \(.custom_branch_policies)"' 2>&1); then
+            echo "::error::The environment \"release\" could not be read: $policy. The maintainer creates it (docs/plans/0001-first-release.md, \"Repository settings\") before a release is published."
+            exit 1
+          fi
+          if [ "$policy" != "false true" ]; then
+            echo "::error::The environment \"release\" admits deployments from any branch or tag ($policy). It admits the tags v* only."
+            exit 1
+          fi
+          if ! names=$(gh api --paginate "repos/$GH_REPO/environments/release/deployment-branch-policies" \
+            --jq '.branch_policies[] | "\(.type) \(.name)"'); then
+            echo "::error::The deployment policies of the environment \"release\" could not be read."
+            exit 1
+          fi
+          if [ "$names" != "tag v*" ]; then
+            echo "::error::The environment \"release\" has the deployment policies [$names]; it has the one policy \"tag v*\"."
+            exit 1
+          fi
+          echo "The environment \"release\" admits deployments from the tags v* only."
+
+  # The files of the release, built on two machines of different
+  # architectures. Each job builds every platform from the tag and checks
+  # the result (DST-001 to DST-005, DST-033).
+  build:
+    name: build (${{ matrix.builder }})
+    needs: tag
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - builder: amd64
+            runner: ubuntu-24.04
+          - builder: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The Go command reads the version from the tag.
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the files of the release
+        run: go run ./internal/tools/release dist -version "$VERSION" -out "$RUNNER_TEMP/release"
+      - name: Check the files of the release
+        run: go run ./internal/tools/release check -version "$VERSION" -dir "$RUNNER_TEMP/release" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.builder }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+
+  # Both builds are the same bytes, the binaries included (DST-007).
+  # Otherwise nothing is published.
+  reproducible:
+    name: reproducible
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-arm64
+          path: ${{ runner.temp }}/arm64
+      - name: Compare the two builds
+        run: |
+          cd "$RUNNER_TEMP"
+          (cd amd64 && find . -type f -print0 | sort -z | xargs -0 sha256sum) >amd64.sums
+          (cd arm64 && find . -type f -print0 | sort -z | xargs -0 sha256sum) >arm64.sums
+          if ! diff amd64.sums arm64.sums; then
+            echo "::error::The builds on amd64 and on arm64 differ. Nothing is published (DST-007)."
+            exit 1
+          fi
+          echo "The builds on amd64 and on arm64 are the same bytes:" | tee -a "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" <amd64.sums
+
+  # The artefacts on the platforms of DST-001 and DST-020: the start time and
+  # the libraries of each binary, a Linux binary in an image without a shell
+  # and without libraries, the ad hoc signature of the macOS binary, and the
+  # static commands in containers with the userspaces of Tier 1.
+  artefacts:
+    name: artefacts (${{ matrix.platform }})
+    needs: [tag, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-24.04
+            userspaces: debian:13 fedora:latest almalinux:10 archlinux:latest
+          - platform: linux_arm64
+            runner: ubuntu-24.04-arm
+            userspaces: debian:13 fedora:latest almalinux:10
+          - platform: darwin_arm64
+            runner: xcode-27
+            userspaces: ""
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Go is not on the PATH of a step on the macOS runners.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: Unpack the archive of the platform
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP/release/assets/starshift_${VERSION}_${PLATFORM}.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          ls -l "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/unpacked/starshift" version
+          if [ "$("$RUNNER_TEMP/unpacked/starshift" version --short)" != "$VERSION" ]; then
+            echo "::error::The binary does not report the version $VERSION."
+            exit 1
+          fi
+      - name: The start time (DST-001)
+        run: go run ./internal/tools/release starttime -binary "$RUNNER_TEMP/unpacked/starshift" -runs 20 -limit 50ms | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The ad hoc signature of the macOS binary (DST-001)
+        if: runner.os == 'macOS'
+        run: |
+          details=$(codesign --display --verbose=2 "$RUNNER_TEMP/unpacked/starshift" 2>&1)
+          echo "$details"
+          if ! grep -qx 'Signature=adhoc' <<<"$details"; then
+            echo "::error::The macOS binary carries no ad hoc signature."
+            exit 1
+          fi
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/unpacked/starshift"
+      - name: A Linux binary in an image without a shell and without libraries (DST-001)
+        if: runner.os == 'Linux'
+        run: |
+          context="$RUNNER_TEMP/scratch"
+          mkdir "$context"
+          cp "$RUNNER_TEMP/unpacked/starshift" "$context/starshift"
+          printf 'FROM scratch\nCOPY starshift /starshift\nENTRYPOINT ["/starshift"]\n' >"$context/Dockerfile"
+          docker build --quiet --tag starshift-release:scratch "$context"
+          docker run --rm --network none starshift-release:scratch version
+          docker image rm starshift-release:scratch
+      - name: The static commands in the userspaces of Tier 1 (DST-020)
+        if: runner.os == 'Linux'
+        env:
+          USERSPACES: ${{ matrix.userspaces }}
+        run: |
+          project="$RUNNER_TEMP/project"
+          mkdir "$project"
+          printf 'version: 1\nproject: release-check\nservers:\n  web-1:\n    host: 192.0.2.10\nservices:\n  web:\n    image: registry.example/release-check:1.0.0\n' >"$project/starshift.yml"
+          for image in $USERSPACES; do
+            echo "::group::$image"
+            docker pull --quiet "$image"
+            docker image inspect --format '{{index .RepoDigests 0}}' "$image"
+            for command in version "config validate"; do
+              # shellcheck disable=SC2086 # The command is two words.
+              docker run --rm --network none \
+                --volume "$RUNNER_TEMP/unpacked/starshift:/usr/local/bin/starshift:ro" \
+                --volume "$project:/project:ro" --workdir /project \
+                "$image" starshift $command
+            done
+            echo "::endgroup::"
+          done
+
+  # The checks and the unit tests of the tag on Linux, as "make check" runs
+  # them, and the unit tests on macOS on the runner xcode-27, the gate for
+  # macOS (DST-020). The vulnerability check uses the database of the day.
+  checks:
+    name: checks (${{ matrix.runner }})
+    needs: tag
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, xcode-27]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Checks
+        if: runner.os == 'Linux'
+        run: make check
+      - name: Unit tests
+        if: runner.os == 'macOS'
+        run: go test -race -timeout 20m ./...
+
+  # The essential integration tests against test servers on the runner.
+  integration:
+    name: integration
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Versions of Docker and OpenSSH on the runner
+        run: |
+          docker version
+          docker buildx version
+          ssh -V
+      - name: Essential integration tests
+        run: make integration-essential
+
+  # Every test that names SEC-027, on Linux on amd64 and arm64 and on macOS:
+  # a release is not published while one of them fails. The tests with the
+  # build tag "integration" run on Linux only, where test servers run.
+  security:
+    name: security (${{ matrix.runner }})
+    needs: tag
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, xcode-27]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The tests of SEC-027
+        run: |
+          go run ./internal/tools/speccheck -tests SEC-027 >"$RUNNER_TEMP/tests"
+          if [ ! -s "$RUNNER_TEMP/tests" ]; then
+            echo "::error::No test names SEC-027."
+            exit 1
+          fi
+          count=0
+          while read -r package name kind; do
+            # A package of the second module runs in its folder.
+            module=.
+            if [[ $package == ./caddy/* ]]; then
+              module=caddy
+              package=./${package#./caddy/}
+            fi
+            if [ "$kind" = integration ]; then
+              if [ "$RUNNER_OS" != Linux ]; then
+                echo "$package $name needs test servers and runs on Linux only."
+                continue
+              fi
+              go -C "$module" test -race -tags integration -count=1 -timeout 20m -run "^${name}\$" -v "$package" </dev/null
+            else
+              go -C "$module" test -race -count=1 -timeout 20m -run "^${name}\$" -v "$package" </dev/null
+            fi
+            count=$((count + 1))
+          done <"$RUNNER_TEMP/tests"
+          echo "$count tests of SEC-027 passed on $RUNNER_OS." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # One hour of processor time of fuzzing of the configuration loader
+  # without a failure (SEC-032): four workers for 20 minutes each on the
+  # four processors of the runner. A failing input is kept as an artifact,
+  # to be committed as a regression test.
+  fuzz:
+    name: fuzz
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Processors of the runner
+        run: nproc
+      - name: Fuzz the configuration loader
+        run: make fuzz-loader
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: internal/config/testdata/fuzz/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # After the whole gate: the signature of checksums.txt under the identity
+  # of this workflow at the tag (DST-004) and the provenance of every
+  # archive and bill of materials (DST-006), each verified at once. The
+  # signature and the provenance enter the transparency log of Sigstore;
+  # the files are published by the job "publish" only.
+  sign:
+    name: sign
+    needs: [tag, reproducible, artefacts, checks, integration, security, fuzz]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+      # To sign with the identity of the run.
+      id-token: write
+      # To store the provenance.
+      attestations: write
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      ISSUER: https://token.actions.githubusercontent.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: cosign, verified against its recorded checksum
+        run: |
+          make cosign
+          bin/cosign version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: The files are those that the gate checked
+        run: go run ./internal/tools/release check -version "$VERSION" -dir "$RUNNER_TEMP/release"
+      - name: Sign checksums.txt
+        run: |
+          cd "$RUNNER_TEMP/release/assets"
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/v$VERSION"
+          bin="$GITHUB_WORKSPACE/bin/cosign"
+          "$bin" sign-blob checksums.txt --bundle checksums.txt.sigstore.json --yes
+          # DST-004-1: the identity and the issuer of the table.
+          "$bin" verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$ISSUER"
+          # DST-004-2: the identity of another tag fails.
+          if "$bin" verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+            --certificate-identity "${identity}0" --certificate-oidc-issuer "$ISSUER" 2>/dev/null; then
+            echo "::error::The signature was accepted for the identity of another tag."
+            exit 1
+          fi
+          # DST-004-3: a changed checksum fails.
+          awk 'NR == 1 { $0 = (substr($0, 1, 1) == "0" ? "1" : "0") substr($0, 2) } { print }' checksums.txt >"$RUNNER_TEMP/changed.txt"
+          if "$bin" verify-blob "$RUNNER_TEMP/changed.txt" --bundle checksums.txt.sigstore.json \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$ISSUER" 2>/dev/null; then
+            echo "::error::The signature was accepted for a changed checksums.txt."
+            exit 1
+          fi
+          echo "checksums.txt is signed by $identity." | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/assets/starshift_*
+          # Storage records exist for repositories of an organisation only.
+          create-storage-record: false
+      - name: The provenance of every archive and bill of materials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/release/assets"
+          for file in starshift_*; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" >/dev/null
+            echo "The provenance of $file is attested."
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/release/assets
+          if-no-files-found: error
+          retention-days: 7
+
+  # The documented verification of a download (DST-008) on each platform of
+  # DST-001, on the files that are published: the signature of the checksum
+  # file, the checksum of the archive, the provenance of the archive, and
+  # the binary of the archive.
+  verify:
+    name: verify (${{ matrix.platform }})
+    needs: [tag, sign]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # To read the provenance.
+      attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-24.04
+          - platform: linux_arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin_arm64
+            runner: xcode-27
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+      ISSUER: https://token.actions.githubusercontent.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cosign, verified against its recorded checksum
+        run: |
+          # The released binary of cosign for the runner, at the version of
+          # the Makefile, checked against tools/cosign-checksums.txt.
+          version=$(sed -n 's/^COSIGN_VERSION := //p' Makefile)
+          case "$PLATFORM" in
+            linux_amd64) file=cosign-linux-amd64 ;;
+            linux_arm64) file=cosign-linux-arm64 ;;
+            darwin_arm64) file=cosign-darwin-arm64 ;;
+          esac
+          want=$(awk -v f="$file" '$2 == f { print $1 }' tools/cosign-checksums.txt)
+          if [ -z "$version" ] || [ -z "$want" ]; then
+            echo "::error::tools/cosign-checksums.txt has no checksum of $file, or the Makefile names no version of cosign. The line of $file comes from the checksum file of the release of cosign."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$RUNNER_TEMP/bin/cosign" "https://github.com/sigstore/cosign/releases/download/v$version/$file"
+          got=$(shasum -a 256 "$RUNNER_TEMP/bin/cosign" | cut -d ' ' -f 1)
+          if [ "$got" != "$want" ]; then
+            echo "::error::The download of $file has the checksum $got, not $want."
+            exit 1
+          fi
+          chmod 0755 "$RUNNER_TEMP/bin/cosign"
+          "$RUNNER_TEMP/bin/cosign" version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/download
+      - name: The steps of DST-008
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/download"
+          archive="starshift_${VERSION}_${PLATFORM}.tar.gz"
+          # Step 2: the signature of the checksum file.
+          "$RUNNER_TEMP/bin/cosign" verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/v$VERSION" \
+            --certificate-oidc-issuer "$ISSUER"
+          # Step 3: the archive against the checksum file, with the archive
+          # of this platform alone in the folder.
+          mkdir one
+          cp checksums.txt "$archive" one/
+          (cd one && sha256sum --check --ignore-missing checksums.txt)
+          # The alternative to steps 2 and 3: the provenance of the archive.
+          gh attestation verify "$archive" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"
+          # Step 4: unpack and start the binary.
+          mkdir unpacked
+          tar -xzf "$archive" -C unpacked
+          unpacked/starshift version
+          if [ "$(unpacked/starshift version --short)" != "$VERSION" ]; then
+            echo "::error::The binary does not report the version $VERSION."
+            exit 1
+          fi
+          echo "The steps of DST-008 succeed for $archive on $RUNNER_OS." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Publishes the release: a draft with every file, checked against the
+  # list of DST-002, then published. A published release is immutable.
+  publish:
+    name: publish
+    needs: [tag, sign, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      # To create and publish the release.
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      PRERELEASE: ${{ needs.tag.outputs.prerelease }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}
+      - name: No release of the tag exists, draft or published
+        run: |
+          if state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            echo "::error::A release $TAG exists (draft: $state). A published release is never changed, and a draft that an earlier run left is deleted by the maintainer before the run is repeated."
+            exit 1
+          fi
+      - name: Create the release as a draft with every file
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          files=()
+          for file in "$RUNNER_TEMP"/assets/*; do
+            files+=("$file")
+          done
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" -- "${files[@]}"
+      - name: The draft holds exactly the files of the release
+        run: |
+          find "$RUNNER_TEMP/assets" -maxdepth 1 -type f -printf '%f\n' | sort >"$RUNNER_TEMP/want"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort >"$RUNNER_TEMP/got"
+          if ! diff "$RUNNER_TEMP/want" "$RUNNER_TEMP/got"; then
+            echo "::error::The draft of $TAG does not hold exactly the files of the release (DST-002). It stays a draft."
+            exit 1
+          fi
+      - name: Publish the release
+        run: |
+          gh release edit "$TAG" --draft=false
+          echo "The release $TAG is published: https://github.com/$GH_REPO/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"

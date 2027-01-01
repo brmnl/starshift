@@ -7,6 +7,13 @@
 // names no requirement, when a Core requirement has no test and is not
 // listed, and when the list does not match the tests. With -base it also
 // fails when the list grew since the given commit.
+//
+// With -tests XXX-000 it checks nothing and lists the test and fuzz functions
+// that name the requirement: those whose doc comment or body holds a "// Spec:"
+// comment with its identifier. Each line holds the folder of the package,
+// the name of the test and, for a file that needs the build tag
+// "integration", the word "integration". The release workflow runs the
+// tests of SEC-027 from this list.
 package main
 
 import (
@@ -16,6 +23,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -65,7 +73,20 @@ type state struct {
 func main() {
 	root := flag.String("root", ".", "root directory of the repository")
 	base := flag.String("base", "", "commit to compare the list with: the list must not have grown since")
+	tests := flag.String("tests", "", "a requirement whose test functions are listed instead of a check")
 	flag.Parse()
+
+	if *tests != "" {
+		found, err := listTests(os.DirFS(*root), *tests)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "speccheck:", err)
+			os.Exit(2)
+		}
+		for _, test := range found {
+			fmt.Println(test)
+		}
+		return
+	}
 
 	problems, summary, err := run(context.Background(), *root, *base)
 	if err != nil {
@@ -210,7 +231,24 @@ func parseRequirements(name string, content []byte, tiers map[string]string) []p
 func readTests(tree fs.FS) (map[string][]string, []problem, error) {
 	tests := map[string][]string{}
 	var problems []problem
-	err := fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
+	err := walkTestFiles(tree, func(name string, content []byte) error {
+		found, err := parseTestFile(name, content, tests)
+		if err != nil {
+			return err
+		}
+		problems = append(problems, found...)
+		return nil
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the test files: %w", err)
+	}
+	return tests, problems, nil
+}
+
+// walkTestFiles calls visit for every test file of the tree, outside the
+// folders that hold no tests of the module.
+func walkTestFiles(tree fs.FS, visit func(name string, content []byte) error) error {
+	return fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -227,17 +265,95 @@ func readTests(tree fs.FS) (map[string][]string, []problem, error) {
 		if err != nil {
 			return err
 		}
-		found, err := parseTestFile(name, content, tests)
+		return visit(name, content)
+	})
+}
+
+// listTests returns the test and fuzz functions that name a requirement in a
+// "// Spec:" comment of their doc comment or their body, in the order of
+// the packages and names, each as "<folder> <name>", with " integration"
+// for a file that needs the build tag "integration". It fails when a
+// comment names the requirement outside a test function, whose test the
+// list would then miss.
+func listTests(tree fs.FS, id string) ([]string, error) {
+	if !regexp.MustCompile(`^[A-Z]{3}-[0-9]{3}$`).MatchString(id) {
+		return nil, fmt.Errorf("-tests: %q is no requirement identifier", id)
+	}
+	var found []string
+	err := walkTestFiles(tree, func(name string, content []byte) error {
+		files := token.NewFileSet()
+		file, err := parser.ParseFile(files, name, content, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
-			return err
+			return fmt.Errorf("parse %s: %w", name, err)
 		}
-		problems = append(problems, found...)
+		integration := false
+		for _, group := range file.Comments {
+			for _, comment := range group.List {
+				if constraint, ok := strings.CutPrefix(comment.Text, "//go:build "); ok && comment.Pos() < file.Package {
+					integration = regexp.MustCompile(`(^|[^!\w])integration\b`).MatchString(constraint)
+				}
+			}
+		}
+		for _, group := range file.Comments {
+			for _, comment := range group.List {
+				if !namesRequirement(comment.Text, id) {
+					continue
+				}
+				test := enclosingTest(file, comment.Pos())
+				if test == "" {
+					return fmt.Errorf("%s:%d: the comment names %s outside a test function", name, files.Position(comment.Pos()).Line, id)
+				}
+				line := "./" + path.Dir(name) + " " + test
+				if integration {
+					line += " integration"
+				}
+				if !slices.Contains(found, line) {
+					found = append(found, line)
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the test files: %w", err)
+		return nil, fmt.Errorf("read the test files: %w", err)
 	}
-	return tests, problems, nil
+	slices.Sort(found)
+	return found, nil
+}
+
+// namesRequirement reports whether a comment is a "// Spec:" comment that
+// names the requirement.
+func namesRequirement(text, id string) bool {
+	rest, ok := strings.CutPrefix(text, "// Spec: ")
+	if !ok {
+		return false
+	}
+	for _, named := range strings.Split(rest, ",") {
+		if strings.TrimSpace(named) == id {
+			return true
+		}
+	}
+	return false
+}
+
+// enclosingTest returns the name of the test or fuzz function whose doc
+// comment or body holds the position, or the empty string. "go test -run"
+// selects both kinds by name.
+func enclosingTest(file *ast.File, at token.Pos) string {
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || (!strings.HasPrefix(fn.Name.Name, "Test") && !strings.HasPrefix(fn.Name.Name, "Fuzz")) {
+			continue
+		}
+		begin := fn.Pos()
+		if fn.Doc != nil {
+			begin = fn.Doc.Pos()
+		}
+		if begin <= at && at < fn.End() {
+			return fn.Name.Name
+		}
+	}
+	return ""
 }
 
 // parseTestFile adds the "// Spec:" comments of one test file to tests.

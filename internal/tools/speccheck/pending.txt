@@ -88,12 +88,12 @@ DAT-027 partial
 DAT-028 partial
 DAT-029 partial
 DAT-039 partial
-DST-001
-DST-002
-DST-003
+DST-001 partial
+DST-002 partial
+DST-003 partial
 DST-004
 DST-008
-DST-009
+DST-009 partial
 DST-010
 DST-011
 DST-015
@@ -107,11 +107,11 @@ DST-023
 DST-024 partial
 DST-027 partial
 DST-028
-DST-033
+DST-033 partial
 DST-034
 DST-035
 DST-038
-DST-040
+DST-040 partial
 DST-043 partial
 DST-044 partial
 HKS-001 partial
