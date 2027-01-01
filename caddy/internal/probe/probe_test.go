@@ -3,9 +3,12 @@ package probe
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -209,9 +212,13 @@ func TestMain_Arguments(t *testing.T) {
 	}
 }
 
-// A certificate check reports whether the address presents a certificate
-// for the server name that is valid now, and not for another name or
-// where the handshake fails.
+// A certificate check reports whether the certificate that the address
+// presents for the server name passes the verification of the Go
+// library: a chain that leads to a root of the file of --root or of the
+// system, the server name and the validity period. A certificate of
+// another name, of a root that is not trusted, or a failed handshake is
+// no certificate, and a file of --root that cannot be used is an argument
+// that is not accepted.
 //
 // Spec: TLS-005
 func TestRun_Certificate(t *testing.T) {
@@ -221,17 +228,63 @@ func TestRun_Certificate(t *testing.T) {
 	t.Cleanup(server.Close)
 	address := strings.TrimPrefix(server.URL, "https://")
 	// The test server of the library presents a certificate for
-	// example.com.
-	held, err := Run(t.Context(), &Request{Address: address, Certificate: "example.com", Timeout: patience}, 1)
-	if err != nil || held.Certificate == nil || !*held.Certificate || held.NotAfter == "" || held.Status != nil {
-		t.Errorf("certificate of example.com: got %+v and the error %v, want a valid certificate with its expiry", held, err)
+	// example.com that is its own root; no trust store holds it.
+	dir := t.TempDir()
+	root := filepath.Join(dir, "root.pem")
+	if err := os.WriteFile(root, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	other, err := Run(t.Context(), &Request{Address: address, Certificate: "shop.example.net", Timeout: patience}, 1)
-	if err != nil || other.Certificate == nil || *other.Certificate || !strings.Contains(other.Error, "does not name") {
-		t.Errorf("certificate of another name: got %+v and the error %v, want none", other, err)
+	notPEM := filepath.Join(dir, "not.pem")
+	if err := os.WriteFile(notPEM, []byte("no certificate\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	closed, err := Run(t.Context(), &Request{Address: closedAddress(t), Certificate: "example.com", Timeout: patience}, 1)
-	if err != nil || closed.Certificate == nil || *closed.Certificate || closed.Error == "" {
-		t.Errorf("certificate of a closed port: got %+v and the error %v, want none with the reason", closed, err)
+	tests := []struct {
+		name    string
+		request Request
+		valid   bool
+		want    string
+	}{
+		{"root of the file", Request{Address: address, Certificate: "example.com", Root: root}, true, ""},
+		{"no root trusts the certificate", Request{Address: address, Certificate: "example.com"}, false, "unknown authority"},
+		{"another name", Request{Address: address, Certificate: "shop.example.net", Root: root}, false, "shop.example.net"},
+		{"closed port", Request{Address: closedAddress(t), Certificate: "example.com", Root: root}, false, "refused"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tt.request.Timeout = patience
+			result, err := Run(t.Context(), &tt.request, 1)
+			switch {
+			case err != nil || result.Certificate == nil || result.Status != nil || result.Line != 1:
+				t.Fatalf("Run: got %+v and the error %v, want the result of a certificate check", result, err)
+			case *result.Certificate != tt.valid:
+				t.Errorf("certificate: got %t with the error %q, want %t", *result.Certificate, result.Error, tt.valid)
+			case tt.valid && (result.NotAfter == "" || result.Error != ""):
+				t.Errorf("valid certificate: got %+v, want its expiry and no error", result)
+			case !strings.Contains(result.Error, tt.want):
+				t.Errorf("error: got %q, want one that contains %q", result.Error, tt.want)
+			}
+		})
+	}
+	for _, tt := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing file", []string{"--address", address, "--certificate", "example.com", "--root", filepath.Join(dir, "missing.pem")}, "cannot be read"},
+		{"file without a certificate", []string{"--address", address, "--certificate", "example.com", "--root", notPEM}, "holds no PEM certificate"},
+		{"root without a certificate check", []string{"--address", address, "--root", root}, "without --certificate"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			set, request := Flags()
+			if err := set.Parse(tt.args); err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			var out, errOut bytes.Buffer
+			if status := Main(t.Context(), request, 1, &out, &errOut); status != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), tt.want) {
+				t.Errorf("Main: got the status %d, the output %q and the message %q, want 2, nothing and %q", status, out.String(), errOut.String(), tt.want)
+			}
+		})
 	}
 }

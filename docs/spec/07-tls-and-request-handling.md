@@ -77,7 +77,7 @@ The file of `ca_root` is read on the operator machine at every run of `ingress s
 ### TLS-005 First deployment while a certificate is pending
 **Tier:** Core
 
-The presence of a certificate shall never be a condition for a traffic switch, and a missing certificate shall never fail or revert a deployment. After a change of the ingress configuration that adds a host name with `tls: auto`, `starshift` shall wait up to `60s` until the ingress holds, for every added host name, a certificate whose validity period includes the current time. This is determined on the server, not by a connection from the operator machine: a process in the ingress container makes one TLS handshake with the HTTPS port of the ingress for the host name and reads the certificate that it presents, whose issuer it does not check.
+The presence of a certificate shall never be a condition for a traffic switch, and a missing certificate shall never fail or revert a deployment. After a change of the ingress configuration that adds a host name with `tls: auto`, `starshift` shall wait up to `60s` until the ingress holds, for every added host name, a certificate whose validity period includes the current time. This is determined on the server, not by a connection from the operator machine: a process in the ingress container makes one TLS handshake with the HTTPS port of the ingress for the host name and verifies the certificate that it presents against the root certificates of the ingress image. A certificate counts as held when it names the host name, its validity period includes the current time and its chain leads to one of these roots.
 
 | After the wait | Result |
 |---|---|

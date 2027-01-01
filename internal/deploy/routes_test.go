@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -60,7 +62,7 @@ func stoppedRouted(w *world) {
 //
 // Spec: REL-021, ING-023, ING-025, ING-032
 func TestDeploy_WithdrawsTheRoute(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	servingRouted(w)
 	old := w.record().Container
@@ -112,7 +114,7 @@ func TestDeploy_WithdrawsTheRoute(t *testing.T) {
 //
 // Spec: ING-024, ING-031, ING-032, SVC-016
 func TestDeploy_StopFirstWithARoute(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	servingRouted(w)
 	old := w.record().Container
@@ -166,7 +168,7 @@ func TestDeploy_StopFirstWithARoute(t *testing.T) {
 //
 // Spec: ING-024, REL-016
 func TestDeploy_StopFirstWithARouteNotReady(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name   string
 		former bool
@@ -217,7 +219,7 @@ func TestDeploy_StopFirstWithARouteNotReady(t *testing.T) {
 //
 // Spec: ING-024, REL-021
 func TestDeploy_StoppedWithARoute(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	stoppedRouted(w)
 	kept := w.record().Container
@@ -290,7 +292,7 @@ func TestScenario_RoutesWithdrawnStoppedAndStopFirst(t *testing.T) {
 //
 // Spec: TLS-005, TLS-003
 func TestDeploy_WaitsForCertificates(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name    string
 		held    bool
@@ -303,8 +305,12 @@ func TestDeploy_WaitsForCertificates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newRoutedWorld(t)
 			asked := 0
-			w.caddy.Certificate = func(host string) bool {
+			// No certificate authority of a test is named, so the check
+			// trusts the roots of the container only.
+			var roots []string
+			w.caddy.Certificate = func(host, root string) bool {
 				asked++
+				roots = append(roots, root)
 				return tt.held && host == routeHost
 			}
 			d := routedDefinition(newRelease, newImage, newHash)
@@ -317,6 +323,9 @@ func TestDeploy_WaitsForCertificates(t *testing.T) {
 			}
 			if asked == 0 {
 				t.Errorf("certificate checks: got none, want the check in the ingress container")
+			}
+			if i := slices.IndexFunc(roots, func(root string) bool { return root != "" }); i >= 0 {
+				t.Errorf("certificate checks: got the root file %q, want the roots of the container only", roots[i])
 			}
 			switch {
 			case tt.warning && (len(out.Warnings) != 1 || out.Warnings[0].Code != "tls.certificate_pending" || !strings.Contains(out.Warnings[0].Message, routeHost)):

@@ -50,9 +50,22 @@ const (
 type ACME struct {
 	// Directory is the URL of the ACME directory.
 	Directory string
-	// Root is the path of the PEM file of the root certificate in the
-	// ingress container, or empty.
+	// Root is the path in the ingress container of a PEM file with the
+	// root certificate of the directory, which Caddy trusts when it talks
+	// to the directory, and the root certificate of the certificates that
+	// the authority issues, which the certificate check after an
+	// activation trusts (TLS-005); or empty.
 	Root string
+}
+
+// root returns the path of the root certificate that the main file names,
+// or an empty string where it names none. The certificate check of the
+// mode auto trusts it besides the roots of the ingress container (TLS-005).
+func (a *ACME) root() string {
+	if a == nil || a.Directory == "" {
+		return ""
+	}
+	return a.Root
 }
 
 // MainFile returns the text of the main file of generation n
@@ -97,8 +110,8 @@ func mainFile(n state.Generation, settings Settings, acme *ACME) string {
 	b.WriteString("\t" + directive + " {\n\t\tline " + strconv.Itoa(Line) + "\n\t}\n")
 	if acme != nil && acme.Directory != "" {
 		b.WriteString("\tacme_ca " + acme.Directory + "\n")
-		if acme.Root != "" {
-			b.WriteString("\tacme_ca_root " + acme.Root + "\n")
+		if root := acme.root(); root != "" {
+			b.WriteString("\tacme_ca_root " + root + "\n")
 		}
 	}
 	b.WriteString("}\n")

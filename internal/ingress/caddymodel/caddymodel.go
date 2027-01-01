@@ -81,8 +81,10 @@ type Caddy struct {
 	Probe func(alias string, port int, path string) int
 	// Certificate answers a certificate check of the subcommand
 	// starshift-probe for a host name: whether the ingress holds a valid
-	// certificate for it. Nil answers true.
-	Certificate func(host string) bool
+	// certificate for it that the roots of the container, and the file of
+	// root where it is not empty, trust. root is the argument of --root.
+	// Nil answers true.
+	Certificate func(host, root string) bool
 	// Stuck makes the module answer a request "load" with an error and
 	// change nothing, for a pointer file that holds the given upstream
 	// alias: the switch is then not confirmed. Nil lets every load pass.
@@ -439,8 +441,11 @@ func (c *Caddy) probe(command []string) model.ExecResult {
 	if host == "" || port == 0 || argument(command, "--timeout") == "" {
 		return model.ExecResult{Code: 2, Stderr: []byte("starshift-probe: --address is no host and port\n"), After: 20 * time.Millisecond}
 	}
+	if root := argument(command, "--root"); root != "" && argument(command, "--certificate") == "" {
+		return model.ExecResult{Code: 2, Stderr: []byte("starshift-probe: --root is given without --certificate\n"), After: 20 * time.Millisecond}
+	}
 	if host := argument(command, "--certificate"); host != "" {
-		held := c.Certificate == nil || c.Certificate(host)
+		held := c.Certificate == nil || c.Certificate(host, argument(command, "--root"))
 		if held {
 			return model.ExecResult{Stdout: []byte(fmt.Sprintf(`{"line":%d,"certificate":true,"not_after":"2027-03-31T12:00:00Z"}`+"\n", c.Line)), After: 20 * time.Millisecond}
 		}

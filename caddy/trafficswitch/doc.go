@@ -124,11 +124,17 @@
 // The module registers the subcommand "caddy starshift-probe" with the
 // command of Caddy. starshift runs it by exec in the ingress container to
 // probe a new container of a service with a route: one HTTP request that
-// never follows a redirect, or one TCP connection. The package
-// caddy/internal/probe states its arguments and its answer. It belongs to
-// line 1. The process of the ingress never runs it.
+// never follows a redirect, or one TCP connection. starshift also runs it
+// to learn whether the ingress holds the certificate of a host name of the
+// TLS mode auto: one TLS handshake that verifies the certificate against
+// the root certificates of the container and, where --root names a file,
+// its root certificates. The package caddy/internal/probe states its
+// arguments and its answer. It belongs to line 1. The process of the
+// ingress never runs it.
 //
 // The handler and the administration endpoint open no network connection,
 // and the module starts no program. It opens files only below the
-// directory of the pointer files.
+// directory of the pointer files, apart from the readiness probe, which
+// reads the file of root certificates that its argument --root names
+// through an os.Root of the folder of that file.
 package trafficswitch

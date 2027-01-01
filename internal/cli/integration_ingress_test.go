@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -239,8 +240,9 @@ const pebbleConfig = `{"pebble": {"listenAddress": "0.0.0.0:14000", "managementL
 // the DNS server answers every host name with the address of the ingress
 // container on that network, so Pebble validates the challenges against
 // the ingress. It returns what a deployment gives the seam of the
-// certificate authority. The containers go with the test server.
-func (p *webProject) startACME(ctx context.Context, t *testing.T, server *testserver.Server) *ingress.ACME {
+// certificate authority, and the root certificate of the certificates
+// that Pebble issues. The containers go with the test server.
+func (p *webProject) startACME(ctx context.Context, t *testing.T, server *testserver.Server) (*ingress.ACME, *x509.CertPool) {
 	t.Helper()
 	// Each image is pulled by its digest and named by its tag, under
 	// which the engine of the test server loads it.
@@ -258,16 +260,76 @@ func (p *webProject) startACME(ctx context.Context, t *testing.T, server *testse
 		"-defaultIPv4", edge, "-defaultIPv6", "", "-http01", "", "-https01", "", "-tlsalpn01", "", "-doh", "", "-dns01", ":8053")
 	resolver := strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", `{{(index .NetworkSettings.Networks "starshift-edge").IPAddress}}`, "challtestsrv"))
 	server.ExecInput(ctx, t, pebbleConfig, "tee", "/root/pebble.json")
+	// The management port is published on the test server, where the
+	// test reads the root of the certificates that Pebble issues.
 	server.Docker(ctx, t, "container", "run", "--detach", "--name", "pebble", "--network", "starshift-edge", "--network-alias", "pebble",
+		"--publish", strconv.Itoa(pebbleManagement)+":"+strconv.Itoa(pebbleManagement),
 		"--env", "PEBBLE_VA_NOSLEEP=1", "--env", "PEBBLE_WFE_NONCEREJECT=0",
 		"--mount", "type=bind,src=/root/pebble.json,dst=/config/pebble.json,readonly",
 		"--", pebble, "-config", "/config/pebble.json", "-dnsserver", resolver+":8053")
 	// The root of the certificate of the directory lies below the
 	// directory of the ingress configuration, which the ingress container
-	// mounts at /etc/caddy.
-	server.Exec(ctx, t, "docker", "container", "cp", "pebble:/test/certs/pebble.minica.pem", "/var/lib/starshift/ingress/acme-root.pem")
-	server.Exec(ctx, t, "chmod", "0644", "/var/lib/starshift/ingress/acme-root.pem")
-	return &ingress.ACME{Directory: "https://pebble:14000/dir", Root: "/etc/caddy/acme-root.pem"}
+	// mounts at /etc/caddy. The root of the certificates that Pebble
+	// issues follows it in the same file: Caddy trusts the file when it
+	// talks to the directory, and the certificate check after the
+	// activation trusts it as a root of the certificate of the host name
+	// (TLS-005).
+	const rootFile = "/var/lib/starshift/ingress/acme-root.pem"
+	server.Exec(ctx, t, "docker", "container", "cp", "pebble:/test/certs/pebble.minica.pem", rootFile)
+	directoryRoot := x509.NewCertPool()
+	if !directoryRoot.AppendCertsFromPEM([]byte(server.Exec(ctx, t, "cat", rootFile))) {
+		t.Fatalf("root of the directory of Pebble: got no certificate in %s, want one", rootFile)
+	}
+	issuerPEM := pebbleIssuer(ctx, t, net.JoinHostPort(server.NetworkAddress(ctx, t), strconv.Itoa(pebbleManagement)), directoryRoot)
+	issuer := x509.NewCertPool()
+	if !issuer.AppendCertsFromPEM(issuerPEM) {
+		t.Fatalf("root of the certificates of Pebble: got %q, want a PEM certificate", issuerPEM)
+	}
+	server.ExecInput(ctx, t, string(issuerPEM), "tee", "-a", rootFile)
+	server.Exec(ctx, t, "chmod", "0644", rootFile)
+	return &ingress.ACME{Directory: "https://pebble:14000/dir", Root: "/etc/caddy/acme-root.pem"}, issuer
+}
+
+// pebbleManagement is the management port of Pebble.
+const pebbleManagement = 15000
+
+// pebbleIssuer returns the root certificate of the certificates that
+// Pebble issues, which it makes anew at every start, from its management
+// port at address. The connection trusts the root of the directory
+// certificate, which names the host name pebble.
+func pebbleIssuer(ctx context.Context, t *testing.T, address string, directoryRoot *x509.CertPool) []byte {
+	t.Helper()
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		Proxy:           nil,
+		TLSClientConfig: &tls.Config{ServerName: "pebble", RootCAs: directoryRoot, MinVersion: tls.VersionTLS12},
+	}}
+	deadline := time.Now().Add(time.Minute)
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+address+"/roots/0", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.Do(request)
+		if err == nil {
+			var body []byte
+			body, err = io.ReadAll(io.LimitReader(response.Body, 1<<20))
+			_ = response.Body.Close()
+			switch {
+			case err == nil && response.StatusCode == http.StatusOK:
+				return body
+			case err == nil:
+				err = fmt.Errorf("status %d", response.StatusCode)
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("root of the certificates of Pebble at %s: got %v, want the certificate", address, err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("root of the certificates of Pebble: %v", ctx.Err())
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // cosignStandIn places a stand-in for cosign in a folder of the test and
@@ -871,7 +933,7 @@ func TestIntegrationIngress(t *testing.T) {
 	// redirected, and the deployment waits for the certificate on the
 	// server (TLS-003, TLS-005, TLS-015).
 	t.Run("automatic_certificate", func(t *testing.T) {
-		acme := project.startACME(ctx, t, first)
+		acme, issuer := project.startACME(ctx, t, first)
 		secure := project.site(t, webShape{more: "  secure:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n" +
 			"    stop_timeout: 2s\n    health:\n      path: /ready\n    routes:\n      - hosts: [" + autoHost + "]\n" +
 			"  cache:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n    stop_timeout: 2s\n"})
@@ -883,16 +945,17 @@ func TestIntegrationIngress(t *testing.T) {
 			t.Errorf("standard error:\n%s\nwant the step wait_certificate", got.stderr)
 		}
 		// The certificate that the ingress serves for the host name is one
-		// of the ACME test server.
-		dialer := &tls.Dialer{Config: &tls.Config{ServerName: autoHost, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}} //nolint:gosec // The test has no trust store with the root of the ACME test server.
+		// that the ACME test server issued for it: it verifies against the
+		// root of its certificates.
+		dialer := &tls.Dialer{Config: &tls.Config{ServerName: autoHost, RootCAs: issuer, MinVersion: tls.VersionTLS12}}
 		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(project.addresses[0], "443"))
 		if err != nil {
-			t.Fatalf("TLS handshake for %s: got %v, want a certificate", autoHost, err)
+			t.Fatalf("TLS handshake for %s: got %v, want a certificate that Pebble issued for the host name", autoHost, err)
 		}
 		certificates := conn.(*tls.Conn).ConnectionState().PeerCertificates
 		_ = conn.Close()
-		if len(certificates) == 0 || !strings.Contains(certificates[0].Issuer.CommonName, "Pebble") || certificates[0].VerifyHostname(autoHost) != nil {
-			t.Errorf("certificate of %s: got %+v, want one that Pebble issued for the host name", autoHost, certificates)
+		if len(certificates) == 0 || !strings.Contains(certificates[0].Issuer.CommonName, "Pebble") {
+			t.Errorf("certificate of %s: got %+v, want one that Pebble issued", autoHost, certificates)
 		}
 		// HTTP requests for the host name are redirected (TLS-014), and the
 		// challenge was answered all the same (TLS-015).

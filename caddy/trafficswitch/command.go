@@ -19,10 +19,11 @@ func probeCommand() caddycmd.Command {
 	flags, request := probe.Flags()
 	return caddycmd.Command{
 		Name:  probe.Name,
-		Usage: "--address <host:port> [--connect | --certificate <name>] [--method GET|HEAD] [--path <path>] [--header <name: value>]... [--timeout <duration>]",
+		Usage: "--address <host:port> [--connect | --certificate <name> [--root <file>]] [--method GET|HEAD] [--path <path>] [--header <name: value>]... [--timeout <duration>]",
 		Short: "Sends the readiness probe of starshift to a container and never follows a redirect",
-		Long: "Sends one HTTP request to the address, or with --connect opens one TCP connection, and writes the result as one line of JSON: " +
-			"the status of the first response, which is never followed when it is a redirect, or whether the connection was opened. " +
+		Long: "Sends one HTTP request to the address, or with --connect opens one TCP connection, or with --certificate makes one TLS handshake for the name, " +
+			"and writes the result as one line of JSON: the status of the first response, which is never followed when it is a redirect, whether the connection was opened, " +
+			"or whether the certificate passed the verification against the root certificates of the system and those of the file of --root. " +
 			"The status is 0 whenever the check was made, and 2 for arguments that are not accepted.",
 		Flags: flags,
 		Func: func(caddycmd.Flags) (int, error) {

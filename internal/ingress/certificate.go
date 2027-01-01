@@ -23,14 +23,22 @@ const certificateTimeout = 5 * time.Second
 const logTail = 2000
 
 // Certificate reports whether the ingress holds, for a host name of the
-// mode auto, a certificate whose validity period includes the current
-// time (docs/spec/07-tls-and-request-handling.md, TLS-005). The subcommand
+// mode auto, a certificate that names it, whose validity period includes
+// the current time and whose chain leads to a trusted root
+// (docs/spec/07-tls-and-request-handling.md, TLS-005). The subcommand
 // starshift-probe of the switch module makes one TLS handshake with the
-// HTTPS port of the ingress inside its container for the host name: it
-// is determined on the server, not by a connection from the operator
-// machine. It returns why no certificate is held.
+// HTTPS port of the ingress inside its container for the host name and
+// verifies the certificate against the root certificates of the
+// container: it is determined on the server, not by a connection from the
+// operator machine. Where the certificate authority of a test names a
+// root certificate (ACME), the check trusts that root as well. It returns
+// why no certificate is held.
 func (s *Server) Certificate(ctx context.Context, container, host string) (bool, string, error) {
-	read, err := s.runProbe(ctx, container, certificateTimeout, "--address", certificateAddress, "--certificate", host)
+	arguments := []string{"--address", certificateAddress, "--certificate", host}
+	if root := s.ACME.root(); root != "" {
+		arguments = append(arguments, "--root", root)
+	}
+	read, err := s.runProbe(ctx, container, certificateTimeout, arguments...)
 	switch {
 	case err != nil:
 		return false, "", err
