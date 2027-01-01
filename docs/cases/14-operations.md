@@ -194,6 +194,7 @@ Test cases for the requirements of [14-operations.md](../spec/14-operations.md).
 | OPR-036-7 | OPR-036 | A server without the containerd image store and 3 release records beyond retention: `prune --yes` deletes the records, deletes no image and says so. |
 | OPR-036-8 | OPR-036 | A release record that cannot be read: `prune` lists it as unreadable and deletes the file only after the confirmation. |
 | OPR-036-9 | OPR-036 | A `finally` entry `notify` is configured: `prune --yes` runs it after the deletions, and `prune --dry-run` does not run it. |
+| OPR-036-10 | OPR-036 | A deployment that withdraws the route of `web` dies, and `prune --yes` follows: while the ingress holds the route, the container that it forwards to stays and the ingress is unchanged, also where the record of `web` names the new container already. The next `deploy` completes the withdrawal. |
 | OPR-036-11 | OPR-036 | Two releases beyond retention, each with a gate: the entry of the first is `completed`, that of the second `started`. `prune --yes` deletes both records and the first gate, keeps the second gate and names `starshift recover --hooks`. |
 | OPR-037-1 | OPR-037 | The current release and 5 earlier succeeded releases: after `prune --yes` the images and records of all 6 exist, and `rollback` to each of the 5 earlier releases remains possible. |
 | OPR-037-2 | OPR-037 | The kept container of a stateful service stopped on purpose: after `prune --yes` it still exists. |
