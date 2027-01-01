@@ -639,6 +639,84 @@ func TestDeploy_DeliversSecrets(t *testing.T) {
 	})
 }
 
+// The definition that a failed stop-first replacement returns to comes
+// from the newest release record of the server, which is data of the
+// server. A secret that it names is delivered only where the
+// configuration gives that secret to the same service on the same server:
+// a deployment whose configuration no longer gives it is refused in the
+// preflight phase with secret.not_given, before any secret is resolved
+// and before a service is touched. Where the configuration still gives
+// it, the deployment proceeds and resolves it once.
+//
+// Spec: SCT-026, SCT-013
+func TestDeploy_SecretOfTheDefinitionToReturnTo(t *testing.T) {
+	t.Parallel()
+	// The worker is replaced stop first and receives the secret token
+	// with the first release.
+	given := strings.Replace(shopSecret, "    command: [bin/worker]\n", "    command: [bin/worker]\n    replacement: stop-first\n    environment:\n      TOKEN: {secret: token}\n", 1)
+	tests := []struct {
+		name string
+		// text is the configuration of the second deployment.
+		text   string
+		class  exit.Class
+		errors string
+		asked  int
+	}{
+		{
+			name:   "no_longer_given_to_the_service",
+			text:   strings.Replace(given, "    environment:\n      TOKEN: {secret: token}\n", "    environment:\n      LEVEL: debug\n", 1),
+			class:  exit.Refused,
+			errors: "secret.not_given/4@web1",
+		},
+		{
+			name:  "still_given_to_the_service",
+			text:  strings.Replace(given, "      TOKEN: {secret: token}\n  worker", "      TOKEN: {secret: token}\n      LEVEL: debug\n  worker", 1),
+			class: exit.Success,
+			asked: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, given)
+			first := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) {
+				request.Secrets = &vault{values: map[string]string{"token": "the-first-value-of-the-secret"}}
+			})
+			if first.result.Class != exit.Success {
+				t.Fatalf("first deployment: got the class %d with %s, want 0", first.result.Class, codes(first.result))
+			}
+			before := map[string]string{}
+			for _, name := range w.names {
+				before[name] = w.identities(name) + " | " + w.records(name)
+			}
+			effective, inv := w.configured(tt.text)
+			held := &vault{values: map[string]string{"token": "the-second-value-of-the-secret"}}
+			second := w.attempt(t.Context(), 2, w.two(), plain(), func(request *Request, _ fleet) {
+				request.Plan.Effective, request.Plan.Inventory = effective, inv
+				request.Secrets = held
+			})
+			if second.result.Class != tt.class || codes(second.result) != tt.errors {
+				t.Fatalf("second deployment: got the class %d with %q, want %d and %q", second.result.Class, codes(second.result), tt.class, tt.errors)
+			}
+			if len(held.asked) != tt.asked {
+				t.Errorf("secrets that were resolved: got %v, want %d requests", held.asked, tt.asked)
+			}
+			if tt.class == exit.Success {
+				return
+			}
+			failure := second.result.Errors[0]
+			if !strings.Contains(failure.Message, "token") || failure.Scope.Service != worker || failure.Scope.Phase != string(output.PhasePreflight) {
+				t.Errorf("error: got %+v, want the secret, the service worker and the preflight phase", failure)
+			}
+			for _, name := range w.names {
+				if got := w.identities(name); got != strings.SplitN(before[name], " | ", 2)[0] {
+					t.Errorf("containers of %s after the refusal: got %q, want them unchanged", name, got)
+				}
+			}
+		})
+	}
+}
+
 // The first deployment creates the default network of the project on
 // every server, after the pending record, with the labels of the project
 // and the options of the specification. A later deployment creates none.
