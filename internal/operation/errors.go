@@ -9,6 +9,7 @@ import (
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/duration"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/lock"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
@@ -124,6 +125,20 @@ func (d *deployment) lost(server string, stopped *deploy.UnknownError, class exi
 	scope := exit.Scope{Server: server, Service: stopped.Service, Operation: d.request.Operation, Phase: string(d.phase)}
 	if d.plan != nil {
 		scope.Release = d.plan.Decision.Release
+	}
+	var unconfirmed *ingress.UnconfirmedError
+	if errors.As(stopped.Cause, &unconfirmed) {
+		// The pointer file names the new container, which is current;
+		// both containers keep running (ING-030, ING-033).
+		return &exit.StructuredError{
+			Class:    exit.Partial,
+			Code:     exit.IngressSwitchUnconfirmed,
+			Message:  "the ingress of " + server + " did not confirm the traffic switch of " + unconfirmed.Service,
+			Scope:    scope,
+			Cause:    unconfirmed.Error(),
+			Observed: "the pointer file of the service names the new container, which is current; the former container was not stopped, and both run",
+			Next:     d.settles(),
+		}
 	}
 	var lockLost *lock.LostError
 	var notLocked *lock.NotLockedError
