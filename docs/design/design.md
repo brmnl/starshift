@@ -466,6 +466,15 @@ With `--apply` the script runs as `root`: directly for the account `root`, other
 
 Without `VERSION` every other changing command is refused and names `server setup`, which can be run again at any point. An interrupted package installation is reported with the message of the package manager and is not repaired.
 
+### 9.6 `status` and `logs`
+
+Both commands only read. They take no lock, write no audit entry and send no request that changes a server.
+
+1. **Survey.** One listing of the containers with the labels of the project and environment, and the records of its services, give every container its role by section 4.2: current, leftover, task, or not accounted for. A container that the holder of the lock created and that is not current is its successor and no leftover; the holder is read from the lock itself ([locking.md](locking.md), section 12). Nothing is read from a name.
+2. **`status`** asks the engine of each server for what it reports about itself first: a server whose engine does not answer is not reachable. It then reads the locks, every release record, the survey, one inspection for each container of the survey, which states the health, the start time, the exit status and the restart count (F-1030, F-1031), the gates, and whether the server holds an ingress container. A source that cannot be read leaves its values unknown and does not keep the others from being read. The observation of one server ends after `30s`.
+3. **`logs`** reads the log of each selected container with one request that names the range, the number of last lines and whether the log is followed, and that returns each line with the time at which the engine took it (F-1032). The engine counts the last lines before it applies the upper bound of a range (F-1034), and it includes a line that was stamped at the bound (F-1033): a line limit within a range with an upper bound is therefore applied on the operator machine, to the lines of the range, and the bound is sent one nanosecond earlier. A read that is not followed ends when the engine sends nothing for `30s`. A followed log ends when its container has stopped, when its connection is lost, or when the work of the invocation ends (F-985, F-986).
+4. **Kept log tails** are read from the state directory alone, by the listing and the reading script of section 3.5.
+
 ## 10. Invariants
 
 | No. | Invariant | Guaranteed by |
