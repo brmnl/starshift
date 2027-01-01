@@ -94,6 +94,11 @@ func after(timeout time.Duration) (<-chan time.Time, func()) {
 	return timer.C, func() { timer.Stop() }
 }
 
+// KillDelay returns the time between the two signals that end an entry
+// (HKS-014). A time limit that covers the termination of an entry ends
+// the context of the entry that much earlier (HKS-013).
+func KillDelay() time.Duration { return killDelay }
+
 // reason is why the run of an entry was ended.
 type reason int
 
@@ -106,34 +111,57 @@ const (
 	byContext
 )
 
-// RunPoint runs the entries of one hook point, one after another in the
-// order of the list; no two entries run at the same time (HKS-005). An
-// entry that does not succeed stops the hook point: the entries after it
-// do not run and have StatusNotRun (HKS-011). The same holds for the
-// entries that have not started when ctx ends or when the invocation
-// ends at once. A hook point without entries does nothing and emits
-// nothing (HKS-001).
+// RunPoint runs the entries of one hook point on the operator machine, as
+// Each runs them: every entry through RunEntry.
 //
 // variables holds what the command knows at this hook point, and place
 // is the place of the events. The result holds one Result for each entry.
 func (r *Runner) RunPoint(ctx context.Context, point Point, entries []Entry, variables Variables, place output.Place) PointResult {
+	return r.Each(ctx, point, entries, place, func(entry Entry) Result {
+		return r.RunEntry(ctx, point, entry, variables, place)
+	})
+}
+
+// Each passes the entries of one hook point to run, one after another in
+// the order of the list; no two entries run at the same time (HKS-005).
+// An entry that does not succeed stops the hook point: the entries after
+// it do not run and have StatusNotRun (HKS-011). The same holds for the
+// entries that have not started when ctx ends or when the invocation
+// ends at once. The end of an entry that did not run is reported as that
+// of every other entry (HKS-016). A hook point without entries does
+// nothing and emits nothing (HKS-001).
+func (r *Runner) Each(ctx context.Context, point Point, entries []Entry, place output.Place, run func(Entry) Result) PointResult {
 	result := PointResult{Point: point, Entries: make([]Result, 0, len(entries))}
 	stopped := false
 	for _, entry := range entries {
-		if stopped {
-			result.Entries = append(result.Entries, notRun(point, entry))
+		if stopped || ctx.Err() != nil {
+			result.Entries = append(result.Entries, r.notRun(point, entry, place))
 			continue
 		}
-		one := r.RunEntry(ctx, point, entry, variables, place)
+		one := run(entry)
 		result.Entries = append(result.Entries, one)
-		stopped = one.Status != StatusSucceeded
+		switch one.Status {
+		case StatusSucceeded, StatusSkipped, StatusAlreadyCompleted:
+		default:
+			stopped = true
+		}
 	}
 	return result
 }
 
-// notRun returns the result of an entry that did not run.
-func notRun(point Point, entry Entry) Result {
+// notRun reports an entry that did not run, and returns its result.
+func (r *Runner) notRun(point Point, entry Entry, place output.Place) Result {
+	r.emit(output.HookFinished{Place: place, Point: string(point), Entry: entry.ID, State: output.StateFailed, Status: output.HookNotRun})
 	return Result{Point: point, Entry: entry.ID, In: entry.In, Status: StatusNotRun, Timeout: entry.Timeout}
+}
+
+// Refuse reports an entry that cannot run, and returns its result: the
+// entry has StatusFailed with the cause. A command calls it for an entry
+// whose secrets could not be resolved (HKS-013). The cause holds no value
+// of a secret.
+func (r *Runner) Refuse(point Point, entry Entry, cause string, place output.Place) Result {
+	r.emit(output.HookFinished{Place: place, Point: string(point), Entry: entry.ID, State: output.StateFailed, Status: output.HookFailed})
+	return Result{Point: point, Entry: entry.ID, In: entry.In, Status: StatusFailed, Timeout: entry.Timeout, Started: r.now(), Cause: cause}
 }
 
 // RunEntry runs one entry with in: local on the operator machine and
@@ -166,7 +194,7 @@ func notRun(point Point, entry Entry) Result {
 // secret or a part of what an entry wrote.
 func (r *Runner) RunEntry(ctx context.Context, point Point, entry Entry, variables Variables, place output.Place) Result {
 	if ctx.Err() != nil {
-		return notRun(point, entry)
+		return r.notRun(point, entry, place)
 	}
 	result := Result{Point: point, Entry: entry.ID, In: entry.In, Timeout: entry.Timeout, Started: r.now()}
 	finish := func(status Status) Result {
@@ -209,7 +237,7 @@ func (r *Runner) RunEntry(ctx context.Context, point Point, entry Entry, variabl
 	// wrote them.
 	cmd := command(context.WithoutCancel(ctx), entry.Run, r.options.Directory, environment)
 	cmd.Stdout, cmd.Stderr = writer, writer
-	r.emit(output.HookStarted{Place: place, Point: string(point), Entry: entry.ID})
+	r.emit(output.HookStarted{Place: place, Point: string(point), Entry: entry.ID, In: entry.In})
 	expired, release := r.after(entry.Timeout)
 	defer release()
 	group, err := subprocess.Start(ctx, cmd)

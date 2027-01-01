@@ -245,7 +245,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaRemove), string(operations.SchemaPrune), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
+	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaOperation), string(operations.SchemaRemove), string(operations.SchemaPrune), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON

@@ -11,7 +11,7 @@
 2026-12-29T10:15:47Z check: started
 2026-12-29T10:15:47Z check: hook post-build[1]: started
 2026-12-29T10:15:48Z check: post-build[1]: the image has 3 layers
-2026-12-29T10:15:49Z check: hook post-build[1]: done (2.0s, exit code 0)
+2026-12-29T10:15:49Z check: hook post-build[1]: succeeded (2.0s, exit code 0)
 2026-12-29T10:15:49Z check: done (2.0s)
 2026-12-29T10:15:49Z publish: started
 2026-12-29T10:15:49Z publish: push_image: started

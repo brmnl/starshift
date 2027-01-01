@@ -286,6 +286,7 @@ With `--output json`, a command shall write one JSON object to standard output w
 | `plan` | Object or `null` | The plan, for commands and options that produce one |
 | `runs` | List of `{run, server, task, service, image, outcome, exit_status, oom_killed, started, finished}` | For `run`, one entry per selected server ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-010); empty for every other command |
 | `images` | List of `{repository, image_id, reference, media_type, platforms, built, published}` | For `build`, one entry per versioned image of the invocation ([03-build-and-images.md](03-build-and-images.md), IMG-022); a member that does not apply is null; empty for every other command |
+| `hooks` | List of `{hook_point, entry, in, status, exit_status, limit, started, duration_ms}` | One entry per entry of each hook point that the command reached, in the order of their run ([13-hooks.md](13-hooks.md), HKS-016); `limit` names the time limit that ended an entry with the status `timed_out`. Empty for a command that ran no hook point |
 
 | Convention for all documents | Rule |
 |---|---|

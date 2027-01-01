@@ -111,7 +111,7 @@ An entry with `in: local` shall receive only the variables of the sources below 
 | `STARSHIFT_SOURCE_DIR` | Absolute path of the directory that is built: the snapshot of the commit or, with a working-tree build, the folder of the configuration file ([03-build-and-images.md](03-build-and-images.md), IMG-011) | `pre-build` |
 | `STARSHIFT_IMAGE` | A reference under which the entry can read the project image: at `post-build` the built image in the local image store of the operator machine, by its image ID ([03-build-and-images.md](03-build-and-images.md), IMG-024); after the publish phase `<repository>@sha256:<hex>` with the release digest | From `post-build` |
 | `STARSHIFT_IMAGES` | The references of all images of the release in the same form, separated by spaces, the project image first | From `post-build` |
-| `STARSHIFT_IMAGE_PLATFORMS` | The platforms of the image, separated by commas, for example `linux/amd64,linux/arm64` | From `post-build` |
+| `STARSHIFT_IMAGE_PLATFORMS` | The platforms of the image, separated by commas, for example `linux/amd64,linux/arm64`: those that the registry names where the command asked it, and otherwise those in which the targeted servers hold the image | From `post-build` |
 | `STARSHIFT_IMAGE_DIGEST` | The release digest of the project image, `sha256:<hex>`; empty until the image is published | After the publish phase |
 | `STARSHIFT_RELEASE` | Release identifier | From `pre-deploy` |
 | `STARSHIFT_PREVIOUS_RELEASE`, `STARSHIFT_PREVIOUS_VERSION` | The current release before the operation and its version, when they are the same on all targeted servers; empty on a first deployment and when the servers differ | From `pre-deploy` |
@@ -172,7 +172,7 @@ A failing entry shall have the effect of the table, and at the hook points up to
 | `pre-switch` | No container of an application service of the new release has been started and no traffic is switched; every server keeps serving the previous release; the failure is recorded (HKS-015) | 1; 5 when the outcome of an entry with `in: release` cannot be observed |
 | `pre-batch` | The batch is not started, and no later batch; servers of earlier batches keep the new release | 1 when no service was made current, otherwise 5 |
 | `post-batch` | No later batch is started; servers that were rolled out keep the new release. After a batch that itself failed, the failure of the entry is only a warning | 5 when a batch was not started; 6 after the last batch, when every targeted server runs the new release |
-| `post-deploy` | The release stays live and stays recorded as `succeeded` | 6 |
+| `post-deploy` | The release stays live and stays recorded as `succeeded`. The `end` entry of the audit log, which is written before this hook point runs and before the locks are released, states the outcome on the server and not the failed entry; the JSON result and the operation log state the failed entry | 6 |
 | `on-failure`, `finally` | A warning (HKS-013) | Unchanged |
 
 ### HKS-013 `on-failure` and `finally`
@@ -191,7 +191,7 @@ Why: these hook points notify and clean up on the operator machine; no step on w
 
 ### HKS-014 Stopping an entry, and signals
 **Tier:** Core
-`starshift` shall stop a local entry in one way, whatever the cause: it sends SIGTERM to the process group of the entry and, if the group still exists after the kill delay of `5s`, SIGKILL. When `starshift` receives SIGINT or SIGTERM while a local entry runs, it shall stop the entry in this way, record it as `cancelled` and run no further entry of that hook point. An entry that `starshift` stopped has the status of the cause, `timed_out` or `cancelled`, whatever its exit status: an entry that handles SIGTERM and ends with status 0 has not succeeded. After an interruption, whether or not an entry was running, `on-failure` and `finally` shall run with `STARSHIFT_OUTCOME=interrupted` under the rules of HKS-013, with `10s` for each entry and `30s` for all of them together, and the command then ends with exit code 130 or 143. A second signal ends `starshift` at once: a running entry is killed and no further entry runs. What else a signal stops is stated in [15-cli-and-output.md](15-cli-and-output.md) (CLI-032, CLI-033). An entry with `in: release` is stopped as a task ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-013), and `starshift` reports it as stopped only when it has observed that the container stopped.
+`starshift` shall stop a local entry in one way, whatever the cause: it sends SIGTERM to the process group of the entry and, if the group still exists after the kill delay of `5s`, SIGKILL. When `starshift` receives SIGINT or SIGTERM while a local entry runs, it shall stop the entry in this way, record it as `cancelled` and run no further entry of that hook point. An entry that `starshift` stopped has the status of the cause, `timed_out` or `cancelled`, whatever its exit status: an entry that handles SIGTERM and ends with status 0 has not succeeded. After an interruption, whether or not an entry was running, `on-failure` and `finally` shall run with `STARSHIFT_OUTCOME=interrupted` under the rules of HKS-013, with `10s` for each entry and `30s` for all of them together, and the command then ends with exit code 130 or 143. The same limits apply after the limit of `--timeout` ended the work, which stops it as a first signal does ([15-cli-and-output.md](15-cli-and-output.md), CLI-009). A signal that arrives while an `on-failure` entry runs cancels that entry, and `finally` then runs within these limits. A second signal ends `starshift` at once: a running entry is killed and no further entry runs. What else a signal stops is stated in [15-cli-and-output.md](15-cli-and-output.md) (CLI-032, CLI-033). An entry with `in: release` is stopped as a task ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-013), and `starshift` reports it as stopped only when it has observed that the container stopped.
 
 ### HKS-015 Completion of `pre-switch` entries
 **Tier:** Core
@@ -226,7 +226,7 @@ Why: an entry such as a database migration must not run a second time unnoticed,
 | `timed_out` | Terminated at its timeout, or at the time limit of its hook point (HKS-013); the result names the limit that applied |
 | `cancelled` | Terminated because the work of the invocation was stopped: by a signal to `starshift`, or at the limit of `--timeout` ([15-cli-and-output.md](15-cli-and-output.md), CLI-009), which stops the work as a first signal does |
 | `skipped` | Not run because of `--skip-hook` |
-| `not_run` | Not run because an earlier entry failed or a time limit was reached |
+| `not_run` | Not run because an earlier entry failed, a time limit was reached or the work of the invocation was stopped |
 | `already_completed` | Not run because the entry is recorded as completed for the release |
 | `unknown` | The outcome of the entry could not be observed |
 

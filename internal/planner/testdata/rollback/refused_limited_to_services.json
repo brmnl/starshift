@@ -111,7 +111,7 @@
     {
       "feature": "hooks",
       "milestone": "M9",
-      "detail": "the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for"
+      "detail": "the hook points of a rollback that have entries are listed; a hook entry with an unknown outcome is not looked for"
     },
     {
       "feature": "removal of services that the record does not hold",

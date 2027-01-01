@@ -162,6 +162,8 @@ type workItem struct {
 	waits    string
 	limit    time.Duration
 	detail   string
+	// last holds the last lines that a hook entry wrote.
+	last []string
 }
 
 // NewRun returns the presentation of an invocation and writes the first

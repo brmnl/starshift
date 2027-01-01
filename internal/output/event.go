@@ -327,7 +327,19 @@ type HookStarted struct {
 	// "pre-deploy[1]".
 	Point string
 	Entry string
+	// In states where the entry runs, in the words of the key in of an
+	// entry: HookLocal or HookRelease. An event without it states no
+	// place.
+	In string
 }
+
+// The places where a hook entry runs.
+const (
+	// HookLocal: the entry runs on the operator machine.
+	HookLocal = "local"
+	// HookRelease: the entry runs in a container of the new release.
+	HookRelease = "release"
+)
 
 // HookOutput is one line that a hook entry wrote.
 type HookOutput struct {
@@ -355,8 +367,9 @@ const (
 	// HookCancelled: the entry was ended because the work of the
 	// invocation was stopped.
 	HookCancelled HookStatus = "cancelled"
-	// HookNotRun: the entry was not started, because the invocation had
-	// ended.
+	// HookNotRun: the entry was not started, because an earlier entry of
+	// its hook point did not succeed, a time limit was reached or the
+	// work of the invocation had ended.
 	HookNotRun HookStatus = "not_run"
 )
 

@@ -20,7 +20,7 @@ check      running  0s
 ␛[2A␍␛[Jcheck: post-build[1]: the image has 3 layers
 check      running  1s
   hook post-build[1]  1s
-␛[2A␍␛[Jcheck: hook post-build[1]: done (2.0s, exit code 0)
+␛[2A␍␛[Jcheck: hook post-build[1]: succeeded (2.0s, exit code 0)
 check      running  2s
 ␛[1A␍␛[Jcheck      done     2.0s
 publish    running  0s

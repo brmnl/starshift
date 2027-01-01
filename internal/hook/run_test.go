@@ -42,7 +42,7 @@ func TestRunEntry_Succeeds(t *testing.T) {
 		t.Errorf("Failure of an entry that succeeded: got %v, want none", failure)
 	}
 	want := []output.Event{
-		output.HookStarted{Place: place(), Point: "pre-build", Entry: "scan"},
+		output.HookStarted{Place: place(), Point: "pre-build", Entry: "scan", In: "local"},
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "3 findings"},
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "to standard error"},
 		output.HookOutput{Place: place(), Point: "pre-build", Entry: "scan", Line: "last"},
@@ -370,7 +370,7 @@ func TestRunEntry_NotStarted(t *testing.T) {
 	}
 	checkFailure(t, result.Failure(exit.Failed), exit.HookFailed, exit.Failed, "check", "pre-build", "could not be started")
 	want := []output.Event{
-		output.HookStarted{Place: place(), Point: "pre-build", Entry: "check"},
+		output.HookStarted{Place: place(), Point: "pre-build", Entry: "check", In: "local"},
 		output.HookFinished{Place: place(), Point: "pre-build", Entry: "check", State: output.StateFailed, Status: output.HookFailed},
 	}
 	if got := p.emitted(); !reflect.DeepEqual(got, want) {
@@ -581,7 +581,7 @@ func TestRunEntry_HolderOutsideTheGroup(t *testing.T) {
 // hook point run one at a time in the order of the list, and an entry
 // that fails stops the hook point at every hook point.
 //
-// Spec: HKS-005, HKS-011
+// Spec: HKS-005, HKS-011, HKS-016
 func TestRunPoint(t *testing.T) {
 	// Each entry notes that it runs and reports an entry that runs at
 	// the same time.
@@ -638,7 +638,9 @@ func TestRunPoint(t *testing.T) {
 			if last.Entry != "fourth" || last.Point != point || last.In != InLocal || !last.Started.IsZero() || last.Duration != 0 {
 				t.Errorf("result of an entry that did not run: got %+v, want its identifier and no times", last)
 			}
-			// An entry that did not run has no event.
+			// An entry that did not run has no start, and its end states
+			// that it did not run (HKS-016).
+			var ends []string
 			for _, event := range p.emitted() {
 				switch e := event.(type) {
 				case output.HookStarted:
@@ -646,10 +648,11 @@ func TestRunPoint(t *testing.T) {
 						t.Errorf("event: got the start of %s, want none for an entry that did not run", e.Entry)
 					}
 				case output.HookFinished:
-					if e.Entry != string(point)+"[1]" && e.Entry != "second" {
-						t.Errorf("event: got the end of %s, want none for an entry that did not run", e.Entry)
-					}
+					ends = append(ends, e.Entry+":"+string(e.Status))
 				}
+			}
+			if want := []string{string(point) + "[1]:succeeded", "second:failed", string(point) + "[3]:not_run", "fourth:not_run"}; !slices.Equal(ends, want) {
+				t.Errorf("ends of the entries: got %q, want %q", ends, want)
 			}
 		})
 	}
@@ -764,8 +767,9 @@ func TestRunEntry_ContextEnded(t *testing.T) {
 			p := newProject(t)
 			result := p.runner().RunEntry(ctx, Finally, local("notify", "echo ran >ran"), known(p), place())
 			wantStatus(t, result, StatusNotRun)
-			if p.exists("ran") || len(p.emitted()) != 0 {
-				t.Errorf("an entry after the end of the context: got a run or events (%+v), want neither", p.emitted())
+			want := []output.Event{output.HookFinished{Place: place(), Point: "finally", Entry: "notify", State: output.StateFailed, Status: output.HookNotRun}}
+			if got := p.emitted(); p.exists("ran") || !reflect.DeepEqual(got, want) {
+				t.Errorf("an entry after the end of the context: got a run or the events %+v, want no run and %+v", got, want)
 			}
 		})
 	}

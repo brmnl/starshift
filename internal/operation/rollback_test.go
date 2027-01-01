@@ -717,8 +717,8 @@ func TestRollback_ChecksBeforeAnythingChanges(t *testing.T) {
 
 // A rollback runs the hook points of a deployment without pre-switch
 // (HKS-004): an entry at pre-switch does not concern it. A plan that
-// holds what this version does not carry out yet, such as an entry at
-// another hook point, is refused before anything changes, and the error
+// holds what this version does not carry out, here an entry at another
+// hook point for a caller that runs no entries, is refused before anything changes, and the error
 // proposes the rollback with its identifier. A rollback that is limited
 // to servers neither contacts nor changes the others.
 //

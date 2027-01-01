@@ -333,12 +333,12 @@ func TestDeploy_PlanThatIsNotBuilt(t *testing.T) {
 	}{
 		{
 			name: "hook_entries", text: shopHook, yes: true,
-			cause: "the hook point pre-switch has 1 entries, and no hook entry runs yet",
+			cause: "the hook point pre-switch has 1 entries, which this version does not run yet",
 			audit: "start end:one:not_started:4:plan.not_built",
 		},
 		{
 			name: "hook_entries_before_the_lock", text: shopHook,
-			cause: "the hook point pre-switch has 1 entries, and no hook entry runs yet",
+			cause: "the hook point pre-switch has 1 entries, which this version does not run yet",
 		},
 		{
 			name: "service_with_a_secret_file", text: shopSealed, yes: true,

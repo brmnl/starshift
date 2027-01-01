@@ -39,8 +39,9 @@
 //     against the plan that is computed under it. It then makes sure that
 //     every server holds every image from which a container is created
 //     there, pulling what is absent (IMG-042), and resolves the secrets of
-//     those containers (docs/spec/12-secrets.md, SCT-013). No service has
-//     been touched up to here.
+//     those containers and of the hook entries that will run
+//     (docs/spec/12-secrets.md, SCT-013). Last, it runs the entries of the
+//     hook point pre-deploy. No service has been touched up to here.
 //   - prepare: it writes the pending release record on every server on
 //     which the plan holds a change (REL-005), and creates the default
 //     network of the project where a server holds none (NET-002). It then
@@ -48,12 +49,17 @@
 //     application service on any server is touched (REL-023).
 //   - rollout: it rolls out the servers in the batches of the plan. The
 //     servers of a batch are processed at the same time, each by its own
-//     run. After a server that did not succeed, its batch runs to its end
-//     and no later batch starts: the records of the servers of later
-//     batches are closed as not started (REL-028).
+//     run, and the entries of pre-batch and post-batch frame the batch
+//     (docs/spec/13-hooks.md, HKS-012). After a server that did not
+//     succeed, its batch runs to its end and no later batch starts: the
+//     records of the servers of later batches are closed as not started
+//     (REL-028).
 //   - finalise: it applies the retention on every server whose record is
 //     succeeded, appends the end entry to the audit log of every server,
-//     and releases the locks.
+//     and releases the locks. After it, without a lock, the entries of
+//     post-deploy run when the outcome is succeeded or unchanged. The
+//     entries of on-failure and finally belong to the command, which runs
+//     them with Hooks.Close when the operation has returned.
 //
 // A server on which the plan holds no change takes no part in the
 // prepare and rollout phases and gets no record (REL-019).
@@ -113,11 +119,11 @@
 //
 // The operation carries out what the planner plans: application services
 // without a route, with an existing version. A plan that holds a service
-// of a later milestone, the removal of a service, or hook entries is
-// refused before anything changes: the operation never acts on what is
-// not planned. A stateful service that its server lacks is created from
-// the configuration or from its record, and every other one is left as it
-// is: none is updated. No hook entry runs. Of the output of a container that failed
+// of a later milestone, the removal of a service, or entries of
+// pre-switch is refused before anything changes: the operation never acts
+// on what is not planned. A stateful service that its server lacks is
+// created from the configuration or from its record, and every other one
+// is left as it is: none is updated. Of the output of a container that failed
 // (docs/spec/14-operations.md, OPR-028) the operation shows the kept log
 // tail, and not the state, the readiness checks and the timing. A server
 // that was not set up is refused with the finding of its state directory;
@@ -132,8 +138,9 @@
 // with the values of the time of the rollback, where the configuration
 // gives each to the same service on the same server
 // (docs/spec/12-secrets.md, SCT-026). Its plan states the check of the
-// hook entries as not made. A rollback runs no hook entry, restores no
-// route, removes no service and leaves every stateful service as it is.
+// hook entries as not made. A rollback runs the hook points of a
+// deployment without pre-switch. It restores no route, removes no service
+// and leaves every stateful service as it is.
 // "recover --abort" is not built.
 package operation
 
@@ -156,6 +163,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/handoff"
+	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/lock"
@@ -277,6 +285,9 @@ type Request struct {
 	// form of a resolved secret replaced (docs/spec/12-secrets.md,
 	// SCT-028). Nil leaves the text as it is.
 	Redact func(text string) string
+	// Hooks holds the hook entries of the invocation. Nil means that no
+	// entry runs: a configuration with entries is then refused.
+	Hooks *Hooks
 
 	// take takes the locks. Nil means lock.Take. Only the tests of this
 	// package set it, to reach the locks of a run.
@@ -385,6 +396,9 @@ type deployment struct {
 	mu        sync.Mutex
 	sources   map[string]string
 	auths     map[string]engine.RegistryAuth
+	// platforms holds the platforms of every image whose registry named
+	// them, by its reference.
+	platforms map[string][]string
 	// set holds the locks, and endHold ends the context under which they
 	// are held.
 	set     *lock.Set
@@ -408,6 +422,9 @@ type deployment struct {
 	// in which nothing further began.
 	halt      *stop.EndError
 	haltPhase output.Phase
+	// failedAt is the phase or the hook point at which the operation
+	// failed first, or empty.
+	failedAt string
 }
 
 // unlocked is the lock of a server on which the operation holds none: it
@@ -476,7 +493,7 @@ func (d *deployment) invalid(err error) Result {
 // reports.
 func begin(request Request) (*deployment, error) {
 	d := &deployment{
-		request: request, clock: request.Clock, sources: map[string]string{}, auths: map[string]engine.RegistryAuth{},
+		request: request, clock: request.Clock, sources: map[string]string{}, auths: map[string]engine.RegistryAuth{}, platforms: map[string][]string{},
 		withheld: map[string]*exit.StructuredError{}, unchecked: map[string]bool{},
 	}
 	if d.clock == nil {
@@ -569,6 +586,12 @@ func (d *deployment) fail(e *exit.StructuredError) {
 	if e.Scope.Operation == "" {
 		e.Scope.Operation = d.request.Operation
 	}
+	if d.failedAt == "" {
+		d.failedAt = e.Scope.Phase
+		if d.failedAt == "" {
+			d.failedAt = string(d.phase)
+		}
+	}
 	d.errors = append(d.errors, e)
 	if d.first == nil && e.Class != exit.LiveWithFailures {
 		d.first = e
@@ -649,7 +672,7 @@ func (d *deployment) run(ctx context.Context) {
 		}
 		impact := plan.impact()
 		needed := impact.Needed || d.request.Confirm
-		if needed || len(unbuilt(plan.plan)) > 0 {
+		if needed || len(d.unbuilt(plan.plan)) > 0 {
 			d.emit(output.Notice{Text: plan.text()})
 		}
 		if !d.checked(plan) || !d.built(plan.plan) {
@@ -1233,8 +1256,8 @@ func (d *deployment) observed(errs []error, refusal func(causes map[string]strin
 
 // unbuilt returns what a plan holds that this version does not carry out
 // yet: a service that uses a feature of a later milestone, the removal
-// of a service, and hook entries.
-func unbuilt(plan *planner.Plan) []string {
+// of a service, and the entries of the hook point pre-switch.
+func (d *deployment) unbuilt(plan *planner.Plan) []string {
 	var parts []string
 	for _, server := range plan.Servers {
 		for _, step := range server.Steps {
@@ -1247,8 +1270,10 @@ func unbuilt(plan *planner.Plan) []string {
 			}
 		}
 	}
-	for _, hook := range plan.Hooks {
-		parts = append(parts, "the hook point "+hook.Point+" has "+strconv.Itoa(hook.Entries)+" entries, and no hook entry runs yet")
+	for _, listed := range plan.Hooks {
+		if d.request.Hooks == nil || listed.Point == string(hook.PreSwitch) {
+			parts = append(parts, "the hook point "+listed.Point+" has "+strconv.Itoa(listed.Entries)+" entries, which this version does not run yet")
+		}
 	}
 	return parts
 }
@@ -1257,7 +1282,7 @@ func unbuilt(plan *planner.Plan) []string {
 // what is not carried out yet is refused with nothing changed: the
 // operation never acts on a service that is not planned.
 func (d *deployment) built(plan *planner.Plan) bool {
-	parts := unbuilt(plan)
+	parts := d.unbuilt(plan)
 	if len(parts) == 0 {
 		return true
 	}
@@ -1530,6 +1555,7 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	}
 	plan := under.plan
 	d.plan, d.reversal = plan, under.rollback
+	d.describe()
 	d.emit(output.ReleaseDecided{Release: plan.Decision.Release})
 	d.emit(under.notice())
 	for _, warning := range plan.Warnings {
@@ -1585,6 +1611,11 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 		if server.Status == planner.StatusUnchanged {
 			d.finish(d.site(server.Name), output.ServerUnchanged, "")
 		}
+	}
+	// The entries of pre-deploy run before anything on a server changes,
+	// unless nothing will change (HKS-004).
+	if !plan.Unchanged() && !d.hooked(ctx, hook.PreDeploy, exit.Failed) {
+		return d.ends(false)
 	}
 	return d.ends(true)
 }
@@ -1756,6 +1787,13 @@ func (d *deployment) rollout(ctx context.Context) {
 			d.notStarted(ctx, batch)
 			continue
 		}
+		d.batchOf(number+1, len(batches), batch)
+		if !d.hooked(ctx, hook.PreBatch, d.behind()) {
+			// No server of the batch is changed (HKS-017).
+			stop = true
+			d.notStarted(ctx, batch)
+			continue
+		}
 		for _, s := range batch {
 			d.emit(output.ServerStarted{Place: output.Place{Phase: output.PhaseRollout, Server: s.server.Name}, Batch: number + 1, Batches: len(batches)})
 		}
@@ -1770,6 +1808,9 @@ func (d *deployment) rollout(ctx context.Context) {
 			if s.result.Outcome != output.ServerSucceeded {
 				stop = true
 			}
+		}
+		if !d.batchEnded(ctx, batch, stop, number == len(batches)-1) {
+			stop = true
 		}
 		if stop {
 			// A server may have stopped because the work of the
@@ -1962,6 +2003,7 @@ func (d *deployment) end(ctx context.Context) Result {
 	}
 	d.endHold(nil)
 	d.ends(done)
+	d.deployed(ctx)
 	return d.result(d.class())
 }
 

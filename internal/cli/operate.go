@@ -15,6 +15,7 @@ import (
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/lock"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
@@ -42,6 +43,12 @@ type operating struct {
 	// of "run" belongs to the output of its task: the final summary is
 	// then not written there.
 	output bool
+	// hooks states that the command runs the hook points of a deployment
+	// or a rollback (docs/spec/13-hooks.md, HKS-004). variables then holds
+	// what the command line fixes of the variables of an entry: the
+	// version and the services.
+	hooks     bool
+	variables hook.Variables
 	// run runs the operation with what the invocation holds and returns
 	// how it ended.
 	run func(ctx context.Context, s *session) finished
@@ -51,6 +58,9 @@ type operating struct {
 type finished struct {
 	// final is what the command states when it ends its presentation.
 	final output.Final
+	// ending is how the operation ended, as the hook entries of
+	// on-failure and finally receive it.
+	ending operations.Ending
 	// notices holds the lines that the command states last, after the
 	// connections were closed.
 	notices []string
@@ -66,10 +76,14 @@ type finished struct {
 }
 
 // operated returns how a deployment or a rollback ended.
-func (a *app) operated(result operations.Result) finished {
+func (a *app) operated(s *session, result operations.Result) finished {
 	return finished{
-		final: result.Final(),
+		final:  result.Final(),
+		ending: result.Ending(),
 		document: func(summary output.Summary) any {
+			// The entries of on-failure and finally ran after the
+			// operation.
+			result.Hooks = s.hooks.Results()
 			return operations.NewDocument(a.inv.Build.Version, summary, result)
 		},
 		err: ended(result),
@@ -91,6 +105,51 @@ type session struct {
 	reached *reach
 	// engines is the record of the engine identities of the project.
 	engines operations.Engines
+	// hooks holds the hook entries of the invocation, or nil for a
+	// command that runs none.
+	hooks *operations.Hooks
+}
+
+// hooksOf returns the hook entries of an invocation that runs the hook
+// points of a deployment or a rollback.
+func (a *app) hooksOf(r *remote, work operating, s *session, definitions []secret.Definition) (*operations.Hooks, error) {
+	declared, err := hook.Entries(r.effective)
+	if err != nil {
+		return nil, fmt.Errorf("read the hook entries: %w", err)
+	}
+	variables := work.variables
+	variables.Command, variables.Operation = work.command, s.operation
+	variables.Project, variables.Environment = r.config.Project, r.environment
+	variables.ConfigFile, variables.StartedAt = r.config.Source.Path, a.started
+	for _, server := range r.servers {
+		variables.Servers = append(variables.Servers, server.Name)
+	}
+	return operations.NewHooks(operations.HookSetup{
+		Entries: declared,
+		Runner: hook.New(hook.Options{
+			Directory:   r.root,
+			Lookup:      a.lookupEnv,
+			Environ:     a.inv.Environ,
+			Definitions: definitions,
+			Secret:      s.resolver.Value,
+			Emit:        s.presentation.Emit,
+			Filter:      func(out io.Writer) io.WriteCloser { return secret.NewFilter(out, s.known) },
+		}),
+		Secrets:   resolved{resolver: s.resolver, messages: a.messages},
+		Variables: variables,
+		Events:    s.presentation,
+	}), nil
+}
+
+// endingOf returns how a command ended that failed before its operation
+// began. phase is the phase in progress, where the error names none.
+func endingOf(err error, phase output.Phase) operations.Ending {
+	class := exit.ClassOf(err)
+	ending := operations.Ending{Outcome: output.OutcomeOf(class), Class: class, FailedAt: string(phase), Err: structured(err)}
+	if ending.Err.Scope.Phase != "" {
+		ending.FailedAt = ending.Err.Scope.Phase
+	}
+	return ending
 }
 
 // operate runs an operation on the servers of the remote, which the
@@ -134,27 +193,36 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 	for _, phase := range work.skipped {
 		presentation.Emit(output.PhaseFinished{Phase: phase, State: output.StateSkipped})
 	}
+	s := &session{operation: operation, resolver: resolver, known: known, presentation: presentation}
+	// fails ends a command that failed in the given phase, before its
+	// operation began: on-failure and finally run for it as well.
+	fails := func(err error, phase output.Phase) error {
+		a.ending.after()
+		s.hooks.Close(ctx, endingOf(err, phase))
+		_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
+		closeLogs()
+		return err
+	}
+	if work.hooks {
+		if s.hooks, err = a.hooksOf(r, work, s, definitions); err != nil {
+			return fails(err, output.PhaseValidate)
+		}
+	}
 	if work.publish != nil {
 		if err := work.publish(ctx, operation, resolver, presentation); err != nil {
-			_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
-			closeLogs()
-			return err
+			return fails(err, output.PhaseBuild)
 		}
 	}
 
 	contacts, err := r.connect(ctx)
 	if err != nil {
-		_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
-		closeLogs()
-		return err
+		return fails(err, output.PhaseLock)
 	}
 	reached := newReach(contacts)
 
 	engines, err := transport.NewProjectEngines(r.root)
 	if err != nil {
-		_, _ = presentation.Finish(output.Final{Class: exit.Failed})
-		closeLogs()
-		return fmt.Errorf("prepare the record of the engine identities: %w", err)
+		return fails(fmt.Errorf("prepare the record of the engine identities: %w", err), output.PhaseLock)
 	}
 
 	// The presentation is told of the time about once a second while the
@@ -173,16 +241,8 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 			}
 		}
 	})
-	result := work.run(ctx, &session{
-		operation:    operation,
-		resolver:     resolver,
-		known:        known,
-		presentation: presentation,
-		reached:      reached,
-		engines:      engines.WithSleep(a.inv.Sleep),
-	})
-	stopTicking()
-	ticker.Wait()
+	s.reached, s.engines = reached, engines.WithSleep(a.inv.Sleep)
+	result := work.run(ctx, s)
 
 	// The connections are closed and the runtime directory is removed
 	// before the result is reported, also after a signal.
@@ -192,6 +252,13 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 	if err := r.close(ctx); err != nil {
 		presentation.Emit(output.Warned{Code: "ssh.close_failed", Message: fmt.Sprintf("the connections of the invocation could not be closed in an orderly way: %v", err)})
 	}
+	// The hook points on-failure and finally follow everything that the
+	// command does on a server. Their own limits bound them, and the bound
+	// of the orderly stop does not count them (HKS-013, CLI-032).
+	a.ending.after()
+	s.hooks.Close(ctx, result.ending)
+	stopTicking()
+	ticker.Wait()
 	for _, notice := range result.notices {
 		presentation.Emit(output.Notice{Text: notice})
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -818,12 +819,12 @@ func TestOperationLog_StatusOfAHookEntry(t *testing.T) {
 		wantText   string
 		wantLevel  string
 	}{
-		{name: "succeeded", event: HookFinished{State: StateDone, Status: HookSucceeded, Exited: true}, wantStatus: "succeeded", wantText: "hook pre-deploy check: done (2.0s, exit code 0)", wantLevel: levelInfo},
+		{name: "succeeded", event: HookFinished{State: StateDone, Status: HookSucceeded, Exited: true}, wantStatus: "succeeded", wantText: "hook pre-deploy check: succeeded (2.0s, exit code 0)", wantLevel: levelInfo},
 		{name: "failed", event: HookFinished{State: StateFailed, Status: HookFailed, Exited: true, ExitCode: 3}, wantStatus: "failed", wantText: "hook pre-deploy check: failed (2.0s, exit code 3)", wantLevel: levelError},
 		{name: "timed_out", event: HookFinished{State: StateFailed, Status: HookTimedOut}, wantStatus: "timed_out", wantText: "hook pre-deploy check: timed out (2.0s)", wantLevel: levelError},
 		{name: "cancelled", event: HookFinished{State: StateFailed, Status: HookCancelled}, wantStatus: "cancelled", wantText: "hook pre-deploy check: cancelled (2.0s)", wantLevel: levelWarn},
 		{name: "not_run", event: HookFinished{State: StateFailed, Status: HookNotRun}, wantStatus: "not_run", wantText: "hook pre-deploy check: not run (2.0s)", wantLevel: levelWarn},
-		{name: "done_without_a_status", event: HookFinished{State: StateDone, Exited: true}, wantStatus: "succeeded", wantText: "hook pre-deploy check: done (2.0s, exit code 0)", wantLevel: levelInfo},
+		{name: "done_without_a_status", event: HookFinished{State: StateDone, Exited: true}, wantStatus: "succeeded", wantText: "hook pre-deploy check: succeeded (2.0s, exit code 0)", wantLevel: levelInfo},
 		{name: "failed_without_a_status", event: HookFinished{State: StateFailed}, wantStatus: "failed", wantText: "hook pre-deploy check: failed (2.0s)", wantLevel: levelError},
 	}
 	for _, tt := range tests {
@@ -858,6 +859,63 @@ func TestOperationLog_StatusOfAHookEntry(t *testing.T) {
 			}
 			if !strings.Contains(stderr.String(), tt.wantText) {
 				t.Errorf("standard error: got %q, want a line that holds %q", stderr.String(), tt.wantText)
+			}
+		})
+	}
+}
+
+// The line of the start of a hook entry names the hook point, the entry
+// and where the entry runs. At the quiet verbosity the output of an entry
+// is shown only when the entry does not succeed: its last 100 lines (case
+// HKS-022-3). The operation log holds every line at every verbosity (case
+// HKS-022-2).
+//
+// Spec: HKS-022
+func TestRun_OutputOfAHookEntry(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		level  Level
+		end    HookFinished
+		first  string
+		absent string
+		lines  int
+	}{
+		{name: "normal", level: Normal, end: HookFinished{State: StateDone, Status: HookSucceeded, Exited: true}, first: "hook post-build scan: started on the operator machine", lines: 502},
+		{name: "quiet_succeeded", level: Quiet, end: HookFinished{State: StateDone, Status: HookSucceeded, Exited: true}},
+		{name: "quiet_failed", level: Quiet, end: HookFinished{State: StateFailed, Status: HookFailed, Exited: true, ExitCode: 1}, first: "post-build scan: finding 401", absent: "finding 400\n", lines: 100},
+		{name: "quiet_timed_out", level: Quiet, end: HookFinished{State: StateFailed, Status: HookTimedOut}, first: "post-build scan: finding 401", absent: "finding 400\n", lines: 100},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var log, stderr bytes.Buffer
+			run := NewRun(RunSetup{
+				Header: sampleHeader(), Settings: Settings{Level: tt.level}, Stderr: &stderr, Logs: []LogSink{{Name: "log", Writer: &log}}, Now: sampleStart,
+			})
+			place := Place{Phase: PhaseCheck}
+			run.Emit(HookStarted{Place: place, Point: "post-build", Entry: "scan", In: HookLocal})
+			for number := 1; number <= 500; number++ {
+				run.Emit(HookOutput{Place: place, Point: "post-build", Entry: "scan", Line: fmt.Sprintf("finding %d", number)})
+			}
+			end := tt.end
+			end.Place, end.Point, end.Entry = place, "post-build", "scan"
+			run.Emit(end)
+			got := stderr.String()
+			if count := strings.Count(got, "\n"); count != tt.lines {
+				t.Errorf("standard error: got %d lines, want %d", count, tt.lines)
+			}
+			if line, _, _ := strings.Cut(got, "\n"); !strings.HasSuffix(line, tt.first) {
+				t.Errorf("first line of standard error: got %q, want one that ends with %q", line, tt.first)
+			}
+			if tt.absent != "" && strings.Contains(got, tt.absent) {
+				t.Errorf("standard error: got %q among its lines, want the last 100 lines only", tt.absent)
+			}
+			written := 0
+			for _, record := range decodeLog(t, log.String()) {
+				if record.Type == logHookOutput {
+					written++
+				}
+			}
+			if written != 500 {
+				t.Errorf("operation log: got %d lines of output, want 500", written)
 			}
 		})
 	}

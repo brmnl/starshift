@@ -69,6 +69,10 @@ type ending struct {
 	orderly bool
 	// atOnce states that the invocation has ended at once.
 	atOnce bool
+	// closing states that the command is past its work on the servers and
+	// runs the hook entries that follow it. The bound of the orderly stop
+	// does not count them.
+	closing bool
 
 	// begun is closed when the orderly stop has begun.
 	begun     chan struct{}
@@ -116,6 +120,21 @@ func (e *ending) stops() bool {
 	defer e.mu.Unlock()
 	e.atOnce = !e.orderly
 	return e.orderly
+}
+
+// after states that only the hook entries that run after the operation,
+// and the result, are left (docs/spec/15-cli-and-output.md, CLI-032).
+func (e *ending) after() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.closing = true
+}
+
+// closes reports whether after was called.
+func (e *ending) closes() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.closing
 }
 
 // giveUp states that the invocation has ended at once.
@@ -252,6 +271,11 @@ func (a *app) supervise(ctx context.Context, work func(ctx context.Context) erro
 				limit = a.after(stopLimit)
 				continue
 			case <-limit:
+				if a.ending.closes() {
+					// The limits of the hook entries bound what is left.
+					limit = nil
+					continue
+				}
 				a.say(output.StopLimitReached{Limit: stopLimit})
 				return a.endAtOnce(control, end, first)
 			}
