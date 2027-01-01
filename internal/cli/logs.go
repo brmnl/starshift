@@ -247,6 +247,9 @@ type logsRun struct {
 	mu sync.Mutex
 	// errs holds the errors of the reads.
 	errs []*exit.StructuredError
+	// notes guards the notices, which the goroutines of the followed
+	// containers write.
+	notes sync.Mutex
 }
 
 // source is one container whose log is read.
@@ -311,6 +314,15 @@ func runLogs(a *app, cmd *cobra.Command) error {
 		}
 		return l.end(ctx, servers)
 	})
+}
+
+// notice writes one notice on standard error. The goroutines of the
+// followed containers write notices, so they are written one at a time.
+func (l *logsRun) notice(text string) {
+	l.notes.Lock()
+	defer l.notes.Unlock()
+	// A notice that cannot be written changes nothing of the read.
+	_ = l.a.messages.Notice(text)
 }
 
 // fail notes the error of a read.
@@ -730,12 +742,12 @@ func (l *logsRun) readOne(ctx context.Context, src source) {
 	var answered *engine.ResponseError
 	switch {
 	case err == nil && lines == 0:
-		_ = l.a.messages.Notice(fmt.Sprintf("The container %s on %s has no line in the selected range.", name, src.server.server.Name))
+		l.notice(fmt.Sprintf("The container %s on %s has no line in the selected range.", name, src.server.server.Name))
 	case err == nil:
 	case ctx.Err() != nil:
 		// The end of the work of the invocation ended the read.
 	case errors.As(err, &answered) && answered.Status == 501:
-		_ = l.a.messages.Notice(fmt.Sprintf("The log of the container %s on %s cannot be read: the Docker Engine does not read its log driver%s. The other containers are read.",
+		l.notice(fmt.Sprintf("The log of the container %s on %s cannot be read: the Docker Engine does not read its log driver%s. The other containers are read.",
 			name, src.server.server.Name, l.driverOf(ctx, src)))
 	case errors.Is(context.Cause(readCtx), errIdle):
 		l.fail(logsFailure(src.server.server.Name, src.service, fmt.Sprintf("the Docker Engine sent nothing of the log of the container %s for %s", name, logIdleLimit), err))
@@ -821,10 +833,10 @@ func (l *logsRun) followAll(ctx context.Context, sources []source) {
 			case ctx.Err() != nil:
 			case err == nil, errors.As(err, &missing):
 				ended(false)
-				_ = l.a.messages.Notice(fmt.Sprintf("The container %s on %s has stopped; its log is not followed any more.", name, server))
+				l.notice(fmt.Sprintf("The container %s on %s has stopped; its log is not followed any more.", name, server))
 			case errors.As(err, &answered) && answered.Status == 501:
 				ended(false)
-				_ = l.a.messages.Notice(fmt.Sprintf("The log of the container %s on %s cannot be read: the Docker Engine does not read its log driver%s.", name, server, l.driverOf(ctx, src)))
+				l.notice(fmt.Sprintf("The log of the container %s on %s cannot be read: the Docker Engine does not read its log driver%s.", name, server, l.driverOf(ctx, src)))
 			default:
 				mu.Lock()
 				received := last
@@ -834,7 +846,7 @@ func (l *logsRun) followAll(ctx context.Context, sources []source) {
 				} else {
 					received = "the last line received was stamped " + received
 				}
-				_ = l.a.messages.Notice(fmt.Sprintf("The connection to %s was lost while the container %s was followed; %s. The other streams continue.", server, name, received))
+				l.notice(fmt.Sprintf("The connection to %s was lost while the container %s was followed; %s. The other streams continue.", server, name, received))
 				ended(true)
 				l.mu.Lock()
 				l.errs = append(l.errs, &exit.StructuredError{

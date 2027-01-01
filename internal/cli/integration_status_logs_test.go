@@ -19,6 +19,9 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/lock"
+	runner "github.com/brmnl/starshift/internal/remote"
+	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/testserver"
 )
 
@@ -338,6 +341,38 @@ func TestIntegrationStatusAndLogs(t *testing.T) {
 			t.Errorf("followed container that has stopped: got %q, want the notice of its end", followed.stderr)
 		}
 		second.Docker(ctx, t, "container", "start", id)
+	})
+
+	t.Run("lock_held_by_another_operation", func(t *testing.T) {
+		// Case OPR-001-2: the command completes without waiting, and shows
+		// the lock as held with the operation of its holder.
+		holder := project.site(t, shape)
+		ts := &trustedServer{server: first}
+		scripts, err := runner.New(ts.dial(t, holder)) //nolint:contextcheck // The connection has a time limit of its own.
+		if err != nil {
+			t.Fatalf("New: got error %v, want the runner of the fixed scripts", err)
+		}
+		namespace, err := state.NewNamespace("shop", "default")
+		if err != nil {
+			t.Fatalf("NewNamespace: got error %v, want none", err)
+		}
+		operation, err := lock.NewOperation()
+		if err != nil {
+			t.Fatalf("NewOperation: got error %v, want an identifier", err)
+		}
+		set, err := lock.Take(ctx, lock.Request{
+			Operation: operation, Namespace: namespace, Kind: "deploy", Operator: "another@machine", Started: time.Now(), ToolVersion: "1.4.2",
+		}, []lock.Server{{Name: "web1", Account: first.Account, Runner: scripts}})
+		if err != nil {
+			t.Fatalf("Take: got error %v, want the lock of the other operation", err)
+		}
+		got := invoke(t, main, exit.Success, "", invocation{args: []string{"status", "--servers", "web1"}})
+		if !regexp.MustCompile(`(?m)^web1 +yes +held +none +none +not installed$`).MatchString(got.stdout) || !strings.Contains(got.stdout, "Lock of web1: held by the operation "+operation+" (deploy, another@machine)") {
+			t.Errorf("status while a lock is held: got %q, want the lock as held with the operation %s of its holder", got.stdout, operation)
+		}
+		if err := set.Release(ctx); err != nil {
+			t.Errorf("Release: got error %v, want none", err)
+		}
 	})
 
 	t.Run("lost_connection", func(t *testing.T) {
