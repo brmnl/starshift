@@ -412,6 +412,11 @@ func (s *Server) helper(ctx context.Context, image string, archive []byte, comma
 				return helped{}, err
 			}
 			continue
+		case errors.As(err, &conflict) && conflict.Reason == engine.ConflictNameInUse:
+			return helped{}, s.finding(check.NameCollision,
+				"a container named "+HelperName+" exists on "+s.Name+" without the label "+LabelComponent+"="+ComponentHelper+", or with the label of a project or environment",
+				"the name "+HelperName+" is free, or held by the helper container of starshift",
+				"remove or rename that container on the server; starshift never uses, changes or removes it")
 		default:
 			return helped{}, fmt.Errorf("the helper container of the ingress could not be created on %s: %w", s.Name, err)
 		}
@@ -424,7 +429,7 @@ func (s *Server) helper(ctx context.Context, image string, archive []byte, comma
 	return result, err
 }
 
-// clearHelpers removes every helper container of the server.
+// clearHelpers removes the helper container of an earlier run.
 func (s *Server) clearHelpers(ctx context.Context) error {
 	requestCtx, cancel := s.deadline(ctx)
 	listed, err := s.Engine.ContainerList(requestCtx, map[string]string{LabelComponent: ComponentHelper})
@@ -436,6 +441,9 @@ func (s *Server) clearHelpers(ctx context.Context) error {
 		return fmt.Errorf("the containers of %s could not be listed: %w", s.Name, err)
 	}
 	for _, c := range listed {
+		if !owned(c, ComponentHelper) {
+			continue
+		}
 		if err := s.removeForced(ctx, c.ID); err != nil {
 			return err
 		}
