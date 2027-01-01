@@ -3,11 +3,13 @@ package config
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // The codes of the diagnostics about variable references.
 const (
 	codeVariableUnset      = "variable.unset"
+	codeVariableEncoding   = "variable.encoding"
 	codeVariableRequired   = "variable.required"
 	codeVariableMalformed  = "variable.malformed"
 	codeVariableNotAllowed = "variable.not_allowed"
@@ -49,9 +51,10 @@ type expansion struct {
 //
 // VAR matches [A-Za-z_][A-Za-z0-9_]*. text and message end at the first "}"
 // and are taken as they are. Every other "$" stays as written, and a "${"
-// that starts none of the forms is an error. The result is not scanned
-// again. lookup returns the value of a variable and whether it is set; it
-// is called once for each reference and for nothing else.
+// that starts none of the forms is an error, as is a value that is used
+// and is not valid UTF-8. The result is not scanned again. lookup returns
+// the value of a variable and whether it is set; it is called once for
+// each reference and for nothing else.
 func expand(text string, lookup func(string) (string, bool)) expansion {
 	var result expansion
 	var out strings.Builder
@@ -137,6 +140,12 @@ func (x *expansion) reference(body string, lookup func(string) (string, bool)) (
 			message += ": " + operand
 		}
 		x.problems = append(x.problems, problem{code: codeVariableRequired, message: message})
+	case !utf8.ValidString(value):
+		x.problems = append(x.problems, problem{
+			code:    codeVariableEncoding,
+			message: "the value of the variable " + name + " is not valid UTF-8",
+			hint:    "set " + name + " to a text in UTF-8",
+		})
 	}
 	return value, rest
 }

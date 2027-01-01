@@ -74,6 +74,7 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-017-6 | CFG-017 | `aliases: { tail: "logs --services ${SVC}" }` and `SVC=web`: `config show aliases` shows the value of `tail` as written, with `${SVC}` in it. |
 | CFG-017-7 | CFG-017 | `project: ${NAME}`: an error says that variable substitution is not allowed in `project`. |
 | CFG-017-8 | CFG-017 | `environments.staging.confirm: ${CONFIRM}` with `CONFIRM=true`: the value is not substituted, and an error says that the key takes `true` or `false`. A value `${}` under `aliases`: nothing is reported for it. |
+| CFG-017-9 | CFG-017 | `NOTE: ${NOTE}` with a value of `NOTE` that is not valid UTF-8: validation ends with exit class 3, and the error names `NOTE` and the key path and not the value. |
 | CFG-018-1 | CFG-018 | Two values that refer to the unset variables `A` and `B`: `config validate` reports both errors in one run, with their lines. |
 | CFG-018-2 | CFG-018 | The value `${DB_PASSWORD}` in the `environment` map of a service: `config validate` warns, names `DB_PASSWORD` and recommends a secret, and the warning does not change the exit class. |
 | CFG-019-1 | CFG-019 | A template with `REGION: {{ quote (env "REGION") }}` and a `range` over `split "," (envOr "FEATURES" "")` that writes `FEATURE_{{ upper $name }}: "1"`, with `REGION=eu` and `FEATURES=search,export`: `config render` prints `REGION: "eu"`, `FEATURE_SEARCH: "1"` and `FEATURE_EXPORT: "1"`. |
