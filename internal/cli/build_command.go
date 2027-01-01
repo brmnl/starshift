@@ -220,7 +220,7 @@ func (a *app) runBuild(ctx context.Context, r *remote, p *publisher) error {
 	if err != nil {
 		return err
 	}
-	defer a.ending.present(presentation.Emit)()
+	defer a.ending.present(presentation)()
 	presentation.Emit(output.PhaseStarted{Phase: output.PhaseValidate})
 	presentation.Emit(output.PhaseFinished{Phase: output.PhaseValidate, State: output.StateDone})
 	s := &session{operation: operation, resolver: resolver, known: known, presentation: presentation, at: string(output.PhaseValidate)}

@@ -84,6 +84,7 @@ User-visible changes of `starshift`, newest first. The format follows [Keep a Ch
 
 ### Changed
 
+- A command that ends at once, after a second signal or at the limit of the orderly stop, writes nothing but the line that says so. Before, a command that finished its stop at that moment could still write its report when standard error was slow.
 - A first word that is not a command is looked up in the aliases of the configuration file. Where that file cannot be read, the command now ends with exit status 3 and names the reason; without a configuration file the word is an unknown command with exit status 2, as before.
 - A service with a route and no `port` of its own is an error of the configuration also where each route states a port. Before, `config validate` accepted it, and the deployment failed.
 - A variable that the configuration refers to and whose value is not valid UTF-8 is an error of the configuration, which names the variable and the key. Before, its bytes were replaced by others in the container without a message.

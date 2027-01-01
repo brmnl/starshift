@@ -64,10 +64,12 @@ type frameHooks struct {
 // ending is the state of the end of one invocation. The frame, which
 // receives the signals, and the command share it.
 type ending struct {
-	// emit writes the line of an event of the stop. An invocation that
-	// presents itself through an output.Run gives its events to that Run
-	// instead.
+	// emit writes the line of an event of the stop through the gate of
+	// standard error, and last that of the event that ends the invocation
+	// at once, to the given writer. An invocation that presents itself
+	// through an output.Run gives its events to that Run instead.
 	emit func(output.Event)
+	last func(output.Event, io.Writer)
 
 	mu sync.Mutex
 	// orderly states that the command ends in an orderly way: the first
@@ -94,17 +96,26 @@ func (e *ending) send(event output.Event) {
 	emit(event)
 }
 
+// sendLast writes the line of the event that ends the invocation at once.
+// The gates are shut by then, and the line passes through w.
+func (e *ending) sendLast(event output.Event, w io.Writer) {
+	e.mu.Lock()
+	last := e.last
+	e.mu.Unlock()
+	last(event, w)
+}
+
 // present makes the events of the stop reach the presentation of a
 // command, and returns the function that gives them back to the lines of
 // the frame.
-func (e *ending) present(emit func(output.Event)) (restore func()) {
+func (e *ending) present(run *output.Run) (restore func()) {
 	e.mu.Lock()
-	previous := e.emit
-	e.emit = emit
+	emit, last := e.emit, e.last
+	e.emit, e.last = run.Emit, run.EmitLast
 	e.mu.Unlock()
 	return func() {
 		e.mu.Lock()
-		e.emit = previous
+		e.emit, e.last = emit, last
 		e.mu.Unlock()
 	}
 }
@@ -156,12 +167,18 @@ func (e *ending) begin() {
 }
 
 // gate is a standard stream of an invocation. It passes one write at a
-// time to the stream, and none after it was shut: an invocation that has
-// ended at once writes nothing more, whatever its command still does.
+// time to the stream, and none that begins after it was shut: from the
+// end at once on, the command writes nothing more, whatever it still does.
+// The gate cuts no write that had begun before: the stream takes it
+// completely, or it is cut where the process ends while the stream still
+// takes it. Nothing waits for it.
 type gate struct {
 	w    io.Writer
 	mu   sync.Mutex
 	shut atomic.Bool
+	// ended states that the invocation has ended: the line of the frame
+	// passes no more either.
+	ended atomic.Bool
 	// failed is the error of the first write that failed, and passed
 	// states that the stream took something.
 	failed error
@@ -194,6 +211,22 @@ func (g *gate) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// pastGate writes the line of the frame to the stream of a gate that is
+// shut for the command. The line follows a write that had begun, so that
+// neither is torn.
+type pastGate struct{ gate *gate }
+
+// Write writes to the stream, or drops what is written after the end of
+// the invocation.
+func (p pastGate) Write(text []byte) (int, error) {
+	p.gate.mu.Lock()
+	defer p.gate.mu.Unlock()
+	if p.gate.ended.Load() {
+		return len(text), nil
+	}
+	return p.gate.w.Write(text)
+}
+
 // guard prepares the invocation for its end: the standard streams pass
 // through gates, and the lines about signals are written to standard
 // error at every verbosity.
@@ -204,6 +237,9 @@ func (a *app) guard() {
 	terminal := a.inv.Terminals.Stderr
 	a.ending = &ending{
 		begun: make(chan struct{}),
+		last: func(e output.Event, w io.Writer) {
+			_ = output.NewMessages(w, output.Settings{}).Stopping(e, "", terminal)
+		},
 		emit: func(e output.Event) {
 			// A line that cannot be written changes nothing: the invocation
 			// ends as the signal demands. This invocation has no operation
@@ -226,8 +262,8 @@ func (a *app) guard() {
 // context of the work with the signal as its
 // reason, and the frame waits for the command, which reports what it has
 // done and returns its exit class. A second signal, and the limit of the
-// orderly stop, end the invocation at once: one line is written, the
-// standard streams are shut, the child processes are ended with SIGKILL,
+// orderly stop, end the invocation at once: the standard streams are shut
+// for the command, one line is written past them, the child processes are ended with SIGKILL,
 // and supervise returns the exit class of the first signal without
 // waiting for the command. The caller ends the process.
 func (a *app) supervise(ctx context.Context, work func(ctx context.Context) error) error {
@@ -274,7 +310,7 @@ func (a *app) supervise(ctx context.Context, work func(ctx context.Context) erro
 			}
 			return true
 		}
-		a.say(output.SignalReceived{Signal: signal.String(), Count: received})
+		a.sayLast(output.SignalReceived{Signal: signal.String(), Count: received})
 		return true
 	}
 	for {
@@ -299,7 +335,7 @@ func (a *app) supervise(ctx context.Context, work func(ctx context.Context) erro
 					limit = nil
 					continue
 				}
-				a.say(output.StopLimitReached{Limit: stopLimit})
+				a.sayLast(output.StopLimitReached{Limit: stopLimit})
 				return a.endAtOnce(control, end, first)
 			}
 		}
@@ -317,8 +353,8 @@ func (a *app) supervise(ctx context.Context, work func(ctx context.Context) erro
 // when no signal was received.
 func (a *app) endAtOnce(control *stop.Control, end context.CancelCauseFunc, first stop.Signal) error {
 	a.ending.giveUp()
-	a.stdout.shut.Store(true)
-	a.stderr.shut.Store(true)
+	a.shut()
+	a.stderr.ended.Store(true)
 	control.EndAtOnce()
 	end(stop.ErrEnded)
 	a.noted()
@@ -342,15 +378,37 @@ func (a *app) endAtOnce(control *stop.Control, end context.CancelCauseFunc, firs
 	}
 }
 
+// shut ends the output of the command: no write of it that begins from
+// here on reaches a standard stream.
+func (a *app) shut() {
+	a.stdout.shut.Store(true)
+	a.stderr.shut.Store(true)
+}
+
 // say writes the line of an event of the stop and waits for it, at most
 // for lineLimit.
 func (a *app) say(e output.Event) {
+	waitForLine(func() { a.ending.send(e) })
+}
+
+// sayLast writes the line of the event that ends the invocation at once,
+// and waits for it as say does. The output of the command is shut before:
+// the command still runs while the line is written, and what it then
+// finishes is no longer reported (docs/spec/15-cli-and-output.md,
+// CLI-033).
+func (a *app) sayLast(e output.Event) {
+	a.shut()
+	waitForLine(func() { a.ending.sendLast(e, pastGate{a.stderr}) })
+}
+
+// waitForLine writes a line and waits for it, at most for lineLimit.
+func waitForLine(write func()) {
 	written := make(chan struct{})
 	// A write that a full pipe holds stays behind; the gate of the stream
 	// drops it when the invocation has ended at once.
 	go func() {
 		defer close(written)
-		a.ending.send(e)
+		write()
 	}()
 	timer := time.NewTimer(lineLimit)
 	defer timer.Stop()
