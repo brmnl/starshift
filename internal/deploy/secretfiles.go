@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -444,6 +445,12 @@ func number(text string) (int, bool) {
 			return 0, false
 		}
 	}
-	n, err := strconv.ParseUint(text, 10, 32)
-	return int(n), err == nil
+	// Atoi returns an int and needs no conversion; ten digits fit it on
+	// every platform of the operator machine, and a user or group number
+	// is at most 2^32 - 1.
+	n, err := strconv.Atoi(text)
+	if err != nil || int64(n) > math.MaxUint32 {
+		return 0, false
+	}
+	return n, true
 }

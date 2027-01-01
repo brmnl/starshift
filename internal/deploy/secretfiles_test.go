@@ -376,3 +376,14 @@ func TestScenario_SecretFiles(t *testing.T) {
 		t.Errorf("boundaries of the run without an interruption:\n got %q\nwant %q", got, want)
 	}
 }
+
+// A user or group number has digits only and is at most 2^32 - 1.
+//
+// Spec: SCT-018
+func TestNumber(t *testing.T) {
+	for text, want := range map[string]bool{"0": true, "1000": true, "4294967295": true, "4294967296": false, "9999999999": false, "": false, "-1": false, "1a": false, "12345678901": false} {
+		if _, ok := number(text); ok != want {
+			t.Errorf("number(%q): got %v, want %v", text, ok, want)
+		}
+	}
+}
