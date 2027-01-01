@@ -888,13 +888,13 @@ func TestDeploy_DeliversSecretFiles(t *testing.T) {
 // The definition that a failed stop-first replacement returns to comes
 // from the newest release record of the server, which is data of the
 // server. A secret that it names is delivered only where the
-// configuration gives that secret to the same service on the same server:
-// a deployment whose configuration no longer gives it is refused in the
-// preflight phase with secret.not_given, before any secret is resolved
-// and before a service is touched. Where the configuration still gives
-// it, the deployment proceeds and resolves it once.
+// configuration gives that secret to the same service on the same server.
+// A deployment whose configuration no longer gives it goes ahead, the
+// former definition is withheld, and the secret is not resolved for it
+// (decision D-342). Where the configuration still gives it, the
+// deployment proceeds and resolves it once.
 //
-// Spec: SCT-026, SCT-013
+// Spec: SCT-026, SCT-013, REL-016
 func TestDeploy_SecretOfTheDefinitionToReturnTo(t *testing.T) {
 	t.Parallel()
 	// The worker is replaced stop first and receives the secret token
@@ -909,10 +909,12 @@ func TestDeploy_SecretOfTheDefinitionToReturnTo(t *testing.T) {
 		asked  int
 	}{
 		{
-			name:   "no_longer_given_to_the_service",
-			text:   strings.Replace(given, "    environment:\n      TOKEN: {secret: token}\n", "    environment:\n      LEVEL: debug\n", 1),
-			class:  exit.Refused,
-			errors: "secret.not_given/4@web1",
+			// The service web still receives the secret, so it is resolved
+			// once, for web alone.
+			name:  "no_longer_given_to_the_service",
+			text:  strings.Replace(given, "    environment:\n      TOKEN: {secret: token}\n", "    environment:\n      LEVEL: debug\n", 1),
+			class: exit.Success,
+			asked: 1,
 		},
 		{
 			name:  "still_given_to_the_service",
