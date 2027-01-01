@@ -99,6 +99,7 @@ Test cases for the requirements of [../spec/16-security.md](../spec/16-security.
 | SEC-028-1 | SEC-028 | The public repository: its root folder contains `SECURITY.md`, which names a private reporting channel that accepts a report. |
 | SEC-029-1 | SEC-029 | A published security advisory: it names the affected versions, the fixed version, the severity and the action for users. |
 | SEC-029-2 | SEC-029 | A vulnerability in a Caddy version that affects the generated ingress configuration, corrected by a release of Caddy: the project publishes an image with that release without a release of `starshift`, and its advisory names the precise tag of the image and `ingress upgrade` as the command that applies it. |
+| SEC-029-3 | SEC-029 | `SECURITY.md`: it states that reports are handled on a best-effort basis with no guaranteed response time, that disclosure is coordinated with the reporter, and that the project runs and takes part in no bug bounty programme, so that a report is not rewarded. It names no deadline. |
 | SEC-030-1 | SEC-030 | A change that adds a direct runtime dependency that is not on the recorded list: the checks of the change fail and name the module. |
 | SEC-030-2 | SEC-030 | The software bill of materials of a release: it lists at most 8 direct runtime dependencies, each under one of the accepted licences. |
 | SEC-030-3 | SEC-030 | A change that makes the switch module import a package outside the standard library and Caddy: the checks of the change fail and name the package. |
