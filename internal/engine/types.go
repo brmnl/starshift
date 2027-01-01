@@ -340,6 +340,12 @@ type Security struct {
 	// PIDMode is PIDModeHost for a container that shares the process
 	// namespace of the server, and empty for a container with its own.
 	PIDMode string
+	// Sysctls holds the kernel settings of the namespaces of the
+	// container, each by its name, for example
+	// net.ipv4.ip_unprivileged_port_start. The engine refuses the start of
+	// a container with a setting that the kernel of the server does not
+	// provide.
+	Sysctls map[string]string
 }
 
 // PIDModeHost is the PIDMode of a container that shares the process
@@ -421,6 +427,11 @@ type ContainerSpec struct {
 	// Networks are all the networks of the container, each with its
 	// aliases (F-175).
 	Networks []Attachment
+	// NoNetwork creates a container without a network: it has a loopback
+	// interface and nothing else. It applies to a container without
+	// Networks, which the engine would otherwise attach to its default
+	// network.
+	NoNetwork bool
 	// Mounts are the volumes and the paths of the server that the
 	// container uses, and its file systems in memory, whose content is
 	// lost when the container stops (F-129).

@@ -432,6 +432,7 @@ func TestContainerInspect_Definition(t *testing.T) {
 		Resources:     engine.Resources{Memory: 536870912, NanoCPUs: 1500000000, PidsLimit: 4096},
 		Security: engine.Security{
 			NoNewPrivileges: true, CapDrop: []string{"ALL"}, CapAdd: []string{"CHOWN"}, ReadOnly: true, PIDMode: engine.PIDModeHost,
+			Sysctls: map[string]string{"net.ipv4.ip_unprivileged_port_start": "0"},
 		},
 		Logging: engine.Logging{Driver: "local", Options: map[string]string{"max-size": "20m", "max-file": "5", "compress": "true"}},
 		Mounts:  []engine.Mount{{Type: engine.MountTmpfs, Target: "/tmp", Size: 1 << 20}},

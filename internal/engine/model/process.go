@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,23 @@ type Process struct {
 	// It receives the command and the standard input. Nil means that an
 	// exec in the container is not modelled.
 	Exec func(command []string, stdin []byte) ExecResult
+	// Begin is called at every start of the process, with the command of
+	// the container and the archives that were extracted into it. What
+	// it returns takes the place of Output and Exit for that start. Nil
+	// means that Output and Exit apply. A test scripts this way a program
+	// whose course depends on its arguments and its files, such as the
+	// program of the ingress image. The function is called while the
+	// model serves a request and sends no request to the model itself.
+	Begin func(command []string, uploads []Upload) Begun
+}
+
+// Begun is what a process does from one start on.
+type Begun struct {
+	// Output holds the lines that the process writes at its start.
+	Output []string
+	// Exit makes the process end on its own. Nil makes one that runs
+	// until it is stopped.
+	Exit *Exit
 }
 
 // Exit is the end of a process by itself.
@@ -206,12 +224,17 @@ func (s *Server) startProcess(c *container, at time.Time) {
 	c.state = engine.StateRunning
 	c.startedAt = at
 	c.exitDue = false
-	if exit := c.program.Exit; exit != nil {
+	output, exit := c.program.Output, c.program.Exit
+	if c.program.Begin != nil {
+		begun := c.program.Begin(slices.Clone(c.definition.Command), slices.Clone(c.uploads))
+		output, exit = begun.Output, begun.Exit
+	}
+	if exit != nil {
 		c.exitDue = true
 		c.exitAt = at.Add(exit.After)
 		c.exitCodeDue = exit.Code
 	}
-	for _, line := range c.program.Output {
+	for _, line := range output {
 		c.log = append(c.log, at.UTC().Format(time.RFC3339Nano)+" "+line+"\n")
 	}
 }

@@ -40,6 +40,9 @@ const (
 	maxPort = 65535
 )
 
+// networkNone is the network mode of a container without a network.
+const networkNone = "none"
+
 // unsendable returns the error for a specification that the library has
 // no form for. The request is not sent.
 func unsendable(format string, arguments ...any) error {
@@ -86,6 +89,7 @@ func createOptions(spec engine.ContainerSpec) (client.ContainerCreateOptions, er
 		PidMode:        container.PidMode(spec.Security.PIDMode),
 		Privileged:     spec.Security.Privileged,
 		ReadonlyRootfs: spec.Security.ReadOnly,
+		Sysctls:        spec.Security.Sysctls,
 		Resources:      container.Resources{Memory: spec.Resources.Memory, NanoCPUs: spec.Resources.NanoCPUs},
 	}
 	if spec.Init {
@@ -118,6 +122,9 @@ func createOptions(spec engine.ContainerSpec) (client.ContainerCreateOptions, er
 	}
 
 	var networking *network.NetworkingConfig
+	if len(spec.Networks) == 0 && spec.NoNetwork {
+		host.NetworkMode = networkNone
+	}
 	if len(spec.Networks) > 0 {
 		// The first network is the one that the container is created in;
 		// the request names every network with its settings (F-175).
@@ -210,6 +217,7 @@ func containerOf(inspected container.InspectResponse) (engine.Container, error) 
 			ReadOnly:   host.ReadonlyRootfs,
 			Privileged: host.Privileged,
 			PIDMode:    string(host.PidMode),
+			Sysctls:    host.Sysctls,
 		},
 		Logging: engine.Logging{Driver: host.LogConfig.Type, Options: host.LogConfig.Config},
 	}
