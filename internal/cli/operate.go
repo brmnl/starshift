@@ -35,7 +35,9 @@ type operating struct {
 	// the operation identifier exists and before a server is contacted,
 	// and reports them (docs/spec/04-deployment-and-releases.md,
 	// REL-012).
-	publish func(ctx context.Context, operation string, events operations.Reporter) error
+	// It resolves the registry credentials of the build and the push
+	// through the resolver of the invocation (SCT-013).
+	publish func(ctx context.Context, operation string, resolver *secret.Resolver, events operations.Reporter) error
 	// output states that standard output belongs to the command, as that
 	// of "run" belongs to the output of its task: the final summary is
 	// then not written there.
@@ -133,7 +135,7 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 		presentation.Emit(output.PhaseFinished{Phase: phase, State: output.StateSkipped})
 	}
 	if work.publish != nil {
-		if err := work.publish(ctx, operation, presentation); err != nil {
+		if err := work.publish(ctx, operation, resolver, presentation); err != nil {
 			_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
 			closeLogs()
 			return err

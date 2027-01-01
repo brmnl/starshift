@@ -1,0 +1,163 @@
+//go:build integration
+
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/testserver"
+	"github.com/brmnl/starshift/internal/transport"
+)
+
+// publishingSite returns a site of a project whose image has a registry
+// on 127.0.0.1 of the machine, with declared credentials, and a test
+// server that reaches the registry. The project folder is a Git work tree
+// with one commit.
+func publishingSite(ctx context.Context, t *testing.T) (*site, *testserver.Server, *testserver.LoopbackRegistry) {
+	t.Helper()
+	server := testserver.Start(ctx, t, testserver.EngineNewest)
+	server.SetUp(ctx, t)
+	registry := testserver.StartLoopbackRegistry(ctx, t, server)
+	keyType, encoded, _ := strings.Cut(server.HostKey, " ")
+	key, err := transport.ParseHostKey(keyType, encoded)
+	if err != nil {
+		t.Fatalf("host key of the test server: got error %v, want a key", err)
+	}
+	configuration := "version: 1\nproject: shelf\nimage: " + registry.Address + "/shelf/app\n" +
+		"registry:\n  username: " + registry.Username + "\n  password: {secret: registry_password}\n" +
+		"secrets:\n  registry_password: {environment: SHELF_REGISTRY_PASSWORD}\n" +
+		"servers:\n  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
+		"services:\n  web:\n    servers: [web1]\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n      readiness_timeout: 30s\n"
+	s := newSite(t, map[string]string{
+		"starshift.yaml":         configuration,
+		"Dockerfile":             testserver.RegistryDockerfile(strings.ToLower(rand.Text())),
+		".starshift/known_hosts": knownHostsLine("["+server.Address+"]:"+strconv.Itoa(server.Port), key, "web1"),
+	}, nil)
+	s.env["PATH"] = os.Getenv("PATH")
+	s.env["STARSHIFT_SSH_PROFILE"] = "isolated"
+	s.env["SHELF_REGISTRY_PASSWORD"] = registry.Password
+	commitAll(ctx, t, s.project)
+	return s, server, registry
+}
+
+// localBuild returns the frame hook of a build that the test makes on the
+// machine, from the source that starshift prepared, with the count of
+// builds. The machine of the tests may hold a Buildx that is older than
+// the minimum of IMG-046.
+func localBuild(t *testing.T, builds *int) func(ctx context.Context, request buildRequest) (string, error) {
+	t.Helper()
+	return func(ctx context.Context, request buildRequest) (string, error) {
+		*builds++
+		return testserver.BuildLocal(ctx, t, request.Context, request.Dockerfile, request.Tag), nil
+	}
+}
+
+// A deployment that builds, for a project whose image has a registry: the
+// version tag is looked up, the image is built, pushed to the registry
+// with the declared credentials through a temporary Docker configuration
+// directory, and confirmed; the server pulls it from the registry by its
+// digest. The same version again is not built a second time, and with
+// --no-cache it is refused. Wrong credentials fail the publication.
+// Nothing is left in the runtime directory.
+//
+// Spec: IMG-022, IMG-025, IMG-026, IMG-027, IMG-030, REL-012, SCT-022, SEC-026
+func TestIntegrationDeployWithRegistry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	s, server, registry := publishingSite(ctx, t)
+
+	builds := 0
+	got := s.run(invocation{args: []string{"deploy"}, clock: true, build: localBuild(t, &builds)})
+	if got.class != exit.Success {
+		t.Fatalf("deploy: got the exit class %d and the code %q, want 0\nstandard output: %s\nstandard error: %s", got.class, codeOf(got.err), got.stdout, got.stderr)
+	}
+	t.Logf("deploy: exit class %d\nstandard output:\n%s\nstandard error:\n%s", got.class, got.stdout, got.stderr)
+	if builds != 1 {
+		t.Errorf("builds: got %d, want 1", builds)
+	}
+	for _, want := range []string{"build: started", "publish: started", "pull_image"} {
+		if !strings.Contains(got.stderr, want) {
+			t.Errorf("progress: got no %q in\n%s", want, got.stderr)
+		}
+	}
+	id := strings.TrimSpace(server.Docker(ctx, t, "container", "ls", "--all", "--quiet", "--no-trunc", "--filter", "label=dev.starshift.service=web"))
+	listed := strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", "{{.Config.Image}} {{.State.Status}}", id))
+	if want := registry.Address + "/shelf/app@sha256:"; !strings.HasPrefix(listed, want) || !strings.HasSuffix(listed, " running") {
+		t.Errorf("container of web: got %q, want a running container of %s<digest>", listed, want)
+	}
+	if strings.Contains(got.stderr, registry.Password) || strings.Contains(got.stdout, registry.Password) {
+		t.Errorf("output: got the password of the registry, want it nowhere")
+	}
+	if left := s.leftovers(); len(left) != 0 {
+		t.Errorf("after the run: got %q, want no runtime directory", left)
+	}
+
+	t.Run("published_version", func(t *testing.T) {
+		builds := 0
+		got := s.run(invocation{args: []string{"deploy"}, clock: true, build: localBuild(t, &builds)})
+		if got.class != exit.Success || builds != 0 {
+			t.Errorf("deploy: got the exit class %d and %d builds, want 0 and none\nstandard error: %s", got.class, builds, got.stderr)
+		}
+		if !strings.Contains(got.stderr, "already published") {
+			t.Errorf("message: got %q, want the statement that the version is published", got.stderr)
+		}
+	})
+	t.Run("published_version_with_no_cache", func(t *testing.T) {
+		builds := 0
+		got := s.run(invocation{args: []string{"deploy", "--no-cache"}, clock: true, build: localBuild(t, &builds)})
+		if got.class != exit.Refused || codeOf(got.err) != "build.version_published" || builds != 0 {
+			t.Errorf("deploy: got the exit class %d, the code %q and %d builds, want 4, %q and none\nstandard error: %s", got.class, codeOf(got.err), builds, exit.BuildVersionPublished, got.stderr)
+		}
+	})
+	t.Run("command_build", func(t *testing.T) {
+		builds := 0
+		got := s.run(invocation{args: []string{"build", "--version", "build-1", "--output", "json"}, clock: true, build: localBuild(t, &builds)})
+		t.Logf("build: exit class %d\nstandard output:\n%s\nstandard error:\n%s", got.class, got.stdout, got.stderr)
+		if got.class != exit.Success || builds != 1 {
+			t.Fatalf("build: got the exit class %d and %d builds, want 0 and one\nstandard error: %s", got.class, builds, got.stderr)
+		}
+		for _, want := range []string{`"schema": "operation/v1"`, `"version": "build-1"`, `"reference": "` + registry.Address + `/shelf/app@sha256:`, `"built": true`, `"published": true`} {
+			if !strings.Contains(got.stdout, want) {
+				t.Errorf("document: got no %s in\n%s", want, got.stdout)
+			}
+		}
+		again := s.run(invocation{args: []string{"build", "--version", "build-1"}, clock: true, build: localBuild(t, &builds)})
+		if again.class != exit.Success || builds != 1 || !strings.Contains(again.stdout, "Built:       no") || !strings.Contains(again.stdout, "Published:   yes") {
+			t.Errorf("build again: got the exit class %d and %d builds, want 0 and no further build\nstandard output: %s\nstandard error: %s", again.class, builds, again.stdout, again.stderr)
+		}
+		if left := s.leftovers(); len(left) != 0 {
+			t.Errorf("after the run: got %q, want no runtime directory", left)
+		}
+	})
+	t.Run("tag_written_during_the_build", func(t *testing.T) {
+		// Another publisher writes the version tag with another image
+		// after the lookup and before the push: nothing is pushed, and
+		// the tag is never moved (IMG-025).
+		other := func(ctx context.Context, request buildRequest) (string, error) {
+			built := testserver.BuildLocal(ctx, t, request.Context, request.Dockerfile, request.Tag)
+			registry.Push(ctx, t, testserver.RegistryImage(), "shelf/app", "conflict-1")
+			return built, nil
+		}
+		got := s.run(invocation{args: []string{"build", "--version", "conflict-1"}, clock: true, build: other})
+		if got.class != exit.Refused || codeOf(got.err) != "publish.tag_conflict" {
+			t.Errorf("build: got the exit class %d and the code %q, want 4 and publish.tag_conflict\nstandard error: %s", got.class, codeOf(got.err), got.stderr)
+		}
+	})
+	t.Run("credentials_that_the_registry_rejects", func(t *testing.T) {
+		builds := 0
+		got := s.run(invocation{args: []string{"deploy"}, clock: true, build: localBuild(t, &builds), env: map[string]string{"STARSHIFT_VERSION": "rejected-1", "SHELF_REGISTRY_PASSWORD": "wrong-password"}})
+		if got.class != exit.Failed || codeOf(got.err) != "publish.failed" {
+			t.Errorf("deploy: got the exit class %d and the code %q, want 1 and %q\nstandard error: %s", got.class, codeOf(got.err), exit.PublishFailed, got.stderr)
+		}
+		if left := s.leftovers(); len(left) != 0 {
+			t.Errorf("after the run: got %q, want no runtime directory", left)
+		}
+	})
+}

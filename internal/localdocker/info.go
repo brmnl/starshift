@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -142,6 +143,10 @@ type Engine struct {
 	// of the engine reach without TLS, as prefixes such as 127.0.0.0/8
 	// (F-951).
 	InsecureRanges []string
+	// InsecureRegistries holds the registries that the registry settings
+	// of the engine name and reach without verified TLS, by their address
+	// (F-951).
+	InsecureRegistries []string
 }
 
 // Info is what the docker program states about itself, about its Buildx
@@ -201,6 +206,10 @@ type infoDocument struct {
 	// RegistryConfig holds the registry settings of the engine (F-951).
 	RegistryConfig *struct {
 		InsecureRegistryCIDRs []string
+		IndexConfigs          map[string]*struct {
+			Name   string
+			Secure bool
+		}
 	}
 	ClientInfo *struct {
 		Version string
@@ -251,6 +260,12 @@ func parseInfo(output string) (Info, bool) {
 			for _, prefix := range document.RegistryConfig.InsecureRegistryCIDRs {
 				info.Engine.InsecureRanges = append(info.Engine.InsecureRanges, word(prefix))
 			}
+			for _, index := range document.RegistryConfig.IndexConfigs {
+				if index != nil && !index.Secure && index.Name != "" {
+					info.Engine.InsecureRegistries = append(info.Engine.InsecureRegistries, word(index.Name))
+				}
+			}
+			slices.Sort(info.Engine.InsecureRegistries)
 		}
 	} else if len(document.ServerErrors) > 0 {
 		info.Engine.Problem = firstLine(document.ServerErrors[0])

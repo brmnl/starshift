@@ -101,6 +101,11 @@ func pathSites() []pathSite {
 			reason: "the lookup of the docker program: a constant name in an absolute directory of PATH; only kind and mode are read",
 		},
 		{
+			pkg: "internal/publish", function: "existing", call: "os.Stat",
+			reason: "the entries of the Docker configuration directory of the operator, which DOCKER_CONFIG or the home directory names and no configuration or server: " +
+				"constant names whose kind is read, to link them from the temporary Docker configuration directory of a publication (SCT-022)",
+		},
+		{
 			pkg: "internal/source", function: "lookPath", call: "os.Stat",
 			reason: "the lookup of the git program: a constant name in an absolute directory of PATH; only kind and mode are read",
 		},

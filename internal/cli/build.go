@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	checks "github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
@@ -19,10 +20,15 @@ import (
 	"github.com/brmnl/starshift/internal/localdocker"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/publish"
 	"github.com/brmnl/starshift/internal/secret"
 	worktree "github.com/brmnl/starshift/internal/source"
 	"github.com/brmnl/starshift/internal/transfer"
 )
+
+// commandBuild is the command that builds and publishes the versioned
+// images (docs/spec/03-build-and-images.md, IMG-022).
+const commandBuild = "build"
 
 // The labels that every built image carries
 // (docs/spec/03-build-and-images.md, IMG-010).
@@ -98,8 +104,13 @@ func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, option
 	if plan.repository == "" {
 		plan.repository = textAt(document, "project")
 	}
-	if config.RegistryOf(plan.repository) != "" {
+	switch {
+	case config.RegistryOf(plan.repository) != "":
 		plan.registry = config.RegistryOf(plan.repository)
+	case plan.registry != "":
+		// The repository of an image without a registry address is
+		// <registry.server>/<image> (IMG-001).
+		plan.repository = plan.registry + "/" + plan.repository
 	}
 	if plan.context == "" {
 		plan.context = "."
@@ -135,9 +146,7 @@ func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, option
 	switch {
 	case build != nil && build.Kind == config.KindScalar:
 		plan.unbuilt = append(plan.unbuilt, "the key build: false, an image that is never built")
-	case plan.registry != "":
-		plan.unbuilt = append(plan.unbuilt, "a build whose image has the registry "+plan.registry+": the publication to a registry")
-	case plan.image == "":
+	case plan.registry == "" && plan.image == "":
 		plan.unbuilt = append(plan.unbuilt, "a build without a registry and without the key registry.transfer.image: this version of starshift fixes no image of the local registry")
 	}
 	for _, key := range []string{"secrets", "ssh", "cache_from", "cache_to"} {
@@ -188,8 +197,18 @@ func textList(n *config.Node) []string {
 type built struct {
 	version string
 	images  []operations.Image
-	// registry is the local registry that holds the images.
+	// registry is the local registry that holds the images, or nil for an
+	// image that its registry holds.
 	registry *transfer.LocalRegistry
+	// publisher publishes to the registry of the image, or is nil for an
+	// image without a registry.
+	publisher *publish.Publisher
+	// imageID is the image ID of the image that this invocation built,
+	// empty for an image that was already published (IMG-027).
+	imageID string
+	// published is the image as its registry holds it, with its release
+	// digest; the zero value for an image without a registry.
+	published publish.Published
 }
 
 // buildRequest is one build, as the hook of a test receives it.
@@ -211,6 +230,19 @@ type publisher struct {
 	git     worktree.Git
 	info    localdocker.Info
 	result  built
+	// command is the command that builds: deploy or build.
+	command string
+	// version is the version of the build, once the source is prepared.
+	version string
+}
+
+// neededBy names the command that needs a prerequisite, for its message
+// (IMG-047).
+func (p *publisher) neededBy() string {
+	if p.command == commandBuild {
+		return "needed by the command build"
+	}
+	return "needed by a deployment that builds"
 }
 
 // check checks the prerequisites and reports every one that is missing
@@ -241,7 +273,7 @@ func (p *publisher) prerequisites(ctx context.Context) ([]*exit.StructuredError,
 			Class:    exit.Refused,
 			Code:     exit.BuildPrerequisite,
 			Message:  condition,
-			Cause:    cause + "; needed by a deployment that builds",
+			Cause:    cause + "; " + p.neededBy(),
 			Observed: "nothing was built, no server was contacted, and nothing was changed",
 			Next:     []exit.Action{{Action: next}},
 		})
@@ -293,6 +325,28 @@ func (p *publisher) prerequisites(ctx context.Context) ([]*exit.StructuredError,
 		need("git is not installed", err.Error(), "", "install Git, or build with --working-tree and a version in STARSHIFT_VERSION outside a Git work tree")
 	}
 	p.git = git
+	if p.plan.registry != "" {
+		// A run that publishes to a registry needs an engine that does not
+		// list the registry as insecure (IMG-004, IMG-046), and nothing of
+		// the local registry.
+		listed := append(slices.Clone(info.Engine.InsecureRegistries), info.Engine.InsecureRanges...)
+		finding := checks.Registries("the operator machine", engine.Info{InsecureRegistries: listed}, []string{p.plan.registry})
+		if finding.Blocking() {
+			missing = append(missing, &exit.StructuredError{
+				Class:    exit.Refused,
+				Code:     exit.DockerInsecureRegistry,
+				Message:  "the Docker Engine of the operator machine lists the registry " + p.plan.registry + " as insecure",
+				Cause:    finding.Observed + "; " + p.neededBy() + " and publishes to the registry",
+				Observed: "nothing was built, nothing was sent to the registry, no server was contacted, and nothing was changed",
+				Next:     []exit.Action{{Action: "remove the entry from insecure-registries in the settings of the Docker daemon of the operator machine, or use another registry"}},
+			})
+		}
+		return missing, nil
+	}
+	if p.command == commandBuild {
+		// The command build starts no local registry (IMG-039).
+		return missing, nil
+	}
 	if !coversLoopback(info.Engine.InsecureRanges) {
 		need("the registry settings of the Docker Engine of the operator machine do not cover 127.0.0.1",
 			"the local registry is reached without TLS, and the engine lists no range of insecure registries that holds 127.0.0.1", "",
@@ -341,7 +395,11 @@ func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, erro
 			Next:     []exit.Action{{Action: next}},
 		}
 	}
-	supplied := p.a.inv.Getenv("STARSHIFT_VERSION")
+	// The option --version of the command build comes first (IMG-010).
+	supplied := p.options.version
+	if supplied == "" {
+		supplied = p.a.inv.Getenv("STARSHIFT_VERSION")
+	}
 	if supplied != "" && !validVersion(supplied) {
 		return prepared{}, invalidValue(p.a.line.command, quote(supplied)+" in STARSHIFT_VERSION is not a version",
 			"a version has 1 to 128 characters: letters, digits, dots, hyphens and underscores, and it begins with a letter or a digit")
@@ -515,32 +573,154 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 
 // publish builds, checks and publishes the project image, and returns it
 // with its version. The phases build, check and publish are reported.
-func (p *publisher) publish(ctx context.Context, operation string, events operations.Reporter) error {
+func (p *publisher) publish(ctx context.Context, operation string, resolver *secret.Resolver, events operations.Reporter) error {
 	runtime := p.r.runtimeDir
 	events.Emit(output.PhaseStarted{Phase: output.PhaseBuild})
 	src, err := p.prepare(ctx, runtime)
-	var id string
-	if err == nil {
-		id, err = p.build(ctx, src, runtime)
+	p.version = src.version
+	if err == nil && p.plan.registry != "" {
+		err = p.lookup(ctx, runtime, resolver)
 	}
 	if err != nil {
 		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateFailed})
 		return err
 	}
+	p.result.version = src.version
+	if p.result.published.Existing {
+		// The version is published: the image is not built again
+		// (IMG-027), and no hook point of the build runs (IMG-024).
+		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateSkipped})
+		events.Emit(output.PhaseFinished{Phase: output.PhaseCheck, State: output.StateSkipped})
+		events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateSkipped})
+		events.Emit(output.Notice{Text: "The version " + src.version + " of " + p.plan.repository + " is already published as " + p.result.published.Reference + "; it is not built again."})
+		p.result.images = []operations.Image{{Services: p.plan.services, Reference: p.result.published.Reference, Registry: p.plan.registry}}
+		return nil
+	}
+	id, err := p.build(ctx, src, runtime)
+	if err != nil {
+		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateFailed})
+		return err
+	}
+	p.result.imageID = id
 	events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateDone})
-	// No post-build entry is declared: hook entries in a deployment that
-	// builds are refused before (HKS-004).
+	// No post-build entry is declared: hook entries in a run that builds
+	// are refused before (HKS-004).
 	events.Emit(output.PhaseFinished{Phase: output.PhaseCheck, State: output.StateSkipped})
 	events.Emit(output.PhaseStarted{Phase: output.PhasePublish})
-	pushed, err := p.deliver(ctx, operation, runtime, id, src.version)
+	if p.plan.registry != "" {
+		err = p.push(ctx, id)
+	} else if p.command != commandBuild {
+		var pushed transfer.Pushed
+		pushed, err = p.deliver(ctx, operation, runtime, id, src.version)
+		p.result.images = []operations.Image{{Services: p.plan.services, Reference: pushed.Reference, Registry: transfer.Registry(p.plan.port)}}
+	}
 	if err != nil {
 		events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateFailed})
 		return err
 	}
+	if p.plan.registry == "" && p.command == commandBuild {
+		// Without a registry the command build publishes nothing (IMG-039).
+		events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateSkipped})
+		return nil
+	}
 	events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateDone})
-	p.result.version = src.version
-	p.result.images = []operations.Image{{Services: p.plan.services, Reference: pushed.Reference, Registry: transfer.Registry(p.plan.port)}}
 	return nil
+}
+
+// lookup resolves the credentials of the registry, prepares the
+// publication and looks the version tag up before anything is built
+// (IMG-027, IMG-030; docs/spec/12-secrets.md, SCT-013). A published
+// version with --no-cache or --pull is refused.
+func (p *publisher) lookup(ctx context.Context, runtime string, resolver *secret.Resolver) error {
+	var auth engine.RegistryAuth
+	if resolver != nil {
+		found, failures := credentialsOf(p.r.effective, resolver)(ctx, p.plan.registry)
+		if len(failures) > 0 {
+			_ = p.a.report(failures)
+			return &reportedError{err: failures[0]}
+		}
+		auth = found
+	}
+	target := publish.Target{
+		Registry:   p.plan.registry,
+		Repository: p.plan.repository,
+		Version:    p.version,
+		Runtime:    runtime,
+		Store:      p.info.Engine.Store,
+		Username:   auth.Username,
+		Password:   auth.Password,
+	}
+	publisher, err := publish.New(ctx, p.docker, target)
+	if err != nil {
+		return p.publishFailed(ctx, err)
+	}
+	p.result.publisher = publisher
+	found, exists, err := publisher.Lookup(ctx)
+	if err != nil {
+		return p.publishFailed(ctx, err)
+	}
+	if !exists {
+		return nil
+	}
+	if p.options.noCache || p.options.pull {
+		option := optionNoCache
+		if !p.options.noCache {
+			option = optionPull
+		}
+		return &exit.StructuredError{
+			Class: exit.Refused, Code: exit.BuildVersionPublished,
+			Message:  "the version " + target.Version + " of " + p.plan.repository + " is already published, and --" + option + " asks for a new build",
+			Cause:    "the tag " + target.Tag() + " names " + found.Digest + "; a published version is never replaced",
+			Observed: "nothing was built, nothing was pushed, no server was contacted, and nothing was changed",
+			Next:     []exit.Action{{Action: "build a new version: commit a change, or supply another version"}},
+		}
+	}
+	p.result.published = found
+	return nil
+}
+
+// push publishes the built image to its registry (IMG-025, IMG-026).
+func (p *publisher) push(ctx context.Context, id string) error {
+	published, err := p.result.publisher.Publish(ctx, id)
+	if err != nil {
+		return p.publishFailed(ctx, err)
+	}
+	p.result.published = published
+	p.result.images = []operations.Image{{Services: p.plan.services, Reference: published.Reference, Registry: p.plan.registry}}
+	return nil
+}
+
+// publishFailed returns the error of a publication to a registry that
+// failed: a version tag that names another image, with exit class 4, and
+// every other failure with exit class 1.
+func (p *publisher) publishFailed(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	var conflict *publish.ConflictError
+	if errors.As(err, &conflict) {
+		return &exit.StructuredError{
+			Class: exit.Refused, Code: exit.PublishTagConflict,
+			Message:  "the tag " + conflict.Tag + " names another image than the one that was built",
+			Cause:    "the tag names " + conflict.Digest + ", and the built image is " + conflict.ImageID + "; a version tag is never moved",
+			Observed: "nothing was pushed, the tag is unchanged, no server was contacted, and nothing was changed; the built image stays in the local image store",
+			Next:     []exit.Action{{Action: "build a new version: commit a change, or supply another version"}},
+		}
+	}
+	observed := "nothing was published, no server was contacted, and nothing was changed; the built image stays in the local image store"
+	next := "check that the registry " + p.plan.registry + " can be reached from the operator machine and accepts the credentials, then run the command again"
+	var failed *publish.Error
+	if errors.As(err, &failed) && failed.Pushed {
+		observed = "the image was pushed, and the check after the push failed; no server was contacted"
+		next = "check what the tag " + p.plan.repository + ":" + p.version + " names in the registry and correct it, then run the command again"
+	}
+	return &exit.StructuredError{
+		Class: exit.Failed, Code: exit.PublishFailed,
+		Message:  "the image " + p.plan.repository + " could not be published to its registry",
+		Cause:    err.Error(),
+		Observed: observed,
+		Next:     []exit.Action{{Action: next}},
+	}
 }
 
 // deliver starts the local registry, pushes the image and seals the
@@ -573,12 +753,17 @@ func (p *publisher) deliver(ctx context.Context, operation, runtime, id, version
 	return pushed, nil
 }
 
-// close removes the local registry, where one was started.
+// close removes the local registry, where one was started, and the
+// temporary Docker configuration directory of a publication.
 func (p *publisher) close(ctx context.Context) error {
-	if p.result.registry == nil {
-		return nil
+	var problems []error
+	if p.result.publisher != nil {
+		problems = append(problems, p.result.publisher.Close())
 	}
-	return p.result.registry.Close(ctx)
+	if p.result.registry != nil {
+		problems = append(problems, p.result.registry.Close(ctx))
+	}
+	return errors.Join(problems...)
 }
 
 // delivery is the local registry as the operation sees it.

@@ -242,3 +242,24 @@ func TestNewDocument_Conventions(t *testing.T) {
 		}
 	}
 }
+
+// Every document of the kind operation holds the lists of the schema file,
+// also the document of a task: runs, and images, which only the command
+// build fills, are empty lists and never null.
+//
+// Spec: CLI-023
+func TestNewTaskDocument_Lists(t *testing.T) {
+	encoded, err := json.Marshal(NewTaskDocument(toolVersion, output.Summary{Command: "run"}, TaskResult{Class: exit.Success, Outcome: output.OutcomeSucceeded}))
+	if err != nil {
+		t.Fatalf("encode the document: got %v, want no error", err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &members); err != nil {
+		t.Fatalf("decode the document: got %v, want no error", err)
+	}
+	for _, name := range []string{"runs", "images", "phases", "servers", "next"} {
+		if got := string(members[name]); got != "[]" {
+			t.Errorf("member %s: got %s, want []", name, got)
+		}
+	}
+}

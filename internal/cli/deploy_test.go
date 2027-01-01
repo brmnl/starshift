@@ -238,9 +238,9 @@ func TestDeploy_NotBuilt(t *testing.T) {
 		{"without_a_version", deployConfiguration, []string{"deploy"}, exit.Refused, exit.DeployNotBuilt, "this version of starshift fixes no image of the local registry"},
 		{"build_option", deployConfiguration, []string{"deploy", "--no-cache"}, exit.Refused, exit.DeployNotBuilt, "this version of starshift fixes no image of the local registry"},
 		{
-			"build_with_a_registry", deployConfiguration + "registry:\n  server: registry.example.com\n",
+			"build_with_a_registry_and_an_agent", deployConfiguration + "registry:\n  server: registry.example.com\nbuild:\n  ssh: [default]\n",
 			[]string{"deploy"},
-			exit.Refused, exit.DeployNotBuilt, "the publication to a registry",
+			exit.Refused, exit.DeployNotBuilt, "the key build.ssh",
 		},
 		{"dry_run_that_reads_the_servers", deployConfiguration, []string{"deploy", "--version", "1.4.0", "--dry-run"}, exit.Refused, exit.DeployNotBuilt, "the dry run that reads the servers"},
 		{"skipped_hook", deployConfiguration, []string{"deploy", "--version", "1.4.0", "--skip-hook", "pre-deploy"}, exit.Refused, exit.DeployNotBuilt, "--skip-hook: hook entries"},

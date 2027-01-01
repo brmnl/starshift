@@ -76,13 +76,15 @@ func deployCommand() command {
 			"\n" +
 			"With --version the command deploys an existing version and builds\n" +
 			"nothing. Without it the command builds the project image from a\n" +
-			"snapshot of the commit, for a project without a registry, and delivers\n" +
-			"it through a local registry on 127.0.0.1 of this machine, which each\n" +
-			"server reaches through its SSH connection. A stateful service that its\n" +
-			"server lacks is created before an application service is touched, and\n" +
-			"an existing one is left as it is. A service that needs a part which\n" +
-			"this version does not hold yet is refused before a server is changed,\n" +
-			"and the error names the part. With --dry-run --offline it prints the plan\n" +
+			"snapshot of the commit. It publishes the image under the version tag\n" +
+			"to its registry, where the version is not published yet, or, for a\n" +
+			"project without a registry, delivers it through a local registry on\n" +
+			"127.0.0.1 of this machine, which each server reaches through its SSH\n" +
+			"connection. A stateful service that its server lacks is created before\n" +
+			"an application service is touched, and an existing one is left as it\n" +
+			"is. A service that needs a part which this version does not hold yet is\n" +
+			"refused before a server is changed, and the error names the part. With\n" +
+			"--dry-run --offline it prints the plan\n" +
 			"without contacting a server: the targeted servers, their order and\n" +
 			"batches, the services of each with their rendered definitions, and the\n" +
 			"hook points that would run.",
@@ -419,6 +421,9 @@ func (d *deployRun) run(ctx context.Context) error {
 			return slices.ContainsFunc(image.Services, func(service string) bool { return slices.Contains(plan.services, service) })
 		})
 		placeholder := operations.Image{Services: plan.services, Reference: transfer.Registry(plan.port) + "/" + plan.repository, Registry: transfer.Registry(plan.port)}
+		if plan.registry != "" {
+			placeholder = operations.Image{Services: plan.services, Reference: plan.repository, Registry: plan.registry}
+		}
 		p = &publisher{a: a, r: r, plan: plan, options: d.options, docker: localdocker.New(localdocker.NewEnvironment(a.inv.Getenv), 0)}
 		defer func() { _ = p.close(context.WithoutCancel(ctx)) }()
 		if len(parts) == 0 {
@@ -467,7 +472,9 @@ func (d *deployRun) run(ctx context.Context) error {
 		if p != nil {
 			version = p.result.version
 			images.images = append(images.images, p.result.images...)
-			request.Delivery = delivery{registry: p.result.registry}
+			if p.result.registry != nil {
+				request.Delivery = delivery{registry: p.result.registry}
+			}
 		}
 		return a.operated(operations.Deploy(ctx, operations.Request{
 			Delivery:  request.Delivery,

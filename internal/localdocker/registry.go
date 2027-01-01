@@ -223,18 +223,31 @@ var pushedPattern = regexp.MustCompile(`(?m)^\S+: digest: (sha256:[0-9a-f]{64}) 
 // digestPattern matches a digest of SHA-256.
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-// Push pushes an image by its tag with the Docker configuration of the
-// directory config, which holds the credentials of the push and nothing
-// else, and returns the digest that the push reports. The Docker Engine
-// is the one of the context that the operator selected: the variable
-// DOCKER_CONTEXT names it to the program, which finds the contexts of the
-// operator through the directory config (Contexts). The push is a
-// transfer with the limit TransferTimeout.
-func (c *Client) Push(ctx context.Context, tag, config, context string) (string, error) {
+// configured returns the variables that give the program a temporary
+// Docker configuration directory and the context of the operator, or
+// none where config is empty: the program then uses the configuration of
+// the operator.
+func configured(config, context string) []string {
+	if config == "" {
+		return nil
+	}
 	replaced := []string{"DOCKER_CONFIG=" + config}
 	if context != "" {
 		replaced = append(replaced, "DOCKER_CONTEXT="+context)
 	}
+	return replaced
+}
+
+// Push pushes an image by its tag and returns the digest that the push
+// reports. With a directory config the push uses the Docker configuration
+// of that directory, which holds the credentials of the push; with an
+// empty config it uses the configuration of the operator. The Docker
+// Engine is the one of the context that the operator selected: the
+// variable DOCKER_CONTEXT names it to the program, which finds the
+// contexts of the operator through the directory config (Contexts). The
+// push is a transfer with the limit TransferTimeout.
+func (c *Client) Push(ctx context.Context, tag, config, context string) (string, error) {
+	replaced := configured(config, context)
 	a, err := c.run(ctx, invocation{arguments: []string{"image", "push", "--", tag}, replaced: replaced, timeout: TransferTimeout})
 	if err != nil {
 		return "", err
@@ -271,15 +284,26 @@ func (c *Client) CurrentContext(ctx context.Context) (string, error) {
 // DOCKER_CONFIG names, or in .docker of the home directory. It reads
 // nothing; the directory may not exist.
 func (c *Client) Contexts() string {
-	config := c.env.value("DOCKER_CONFIG")
+	config := c.ConfigDir()
 	if config == "" {
-		home := c.env.value(variableHome)
-		if home == "" {
-			return ""
-		}
-		config = filepath.Join(home, ".docker")
+		return ""
 	}
 	return filepath.Join(config, "contexts")
+}
+
+// ConfigDir returns the Docker configuration directory of the operator:
+// the directory that DOCKER_CONFIG names, or .docker of the home
+// directory, or the empty text where neither is known. It reads nothing;
+// the directory may not exist.
+func (c *Client) ConfigDir() string {
+	if config := c.env.value("DOCKER_CONFIG"); config != "" {
+		return config
+	}
+	home := c.env.value(variableHome)
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".docker")
 }
 
 // value returns the value of a variable that the program receives, or the

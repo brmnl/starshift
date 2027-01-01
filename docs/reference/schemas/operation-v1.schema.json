@@ -1302,6 +1302,57 @@
         ],
         "additionalProperties": true
       }
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string"
+          },
+          "image_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "media_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "built": {
+            "type": "boolean"
+          },
+          "published": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repository",
+          "image_id",
+          "reference",
+          "media_type",
+          "platforms",
+          "built",
+          "published"
+        ],
+        "additionalProperties": true
+      }
     }
   },
   "required": [
@@ -1327,7 +1378,8 @@
     "mixed",
     "next",
     "plan",
-    "runs"
+    "runs",
+    "images"
   ],
   "additionalProperties": true
 }
