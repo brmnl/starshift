@@ -433,9 +433,16 @@ func TestScenario_ServiceWithARoute(t *testing.T) {
 		}
 		return call.Op == "ExecStart" || call.Op == "ContainerRemove"
 	}
+	// The complete matrix applies every kind at the boundaries of the
+	// ingress on the second server: the scenarios of internal/deploy apply
+	// it at every boundary of the procedure of the service, and the other
+	// boundaries of a run are those of every deployment, which the other
+	// scenarios of this package cover.
 	t.Run("first deployment", func(t *testing.T) {
 		t.Parallel()
-		run(t, scenarioIn(build, deployment((*world).one)), part{kinds: []fault.Kind{fault.DeathAfter}, only: func(call fault.Call) bool {
+		s := scenarioIn(build, deployment((*world).one))
+		s.Only = switching
+		run(t, s, part{kinds: []fault.Kind{fault.DeathAfter}, only: func(call fault.Call) bool {
 			return switching(call) && call.Path != "" && call.Path != state.ActivationFile
 		}})
 	})
@@ -452,7 +459,9 @@ func TestScenario_ServiceWithARoute(t *testing.T) {
 			}
 			return w
 		}
-		run(t, scenarioIn(over, deployment((*world).two)),
+		s := scenarioIn(over, deployment((*world).two))
+		s.Only = switching
+		run(t, s,
 			part{kinds: []fault.Kind{fault.DeathAfter}, only: switching},
 			part{kinds: []fault.Kind{fault.LostAfter, fault.Late}, only: func(call fault.Call) bool { return switching(call) && call.Path != "" }})
 	})

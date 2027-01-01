@@ -46,6 +46,7 @@ const (
 	stepActivate = "load the ingress configuration"
 	stepSwitch   = "make the traffic switch"
 	stepImage    = "check the image of the ingress"
+	stepExec     = "start a process in the ingress container"
 )
 
 // The safety settings of the ingress container, which are constants of
@@ -145,6 +146,15 @@ func (s *Server) Observe(ctx context.Context) (Observed, error) {
 	if err != nil {
 		return obs, err
 	}
+	// A file of the state directory that could not be read, for example
+	// because the connection was lost, leaves the state unknown.
+	read := func(file string) ([]byte, bool, error) {
+		content, found, err := s.read(ctx, file)
+		if err != nil {
+			return nil, false, s.unknown(stepObserve, false, err)
+		}
+		return content, found, nil
+	}
 	for _, c := range listed {
 		switch {
 		case c.Labels[LabelComponent] == ComponentIngress && c.Name == ContainerName:
@@ -156,11 +166,11 @@ func (s *Server) Observe(ctx context.Context) (Observed, error) {
 		}
 	}
 
-	markerText, hasMarker, err := s.read(ctx, state.ActivationFile)
+	markerText, hasMarker, err := read(state.ActivationFile)
 	if err != nil {
 		return obs, err
 	}
-	liveText, hasLive, err := s.read(ctx, state.LiveFile)
+	liveText, hasLive, err := read(state.LiveFile)
 	if err != nil {
 		return obs, err
 	}
@@ -173,7 +183,7 @@ func (s *Server) Observe(ctx context.Context) (Observed, error) {
 	if hasLive {
 		if live, ok := generationOf(liveText); ok {
 			obs.Live = live
-			if text, found, err := s.read(ctx, live.SettingsFile()); err != nil {
+			if text, found, err := read(live.SettingsFile()); err != nil {
 				return obs, err
 			} else if found {
 				if settings, err := DecodeSettings(live.SettingsFile(), text); err == nil {

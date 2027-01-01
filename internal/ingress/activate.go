@@ -123,8 +123,11 @@ func (s *Server) Activate(ctx context.Context, obs Observed, activation Activati
 	// Step A2: the next generation is a copy of the live one in which
 	// only the files of this project and environment are replaced.
 	current, _, err := s.Site(ctx, live, namespace)
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrUnreadable):
 		return result, err
+	case err != nil:
+		return result, s.unknown(stepWrite, false, err)
 	}
 	wanted := current.normal()
 	wanted.Format, wanted.Project, wanted.Environment = state.Format, namespace.Project(), namespace.Environment()

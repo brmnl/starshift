@@ -325,7 +325,7 @@ func (r *run) drainFormer(ctx context.Context, loaded ingress.Loaded, container 
 		return err != nil || runs(inspected.State)
 	}
 	_, err := r.server.Ingress.Drain(ctx, container, appOf(r.target), r.target.Name, target, timeout, running)
-	if err != nil && lostServer(err) {
+	if err != nil && (lostServer(err) || ingress.Stopped(err)) {
 		stopped := r.unknown(stepDrain, err)
 		done(stopped)
 		return stopped
@@ -576,7 +576,7 @@ func (r *run) probe(ctx context.Context, c created, readiness Readiness, passes 
 		Alias: alias, Port: probe.Port, Path: probe.Path, Head: probe.Method == rendered.MethodHead, Headers: headers, Timeout: readiness.Limit,
 	})
 	switch {
-	case err != nil && lostServer(err):
+	case err != nil && (lostServer(err) || ingress.Stopped(err)):
 		return false, "", r.unknown(stepReady, err)
 	case err != nil:
 		// A probe that could not be sent has not passed, and the wait
@@ -602,7 +602,7 @@ func (r *run) probe(ctx context.Context, c created, readiness Readiness, passes 
 		}
 		opened, detail, err := r.server.Ingress.Connect(ctx, r.probing.ID, alias, port, readiness.Limit)
 		switch {
-		case err != nil && lostServer(err):
+		case err != nil && (lostServer(err) || ingress.Stopped(err)):
 			return false, "", r.unknown(stepReady, err)
 		case err != nil:
 			return false, fmt.Sprintf("the connection check of the port %d could not be made from the ingress container: %v", port, err), nil

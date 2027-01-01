@@ -164,7 +164,12 @@ type Server struct {
 	Name string
 	// Engine is the Docker Engine of the server.
 	Engine engine.Engine
-	// Lock is the lock of the operation on the server.
+	// Lock is the lock of the operation on the server. Every process
+	// that a method starts in a container is started after its check,
+	// because the engine counts the start of a process as a change. Nil
+	// means a command that holds no lock and changes nothing, such as
+	// "server check": it then reads only, and asks the switch module for
+	// its state and the program for its version.
 	Lock Lock
 	// Directory changes the state directory, and Reader reads it.
 	Directory Directory
@@ -217,13 +222,21 @@ func (e *RejectedError) Error() string {
 	return fmt.Sprintf("ingress of %s: Caddy rejected the configuration: %s", e.Server, e.Message)
 }
 
-// lost reports whether the error of a request shows that the server
-// cannot be reached any more: the request ended without an answer, and
-// not because its own deadline passed.
+// lost reports whether the error of a request shows that the method must
+// stop and make no further change: the server cannot be reached any more,
+// because the request ended without an answer and not because its own
+// deadline passed, or an earlier step stopped already, for example
+// because the lock was lost.
 func lost(err error) bool {
 	var unanswered *engine.NoAnswerError
-	return errors.As(err, &unanswered) && !errors.Is(err, context.DeadlineExceeded)
+	var stopped *UnknownError
+	return errors.As(err, &stopped) || (errors.As(err, &unanswered) && !errors.Is(err, context.DeadlineExceeded))
 }
+
+// Stopped reports whether the error of a method of this package means
+// that the caller stops and makes no further change on the server: the
+// connection to the server or the lock was lost.
+func Stopped(err error) bool { return lost(err) }
 
 // unknown returns the error of a method that stops at a step.
 func (s *Server) unknown(step string, changed bool, cause error) *UnknownError {
@@ -281,6 +294,11 @@ func (s *Server) exec(ctx context.Context, container string, limit time.Duration
 	cancel()
 	if err != nil {
 		return ran{}, err
+	}
+	if s.Lock != nil {
+		if err := s.Lock.Check(ctx); err != nil {
+			return ran{}, s.unknown(stepExec, false, err)
+		}
 	}
 	stdout, stderr := &limited{limit: outputLimit}, &limited{limit: outputLimit}
 	streams := engine.Streams{Stdout: io.Discard, Stderr: stderr}
