@@ -113,7 +113,7 @@
   "warnings": [
     {
       "code": "plan.pre_switch_may_repeat",
-      "message": "the run targets a subset of the servers; pre-switch entries that completed in a run on other servers only may run a second time",
+      "message": "the run targets a subset of the servers; pre-switch entries that completed in a run on other servers only may run a second time, and the records of the entries on servers that this run does not target are not updated",
       "server": null,
       "service": null
     }
@@ -170,7 +170,7 @@
     {
       "feature": "hooks",
       "milestone": "M9",
-      "detail": "the hook points that have entries are listed; entries at pre-switch do not run, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries"
+      "detail": "the hook points that have entries are listed; pre-switch entries with in: release do not run, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries"
     },
     {
       "feature": "builds",

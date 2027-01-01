@@ -39,6 +39,7 @@ const (
 	EngineRequestFailed             Code = "engine.request_failed"
 	FindingsBlocking                Code = "findings.blocking"
 	HookFailed                      Code = "hook.failed"
+	HookNotRecorded                 Code = "hook.not_recorded"
 	HookOutcomeUnknown              Code = "hook.outcome_unknown"
 	HookTimedOut                    Code = "hook.timed_out"
 	ImageDeliveryRefused            Code = "image.delivery_refused"
@@ -390,6 +391,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Correct the command of the entry, or what it needs to run without input and without a terminal, then run the command again",
 		},
 		{
+			Code:    HookNotRecorded,
+			Classes: []Class{Failed, Partial},
+			Meaning: "The state of a `pre-switch` entry could not be recorded on a targeted server, before the entry started or after it ended. No container of an application service of the new release was started. An entry whose start could not be recorded did not run. The class is 5 when a stateful service was created before, and otherwise 1",
+			Next:    "See what the server holds with `starshift status`, correct the cause and run the command again: it continues the release, and is refused with `hook.outcome_unknown` where the outcome of an entry is then not known",
+		},
+		{
 			Code:    HookOutcomeUnknown,
 			Classes: []Class{Refused},
 			Meaning: "A hook entry of the project and environment was started on a server and its outcome is not known, so the command was refused before it changed anything. `starshift` never runs such an entry again by itself and never counts it as completed",
@@ -650,7 +657,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    PlanNotBuilt,
 			Classes: []Class{Refused},
-			Meaning: "The plan holds something that this version of `starshift` does not carry out yet: a service that uses a feature of a later milestone, the removal of a service, or entries of the hook point `pre-switch`. Nothing was changed",
+			Meaning: "The plan holds something that this version of `starshift` does not carry out yet: a service that uses a feature of a later milestone, the removal of a service, or `pre-switch` entries with `in: release`. Nothing was changed",
 			Next:    "Remove what the message names from the configuration, or use a later version of `starshift`",
 		},
 		{

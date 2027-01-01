@@ -900,8 +900,8 @@ func (noNetwork) NetworkCreate(context.Context, engine.NetworkSpec) (string, err
 // The boundaries of one server in a first deployment that resolves and
 // pulls its image, by their number on that server.
 const (
-	atPull          = 12 // the pull of the image by its digest
-	atNetworkCreate = 19 // the creation of the default network
+	atPull          = 13 // the pull of the image by its digest
+	atNetworkCreate = 20 // the creation of the default network
 )
 
 // The first deployment to servers that hold no image, interrupted on

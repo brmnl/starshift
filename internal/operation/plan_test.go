@@ -283,7 +283,7 @@ func TestDeploy_NoConfirmationNeeded(t *testing.T) {
 	}
 	// Every server is read once more, before its lock is taken and after
 	// its engine was asked.
-	read := "state-list " + compareSteps + " " + compareSteps
+	read := "state-list state-list " + compareSteps + " " + compareSteps
 	if got := run.boundaries(web1); !strings.HasPrefix(got, identifySteps+" "+read+" "+auditSteps+" "+checkSteps+" "+read+" ") {
 		t.Errorf("boundaries of %s: got %q, want the reading of the server before the start entry and after it", web1, got)
 	}
@@ -292,10 +292,11 @@ func TestDeploy_NoConfirmationNeeded(t *testing.T) {
 
 // The configurations of a plan that holds what is not carried out yet.
 const (
-	// shopHook is shop with an entry at the hook point pre-switch.
+	// shopHook is shop with a pre-switch entry that runs in a container
+	// of the new release.
 	shopHook = shop + `hooks:
   pre-switch:
-    - {run: bin/migrate}
+    - {run: bin/migrate, in: release, service: web}
 `
 	// shopSealed is shop with a service that receives a secret as a
 	// file.
@@ -333,12 +334,12 @@ func TestDeploy_PlanThatIsNotBuilt(t *testing.T) {
 	}{
 		{
 			name: "hook_entries", text: shopHook, yes: true,
-			cause: "the hook point pre-switch has 1 entries, which this version does not run yet",
+			cause: "the pre-switch entry pre-switch[1] runs in a container of the new release, which this version does not hold yet",
 			audit: "start end:one:not_started:4:plan.not_built",
 		},
 		{
 			name: "hook_entries_before_the_lock", text: shopHook,
-			cause: "the hook point pre-switch has 1 entries, which this version does not run yet",
+			cause: "the pre-switch entry pre-switch[1] runs in a container of the new release, which this version does not hold yet",
 		},
 		{
 			name: "service_with_a_secret_file", text: shopSealed, yes: true,
@@ -350,7 +351,10 @@ func TestDeploy_PlanThatIsNotBuilt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, tt.text)
-			run := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) { request.Yes = tt.yes })
+			run := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) {
+				request.Yes = tt.yes
+				request.Hooks = w.hookRun(w.effective, "deploy", 1, request.Events, nil).hooks
+			})
 			result := run.result
 			if result.Class != exit.Refused || codes(result) != "plan.not_built/4" || result.StateAfter != output.AfterUnchanged {
 				t.Fatalf("result: got the class %d, %q and the state %s, want 4, the code plan.not_built and unchanged", result.Class, codes(result), result.StateAfter)
@@ -530,7 +534,7 @@ func TestDeploy_RetentionFails(t *testing.T) {
 	w := newWorld(t, shop)
 	// The connection to web2 is lost when its retention begins, after
 	// its record was closed.
-	const atRetention = 37
+	const atRetention = 38
 	run := w.attempt(t.Context(), 1, w.one(), at(fault.LostBefore, web2, atRetention), nil)
 	w.check(t, run, expectation{
 		outcomes: "web1:succeeded web2:succeeded web3:succeeded", class: exit.LiveWithFailures, outcome: output.OutcomeLiveWithFailures, state: output.AfterChanged,

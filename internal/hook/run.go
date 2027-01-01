@@ -135,7 +135,7 @@ func (r *Runner) Each(ctx context.Context, point Point, entries []Entry, place o
 	stopped := false
 	for _, entry := range entries {
 		if stopped || ctx.Err() != nil {
-			result.Entries = append(result.Entries, r.notRun(point, entry, place))
+			result.Entries = append(result.Entries, r.NotRun(point, entry, place))
 			continue
 		}
 		one := run(entry)
@@ -149,8 +149,16 @@ func (r *Runner) Each(ctx context.Context, point Point, entries []Entry, place o
 	return result
 }
 
-// notRun reports an entry that did not run, and returns its result.
-func (r *Runner) notRun(point Point, entry Entry, place output.Place) Result {
+// AlreadyCompleted reports an entry that does not run because it is
+// recorded as completed for the release, and returns its result
+// (HKS-015).
+func (r *Runner) AlreadyCompleted(point Point, entry Entry, place output.Place) Result {
+	r.emit(output.HookFinished{Place: place, Point: string(point), Entry: entry.ID, State: output.StateDone, Status: output.HookAlreadyCompleted})
+	return Result{Point: point, Entry: entry.ID, In: entry.In, Status: StatusAlreadyCompleted, Timeout: entry.Timeout}
+}
+
+// NotRun reports an entry that did not run, and returns its result.
+func (r *Runner) NotRun(point Point, entry Entry, place output.Place) Result {
 	r.emit(output.HookFinished{Place: place, Point: string(point), Entry: entry.ID, State: output.StateFailed, Status: output.HookNotRun})
 	return Result{Point: point, Entry: entry.ID, In: entry.In, Status: StatusNotRun, Timeout: entry.Timeout}
 }
@@ -194,7 +202,7 @@ func (r *Runner) Refuse(point Point, entry Entry, cause string, place output.Pla
 // secret or a part of what an entry wrote.
 func (r *Runner) RunEntry(ctx context.Context, point Point, entry Entry, variables Variables, place output.Place) Result {
 	if ctx.Err() != nil {
-		return r.notRun(point, entry, place)
+		return r.NotRun(point, entry, place)
 	}
 	result := Result{Point: point, Entry: entry.ID, In: entry.In, Timeout: entry.Timeout, Started: r.now()}
 	finish := func(status Status) Result {

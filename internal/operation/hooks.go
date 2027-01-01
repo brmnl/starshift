@@ -426,12 +426,15 @@ func (d *deployment) hookSecrets(names []string) []string {
 // hookEntries returns the entries of the hook points that the operation
 // runs for its plan.
 func (d *deployment) hookEntries() []hook.Entry {
-	points := []hook.Point{hook.PreDeploy, hook.PreBatch, hook.PostBatch, hook.PostDeploy}
+	points := []hook.Point{hook.PreDeploy, hook.PreSwitch, hook.PreBatch, hook.PostBatch, hook.PostDeploy}
 	if d.plan.Unchanged() {
 		points = points[len(points)-1:]
 	}
 	var entries []hook.Entry
 	for _, point := range points {
+		if point == hook.PreSwitch && d.rollback != nil {
+			continue
+		}
 		entries = append(entries, d.request.Hooks.entries(point)...)
 	}
 	return entries
@@ -465,7 +468,12 @@ func (d *deployment) hooked(ctx context.Context, point hook.Point, class exit.Cl
 	if d.stopped(ctx) {
 		return false
 	}
-	result := h.run(ctx, point, output.Place{Phase: d.phase})
+	return d.passed(ctx, point, class, h.run(ctx, point, output.Place{Phase: d.phase}))
+}
+
+// passed reports whether the operation continues past a hook point with
+// a result, and reports the failure of the entry that stopped it.
+func (d *deployment) passed(ctx context.Context, point hook.Point, class exit.Class, result hook.PointResult) bool {
 	if result.Succeeded() {
 		return true
 	}

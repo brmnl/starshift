@@ -245,7 +245,7 @@ func TestUnnamed(t *testing.T) {
 	}
 }
 
-// Spec: REL-008, REL-031, OPR-028
+// Spec: REL-008, REL-031, OPR-028, HKS-015
 func TestRetain(t *testing.T) {
 	scripttest.Require(t)
 	t.Parallel()
@@ -313,8 +313,31 @@ func TestRetain(t *testing.T) {
 		t.Errorf("second retention: got %+v and %v, want nothing deleted and no error", done, err)
 	}
 
+	// The gates of the release that the first retention deleted, and of
+	// releases that are kept: only the first goes, unless it holds an
+	// entry whose outcome is not known, or cannot be read.
+	gone, held := earlier(2), []string{earlier(3), earlier(6), newRelease}
+	for _, release := range append([]string{gone}, held...) {
+		w.putGate(release, state.EntryCompleted)
+	}
+	w.putGate(earlier(9), state.EntryStarted)
+	w.putGate(earlier(8), "")
+	if _, err := w.direct(4).Retain(t.Context(), w.namespace, Retention{Releases: 1}); err != nil {
+		t.Fatalf("retention of the gates: got %v, want no error", err)
+	}
+	want := []string{}
+	for _, release := range append(held, earlier(9), earlier(8)) {
+		want = append(want, release+".json")
+	}
+	slices.Sort(want)
+	got, err := w.server.Files().ReadDir(t.Context(), w.namespace.HooksDir())
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("gates after the retention: got %v and %v, want %v", got, err, want)
+	}
+
 	var input *InputError
-	if _, err := w.direct(4).Retain(t.Context(), w.namespace, Retention{}); !errors.As(err, &input) {
+	if _, err := w.direct(5).Retain(t.Context(), w.namespace, Retention{}); !errors.As(err, &input) {
 		t.Errorf("retention without a number of kept releases: got %v, want an InputError", err)
 	}
 }

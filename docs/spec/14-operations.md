@@ -612,6 +612,7 @@ starshift prune [--servers <selection>] [--dry-run] [--yes] [--skip-hook <name>]
 | Leftovers | Every leftover of a service that is not being replaced, also the containers of a service whose removal did not end. A leftover that runs gets its stop signal and stop timeout first. |
 | Task containers | Every task container that has exited. |
 | Release records | Every record beyond the retention limits of [04-deployment-and-releases.md](04-deployment-and-releases.md) (REL-008), and every record that cannot be read, which the list names as such. |
+| Gates | The gate of a release whose last release record is deleted or gone ([13-hooks.md](13-hooks.md), HKS-015). One that cannot be read or holds an entry with an unknown outcome stays, and the list names `recover --hooks`. |
 | Images | With each deleted release record, the images that only deleted records name ([03-build-and-images.md](03-build-and-images.md), IMG-044). An image that a container uses at that moment stays, and `starshift` does not delete it later: no list of pending removals exists. On a server without the containerd image store no image is deleted, and the output says so. |
 | Kept log tails | Those beyond the limit of OPR-028. |
 

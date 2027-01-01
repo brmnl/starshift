@@ -90,7 +90,7 @@ func short(objects []Object) string {
 	var parts []string
 	for _, o := range objects {
 		name := strings.TrimPrefix(o.ID, "id-")
-		if o.Kind == KindRecord || o.Kind == KindImage {
+		if o.Kind == KindRecord || o.Kind == KindImage || o.Kind == KindGate {
 			name = "?" + o.Name
 			for n := 1; n < 10; n++ {
 				if strings.Contains(o.Name, release(n)) || o.Name == image(n) {
@@ -230,6 +230,93 @@ func TestCompute_RecordsAndImages(t *testing.T) {
 				t.Errorf("reason for %q: got %q among %+v, want %q", tt.kept, got, list.Kept, tt.why)
 			}
 		})
+	}
+}
+
+// The gate of a release goes with its last release record, and one whose
+// record is gone already goes too. It stays while a record of the release
+// stays, also one that cannot be read, while the outcome of an entry is
+// not known, while the gate itself cannot be read, and while a record of a
+// service that could name the release cannot be read.
+//
+// Case OPR-036-11.
+//
+// Spec: OPR-036, HKS-015, STA-005
+func TestCompute_Gates(t *testing.T) {
+	t.Parallel()
+	n := namespace(t)
+	file := func(number int) string {
+		name, err := n.ReleaseGateFile(release(number))
+		if err != nil {
+			t.Fatalf("ReleaseGateFile: got %v, want no error", err)
+		}
+		return name
+	}
+	tests := []struct {
+		name   string
+		number int
+		entry  string
+		change func(o *Observed)
+		want   string
+		// why is a part of the reason for which the gate is listed as kept.
+		why string
+	}{
+		{name: "record_that_goes", number: 1, entry: state.EntryCompleted, want: "gate:1"},
+		{name: "failed_entry", number: 1, entry: state.EntryFailed, want: "gate:1"},
+		{name: "started_entry", number: 1, entry: state.EntryStarted, why: "the outcome of an entry is not known"},
+		{name: "gate_that_cannot_be_read", number: 1, why: "it cannot be read"},
+		{name: "record_that_stays", number: 5, entry: state.EntryCompleted},
+		{name: "second_record_that_stays", number: 1, entry: state.EntryCompleted, change: func(o *Observed) {
+			again := o.History.Records[8]
+			again.Seq, again.Status = 10, state.StatusPending
+			o.History.Records = append([]state.Release{again}, o.History.Records...)
+		}},
+		{name: "record_that_is_gone", number: 1, entry: state.EntryCompleted, want: "gate:1", change: func(o *Observed) {
+			o.History.Records = o.History.Records[:8]
+		}},
+		{name: "record_of_a_later_format", number: 1, entry: state.EntryCompleted, change: func(o *Observed) {
+			o.History.Records = o.History.Records[:8]
+			o.History.Uncounted = []deploy.Uncounted{{File: "releases/1", Seq: 1, Release: release(1), Reason: deploy.UncountedFormat}}
+		}},
+		{name: "unreadable_record_that_goes", number: 1, entry: state.EntryCompleted, want: "gate:1", change: func(o *Observed) {
+			o.History.Records = o.History.Records[:8]
+			o.History.Uncounted = []deploy.Uncounted{{File: "releases/1", Seq: 1, Release: release(1), Reason: deploy.UncountedUnparsable}}
+		}},
+		{name: "unreadable_record_of_a_service", number: 1, entry: state.EntryCompleted, why: "services/worker.json cannot be read", change: func(o *Observed) {
+			o.History.Records = o.History.Records[:8]
+			o.Survey.Services = append(o.Survey.Services, deploy.Surveyed{Name: "worker", File: "services/worker.json", Unreadable: &state.UnreadableError{}})
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			observed := nine()
+			gate := file(tt.number)
+			observed.Gates = deploy.Gates{Files: []string{gate}, Read: map[string]state.Gate{}}
+			if tt.entry == "" {
+				observed.Gates.Unreadable = []string{gate}
+			} else {
+				observed.Gates.Read[gate] = state.Gate{Subject: release(tt.number), Entries: []state.GateEntry{{Name: "migrate", State: tt.entry}}}
+			}
+			if tt.change != nil {
+				tt.change(&observed)
+			}
+			list := compute(t, observed)
+			if got := short(list.Of(KindGate)); got != tt.want {
+				t.Errorf("gates that go: got %q, want %q", got, tt.want)
+			}
+			if got := reason(list, gate); (tt.why == "") != (got == "") || !strings.Contains(got, tt.why) {
+				t.Errorf("reason for which the gate stays: got %q, want %q", got, tt.why)
+			}
+		})
+	}
+
+	// A record that stays after all keeps the gate of its release.
+	observed := nine()
+	observed.Gates = deploy.Gates{Files: []string{file(1)}, Read: map[string]state.Gate{file(1): {Subject: release(1)}}}
+	list := compute(t, observed)
+	if got := short(list.Without(list.Of(KindRecord)[0]).Of(KindGate)); got != "" {
+		t.Errorf("gate of a record that stays: got %q, want none deleted", got)
 	}
 }
 

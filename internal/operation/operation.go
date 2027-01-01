@@ -49,7 +49,9 @@
 //     application service on any server is touched (REL-023).
 //   - rollout: it rolls out the servers in the batches of the plan. The
 //     servers of a batch are processed at the same time, each by its own
-//     run, and the entries of pre-batch and post-batch frame the batch
+//     run. Before the first batch it runs the entries of pre-switch, each
+//     under the gate of the release on every targeted server (HKS-015),
+//     and the entries of pre-batch and post-batch frame the batch
 //     (docs/spec/13-hooks.md, HKS-012). After a server that did not
 //     succeed, its batch runs to its end and no later batch starts: the
 //     records of the servers of later batches are closed as not started
@@ -119,8 +121,8 @@
 //
 // The operation carries out what the planner plans: application services
 // without a route, with an existing version. A plan that holds a service
-// of a later milestone, the removal of a service, or entries of
-// pre-switch is refused before anything changes: the operation never acts
+// of a later milestone, the removal of a service, or pre-switch
+// entries with in: release is refused before anything changes: the operation never acts
 // on what is not planned. A stateful service that its server lacks is
 // created from the configuration or from its record, and every other one
 // is left as it is: none is updated. Of the output of a container that failed
@@ -137,8 +139,7 @@
 // declares. It delivers the secrets that a recorded definition names,
 // with the values of the time of the rollback, where the configuration
 // gives each to the same service on the same server
-// (docs/spec/12-secrets.md, SCT-026). Its plan states the check of the
-// hook entries as not made. A rollback runs the hook points of a
+// (docs/spec/12-secrets.md, SCT-026). A rollback runs the hook points of a
 // deployment without pre-switch. It restores no route, removes no service
 // and leaves every stateful service as it is.
 // "recover --abort" is not built.
@@ -314,6 +315,8 @@ type site struct {
 	// history holds every release record of the server, which only a
 	// rollback reads.
 	records deploy.Records
+	// gates is what the server records of the pre-switch entries.
+	gates   deploy.Gates
 	history deploy.History
 	rollout *deploy.Rollout
 	// told holds the services whose end the run of the server reported
@@ -965,10 +968,14 @@ func (d *deployment) deploying(ctx context.Context) (computed, bool) {
 	}
 	errs := each(d.sites, func(s *site) error {
 		records, err := s.reached.Records(ctx, d.namespace)
+		if err != nil {
+			return err
+		}
 		s.records = records
+		s.gates, err = s.reached.Gates(ctx, d.namespace)
 		return err
 	})
-	if !d.observed(errs, refusal) {
+	if !d.observed(errs, refusal) || !d.settled() {
 		return computed{}, false
 	}
 	for _, s := range d.sites {
@@ -1034,7 +1041,11 @@ func (d *deployment) restoring(ctx context.Context) (computed, bool) {
 	}
 	errs := each(d.sites, func(s *site) error {
 		history, records, err := s.reached.Past(ctx, d.namespace)
+		if err != nil {
+			return err
+		}
 		s.history, s.records = history, records
+		s.gates, err = s.reached.Gates(ctx, d.namespace)
 		return err
 	})
 	if !d.observed(errs, refusal) {
@@ -1090,6 +1101,7 @@ func (d *deployment) restoring(ctx context.Context) (computed, bool) {
 func (d *deployment) past(s *site, stored map[string]planner.Stored) planner.Past {
 	past := handoff.Past(s.history, s.records)
 	past.Checked, past.Images = d.connected, stored
+	past.HooksRead, past.OpenHooks = true, d.open(s)
 	return past
 }
 
@@ -1257,7 +1269,7 @@ func (d *deployment) observed(errs []error, refusal func(causes map[string]strin
 
 // unbuilt returns what a plan holds that this version does not carry out
 // yet: a service that uses a feature of a later milestone, the removal
-// of a service, and the entries of the hook point pre-switch.
+// of a service, and the pre-switch entries with in: release.
 func (d *deployment) unbuilt(plan *planner.Plan) []string {
 	var parts []string
 	for _, server := range plan.Servers {
@@ -1272,8 +1284,15 @@ func (d *deployment) unbuilt(plan *planner.Plan) []string {
 		}
 	}
 	for _, listed := range plan.Hooks {
-		if d.request.Hooks == nil || listed.Point == string(hook.PreSwitch) {
-			parts = append(parts, "the hook point "+listed.Point+" has "+strconv.Itoa(listed.Entries)+" entries, which this version does not run yet")
+		if d.request.Hooks == nil {
+			parts = append(parts, "the hook point "+listed.Point+" has "+strconv.Itoa(listed.Entries)+" entries, which the command does not run")
+		}
+	}
+	if d.rollback == nil {
+		for _, entry := range d.request.Hooks.entries(hook.PreSwitch) {
+			if entry.In != hook.InLocal {
+				parts = append(parts, "the pre-switch entry "+entry.ID+" runs in a container of the new release, which this version does not hold yet")
+			}
 		}
 	}
 	return parts
@@ -1766,6 +1785,13 @@ func (d *deployment) notStarted(ctx context.Context, sites []*site) {
 func (d *deployment) rollout(ctx context.Context) {
 	d.begins(output.PhaseRollout)
 	batches := d.plan.Batches.List
+	// The entries of pre-switch run once, before the first container of
+	// the release is started on any server (HKS-015).
+	if !d.switching(ctx) {
+		d.notStarted(ctx, d.rolling())
+		d.ends(false)
+		return
+	}
 	stop := false
 	for number, names := range batches {
 		batch := make([]*site, 0, len(names))

@@ -129,9 +129,11 @@ type Options struct {
 //
 // Not checked yet. Invariants 4 and 10, and the invariants of
 // docs/design/ingress.md, section 11, are not checked: their checks go
-// into Before, After and Check. Invariant 6 comes with the gate of hook entries in
-// milestone M9. The invariants of docs/design/locking.md, section 10,
-// belong to the tests of the locks.
+// into Before, After and Check. Nor is invariant 6, because an entry on
+// the operator machine makes no request to a server: the scenario of the
+// pre-switch entries in internal/operation counts its runs. The
+// invariants of docs/design/locking.md, section 10, belong to the tests
+// of the locks.
 type Monitor struct {
 	server  string
 	eng     engine.Engine

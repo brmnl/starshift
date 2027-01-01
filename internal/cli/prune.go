@@ -31,7 +31,9 @@ func pruneCommand() command {
 			"It deletes the leftovers of services, which are containers that an\n" +
 			"interrupted run left and that are not current; the task containers that\n" +
 			"have exited; the release records beyond the retention limits of\n" +
-			"deploy.keep_releases, and those that cannot be read; the images that\n" +
+			"deploy.keep_releases, and those that cannot be read; the recorded\n" +
+			"state of the pre-switch entries of a release without a record, unless\n" +
+			"the outcome of an entry is not known; the images that\n" +
 			"only deleted release records name; and the kept log tails beyond the\n" +
 			"limit of 20. A running leftover gets its stop signal and its stop\n" +
 			"timeout first, after the requests that the ingress still forwards to it\n" +

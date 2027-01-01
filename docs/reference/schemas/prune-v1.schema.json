@@ -322,6 +322,7 @@
                     "container",
                     "image",
                     "release_record",
+                    "gate",
                     "log_tail",
                     "service"
                   ]
@@ -377,6 +378,7 @@
                     "container",
                     "image",
                     "release_record",
+                    "gate",
                     "log_tail",
                     "service"
                   ]
@@ -432,6 +434,7 @@
                     "container",
                     "image",
                     "release_record",
+                    "gate",
                     "log_tail",
                     "service"
                   ]
@@ -487,6 +490,7 @@
                     "container",
                     "image",
                     "release_record",
+                    "gate",
                     "log_tail",
                     "service"
                   ]

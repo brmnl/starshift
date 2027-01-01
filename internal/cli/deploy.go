@@ -86,8 +86,8 @@ func deployCommand() command {
 			"is. A service that needs a part which this version does not hold yet is\n" +
 			"refused before a server is changed, and the error names the part.\n" +
 			"\n" +
-			"The entries of the hook points run on this machine; entries at\n" +
-			"pre-switch are refused in this version.\n" +
+			"The entries of the hook points run on this machine; entries with\n" +
+			"in: release are refused in this version.\n" +
 			"\n" +
 			"With --dry-run --offline the command prints the plan\n" +
 			"without contacting a server: the targeted servers, their order and\n" +
@@ -417,10 +417,16 @@ func (d *deployRun) run(ctx context.Context) error {
 		// it through the local registry (IMG-022, IMG-032).
 		plan := readBuildPlan(r.effective, r.inventory, d.options)
 		parts = append(parts, plan.unbuilt...)
-		if filled(valueAt(r.effective.Document, "hooks", string(hook.PreSwitch))) {
-			// The operation refuses these entries, which would be after the
-			// publication.
-			parts = append(parts, "the hook entries of "+string(hook.PreSwitch)+" in a deployment that builds")
+		declared, err := hook.Entries(r.effective)
+		if err != nil {
+			return fmt.Errorf("read the hook entries: %w", err)
+		}
+		for _, entry := range declared[hook.PreSwitch] {
+			if entry.In != hook.InLocal {
+				// The operation refuses this entry, which would be after
+				// the publication.
+				parts = append(parts, "the "+string(hook.PreSwitch)+" entry "+entry.ID+", which runs in a container of the new release")
+			}
 		}
 		for _, part := range images.unbuilt {
 			if !strings.Contains(part, "the delivery through the local registry") {

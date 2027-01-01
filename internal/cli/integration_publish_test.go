@@ -37,7 +37,7 @@ func publishingSite(ctx context.Context, t *testing.T) (*site, *testserver.Serve
 		"servers:\n  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
 		"services:\n  web:\n    servers: [web1]\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n      readiness_timeout: 30s\n" +
 		"hooks:\n"
-	for _, point := range []string{"pre-build", "post-build", "pre-deploy", "pre-batch", "post-batch", "post-deploy", "on-failure", "finally"} {
+	for _, point := range []string{"pre-build", "post-build", "pre-deploy", "pre-switch", "pre-batch", "post-batch", "post-deploy", "on-failure", "finally"} {
 		configuration += "  " + point + ":\n    - " + noting("IMAGE", "IMAGE_DIGEST", "IMAGE_PLATFORMS", "FAILED_PHASE") + "\n"
 		if point == "post-build" {
 			// This entry fails while the project holds the file reject.
@@ -120,7 +120,7 @@ func TestIntegrationDeployWithRegistry(t *testing.T) {
 		t.Errorf("builds: got %d, want 1", builds)
 	}
 	notes := s.noted(t)
-	if got, want := points(notes), "pre-build post-build pre-deploy pre-batch post-batch post-deploy finally"; got != want {
+	if got, want := points(notes), "pre-build post-build pre-deploy pre-switch pre-batch post-batch post-deploy finally"; got != want {
 		t.Errorf("hook points: got %q, want %q", got, want)
 	}
 	for _, line := range notes {
