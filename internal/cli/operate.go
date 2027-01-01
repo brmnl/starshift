@@ -339,11 +339,15 @@ func (a *app) presentRun(r *remote, command, operation string, summary bool) (*o
 			sinks = append(sinks, output.LogSink{Name: named.Path(), Writer: named})
 		}
 	}
+	arguments := a.args
+	if a.alias != "" {
+		arguments = a.shownArgs
+	}
 	setup := output.RunSetup{
 		Header: output.Header{
 			ToolVersion: a.inv.Build.Version,
 			Command:     command,
-			Arguments:   slices.Clone(a.args),
+			Arguments:   slices.Clone(arguments),
 			Alias:       a.alias,
 			Project:     r.config.Project,
 			Environment: r.environment,

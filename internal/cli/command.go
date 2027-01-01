@@ -97,6 +97,10 @@ type command struct {
 	passes   bool
 	examples []string
 	classes  []classNote
+	// payload states that the standard output of the command is a payload
+	// with a form of its own: --output json does not apply to it, and the
+	// environment variable for the form of the result has no effect.
+	payload bool
 	// documents declares the JSON documents that the command writes when
 	// it ran far enough to construct one.
 	documents []output.Declaration
@@ -154,7 +158,7 @@ func (c command) allOptions() []option {
 // commands returns every command of starshift, each with the global
 // options that the table of globalsByCommand names for it.
 func commands() []command {
-	all := []command{deployCommand(), rollbackCommand(), buildCommand(), statusCommand(), logsCommand(), runCommand(), releasesCommand(), lockStatusCommand(), serverCheckCommand(), serverSetupCommand(), serverTrustCommand(), configValidateCommand(), configShowCommand(), doctorCommand(), removeCommand(), pruneCommand(), versionCommand()}
+	all := []command{deployCommand(), rollbackCommand(), buildCommand(), statusCommand(), logsCommand(), runCommand(), releasesCommand(), lockStatusCommand(), serverCheckCommand(), serverSetupCommand(), serverTrustCommand(), configValidateCommand(), configShowCommand(), configRenderCommand(), doctorCommand(), removeCommand(), pruneCommand(), versionCommand()}
 	accepted := globalsByCommand()
 	for i := range all {
 		all[i].globals = accepted[all[i].name]

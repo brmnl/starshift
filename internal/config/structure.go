@@ -382,7 +382,11 @@ func (r *report) typed(v value, f *form, accepted string) {
 		// reported with the quoted form to write. A value that a variable
 		// supplies has no quotes of its own to check.
 		if n := v.node; f.inQuotes && n.Kind == KindScalar && n.Style == StylePlain && len(n.Variables) == 0 && !isNull(n) {
-			r.fault(codeValueType, v, "quote this value: without quotes, readers of YAML take "+n.Text+" as a number, and not all as the same one; required is "+accepted, "write "+strconv.Quote(n.Text))
+			word, hint := n.Text, "write "+strconv.Quote(n.Text)
+			if n.unquoted() {
+				word, hint = "it", "the template function quote writes a value in quotes"
+			}
+			r.fault(codeValueType, v, "quote this value: without quotes, readers of YAML take "+word+" as a number, and not all as the same one; required is "+accepted, hint)
 			return
 		}
 		// A word that a string field takes only in quotes is reported as
@@ -395,7 +399,7 @@ func (r *report) typed(v value, f *form, accepted string) {
 		text, ok := r.text(v, accepted)
 		switch {
 		case !ok || f.takes(text):
-		case f.rule != nil && f.rule.why != nil && len(v.node.Variables) == 0:
+		case f.rule != nil && f.rule.why != nil && !v.node.unquoted():
 			r.fault(codeValueInvalid, v, "the value is not accepted: "+f.rule.why(text)+"; required is "+accepted, "")
 		default:
 			r.unfit(v, accepted)

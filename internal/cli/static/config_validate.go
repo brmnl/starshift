@@ -146,7 +146,7 @@ func ConfigValidate(ctx context.Context, c *Call, strict, allowUnset bool) (repo
 		ofFile = cfg.Warnings
 	}
 
-	reader := &variableReader{lookup: c.LookupEnv}
+	reader := c.variables()
 	var ofEnvironments []config.Diagnostics
 	if cfg != nil {
 		v.project = cfg.Project

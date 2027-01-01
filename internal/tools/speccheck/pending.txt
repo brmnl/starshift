@@ -6,8 +6,6 @@
 # requirement are covered. The list only shrinks: speccheck fails when an
 # entry is added for an existing requirement or loses its mark "partial".
 CFG-001 partial
-CFG-002 partial
-CFG-003 partial
 CFG-005 partial
 CFG-006 partial
 CFG-007 partial
@@ -34,9 +32,7 @@ CFG-037 partial
 CFG-038 partial
 CFG-041 partial
 CFG-043 partial
-CFG-045 partial
 CFG-047 partial
-CLI-002 partial
 CLI-004 partial
 CLI-006 partial
 CLI-007 partial

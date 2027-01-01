@@ -155,7 +155,7 @@ func (c *Config) Resolve(environment string, lookup func(name string) (value str
 	if !c.declares(environment) {
 		return nil, c.undeclared(environment)
 	}
-	r := &report{file: c.Source.Name}
+	r := &report{file: c.Source.shown()}
 	document, removed := c.substituted(environment, lookup, r)
 	index := c.index
 	if index == nil {

@@ -1,8 +1,10 @@
 package config
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/brmnl/starshift/internal/size"
 )
@@ -65,7 +67,8 @@ type ShownEntry struct {
 //     such as a variable name in an environment map, is Redacted. A key
 //     that the configuration format defines is never sensitive.
 //   - A scalar that holds the value of a variable with a sensitive name is
-//     Redacted.
+//     Redacted, and so is one that holds the value of such a variable that
+//     the template file read.
 //   - The password in the user information part of a URL is replaced by
 //     Redacted.
 //
@@ -80,7 +83,7 @@ func (c *Config) Display(e *Effective) Shown {
 	if index == nil {
 		index = newSchema()
 	}
-	d := &displayer{inWords: defaultsInWords()}
+	d := &displayer{inWords: defaultsInWords(), sensitive: c.sensitive}
 	return d.show(top(e.Document), index.top, false)
 }
 
@@ -89,6 +92,23 @@ type displayer struct {
 	// inWords holds the rows of the keys whose default is no value of the
 	// key, by the key path.
 	inWords map[string]builtin
+	// sensitive holds the values of variables with a sensitive name that
+	// the template file read.
+	sensitive []string
+}
+
+// minRedacted is the smallest number of characters of a value that is
+// looked for in other text. The removal of a shorter one would damage
+// unrelated text.
+const minRedacted = 4
+
+// holdsOne reports whether a text holds one of the values, with or
+// without the white space around it.
+func holdsOne(text string, values []string) bool {
+	return slices.ContainsFunc(values, func(value string) bool {
+		value = strings.TrimSpace(value)
+		return utf8.RuneCountInString(value) >= minRedacted && strings.Contains(text, value)
+	})
 }
 
 // show returns a value as output shows it. f is the form of the key that
@@ -120,6 +140,9 @@ func (d *displayer) show(v value, f *form, named bool) Shown {
 		}
 		return shown
 	default:
+		if n.rendered && holdsOne(n.Text, d.sensitive) {
+			return Shown{Kind: KindScalar, Type: TypeString, Text: Redacted}
+		}
 		return showScalar(v, f, named)
 	}
 }

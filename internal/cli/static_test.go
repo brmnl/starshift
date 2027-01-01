@@ -118,6 +118,9 @@ func staticCommandLines() [][]string {
 		{"config", "show", "--environment", "production", "--output", "json"},
 		{"config", "show", "secrets", "--environment", "staging", "-vv"},
 		{"config", "show", "--help"},
+		{"config", "render"},
+		{"config", "render", "--line-numbers", "--output", "text"},
+		{"config", "render", "--help"},
 		// The help of a command that contacts servers is static as well.
 		{"server", "--help"},
 		{"server", "trust", "--help"},
@@ -224,29 +227,33 @@ func (s *sandbox) files(t *testing.T) []string {
 // Spec: SEC-010
 // Spec: CFG-036
 func TestStaticCommands_ExecuteNothing(t *testing.T) {
+	const plain, template = "starshift.yaml", "starshift.yaml.tmpl"
 	configurations := []struct {
 		name string
+		file string
 		text string
 		// wantClass is the exit class of a command that reads the
 		// configuration.
 		wantClass exit.Class
 	}{
-		{name: "declared_commands_and_secret_sources", text: hostileConfiguration, wantClass: exit.Success},
-		{name: "shell_syntax_in_keys_and_values", text: injectedConfiguration, wantClass: exit.InvalidConfiguration},
+		{name: "declared_commands_and_secret_sources", file: plain, text: hostileConfiguration, wantClass: exit.Success},
+		{name: "template_with_declared_commands", file: template, text: hostileConfiguration + "{{ with envOr \"REGION\" \"\" }}# {{ . }}{{ end }}\n", wantClass: exit.Success},
+		{name: "shell_syntax_in_keys_and_values", file: plain, text: injectedConfiguration, wantClass: exit.InvalidConfiguration},
 	}
 	for _, configuration := range configurations {
 		for _, args := range staticCommandLines() {
 			t.Run(configuration.name+"/starshift_"+strings.Join(args, "_"), func(t *testing.T) {
 				s := newSandbox(t, map[string]string{
-					"starshift.yaml": configuration.text,
-					"secret-source":  "content-of-the-secret-file\n",
+					configuration.file: configuration.text,
+					"secret-source":    "content-of-the-secret-file\n",
 				})
 				before := s.files(t)
 				got := invoke(t, s.getenv, &bytes.Buffer{}, args...)
 				after := s.files(t)
 
+				// The command config render validates nothing.
 				wantClass := configuration.wantClass
-				if helpRequested(args) {
+				if helpRequested(args) || slices.Contains(args, "render") {
 					wantClass = exit.Success
 				}
 				if got.class != wantClass {
@@ -311,7 +318,8 @@ func TestStaticCommands_ReadOnlyTheVariablesThatTheConfigurationRefersTo(t *test
 					t.Errorf("variable read for the configuration: got %s, want only REGION, which the file refers to", name)
 				}
 			}
-			if wantsLookup := !helpRequested(args); wantsLookup != (len(looked) > 0) {
+			// The command config render replaces no reference.
+			if wantsLookup := !helpRequested(args) && !slices.Contains(args, "render"); wantsLookup != (len(looked) > 0) {
 				t.Errorf("variables read for the configuration: got %q, want REGION exactly when the configuration is read: %t", looked, wantsLookup)
 			}
 		})
@@ -445,6 +453,7 @@ func staticCommandFiles() map[string]string {
 		commandVersion:        "version.go",
 		commandConfigValidate: "config_validate.go",
 		commandConfigShow:     "config_show.go",
+		commandConfigRender:   "config_render.go",
 	}
 }
 

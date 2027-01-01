@@ -1,8 +1,5 @@
 $ starshift config validate
-exit class: 3
+exit class: 0
 --- standard output ---
+Configuration valid: starshift.yaml.tmpl (project myapp; environments: default)
 --- standard error ---
-Error: the configuration file starshift.yaml.tmpl is a template file, which this version of starshift does not render (config.unreadable)
-  Cause:     a file whose name ends in .tmpl is a template file
-  Observed:  no configuration was loaded and nothing was changed
-  Next:      use a plain configuration file

@@ -579,9 +579,7 @@ func TestConfigValidate_ConfigurationFile(t *testing.T) {
 			name:       "template_file",
 			files:      map[string]string{"starshift.yaml.tmpl": minimalConfiguration},
 			args:       []string{"config", "validate"},
-			wantClass:  exit.InvalidConfiguration,
-			wantCode:   "config.unreadable",
-			wantStderr: []string{"starshift.yaml.tmpl is a template file"},
+			wantStdout: []string{"Configuration valid: starshift.yaml.tmpl (project myapp;"},
 		},
 		{
 			// Case CFG-004-1: nothing is said about the folder of

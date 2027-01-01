@@ -121,6 +121,10 @@ type app struct {
 	// that alias, or the empty string.
 	args  []string
 	alias string
+	// shownArgs is the expanded command line of an alias as output shows
+	// it, without a value that is kept out of output. It is nil without an
+	// alias.
+	shownArgs []string
 	// settings is how the invocation presents what it writes.
 	settings output.Settings
 	// messages writes notices and further detail to standard error.
@@ -236,7 +240,8 @@ func (a *app) selectOutput(fromEnvironment string) {
 		a.form = typed
 		return
 	}
-	if fromEnvironment != "" {
+	payload := a.line.command != nil && a.line.command.payload
+	if fromEnvironment != "" && !payload {
 		a.form = fromEnvironment
 		a.formFromEnvironment = true
 		a.supplied = append(a.supplied, supplied{setting: "The form of the result", value: fromEnvironment, variable: environmentOutput})

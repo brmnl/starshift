@@ -18,7 +18,7 @@ func (c *Call) Aliases(ctx context.Context) (*config.Aliases, error) {
 	if c.EmptyConfigOption {
 		return nil, nil
 	}
-	aliases, err := config.LoadAliases(ctx, config.Options{Path: c.ConfigFile, ToolVersion: c.Build.Version})
+	aliases, err := config.LoadAliases(ctx, c.options())
 	var source *config.SourceError
 	if errors.As(err, &source) && source.Kind == config.SourceNotFound {
 		return nil, nil
@@ -40,7 +40,7 @@ func (c *Call) AliasFailure(word string, err error) error {
 	case errors.As(err, &invalid):
 		// Standard error is the last place to report to: a failure to
 		// write there cannot be reported anywhere.
-		_ = writeDiagnostics(c.Stderr, invalid.Diagnostics)
+		_ = writeDiagnostics(c.Stderr, c.variables().redact(invalid.Diagnostics))
 		failure = invalidFailure(invalid.Source, invalid.Diagnostics, nil, invalid.UnsupportedVersion(), false)
 	default:
 		return err
@@ -50,10 +50,10 @@ func (c *Call) AliasFailure(word string, err error) error {
 }
 
 // Reason returns why the aliases cannot be read, as one line.
-func Reason(err error) string {
+func (c *Call) Reason(err error) string {
 	var invalid *config.InvalidError
 	if errors.As(err, &invalid) && len(invalid.Diagnostics) > 0 {
-		return strings.ReplaceAll(invalid.Diagnostics[0].String(), "\n", " ")
+		return strings.ReplaceAll(c.variables().redact(invalid.Diagnostics)[0].String(), "\n", " ")
 	}
 	return strings.ReplaceAll(err.Error(), "\n", " ")
 }

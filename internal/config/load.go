@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/brmnl/starshift/internal/version"
@@ -18,6 +19,11 @@ type Options struct {
 	// ToolVersion is the version of the running starshift, without a
 	// leading "v". An empty ToolVersion is the version of the build.
 	ToolVersion string
+	// LookupEnv returns the value of an environment variable and whether
+	// it is set, as os.LookupEnv does. Loading calls it for the variables
+	// that a template file looks up, and for no others. A nil LookupEnv
+	// sets no variable.
+	LookupEnv func(name string) (value string, set bool)
 }
 
 // Config is a configuration that was loaded without an error.
@@ -49,6 +55,9 @@ type Config struct {
 	// partial is true for the configuration of a file that is not valid,
 	// which an *InvalidError carries.
 	partial bool
+	// sensitive holds the values of variables with a sensitive name that
+	// the template file read. Display shows none of them.
+	sensitive []string
 }
 
 // Load finds, reads and checks the configuration file. It returns the
@@ -62,9 +71,13 @@ type Config struct {
 // Loading has no side effects: Load starts no program, opens no network
 // connection, resolves no host name and no secret, and writes no file. It
 // reads the candidate names in Dir and in its parent directories, and the
-// configuration file.
+// configuration file. A template file is rendered in memory.
+//
+// The message of a diagnostic about the template can hold the value of a
+// variable that the template read: the caller, which gives the values,
+// removes them (CFG-045).
 func Load(ctx context.Context, opts Options) (*Config, error) {
-	source, data, err := content(ctx, opts)
+	text, err := content(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -72,38 +85,66 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 	if tool == "" {
 		tool = version.Current().Version
 	}
-	return decode(source, data, tool)
+	cfg, err := decode(text.Source, text.Data, tool)
+	var invalid *InvalidError
+	switch {
+	case cfg != nil:
+		cfg.sensitive = text.sensitive
+	case errors.As(err, &invalid) && invalid.Partial != nil:
+		invalid.Partial.sensitive = text.sensitive
+	}
+	return cfg, err
 }
 
-// content finds the configuration file and returns its text. An error is
-// that of Load.
-func content(ctx context.Context, opts Options) (Source, []byte, error) {
+// Text is the YAML text of a configuration.
+type Text struct {
+	// Source is the file that the text comes from.
+	Source Source
+	// Data is the content of a plain file, or the rendered output of a
+	// template file.
+	Data []byte
+
+	sensitive []string
+}
+
+// Render finds and reads the configuration file as Load does and returns
+// the text that Load parses: nothing of it is checked but the limit on its
+// size. An error is that of Load.
+func Render(ctx context.Context, opts Options) (*Text, error) {
+	return content(ctx, opts)
+}
+
+// content finds and reads the configuration file, and renders it when it
+// is a template file. An error is that of Load.
+func content(ctx context.Context, opts Options) (*Text, error) {
 	if err := ctx.Err(); err != nil {
-		return Source{}, nil, err
+		return nil, err
 	}
 	source, err := Locate(opts.Dir, opts.Path)
 	if err != nil {
-		return Source{}, nil, err
-	}
-	if source.Template {
-		return Source{}, nil, &SourceError{
-			Message:  fmt.Sprintf("the configuration file %s is a template file, which this version of starshift does not render", source.Name),
-			Cause:    "a file whose name ends in " + templateSuffix + " is a template file",
-			Observed: nothingLoaded,
-			Next:     "use a plain configuration file",
-		}
+		return nil, err
 	}
 	data, tooLarge, err := read(source)
 	if err != nil {
-		return Source{}, nil, err
+		return nil, err
 	}
 	if tooLarge != nil {
-		return Source{}, nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*tooLarge}}
+		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*tooLarge}}
 	}
 	if err := ctx.Err(); err != nil {
-		return Source{}, nil, err
+		return nil, err
 	}
-	return source, data, nil
+	if !source.Template {
+		return &Text{Source: source, Data: data}, nil
+	}
+	rendered, sensitive, problem, err := render(ctx, source.Name, string(data), opts.LookupEnv, renderTime)
+	if err != nil {
+		return nil, err
+	}
+	if problem != nil {
+		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*problem}}
+	}
+	return &Text{Source: source, Data: []byte(rendered), sensitive: sensitive}, nil
 }
 
 // decode checks the text of a configuration file. It runs the steps 2 to 4
@@ -112,13 +153,13 @@ func decode(source Source, data []byte, tool string) (*Config, error) {
 	// Step 2. The text is parsed within the accepted subset and the
 	// limits, aliases and merge keys are expanded, and the extension keys
 	// are left out.
-	root, diags := Parse(source.Name, data)
+	root, diags := parse(source.shown(), data, source.Template)
 	if root == nil {
 		return nil, &InvalidError{Source: source, Diagnostics: diags}
 	}
 	document := withoutExtensions(root)
 	cfg := &Config{Source: source, Version: FormatVersion, Document: document}
-	r := &report{file: source.Name}
+	r := &report{file: source.shown()}
 	h := &header{report: r, root: top(document), tool: tool}
 
 	// Step 3. An unmet minimum tool version and an unsupported format
@@ -163,8 +204,7 @@ type SourceKind int
 const (
 	// SourceUnreadable is a file that exists and cannot be read: a
 	// directory, a file that is not regular, a file that leads out of its
-	// directory, a file that the account may not read, or a template
-	// file, which is not rendered.
+	// directory, or a file that the account may not read.
 	SourceUnreadable SourceKind = iota
 	// SourceNotFound is a directory without a candidate, or a path that
 	// names no file.

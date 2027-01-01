@@ -809,7 +809,7 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 		{word: "show", wantListed: false},
 		{word: "config", wantListed: false},
 		{word: "validate", wantListed: false},
-		{word: "config render", wantListed: false},
+		{word: "config render", wantListed: true},
 		{word: "config schema", wantListed: false},
 		{word: "config help", wantListed: false},
 		{word: "help", wantListed: false},

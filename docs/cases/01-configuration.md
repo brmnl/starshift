@@ -84,11 +84,13 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-020-2 | CFG-020 | `{{ envOr "REGION" "eu" }}` and `REGION` not set: the output contains `eu`. |
 | CFG-020-3 | CFG-020 | `{{ exec "id" }}`: the command ends with exit class 3 when the template is parsed, names the function `exec` and the line, and runs nothing. |
 | CFG-020-4 | CFG-020 | `{{ quote (env "MOTTO") }}` and `MOTTO` holding `say "hi": now`: the output at that place is one double-quoted scalar with the inner quotes escaped. |
+| CFG-020-5 | CFG-020 | `{{ printf "%p" (list) }}`, and `{{ env "DATA" }}` with a value of `DATA` that is not valid UTF-8: each ends with exit class 3 and names the verb or the variable. |
 | CFG-021-1 | CFG-021 | A template that calls itself without end through `define` and `template`: rendering stops, and the command ends within `5s` with exit class 3 and names the limit that was reached. |
 | CFG-021-2 | CFG-021 | A template that loops without end and writes no output: `config validate` ends with exit class 3 when `5s` of rendering have passed and names the limit on rendering time; no program was started. |
 | CFG-021-3 | CFG-021 | A template whose output would be 3 MiB: the command ends with exit class 3 and names the limit of 1 MiB on rendered output. |
 | CFG-021-4 | CFG-021 | A template and an unchanged environment: two runs of `config render` give identical output. |
 | CFG-021-5 | CFG-021 | A template file in a project cloned from an untrusted source, with network access blocked and under process tracing: `config validate` starts no process and opens no file other than the template file and the files that CFG-036 names. |
+| CFG-021-6 | CFG-021 | A template that calls itself inside 5,000 nested conditions, and a template with 60,000 nested conditions: the command ends with exit class 3 and names the limit of 10,000 levels; the program does not end through a full stack. |
 | CFG-022-1 | CFG-022 | A template with an unclosed `{{ if }}` starting on line 12: `config validate` ends with exit class 3 and names the template file and a template line. |
 | CFG-022-2 | CFG-022 | `{{ required (env "API_TOKEN") "" }}` on line 7 and `API_TOKEN=tok-9f3a71c2`: `config validate` ends with exit class 3 and names the template file and line 7, and neither standard error, nor the JSON result, nor the log of the invocation contains `tok-9f3a71c2`. |
 | CFG-022-3 | CFG-022 | A rendered output with a duration without a unit on rendered line 30: the diagnostic has the form `starshift.yaml.tmpl (rendered):30:17`, names the key path and does not contain the value. |
@@ -173,6 +175,8 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-042-2 | CFG-042 | A plain file: the standard output of `config render` equals the file content byte for byte. |
 | CFG-042-3 | CFG-042 | A template whose output contains an unknown key: `config render` prints the output and ends with exit class 0. |
 | CFG-042-4 | CFG-042 | A template that calls `env "REGION"` while `REGION` is not set: `config render` writes nothing to standard output, names `REGION` and the template line on standard error and ends with exit class 3. |
+| CFG-042-5 | CFG-042 | `config render --line-numbers` for a template whose rendered output has an error on line 31: the line with the number 31 is the one that the diagnostic of `config validate` names. |
+| CFG-042-6 | CFG-042 | `config render --output json` ends with exit class 2 and names the option and the command; `config render --output text`, and `config render` with `STARSHIFT_OUTPUT=json`, print the text. |
 | CFG-043-1 | CFG-043 | The minimal configuration of CFG-015: `config show` names the environment `default` and shows the service with its default timeouts and the restart policy `unless-stopped`. |
 | CFG-043-2 | CFG-043 | The environments `staging` and `production`: `config show` without `--environment` ends with exit class 2 and lists both names. |
 | CFG-043-3 | CFG-043 | A service `worker` with `environment: {QUEUES: default}` and `server_environment` entries `workers-eu: {REGION: eu}` and `worker-3: {QUEUES: "default,slow"}`, with `worker-3` in the group `workers-eu`: `config show services.worker.environment --servers worker-3` prints the map with `QUEUES: default,slow` and `REGION: eu`. |
@@ -193,6 +197,7 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-045-6 | CFG-045 | `REGION=eu-west` is read through `${REGION}` in one field, and another field holds the literal text `eu-west` with a value outside the allowed set: the diagnostic of the second field shows `[redacted]` in place of the text, and its key path is unchanged. |
 | CFG-045-7 | CFG-045 | `API_TOKEN: ${TOKEN:?set TOKEN in the environment}` with `TOKEN` not set: the error shows the message "set TOKEN in the environment". |
 | CFG-045-8 | CFG-045 | The values `postgres://app:pa/ss@db.internal/app` and `amqp://u:p?a#b@mq:5672/` under the names `DATABASE_URL` and `BROKER_URL`: `config show` prints `postgres://app:[redacted]@db.internal/app` and `amqp://u:[redacted]@mq:5672/`, and `https://example.com/users/@me` is printed unchanged. |
+| CFG-045-9 | CFG-045 | A template file with `show: config show {{ env "API_TOKEN" }}` under `aliases`: `starshift --help` lists `show` with `[redacted]`, and `starshift show` writes `starshift config show [redacted]` to standard error. |
 | CFG-046-1 | CFG-046 | No configuration file: `config schema` writes a JSON Schema document whose identifier contains the format version 1 to standard output and ends with exit class 0. |
 | CFG-046-2 | CFG-046 | Every configuration example of the specification, completed as the rule for examples states where it is a fragment: the release tests fail unless the schema and `config validate` accept each one. |
 | CFG-046-3 | CFG-046 | A file with `port: ${PORT}` in an integer field: the schema accepts it. |

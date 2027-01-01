@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -160,6 +161,7 @@ func globalsByCommand() map[string][]string {
 		commandServerTrust:    {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandConfigValidate: {optionConfig, optionEnvironment, optionOutput},
 		commandConfigShow:     {optionConfig, optionEnvironment, optionServers, optionOutput},
+		commandConfigRender:   {optionConfig, optionOutput},
 		commandDoctor:         {optionConfig, optionEnvironment, optionOutput},
 		commandVersion:        {optionOutput},
 	}
@@ -411,6 +413,16 @@ func applicable(ln line) *exit.StructuredError {
 				Observed: nothingDone,
 				Next:     helpOf(cmd),
 			}
+		}
+	}
+	if cmd.payload && slices.Contains(ln.given[optionOutput], outputJSON) {
+		return &exit.StructuredError{
+			Class:    exit.Usage,
+			Code:     exit.UsageOptionNotApplicable,
+			Message:  fmt.Sprintf("--%s %s does not apply to %s", optionOutput, outputJSON, cmd.name),
+			Cause:    fmt.Sprintf("the output of the command %s is a text of its own, which has no JSON form", cmd.name),
+			Observed: nothingDone,
+			Next:     helpOf(cmd),
 		}
 	}
 	return nil

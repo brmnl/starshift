@@ -35,7 +35,7 @@ type AliasCheck func(name string, words []string) []AliasProblem
 // configuration makes this check after loading, because Load knows no
 // command. The aliases whose structure is not valid are left out.
 func (c *Config) CheckAliases(check AliasCheck) Diagnostics {
-	r := &report{file: c.Source.Name}
+	r := &report{file: c.Source.shown()}
 	declared, _ := top(c.Document).child(keyAliases)
 	for _, alias := range declared.children() {
 		text, ok := alias.word()
@@ -71,6 +71,9 @@ type Aliases struct {
 	// Source is the file that the aliases were read from.
 	Source  Source
 	entries []value
+	// sensitive holds the values of variables with a sensitive name that
+	// the template file read.
+	sensitive []string
 }
 
 // LoadAliases finds and reads the configuration file as Load does, and
@@ -80,21 +83,22 @@ type Aliases struct {
 // command loads the configuration. An error is that of Load, and loading
 // has no side effects here either.
 func LoadAliases(ctx context.Context, opts Options) (*Aliases, error) {
-	source, data, err := content(ctx, opts)
+	text, err := content(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	root, diags := Parse(source.Name, data)
+	source := text.Source
+	root, diags := parse(source.shown(), text.Data, source.Template)
 	if root == nil {
 		return nil, &InvalidError{Source: source, Diagnostics: diags}
 	}
-	r := &report{file: source.Name}
+	r := &report{file: source.shown()}
 	for _, d := range diags {
 		if isAtOrBelow(d.Path, keyAliases) {
 			r.diags = append(r.diags, d)
 		}
 	}
-	aliases := &Aliases{Source: source}
+	aliases := &Aliases{Source: source, sensitive: text.sensitive}
 	if entry, found := root.Entry(keyAliases); found {
 		index := newSchema()
 		declared := top(root).member(entry)
@@ -119,6 +123,17 @@ func (a *Aliases) List() []Alias {
 	return list
 }
 
+// Shown returns a text that holds the value of an alias as output shows
+// it: without the password of a URL, and Redacted as a whole when it holds
+// the value of a variable with a sensitive name that the template file
+// read.
+func (a *Aliases) Shown(text string) string {
+	if holdsOne(text, a.sensitive) {
+		return Redacted
+	}
+	return WithoutPasswords(text)
+}
+
 // Words returns the words of the value of the alias with the given name.
 // It reports false when the file declares no such alias. The alias is
 // checked as Resolve and CheckAliases check every alias; an alias that is
@@ -138,7 +153,7 @@ func (a *Aliases) Words(name string, check AliasCheck) (words []string, found bo
 		problems = check(name, words)
 	}
 	if len(problems) > 0 {
-		r := &report{file: a.Source.Name}
+		r := &report{file: a.Source.shown()}
 		r.aliasProblems(alias, problems)
 		return nil, true, &InvalidError{Source: a.Source, Diagnostics: r.diags}
 	}

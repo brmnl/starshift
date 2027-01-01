@@ -68,6 +68,10 @@ type Node struct {
 	// "$$". Such a scalar is checked against the type of its key after the
 	// substitution.
 	substituted bool
+	// rendered is true for a value of the output of a template. A
+	// diagnostic never quotes its text, which can hold what the template
+	// read from an environment variable (CFG-022).
+	rendered bool
 	// invalid is true for a value that is not of the form of its key. The
 	// error was reported, and the rules about the relationships of the
 	// effective configuration leave the value out.
@@ -77,6 +81,12 @@ type Node struct {
 	// the number of levels of maps and lists that the node spans.
 	size   int
 	height int
+}
+
+// unquoted reports whether no diagnostic quotes the text of a scalar: it
+// holds the value of a variable, or it is output of a template.
+func (n *Node) unquoted() bool {
+	return len(n.Variables) > 0 || n.rendered
 }
 
 // Entry is one entry of a map.
