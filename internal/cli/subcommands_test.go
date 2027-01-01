@@ -301,7 +301,7 @@ func TestWriteGroupHelp(t *testing.T) {
 // Spec: CLI-042
 func TestWriteOverview_ListsASubcommandWithItsCommand(t *testing.T) {
 	var got bytes.Buffer
-	if err := writeOverview(&got, treeCommands(nil)); err != nil {
+	if err := writeOverview(&got, treeCommands(nil), nil); err != nil {
 		t.Fatalf("writeOverview: got error %v, want none", err)
 	}
 	for _, want := range []string{"\n  set show   Print a part\n", "\n  set check  Check every part\n"} {

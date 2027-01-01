@@ -35,16 +35,42 @@ const staticStage = "only the configuration file was read: no server was contact
 // given and empty.
 func (c *Call) loadConfiguration(ctx context.Context) (*config.Config, error) {
 	if c.EmptyConfigOption {
-		return nil, &exit.StructuredError{
-			Class:    exit.InvalidConfiguration,
-			Code:     exit.ConfigNotFound,
-			Message:  "the path of the configuration file, given with --config, is empty",
-			Cause:    "an empty path names no file",
-			Observed: "no configuration was loaded and nothing was changed",
-			Next:     []exit.Action{{Action: "give --config the path of the configuration file, or leave the option out"}},
+		return nil, emptyConfigOption()
+	}
+	cfg, err := config.Load(ctx, config.Options{Path: c.ConfigFile, ToolVersion: c.Build.Version})
+	return c.withCheckedAliases(cfg, err)
+}
+
+// withCheckedAliases checks the aliases of a configuration that was read
+// against the commands of starshift, as far as the structure of the file
+// is valid. This check is no part of config.Load, which knows no command
+// (CFG-036). It takes and returns the two results of config.Load.
+func (c *Call) withCheckedAliases(cfg *config.Config, err error) (*config.Config, error) {
+	var invalid *config.InvalidError
+	switch {
+	case c.CheckAlias == nil:
+	case errors.As(err, &invalid) && invalid.Partial != nil:
+		checked := *invalid
+		checked.Diagnostics = mergeDiagnostics(invalid.Diagnostics, invalid.Partial.CheckAliases(c.CheckAlias))
+		return nil, &checked
+	case err == nil:
+		if diags := cfg.CheckAliases(c.CheckAlias); diags.HasErrors() {
+			return nil, cfg.Refuse(diags)
 		}
 	}
-	return config.Load(ctx, config.Options{Path: c.ConfigFile, ToolVersion: c.Build.Version})
+	return cfg, err
+}
+
+// emptyConfigOption returns the error of --config with an empty value.
+func emptyConfigOption() *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.InvalidConfiguration,
+		Code:     exit.ConfigNotFound,
+		Message:  "the path of the configuration file, given with --config, is empty",
+		Cause:    "an empty path names no file",
+		Observed: "no configuration was loaded and nothing was changed",
+		Next:     []exit.Action{{Action: "give --config the path of the configuration file, or leave the option out"}},
+	}
 }
 
 // sourceFailure returns the structured error of a configuration file that

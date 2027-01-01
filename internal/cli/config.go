@@ -51,6 +51,7 @@ func (a *app) call() *static.Call {
 		Environment:       environment,
 		EnvironmentGiven:  given,
 		Servers:           a.line.given[optionServers],
+		CheckAlias:        checkAlias(commands()),
 		Help:              helpOf(a.line.command),
 		Document: func(schema output.Schema, errs []*exit.StructuredError) output.Document {
 			return a.newDocument(schema, a.line.command, errs)

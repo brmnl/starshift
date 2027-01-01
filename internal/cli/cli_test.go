@@ -382,6 +382,7 @@ func TestGrammar_GlobalOptionBeforeAndAfterTheCommand(t *testing.T) {
 	}{
 		{name: "output", before: []string{"--output", "json", "version"}, after: []string{"version", "--output", "json"}},
 		{name: "verbose", before: []string{"-v", "version"}, after: []string{"version", "-v"}},
+		{name: "environment", before: []string{"--environment", "staging", "status"}, after: []string{"status", "--environment", "staging"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -538,6 +539,42 @@ func TestUsageErrors(t *testing.T) {
 			args:     []string{"version", "--shrot"},
 			wantCode: "usage.unknown_option",
 			want:     []string{"--shrot is not an option of version; the closest option is --short", "Usage: starshift version [--short] [--output text|json]\n", "starshift version --help\n"},
+		},
+		{
+			name:     "two_letters_of_a_command_swapped",
+			args:     []string{"deplyo"},
+			wantCode: "usage.unknown_command",
+			want:     []string{`"deplyo" is not a command; the closest command is "deploy"`},
+		},
+		{
+			name:     "beginning_of_a_command",
+			args:     []string{"stat"},
+			wantCode: "usage.unknown_command",
+			want:     []string{`"stat" is not a command`},
+		},
+		{
+			name:     "two_letters_of_an_option_swapped",
+			args:     []string{"logs", "--tial", "50"},
+			wantCode: "usage.unknown_option",
+			want:     []string{"--tial is not an option of logs; the closest option is --tail", "Usage: starshift logs "},
+		},
+		{
+			name:     "missing_value_of_an_option_of_the_command",
+			args:     []string{"logs", "--tail"},
+			wantCode: "usage.invalid_value",
+			want:     []string{"--tail needs a value"},
+		},
+		{
+			name:     "missing_subcommand",
+			args:     []string{"config"},
+			wantCode: "usage.missing_command",
+			want:     []string{"config needs a subcommand"},
+		},
+		{
+			name:     "argument_that_the_command_does_not_take",
+			args:     []string{"version", "extra"},
+			wantCode: "usage.unexpected_argument",
+			want:     []string{`"extra"`},
 		},
 		{
 			name:     "missing_value",
@@ -1209,6 +1246,8 @@ func FuzzRun(f *testing.F) {
 		"releases 20261229-143015-3f9a1c2b 20261220-101500-9b8c7d6e", "releases -h", "relaeses",
 		"doctor", "doctor --output json", "doctor --config testdata/fuzz-project/valid.yaml --environment staging", "doctor --config testdata/fuzz-project/broken.yaml --output=json",
 		"doctor --servers web-1", "doctor --remote", "doctor extra", "doctor -h", "docter",
+		"short --config testdata/fuzz-project/valid.yaml", "--config testdata/fuzz-project/valid.yaml shown --environment staging", "shrot --config testdata/fuzz-project/valid.yaml",
+		"short --config testdata/fuzz-project/broken.yaml", "ship --config testdata", "--help --config testdata/fuzz-project/valid.yaml", "--config testdata -h",
 	} {
 		f.Add(seed, "")
 	}
@@ -1229,7 +1268,10 @@ func FuzzRun(f *testing.F) {
 		if got.class != exit.Success && got.class != exit.Usage && got.class != exit.InvalidConfiguration && !refused && !found {
 			t.Errorf("exit class of %q: got %d, want 0, 2 or 3, 4 for a command that contacts servers, or 7 for doctor", args, got.class)
 		}
-		if got.class == exit.InvalidConfiguration && !slices.Contains(args, "config") && !slices.Contains(args, "server") && !slices.Contains(args, "lock") && !slices.Contains(args, "releases") {
+		// A first word that is no command is looked up in the aliases of
+		// the file that the command line names.
+		readsAliases := slices.ContainsFunc(args, func(arg string) bool { return arg == "--config" || strings.HasPrefix(arg, "--config=") })
+		if got.class == exit.InvalidConfiguration && !readsAliases && !slices.Contains(args, "config") && !slices.Contains(args, "server") && !slices.Contains(args, "lock") && !slices.Contains(args, "releases") {
 			t.Errorf("exit class of %q: got 3, want it for a command that reads the configuration only", args)
 		}
 		if (got.class == exit.Success) != (got.err == nil) {

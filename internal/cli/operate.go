@@ -276,7 +276,8 @@ func (a *app) presentRun(r *remote, command, operation string, summary bool) (*o
 		Header: output.Header{
 			ToolVersion: a.inv.Build.Version,
 			Command:     command,
-			Arguments:   slices.Clone(a.inv.Args),
+			Arguments:   slices.Clone(a.args),
+			Alias:       a.alias,
 			Project:     r.config.Project,
 			Environment: r.environment,
 			Platform:    runtime.GOOS + "/" + runtime.GOARCH,

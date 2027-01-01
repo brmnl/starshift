@@ -26,7 +26,6 @@ CFG-027 partial
 CFG-028 partial
 CFG-029 partial
 CFG-031 partial
-CFG-032 partial
 CFG-033 partial
 CFG-034 partial
 CFG-035 partial
@@ -37,9 +36,7 @@ CFG-041 partial
 CFG-043 partial
 CFG-045 partial
 CFG-047 partial
-CLI-001 partial
 CLI-002 partial
-CLI-003 partial
 CLI-004 partial
 CLI-006 partial
 CLI-007 partial

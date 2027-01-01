@@ -681,6 +681,20 @@ func commandText(arguments []string) string {
 	return strings.Join(parts, " ")
 }
 
+// CommandLine returns the words of a command line as one line of text for
+// a person: a word with white space, a quote or a backslash stands in
+// double quotes, and control characters are in a visible escaped form.
+func CommandLine(words []string) string {
+	return visible(commandText(words))
+}
+
+// Line returns a text of a file of the project as one line for a person:
+// line feeds and tabs are in a visible escaped form, as every other
+// control character is.
+func Line(text string) string {
+	return strings.NewReplacer("\n", "\\n", "\t", "\\t").Replace(visible(text))
+}
+
 // visible returns a text with every control character other than the
 // line feed and the tab in a visible escaped form, and every byte that
 // is no valid UTF-8 likewise. Text of other programs is shown through it,

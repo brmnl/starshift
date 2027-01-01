@@ -207,7 +207,7 @@ func showScalar(v value, f *form, named bool) Shown {
 		}
 	}
 	if shown.Type == TypeString {
-		shown.Text = withoutPasswords(shown.Text)
+		shown.Text = WithoutPasswords(shown.Text)
 	}
 	return shown
 }
@@ -232,7 +232,7 @@ func scalarForm(v value, f *form) *form {
 	return nil
 }
 
-// withoutPasswords returns a text in which the password of every URL with
+// WithoutPasswords returns a text in which the password of every URL with
 // a user information part is replaced by Redacted. A URL is a scheme,
 // "://" and an authority; the user information part ends at the last "@"
 // of the authority, and the password follows its first ":".
@@ -246,7 +246,7 @@ func scalarForm(v value, f *form) *form {
 // password that is shown is worse than a part of an address that is not.
 // An authority that begins with "[" is an address in brackets and holds
 // no user information.
-func withoutPasswords(text string) string {
+func WithoutPasswords(text string) string {
 	const (
 		separator = "://"
 		// endOfWord holds the characters that end a URL in a text, and
