@@ -1,6 +1,7 @@
 package planner
 
 import (
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,10 +44,6 @@ func unbuilt() []Unbuilt {
 		{
 			Feature: "stateful services", Milestone: "Release 1",
 			Detail: "a stateful service that a server lacks is created where the command gave its image by its digest, and every other one is left as it is; no update is planned, and no other server of the inventory is checked for a second instance of a service that is created",
-		},
-		{
-			Feature: "warnings about volume paths of images", Milestone: "M8",
-			Detail: "no warning is given for a volume path that an image declares and that no volume covers",
 		},
 		{
 			Feature: "hooks", Milestone: "M9",
@@ -179,6 +176,29 @@ func secretWords(names []string) string {
 		return "the secret " + names[0]
 	}
 	return "the secrets " + strings.Join(names, ", ")
+}
+
+// VolumePaths returns a warning for each volume path that the image of a
+// service declares and that no mount of its definition covers
+// (docs/spec/09-stateful-services-and-storage.md, DAT-029): the engine
+// attaches an anonymous volume there, which belongs to the container and is
+// removed with it. declared holds the paths that the image declares, as
+// the server states them. A mount covers a path only when its target equals
+// it. A command adds the warnings to its plan once the server holds the
+// image.
+func VolumePaths(server string, member Member, declared []string) []Warning {
+	var warnings []Warning
+	for _, declaredPath := range declared {
+		target := path.Clean(declaredPath)
+		if slices.ContainsFunc(member.Container.Definition.Mounts, func(m definition.Mount) bool { return path.Clean(m.Target) == target }) {
+			continue
+		}
+		warnings = append(warnings, Warning{
+			Condition: warnVolumePath, Server: server, Service: member.Name,
+			Message: "the image of " + member.Name + " declares the volume path " + strconv.Quote(target) + ", which no entry under volumes covers: data that is written there is deleted with every replacement of the container",
+		})
+	}
+	return warnings
 }
 
 // notes returns the notices of one selected service: what its

@@ -630,3 +630,76 @@ func TestRollback_StorageRefused(t *testing.T) {
 		}
 	}
 }
+
+// A deployment warns, for each volume path that the image of an
+// application service declares and that no volume covers, on every server,
+// also where the server holds the image only after the pull. The warnings
+// are part of the plan of the result. An anonymous volume goes with its
+// container: after ten deployments each server holds those of its
+// containers and no other.
+//
+// Cases DAT-029-1 and DAT-029-2.
+//
+// Spec: DAT-029, REL-013
+func TestDeploy_VolumePathNotCovered(t *testing.T) {
+	t.Parallel()
+	w := newWorldOf(t, shop+"    volumes: [\"uploads:/app/uploads\"]\n", shape{registry: true})
+	for _, name := range w.names {
+		for image, tag := range map[string]string{imageOne: taggedOne, imageTwo: taggedTwo} {
+			w.servers[name].Publish(model.Image{Process: healthy(), StartPeriod: true, Volumes: []string{"/app/tmp", "/app/uploads"}}, image, tag)
+		}
+	}
+	const code = "plan.volume_path_not_covered"
+	var want []string
+	for _, name := range w.names {
+		want = append(want, name+"/web: /app/tmp", name+"/web: /app/uploads", name+"/worker: /app/tmp")
+	}
+	line := func(server, service, message string) string {
+		_, quoted, _ := strings.Cut(message, `"`)
+		path, _, _ := strings.Cut(quoted, `"`)
+		return server + "/" + service + ": " + path
+	}
+	for number := 1; number <= 10; number++ {
+		version, tagged := versionOne, taggedOne
+		if number%2 == 0 {
+			version, tagged = versionTwo, taggedTwo
+		}
+		run := w.attempt(t.Context(), number, versioned(version), plain(), named(tagged))
+		if run.result.Class != exit.Success {
+			t.Fatalf("deployment %d: got the class %d with %s, want 0", number, run.result.Class, codes(run.result))
+		}
+		var planned, reported []string
+		for _, warning := range run.result.Plan.Warnings {
+			if warning.Condition == code {
+				planned = append(planned, line(warning.Server, warning.Service, warning.Message))
+			}
+		}
+		for _, e := range run.events.events {
+			if warning, is := e.(output.Warned); is && warning.Code == code {
+				reported = append(reported, line(warning.Server, warning.Service, warning.Message))
+			}
+		}
+		slices.Sort(planned)
+		slices.Sort(reported)
+		if !slices.Equal(planned, want) || !slices.Equal(reported, want) {
+			t.Errorf("warnings of deployment %d: got %q in the plan and %q reported, want %q", number, planned, reported, want)
+		}
+	}
+	for _, name := range w.names {
+		listed, err := w.servers[name].ContainerList(t.Context(), nil)
+		if err != nil || len(listed) != 2 {
+			t.Fatalf("containers of %s: got %d and %v, want web and worker", name, len(listed), err)
+		}
+		mounted := map[string]bool{}
+		for _, c := range listed {
+			for _, mount := range c.Mounts {
+				mounted[mount.Source] = true
+			}
+		}
+		held := strings.Split(w.volumes(name), ",")
+		// Two anonymous volumes of web, one of worker, and its managed one.
+		if len(held) != 4 || slices.ContainsFunc(held, func(volume string) bool { return !mounted[volume] }) {
+			t.Errorf("volumes of %s: got %q, want the four that the containers mount", name, held)
+		}
+	}
+}

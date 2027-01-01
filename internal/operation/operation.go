@@ -1593,13 +1593,7 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	d.describe()
 	d.emit(output.ReleaseDecided{Release: plan.Decision.Release})
 	d.emit(under.notice())
-	for _, warning := range plan.Warnings {
-		d.emit(output.Warned{
-			Place:   output.Place{Phase: output.PhasePreflight, Server: warning.Server, Service: warning.Service},
-			Code:    output.WarningCode(warning.Condition),
-			Message: warning.Message,
-		})
-	}
+	d.warn(plan.Warnings)
 	if !d.checked(under) || !d.built(plan) {
 		return d.ends(false)
 	}
@@ -1632,7 +1626,11 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	}
 	// Every targeted server holds every image before the rollout, and
 	// the secrets of the containers are resolved (IMG-042, SCT-013).
-	if !d.images(ctx) || !d.secrets(ctx) {
+	if !d.images(ctx) {
+		return d.ends(false)
+	}
+	d.volumePaths()
+	if !d.secrets(ctx) {
 		return d.ends(false)
 	}
 	// The checks of the ingress, on the servers on which the run has a
@@ -1653,6 +1651,17 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 		return d.ends(false)
 	}
 	return d.ends(true)
+}
+
+// warn reports the warnings of a plan.
+func (d *deployment) warn(warnings []planner.Warning) {
+	for _, warning := range warnings {
+		d.emit(output.Warned{
+			Place:   output.Place{Phase: output.PhasePreflight, Server: warning.Server, Service: warning.Service},
+			Code:    output.WarningCode(warning.Condition),
+			Message: warning.Message,
+		})
+	}
 }
 
 // rolling returns the sites of the servers on which the plan holds a
