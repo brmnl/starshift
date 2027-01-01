@@ -510,6 +510,25 @@ func TestScenario_Cases(t *testing.T) {
 	}
 }
 
+// A run that ends before the boundary of its interruption is a finding
+// that states the error of the run.
+func TestScenario_RunEndsBeforeTheBoundary(t *testing.T) {
+	requireTools(t)
+	s := proof(faultNone)
+	setup := s.Setup
+	s.Setup = func(tb testing.TB) Stage {
+		tb.Helper()
+		stage := setup(tb)
+		stage.Run = func(context.Context, []Server, int) error { return errors.New("the first read was not answered") }
+		return stage
+	}
+	got := s.interrupted(t.Context(), t, Interruption{Kind: DeathAfter, At: 3}, end{})
+	want := "the interruption was not applied: the run had 0 boundaries and ended with the error: the first read was not answered"
+	if len(got.Failures) != 1 || !strings.Contains(got.Failures[0].String(), want) {
+		t.Errorf("findings: got %v, want one that holds %q", got.Failures, want)
+	}
+}
+
 // The kept log tails are compared in one direction only: a state with
 // fewer tails than the run without an interruption left is a finding, and
 // one with more is none.

@@ -312,6 +312,7 @@ func rules() map[string]rule {
 		"two_modules":  separationRule(),
 		"switch":       switchRule(),
 		"linters":      linterRule(),
+		"local_runner": localRunnerRule(),
 	}
 }
 
