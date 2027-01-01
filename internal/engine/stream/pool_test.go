@@ -174,3 +174,66 @@ func TestPool_Close(t *testing.T) {
 		t.Errorf("close a second time: got %v, want no error", err)
 	}
 }
+
+// slow is a stream whose Close waits until it is let go.
+type slow struct {
+	counted
+	closing chan struct{}
+	release chan struct{}
+}
+
+func (s *slow) Close() error {
+	close(s.closing)
+	<-s.release
+	return s.counted.Close()
+}
+
+// A request that ends in two goroutines at once, by the end of its
+// context and by the return of its method, gives its place back before
+// either call of end returns.
+//
+// Spec: HST-039
+func TestCall_EndWaitsForTheOtherEnd(t *testing.T) {
+	c := &connection{}
+	stream := &slow{counted: counted{connection: c}, closing: make(chan struct{}), release: make(chan struct{})}
+	p := newPool(func(context.Context) (Stream, error) {
+		c.opened.Add(1)
+		c.open.Add(1)
+		return stream, nil
+	}, 1)
+	l, err := p.open(context.Background())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	request := &call{request: "ExecStart"}
+	if !request.hold(l) {
+		t.Fatalf("hold: got false, want the stream held by the request")
+	}
+	first := make(chan struct{})
+	go func() {
+		defer close(first)
+		request.end()
+	}()
+	<-stream.closing
+	second := make(chan struct{})
+	go func() {
+		defer close(second)
+		request.end()
+	}()
+	select {
+	case <-second:
+		t.Fatalf("the second end returned while the first still closed the stream, with %d places taken", p.used())
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(stream.release)
+	for _, done := range []chan struct{}{first, second} {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("end did not return after the stream was closed")
+		}
+	}
+	if used := p.used(); used != 0 {
+		t.Errorf("places taken after both ends: got %d, want none", used)
+	}
+}

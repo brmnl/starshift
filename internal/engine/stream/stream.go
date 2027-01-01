@@ -63,6 +63,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -255,13 +256,15 @@ func (c *call) sent() bool {
 
 // end closes the streams of the request, so that its session is given
 // back when its method returns. The client closes the stream of a request
-// that has ended in a goroutine of its own, later; a stream is closed
-// once, whoever comes first.
+// that has ended in a goroutine of its own, later, and the end of the
+// context of a request can call end in another goroutine; a stream is
+// closed once, whoever comes first. Every call closes every stream of the
+// request: a call that comes second waits until the first has given the
+// places back, so that no place is still taken when the method returns.
 func (c *call) end() {
 	c.mu.Lock()
 	c.ended = true
-	streams := c.streams
-	c.streams = nil
+	streams := slices.Clone(c.streams)
 	c.mu.Unlock()
 	for _, l := range streams {
 		// A stream that is closed is given up: why it ended matters only
