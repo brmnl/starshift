@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,28 +85,70 @@ func itemsOf(t *testing.T, stdout string) (server map[string]any, results map[st
 	return server, findingsOf(t, server)
 }
 
+// serverFiles returns the files of a test server outside the data of its
+// engine, each with its time of change, its size, its mode and its owner,
+// so that a test finds what a command wrote on the server.
+func serverFiles(ctx context.Context, t *testing.T, server *testserver.Server) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	listed := server.Exec(ctx, t, "bash", "-c",
+		`find /etc /home /root /opt /srv /usr/local /var/lib/starshift /var/lib/sudo /var/log /run/sudo /tmp -xdev -printf '%p\t%T@ %s %m %u %g\n' 2>/dev/null || :`)
+	for line := range strings.SplitSeq(listed, "\n") {
+		if path, rest, ok := strings.Cut(line, "\t"); ok {
+			found[path] = rest
+		}
+	}
+	if len(found) == 0 {
+		t.Fatalf("files of the test server: got none, want the files of its system")
+	}
+	return found
+}
+
+// changedFiles returns the paths that were added, removed or changed
+// between two results of serverFiles, in ascending order.
+func changedFiles(before, after map[string]string) []string {
+	var changed []string
+	for path, state := range after {
+		if was, existed := before[path]; !existed || was != state {
+			changed = append(changed, path)
+		}
+	}
+	for path := range before {
+		if _, exists := after[path]; !exists {
+			changed = append(changed, path)
+		}
+	}
+	slices.Sort(changed)
+	return changed
+}
+
 // server check and server setup against a test server whose account is
 // not root: Docker Engine 29.10.2 on Debian 13, the account in the group
-// of the Docker socket, no state directory, and no program that raises
-// rights.
+// of the Docker socket, no state directory, a rule of sudo that asks the
+// account for a password which it does not have, and the data directory
+// of the engine on a file system of 512 MiB.
 //
 // server check reports every item of the requirement once, and records
 // the engine identity: the server is not ready, because its state
-// directory is missing, and it is outside Tier 1 by its control group
-// driver and by AppArmor. server setup prints the script of steps 6 and 7
-// and changes nothing. With --apply it changes nothing either, because
-// the account is not root and has no sudo: the server is not started. The
+// directory is missing, it is outside Tier 1 by its control group driver
+// and by AppArmor, and less than 2 GiB is free for the data of Docker.
+// server setup prints the script of steps 6 and 7 and changes nothing.
+// With --apply it changes nothing either, because the account is not root
+// and sudo needs a password, permits it nothing or is not installed: the
+// server is not started, and the message tells the causes apart. The
 // printed script, run as root by an administrator, prepares the server,
 // after which server check finds it ready and server setup finds no step
-// pending. A server that permits nine sessions is reported with a
-// warning.
+// pending. A state directory that others may write, and one with another
+// group, are refused by server check with what was found and what is
+// needed, and server setup provides step 6 for them. A server that
+// permits nine sessions is reported with a warning.
 //
 // Spec: HST-043, HST-044, HST-045, HST-046, HST-047, HST-048, HST-049, HST-034, HST-037, HST-039, STA-002, STA-003, CLI-023
 func TestIntegrationServerCheckAndSetup(t *testing.T) {
 	ctx := context.Background()
 	var names []string
 	nothingLeftOf(t, func() []string { return names })
-	server := testserver.Start(ctx, t, testserver.EngineNewest)
+	server := testserver.Start(ctx, t, testserver.EngineNewest, testserver.RootWithPassword(), testserver.DataDirectory(512))
 	names = append(names, server.Name())
 	validators := schemaValidators(t)
 
@@ -147,7 +190,11 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 			"    pass     docker.mode\n        observed:     Docker Engine, not in rootless mode\n",
 			"    pass     docker.package\n        observed:     docker-ce 5:" + testserver.EngineNewest + "-1~debian.13~trixie, the package of the repository of Docker; a package source names the repository of Docker (download.docker.com)\n",
 			"    fail     state.directory\n        observed:     the state directory /var/lib/starshift does not exist on web1\n",
-			"  not ready: 1 blocking finding, 3 warnings\n",
+			// The data directory of the engine lies on a file system of
+			// 512 MiB (case HST-044-17).
+			" free on the file system of /var/lib/docker, the data directory of Docker: less than 2.0 GiB is free on web1\n",
+			"flock accepts -E, sync takes an operand, stat and df answer in the form of the fixed scripts",
+			"  not ready: 1 blocking finding, 4 warnings\n",
 		} {
 			if !strings.Contains(got.stdout, want) {
 				t.Errorf("standard output: want it to contain %q", want)
@@ -168,7 +215,7 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		entry, results := itemsOf(t, asJSON.stdout)
 		want := map[string]string{
 			"ssh.connection": "pass", "ssh.root_account": "pass", "ssh.host_key": "pass", "ssh.authentication": "pass", "ssh.sessions": "pass", "ssh.output": "pass",
-			"platform.os": "pass", "platform.architecture": "pass", "platform.kernel": "pass", "platform.tools": "pass", "platform.resources": "pass",
+			"platform.os": "pass", "platform.architecture": "pass", "platform.kernel": "pass", "platform.tools": "pass", "platform.resources": "warn",
 			"docker.engine": "pass", "docker.local": "pass", "docker.insecure_registry": "pass", "docker.version": "pass", "docker.mode": "pass", "docker.userns": "pass",
 			// The test server is outside Tier 1: its engine uses the cgroupfs
 			// driver, AppArmor is not active, and it runs no systemd.
@@ -202,15 +249,44 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		}
 	})
 
+	// Cases HST-048-5 and HST-048-18: an account that is not root and that
+	// sudo does not let become root without a password. The rule of the
+	// account asks for a password, then no rule names the account, then
+	// sudo is not installed. Nothing of the server changes but the record
+	// that sudo keeps of a refusal (F-967).
 	t.Run("apply_without_root_changes_nothing", func(t *testing.T) {
-		got := run(t, exit.Refused, exit.SetupRootUnavailable, "server", "setup", "--apply", "--yes")
-		t.Logf("$ starshift server setup --apply --yes\nexit class: %d\n--- standard output ---\n%s--- standard error ---\n%s", got.class, firstLines(got.stdout, 3), got.stderr)
-		for _, want := range []string{"the setup script cannot run as root on the server web1", "the account is not root", "starshift never asks for, accepts, stores or sends a password"} {
-			if !strings.Contains(got.stderr, want) {
-				t.Errorf("standard error: got %q, want it to contain %q", got.stderr, want)
+		refused := func(t *testing.T, wants ...string) {
+			t.Helper()
+			before := serverFiles(ctx, t, server)
+			got := run(t, exit.Refused, exit.SetupRootUnavailable, "server", "setup", "--apply", "--yes")
+			t.Logf("$ starshift server setup --apply --yes\nexit class: %d\n--- standard output ---\n%s--- standard error ---\n%s", got.class, firstLines(got.stdout, 3), got.stderr)
+			for _, want := range append(wants, "the setup script cannot run as root on the server web1", "the account is not root", "starshift never asks for, accepts, stores or sends a password") {
+				if !strings.Contains(got.stderr, want) {
+					t.Errorf("standard error: got %q, want it to contain %q", got.stderr, want)
+				}
+			}
+			if !strings.Contains(got.stdout, "): not started (setup.root_unavailable)\n") {
+				t.Errorf("standard output: got %q, want the server not started", firstLines(got.stdout, 3))
+			}
+			absent(t, state.Dir)
+			for _, path := range changedFiles(before, serverFiles(ctx, t, server)) {
+				if !strings.HasPrefix(path, "/run/sudo") {
+					t.Errorf("file %s of the server: got a change, want none outside the record that sudo keeps of a refusal", path)
+				}
 			}
 		}
-		absent(t, state.Dir)
+		t.Run("sudo_needs_a_password", func(t *testing.T) {
+			refused(t, "a password is needed: sudo -n runs nothing where it would have to ask for one", `standard error began with "sudo: a password is required?"`)
+		})
+		t.Run("no_rule_of_sudo_names_the_account", func(t *testing.T) {
+			server.Exec(ctx, t, "rm", "--", "/etc/sudoers.d/"+server.Account)
+			refused(t, "a password is needed", "it gives the same answer to an account that none of its rules permits", `standard error began with "sudo: a password is required?"`)
+		})
+		t.Run("sudo_is_not_installed", func(t *testing.T) {
+			server.Exec(ctx, t, "mv", "--", "/usr/bin/sudo", "/usr/bin/sudo.absent")
+			refused(t, "sudo is not installed on the server, or the search path of the account does not hold it", "the status 127", "sudo: command not found")
+			server.Exec(ctx, t, "mv", "--", "/usr/bin/sudo.absent", "/usr/bin/sudo")
+		})
 	})
 
 	t.Run("the_printed_script_run_by_an_administrator", func(t *testing.T) {
@@ -224,8 +300,11 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 			t.Errorf("rights of the state directory and of its lock files: got %q, want root, docker and 2770 for both", rights)
 		}
 		got := run(t, exit.Success, "", "server", "check")
-		if !strings.Contains(got.stdout, "    pass     state.directory\n") || !strings.Contains(got.stdout, "  ready: 0 blocking findings, 3 warnings\nReady: 1 of 1 selected server.\n") {
+		if !strings.Contains(got.stdout, "    pass     state.directory\n") || !strings.Contains(got.stdout, "  ready: 0 blocking findings, 4 warnings\nReady: 1 of 1 selected server.\n") {
 			t.Errorf("server check after the script: got %q, want the state directory passed and a ready server", got.stdout)
+		}
+		if want := "; it and its directory of the lock files have the owner root, the group of the Docker socket, docker ("; !strings.Contains(got.stdout, want) || !strings.Contains(got.stdout, "), and the mode 2770; the account may use both\n") {
+			t.Errorf("server check after the script: got %q, want the item of the state directory to state the rights that it found", got.stdout)
 		}
 		run(t, exit.ProblemsFound, exit.FindingsBlocking, "server", "check", "--strict")
 		pending := run(t, exit.Success, "", "server", "setup")
@@ -239,6 +318,77 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		}
 		if log := server.Exec(ctx, t, "bash", "-c", `cat -- "$1" 2>/dev/null || :`, "bash", state.Dir+"/"+state.AuditFile); log != "" {
 			t.Errorf("audit log: got %q, want no entry of a command that changed nothing", log)
+		}
+	})
+
+	// Cases HST-044-2, HST-044-15, HST-045-8 and STA-002-3: a state
+	// directory whose owner, group or mode differs from STA-003 is refused,
+	// also where the account can use it, and the item shows what was found
+	// and what is needed. server setup provides step 6 alone and states
+	// what it found; the printed script, run by an administrator, corrects
+	// the rights and touches nothing below the two directories.
+	t.Run("a_state_directory_with_other_rights", func(t *testing.T) {
+		stepSix := script.SetupScript(script.NewSetupSteps(script.SetupDirectory)).Text()
+		rights := func() string {
+			return strings.TrimSpace(server.Exec(ctx, t, "stat", "-c", "%U %G %a", "--", state.Dir, state.Dir+"/locks", state.Dir+"/"+state.VersionFile))
+		}
+		tests := []struct {
+			name string
+			// change is a program with its arguments that changes the rights.
+			change []string
+			// found is what the item and the command state of the rights,
+			// access what the item states beside it, and was what step 6
+			// prints of the rights that it found.
+			found  []string
+			access string
+			was    string
+		}{
+			{
+				name: "others_may_write_it", change: []string{"chmod", "2777", state.Dir},
+				found: []string{"its mode is 2777, not 2770"}, was: "They were: root docker 2777",
+			},
+			{
+				// Five digits take the bit that passes the group on as well.
+				name: "the_mode_0755", change: []string{"chmod", "00755", state.Dir},
+				found: []string{"its mode is 755, not 2770"}, access: "the account may not read, write and search it; ", was: "They were: root docker 755",
+			},
+			{
+				name: "another_group", change: []string{"chgrp", server.Account, state.Dir, state.Dir + "/locks"},
+				found: []string{"its group is deploy (", "), not the group of the Docker socket, docker (", "the directory of its lock files: its group is deploy ("}, was: "They were: root deploy 2770",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				server.Exec(ctx, t, tt.change...)
+				changed := rights()
+				got := run(t, exit.ProblemsFound, exit.FindingsBlocking, "server", "check")
+				for _, want := range append(tt.found, tt.access, "    fail     state.directory\n", "needed are the owner root, the group of the Docker socket and the mode 2770, for the state directory and for its directory of the lock files\n", "  not ready: 1 blocking finding, 4 warnings\n") {
+					if !strings.Contains(got.stdout, want) {
+						t.Errorf("server check: got %q, want it to contain %q", got.stdout, want)
+					}
+				}
+				pending := run(t, exit.ProblemsFound, exit.SetupStepsPending, "server", "setup")
+				if pending.stdout != stepSix || !strings.Contains(pending.stderr, "step 6 pending") {
+					t.Errorf("server setup: got a script of %d bytes and %q, want the script of step 6 alone", len(pending.stdout), pending.stderr)
+				}
+				for _, want := range append(tt.found, "web1 holds a state directory /var/lib/starshift with other access rights than a state directory has: ", "and touches nothing below them") {
+					if !strings.Contains(pending.stderr, want) {
+						t.Errorf("standard error of server setup: got %q, want it to contain %q", pending.stderr, want)
+					}
+				}
+				if now := rights(); now != changed {
+					t.Errorf("rights after server check and server setup: got %q, want them as they were, %q", now, changed)
+				}
+				stdout, stderr := server.ExecInput(ctx, t, pending.stdout, "sh", "-s")
+				t.Logf("# sh -s < setup.sh\n%s%s", stdout, stderr)
+				if !strings.Contains(stdout, tt.was) || !strings.Contains(stdout, "step 6: set the access rights of /var/lib/starshift to root, docker and 2770.") {
+					t.Errorf("output of step 6: got %q, want the rights that it found and those that it set", stdout)
+				}
+				if got := rights(); got != "root docker 2770\nroot docker 2770\nroot docker 660" {
+					t.Errorf("rights after step 6: got %q, want root, docker and 2770 for the two directories and the file VERSION as it was", got)
+				}
+				run(t, exit.Success, "", "server", "check")
+			})
 		}
 	})
 
@@ -268,13 +418,25 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 // host key, server setup --apply prepares the server, server check finds
 // it ready, and deploy deploys to it.
 //
-// The account of the server is root, so the setup script runs directly
-// as root, without a program that raises rights (HST-048, step 3). The
-// first setup leaves an end entry in the audit log and no start entry,
-// because the state directory did not exist when it began; a later run
-// that repairs the state directory leaves both (STA-025).
+// The account of the server is not root and may become root through sudo
+// without a password, as the account of most servers may: the setup
+// script runs through "sudo -n", after a probe that changes nothing
+// (HST-048, steps 1 and 3; cases HST-048-17 and HST-048-19). A step that
+// fails as root ends the run with exit class 1 and keeps what the steps
+// before it did; the next run continues with the pending step. The first
+// run leaves an end entry in the audit log and no start entry, because
+// the state directory did not exist when it began; every later run that
+// changes the server leaves both (STA-025).
 //
-// Spec: HST-029, HST-030, HST-034, HST-035, HST-045, HST-047, HST-048, HST-043, HST-044, STA-002, STA-003, STA-025, REL-011, CLI-014
+// A state directory that others may write, with a directory of the lock
+// files of another group, refuses deploy in its preflight phase, and
+// server setup --apply corrects both through step 6 (cases HST-044-15,
+// HST-045-8 and STA-002-6).
+//
+// The last runs reach the server as root: the setup script then runs
+// directly, without sudo (case HST-048-15).
+//
+// Spec: HST-029, HST-030, HST-034, HST-035, HST-036, HST-037, HST-045, HST-046, HST-047, HST-048, HST-043, HST-044, STA-002, STA-003, STA-025, REL-011, CLI-014
 func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 	ctx := context.Background()
 	packageDir, err := os.Getwd()
@@ -283,7 +445,7 @@ func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 	}
 	var names []string
 	nothingLeftOf(t, func() []string { return names })
-	server := testserver.StartAdministered(ctx, t, testserver.EngineMinimum)
+	server := testserver.StartAdministered(ctx, t, testserver.EngineMinimum, testserver.RootWithoutPassword())
 	names = append(names, server.Name())
 	registry := testserver.StartRegistry(ctx, t, server)
 	names = append(names, registry.Name())
@@ -303,7 +465,7 @@ func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 		}
 	}
 	work := filepath.Join(folders, "project")
-	if err := os.WriteFile(filepath.Join(work, "starshift.yaml"), []byte(serverProject(server, registry.Address, testserver.Administrator)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "starshift.yaml"), []byte(serverProject(server, registry.Address, server.Account)), 0o600); err != nil {
 		t.Fatalf("write the configuration: got error %v, want none", err)
 	}
 	// starshift runs the binary as a process and returns its streams and
@@ -361,19 +523,97 @@ func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 		t.Errorf("server setup: got a script of %d bytes and %q, want the script of steps 6 and 7", len(printed), pending)
 	}
 
+	rights := func() string {
+		return strings.TrimSpace(server.Exec(ctx, t, "bash", "-c", `stat -c '%U %G %a' -- "$@" 2>/dev/null || :`, "bash", state.Dir, state.Dir+"/locks", state.Dir+"/"+state.VersionFile))
+	}
+	const prepared = "root docker 2770\nroot docker 2770\nroot docker 660"
+	// setups returns the entries of server setup in the audit log, each as
+	// "event outcome account", and checks that a start entry and the end
+	// entry after it carry one operation identifier.
+	setups := func(t *testing.T) []string {
+		t.Helper()
+		var found []string
+		var started any
+		for _, entry := range audit(t) {
+			if entry["kind"] != "server setup" {
+				continue
+			}
+			event, _ := entry["event"].(string)
+			outcome, _ := entry["outcome"].(string)
+			account, _ := entry["account"].(string)
+			found = append(found, strings.Join(strings.Fields(event+" "+outcome+" "+account), " "))
+			switch entry["event"] {
+			case "start":
+				started = entry["operation"]
+			case "end":
+				if started != nil && started != entry["operation"] {
+					t.Errorf("end entry of server setup: got the operation %v, want the operation %v of the start entry before it", entry["operation"], started)
+				}
+				started = nil
+			}
+		}
+		return found
+	}
+
+	// Without --yes and without a terminal nothing runs. The probe under
+	// sudo -n has run by then, as root, and has changed no file of the
+	// server: the script of the confirmation names sudo.
+	before := serverFiles(ctx, t, server)
+	_, unasked := starshift(t, 4, "server", "setup", "--apply")
+	for _, want := range []string{"Setup script for web1 (deploy@" + server.Address + "), steps 6 and 7, to run as root through sudo -n:", "    step_6() {", "    step_7() {", "(confirmation.required)"} {
+		if !strings.Contains(unasked, want) {
+			t.Errorf("standard error of server setup --apply without --yes: want it to contain %q", want)
+		}
+	}
+	if changed := changedFiles(before, serverFiles(ctx, t, server)); len(changed) != 0 {
+		t.Errorf("files of the server after the probe as root: got the changes %v, want none", changed)
+	}
+
+	// A step that fails as root: the docker program that root finds first
+	// answers nothing, so step 7 cannot ask the engine. Step 6 has run and
+	// stays. The account itself still reaches the engine, because the
+	// stand-in is a program of root alone.
+	server.ExecInput(ctx, t, "#!/bin/sh\nexit 1\n", "install", "--mode", "0700", "--owner", "root", "--", "/dev/stdin", "/usr/local/sbin/docker")
+	failed, shownFailed := starshift(t, 1, "server", "setup", "--apply", "--yes")
+	for _, want := range []string{
+		"web1: step 6: created /var/lib/starshift\n", "web1: failed: step 7: Docker Engine does not answer on /var/run/docker.sock",
+		"(setup.step_failed)", "Cause:     failed: step 7: Docker Engine does not answer", "it continues with the pending steps",
+	} {
+		if !strings.Contains(shownFailed, want) {
+			t.Errorf("standard error of server setup --apply with a step that fails: want it to contain %q", want)
+		}
+	}
+	if !strings.Contains(failed, "): failed (setup.step_failed)\n") || strings.Contains(shownFailed, "web1: done:") {
+		t.Errorf("server setup --apply with a step that fails: got %q, want the server failed and no script that ran to its end", failed)
+	}
+	if got := rights(); got != "root docker 2770\nroot docker 2770" {
+		t.Errorf("rights after the step that failed: got %q, want the two directories of step 6 and no file VERSION", got)
+	}
+	if got := setups(t); !slices.Equal(got, []string{"end failed deploy"}) {
+		t.Errorf("audit log after the step that failed: got %v, want one end entry of a failed run by deploy and no start entry", got)
+	}
+	if first := audit(t); len(first) != 1 || first[0]["error"] != "setup.step_failed" || first[0]["exit_class"] != float64(1) {
+		t.Errorf("audit log after the step that failed: got %v, want the code setup.step_failed and the exit class 1", first)
+	}
+	server.Exec(ctx, t, "rm", "--", "/usr/local/sbin/docker")
+
+	// The next run continues with the pending step.
 	applied, shown := starshift(t, 0, "server", "setup", "--apply", "--yes")
-	for _, want := range []string{"Setup script for web1 (root@" + server.Address + "), steps 6 and 7, to run as root directly, because the account is root:", "web1: step 6: ", "web1: step 7: ", "web1: done: every step of this script is complete"} {
+	for _, want := range []string{"Setup script for web1 (deploy@" + server.Address + "), step 7, to run as root through sudo -n:", "web1: step 7: wrote /var/lib/starshift/VERSION for the engine ", "web1: done: every step of this script is complete"} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("standard error of server setup --apply: want it to contain %q", want)
 		}
 	}
-	for _, want := range []string{"): steps 6 and 7 ran\n", "    pass     state.directory\n", "    warn     ssh.root_account\n", "  ready: 0 blocking findings, 4 warnings\n"} {
+	for _, want := range []string{"): step 7 ran\n", "    pass     ssh.root_account\n", "    pass     state.directory\n", "  ready: 0 blocking findings, 3 warnings\n"} {
 		if !strings.Contains(applied, want) {
 			t.Errorf("standard output of server setup --apply: want it to contain %q", want)
 		}
 	}
-	if rights := strings.TrimSpace(server.Exec(ctx, t, "stat", "-c", "%U %G %a", "--", state.Dir, state.Dir+"/locks", state.Dir+"/"+state.VersionFile)); rights != "root docker 2770\nroot docker 2770\nroot docker 660" {
-		t.Errorf("rights of the state directory, its lock files and the file VERSION: got %q, want root and docker with 2770, 2770 and 660", rights)
+	if strings.Contains(applied, "step_7()") {
+		t.Errorf("standard output of server setup --apply: got a line of the script, want the result alone")
+	}
+	if got := rights(); got != prepared {
+		t.Errorf("rights of the state directory, its lock files and the file VERSION: got %q, want root and docker with 2770, 2770 and 660", got)
 	}
 	identity := strings.TrimSpace(server.Docker(ctx, t, "info", "--format", "{{.ID}}"))
 	if version := server.Exec(ctx, t, "cat", "--", state.Dir+"/"+state.VersionFile); !strings.Contains(version, `"engine_id": "`+identity+`"`) {
@@ -383,9 +623,8 @@ func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 	if err != nil || !strings.Contains(string(engines), "default web1 "+identity+"\n") {
 		t.Errorf("record of the engine identities: got %q and error %v, want the identity of web1", engines, err)
 	}
-	first := audit(t)
-	if len(first) != 1 || first[0]["event"] != "end" || first[0]["kind"] != "server setup" || first[0]["outcome"] != "succeeded" || first[0]["account"] != "root" || first[0]["exit_class"] != float64(0) {
-		t.Errorf("audit log after the first setup: got %v, want one end entry of the kind server setup, succeeded, by root", first)
+	if got := setups(t); !slices.Equal(got, []string{"end failed deploy", "start deploy", "end succeeded deploy"}) {
+		t.Errorf("audit log after the setup: got %v, want the end entry of the failed run, then a start and an end entry of the run that succeeded, all by deploy", got)
 	}
 
 	ready, _ := starshift(t, 0, "server", "check")
@@ -393,20 +632,81 @@ func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 		t.Errorf("server check after the setup: got %q, want a ready server", ready)
 	}
 	nothing, _ := starshift(t, 0, "server", "setup", "--apply", "--yes")
-	if !strings.Contains(nothing, "nothing needs to change") || len(audit(t)) != 1 {
-		t.Errorf("a second server setup --apply: got %q and %d audit entries, want nothing to change and no further entry", nothing, len(audit(t)))
+	if !strings.Contains(nothing, "nothing needs to change") || len(setups(t)) != 3 {
+		t.Errorf("a second server setup --apply: got %q and the audit entries %v, want nothing to change and no further entry", nothing, setups(t))
 	}
 
 	deployed, _ := starshift(t, 0, "deploy", "--version", "v1", "--yes")
 	if !strings.Contains(deployed, "succeeded") {
 		t.Errorf("deploy: got %q, want the outcome succeeded", deployed)
 	}
-	listed := server.Docker(ctx, t, "container", "ls", "--filter", "label=dev.starshift.project=shop", "--filter", "label=dev.starshift.service=web", "--format", "{{.State}}")
-	if strings.TrimSpace(listed) != "running" {
-		t.Errorf("containers of web after the deployment: got %q, want one running container", listed)
+	running := func() string {
+		return strings.TrimSpace(server.Docker(ctx, t, "container", "ls", "--filter", "label=dev.starshift.project=shop", "--filter", "label=dev.starshift.service=web", "--format", "{{.ID}} {{.State}}"))
+	}
+	serving := running()
+	if !strings.HasSuffix(serving, " running") || strings.Contains(serving, "\n") {
+		t.Errorf("containers of web after the deployment: got %q, want one running container", serving)
 	}
 
-	// A state directory whose file VERSION is gone is completed again: the
+	// A state directory that others may write, with a directory of the
+	// lock files of another group: the account can use both, and deploy is
+	// refused in its preflight phase before any change. server setup
+	// provides step 6 alone and states what it found; with --apply the
+	// step corrects the two directories and touches nothing below them.
+	server.Exec(ctx, t, "chmod", "2777", state.Dir)
+	server.Exec(ctx, t, "chgrp", server.Account, state.Dir+"/locks")
+	below := serverFiles(ctx, t, server)
+	_, unusable := starshift(t, 4, "deploy", "--version", "v1", "--yes")
+	for _, want := range []string{
+		"(state.directory_unusable)", "its mode is 2777, not 2770", "the directory of its lock files: its group is deploy (", "), not the group of the Docker socket, docker (",
+		"needed are the owner root, the group of the Docker socket and the mode 2770", "Observed:  nothing was changed on any server", "web1: not_started",
+	} {
+		if !strings.Contains(unusable, want) {
+			t.Errorf("standard error of deploy to a state directory with other rights: want it to contain %q", want)
+		}
+	}
+	for _, started := range []string{"pull_image", "create_network", "rollout: started"} {
+		if strings.Contains(unusable, started) {
+			t.Errorf("standard error of deploy to a state directory with other rights: got %q in it, want a refusal before any change", started)
+		}
+	}
+	if now := running(); now != serving {
+		t.Errorf("containers of web after the refused deployment: got %q, want the container %q unchanged", now, serving)
+	}
+	stepSix, noted := starshift(t, 7, "server", "setup")
+	if !strings.Contains(stepSix, "step_6") || strings.Contains(stepSix, "step_7") || !strings.Contains(noted, "step 6 pending") ||
+		!strings.Contains(noted, "web1 holds a state directory /var/lib/starshift with other access rights than a state directory has: its mode is 2777, not 2770; the directory of its lock files: its group is deploy (") {
+		t.Errorf("server setup for a state directory with other rights: got a script of %d bytes and %q, want step 6 alone and what was found", len(stepSix), noted)
+	}
+	if changed := changedFiles(below, serverFiles(ctx, t, server)); len(changed) != 0 {
+		t.Errorf("files of the server after the refused deployment and server setup: got the changes %v, want none", changed)
+	}
+	corrected, shownCorrected := starshift(t, 0, "server", "setup", "--apply", "--yes")
+	for _, want := range []string{
+		"On web1 the state directory /var/lib/starshift and its directory of the lock files receive the owner root, the group of the Docker socket and the mode 2770. Found: its mode is 2777, not 2770; the directory of its lock files: its group is deploy (",
+		"web1: step 6: set the access rights of /var/lib/starshift to root, docker and 2770. They were: root docker 2777\n",
+		"web1: step 6: set the access rights of /var/lib/starshift/locks to root, docker and 2770. They were: root deploy 2770\n",
+	} {
+		if !strings.Contains(shownCorrected, want) {
+			t.Errorf("standard error of server setup --apply for a state directory with other rights: want it to contain %q", want)
+		}
+	}
+	if !strings.Contains(corrected, "): step 6 ran\n") || !strings.Contains(corrected, "  ready: 0 blocking findings, 3 warnings\n") || rights() != prepared {
+		t.Errorf("server setup --apply for a state directory with other rights: got %q and the rights %q, want step 6 run and the rights of a state directory", corrected, rights())
+	}
+	// Nothing below the two directories was touched: beside them only the
+	// audit log changed, to which the run appended its two entries.
+	for _, path := range changedFiles(below, serverFiles(ctx, t, server)) {
+		if path != state.Dir && path != state.Dir+"/locks" && path != state.Dir+"/"+state.AuditFile && !strings.HasPrefix(path, state.Dir+"/locks/audit") {
+			t.Errorf("file %s after step 6: got a change, want none below the two directories but the audit log and its lock", path)
+		}
+	}
+	if got := setups(t); len(got) != 5 || got[3] != "start deploy" || got[4] != "end succeeded deploy" {
+		t.Errorf("audit log after step 6: got %v, want a start and an end entry of the run by deploy", got)
+	}
+
+	// The account root: the setup script runs directly, without sudo. A
+	// state directory whose file VERSION is gone is completed again: the
 	// state directory exists, so the run leaves a start and an end entry.
 	server.Exec(ctx, t, "rm", "--", state.Dir+"/"+state.VersionFile)
 	starshift(t, 7, "server", "check")
@@ -436,18 +736,18 @@ func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "starshift.yaml"), []byte(single), 0o600); err != nil {
 		t.Fatalf("write the configuration: got error %v, want none", err)
 	}
-	repaired, _ := starshift(t, 0, "server", "setup", "--apply", "--yes")
-	if !strings.Contains(repaired, "): step 7 ran\n") {
-		t.Errorf("server setup --apply that repairs: got %q, want step 7 run", repaired)
+	repaired, shownRepaired := starshift(t, 0, "server", "setup", "--apply", "--yes")
+	if !strings.Contains(repaired, "): step 7 ran\n") || !strings.Contains(repaired, "    warn     ssh.root_account\n") {
+		t.Errorf("server setup --apply that repairs: got %q, want step 7 run, by the account root", repaired)
 	}
-	var setups []map[string]any
-	for _, entry := range audit(t) {
-		if entry["kind"] == "server setup" {
-			setups = append(setups, entry)
-		}
+	if want := "Setup script for web1 (root@" + server.Address + "), step 7, to run as root directly, because the account is root:"; !strings.Contains(shownRepaired, want) || strings.Contains(shownRepaired, "sudo -n") {
+		t.Errorf("standard error of server setup --apply as root: got %q, want it to contain %q and no word of sudo", shownRepaired, want)
 	}
-	if len(setups) != 3 || setups[1]["event"] != "start" || setups[2]["event"] != "end" || setups[1]["operation"] != setups[2]["operation"] || setups[2]["operation"] == setups[0]["operation"] {
-		t.Errorf("entries of server setup in the audit log: got %v, want the end entry of the first setup, then a start and an end entry of one further operation", setups)
+	if got := setups(t); len(got) != 7 || got[5] != "start root" || got[6] != "end succeeded root" {
+		t.Errorf("entries of server setup in the audit log: got %v, want a start and an end entry of the run by root after those of deploy", got)
+	}
+	if got := rights(); got != prepared {
+		t.Errorf("rights after the run as root: got %q, want those of a state directory", got)
 	}
 	starshift(t, 0, "server", "check")
 }

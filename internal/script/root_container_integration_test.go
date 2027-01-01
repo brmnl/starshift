@@ -71,7 +71,10 @@ func TestRootIntegration_TierOne(t *testing.T) {
 			c := startSetupContainer(ctx, t, image)
 			c.run(ctx, "useradd", "--create-home", "--shell", "/bin/bash", "--password", "*", "--", rootAccount)
 			runner := accountRunner{c: c}
-			probe := func(t *testing.T, want string) *OutputError {
+			// probe runs the probe under the command line of the shell as
+			// root, which must not start the shell, and returns the status
+			// of the session.
+			probe := func(t *testing.T, want string) int {
 				t.Helper()
 				euid, err := Probe(ctx, runner)
 				var printed *OutputError
@@ -82,15 +85,15 @@ func TestRootIntegration_TierOne(t *testing.T) {
 				if got := RootRefusal(printed); got != want {
 					t.Errorf("RootRefusal: got %q, want %q", got, want)
 				}
-				return printed
+				return printed.Status
 			}
 
 			t.Run("not_installed", func(t *testing.T) {
 				if found := c.exec(ctx, execOptions{}, "sh", "-c", "command -v sudo"); found.status == 0 {
 					t.Fatalf("the image holds sudo as %s, want an image without it", strings.TrimSpace(found.stdout))
 				}
-				if printed := probe(t, RootNotInstalled); printed.Status != 127 {
-					t.Errorf("status: got %d, want 127, the status of a shell that does not find a program", printed.Status)
+				if status := probe(t, RootNotInstalled); status != 127 {
+					t.Errorf("status: got %d, want 127, the status of a shell that does not find a program", status)
 				}
 			})
 
@@ -106,26 +109,33 @@ func TestRootIntegration_TierOne(t *testing.T) {
 
 			t.Run("no_rule_names_the_account", func(t *testing.T) {
 				before := c.listing(ctx)
-				probe(t, RootPasswordNeeded)
-				// A probe that sudo refuses leaves nothing behind.
-				if changed := fileChanges(before, c.listing(ctx)); len(changed) != 0 {
-					t.Logf("files that changed with a refused probe: %v", changed)
+				if status := probe(t, RootPasswordNeeded); status != 1 {
+					t.Errorf("status: got %d, want 1", status)
+				}
+				// The probe did not run. What differs afterwards is the record
+				// that sudo keeps of the refusal, below /run/sudo.
+				changed := fileChanges(before, c.listing(ctx))
+				t.Logf("files that changed with a refused probe: %v", changed)
+				for _, path := range changed {
+					if path != "/run" && !strings.HasPrefix(path, "/run/sudo") {
+						t.Errorf("file %s: got a change with a refused probe, want none outside /run/sudo", path)
+					}
 				}
 			})
+			// sudo does not tell these two from an account without a rule.
 			t.Run("a_rule_that_needs_a_password", func(t *testing.T) {
 				c.write(ctx, rootRule, "0440", rootAccount+" ALL=(root) ALL\n")
 				c.run(ctx, "visudo", "--check")
-				probe(t, RootPasswordNeeded)
+				if status := probe(t, RootPasswordNeeded); status != 1 {
+					t.Errorf("status: got %d, want 1", status)
+				}
 			})
 			t.Run("a_rule_for_another_command", func(t *testing.T) {
 				c.write(ctx, rootRule, "0440", rootAccount+" ALL=(root) NOPASSWD: /usr/bin/true\n")
 				c.run(ctx, "visudo", "--check")
-				euid, err := Probe(ctx, runner)
-				var printed *OutputError
-				if !errors.As(err, &printed) {
-					t.Fatalf("Probe: got the user %d and %v, want an *OutputError", euid, err)
+				if status := probe(t, RootPasswordNeeded); status != 1 {
+					t.Errorf("status: got %d, want 1", status)
 				}
-				t.Logf("status %d, standard output %q, standard error %q: read as %q", printed.Status, printed.Stdout, printed.Stderr, RootRefusal(printed))
 			})
 			t.Run("a_rule_without_a_password", func(t *testing.T) {
 				c.write(ctx, rootRule, "0440", rootAccount+" ALL=(root) NOPASSWD: ALL\n")
@@ -137,12 +147,8 @@ func TestRootIntegration_TierOne(t *testing.T) {
 				}
 				// The probe changes nothing: what differs afterwards is what
 				// sudo itself wrote.
-				changed := fileChanges(before, c.listing(ctx))
-				t.Logf("files that changed with the probe as root: %v", changed)
-				for _, path := range changed {
-					if !strings.HasPrefix(path, "/run/sudo") && !strings.HasPrefix(path, "/var/lib/sudo") && !strings.HasPrefix(path, "/var/log") && path != "/run" {
-						t.Errorf("file %s: got a change with the probe, want none outside the files of sudo itself", path)
-					}
+				if changed := fileChanges(before, c.listing(ctx)); len(changed) != 0 {
+					t.Errorf("files that changed with the probe as root: got %v, want none", changed)
 				}
 
 				// What the setup script reads of its start through sudo: the
@@ -151,8 +157,9 @@ func TestRootIntegration_TierOne(t *testing.T) {
 				out := c.exec(ctx, execOptions{stdin: []byte("printf '%s\\n' \"$(id -u)\" \"${SUDO_USER:-}\" \"$PATH\" \"${HOME:-}\"\n"), user: rootAccount}, "bash", "-c", RootCommand)
 				lines := strings.Split(strings.TrimSuffix(out.stdout, "\n"), "\n")
 				t.Logf("as root through sudo: %s", out)
-				if out.status != 0 || out.stderr != "" || len(lines) != 4 || lines[0] != "0" || lines[1] != rootAccount || !strings.Contains(":"+lines[2]+":", ":/usr/sbin:") {
-					t.Errorf("shell under sudo: got %s, want the user 0, SUDO_USER %s and a search path with /usr/sbin", out, rootAccount)
+				if out.status != 0 || out.stderr != "" || len(lines) != 4 || lines[0] != "0" || lines[1] != rootAccount || lines[3] != "/root" ||
+					!strings.HasPrefix(lines[2], "/usr/local/sbin:") || !strings.Contains(":"+lines[2]+":", ":/usr/sbin:") || !strings.Contains(":"+lines[2]+":", ":/sbin:") {
+					t.Errorf("shell under sudo: got %s, want the user 0, SUDO_USER %s, the home directory of root and a search path that begins with /usr/local/sbin and holds /usr/sbin and /sbin", out, rootAccount)
 				}
 
 				// The survey as root names root, with every fixed script as
@@ -199,18 +206,27 @@ func TestRootIntegration_TierOne(t *testing.T) {
 				// This implementation states an account that no rule names
 				// apart from a password that is needed.
 				c.run(ctx, "rm", "--", rootRule)
-				probe(t, RootNotPermitted)
-				c.write(ctx, rootRule, "0440", rootAccount+" ALL=(root) NOPASSWD: /usr/bin/true\n")
-				probe(t, RootNotPermitted)
-				c.write(ctx, rootRule, "0440", rootAccount+" ALL=(root) ALL\n")
-				probe(t, RootPasswordNeeded)
+				for _, tt := range []struct{ rule, want string }{
+					{"", RootNotPermitted},
+					{rootAccount + " ALL=(root) NOPASSWD: /usr/bin/true\n", RootNotPermitted},
+					{rootAccount + " ALL=(root) ALL\n", RootPasswordNeeded},
+				} {
+					if tt.rule != "" {
+						c.write(ctx, rootRule, "0440", tt.rule)
+					}
+					if status := probe(t, tt.want); status != 1 {
+						t.Errorf("status with the rule %q: got %d, want 1", tt.rule, status)
+					}
+				}
 				c.write(ctx, rootRule, "0440", rootAccount+" ALL=(root) NOPASSWD: ALL\n")
 				before := c.listing(ctx)
 				euid, err := Probe(ctx, runner)
 				if err != nil || euid != 0 {
 					t.Errorf("Probe: got the user %d and %v, want the user 0 and nothing but the line of the probe", euid, err)
 				}
-				t.Logf("files that changed with the probe as root: %v", fileChanges(before, c.listing(ctx)))
+				if changed := fileChanges(before, c.listing(ctx)); len(changed) != 0 {
+					t.Errorf("files that changed with the probe as root: got %v, want none", changed)
+				}
 				out := c.exec(ctx, execOptions{stdin: []byte("printf '%s\\n' \"$(id -u)\" \"${SUDO_USER:-}\" \"$PATH\" \"${HOME:-}\"\n"), user: rootAccount}, "bash", "-c", RootCommand)
 				t.Logf("as root through sudo: %s", out)
 				if lines := strings.Split(out.stdout, "\n"); out.status != 0 || len(lines) < 2 || lines[0] != "0" || lines[1] != rootAccount {
