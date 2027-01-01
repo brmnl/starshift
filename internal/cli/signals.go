@@ -162,6 +162,18 @@ type gate struct {
 	w    io.Writer
 	mu   sync.Mutex
 	shut atomic.Bool
+	// failed is the error of the first write that failed, and passed
+	// states that the stream took something.
+	failed error
+	passed bool
+}
+
+// failure returns the error of the first write that failed, or nil, and
+// whether the stream took anything.
+func (g *gate) failure() (err error, passed bool) { //nolint:revive // The error is the first question, and no error of the method.
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.failed, g.passed
 }
 
 // Write writes to the stream, or drops what was written to a shut gate.
@@ -174,7 +186,12 @@ func (g *gate) Write(p []byte) (int, error) {
 	if g.shut.Load() {
 		return len(p), nil
 	}
-	return g.w.Write(p)
+	n, err := g.w.Write(p)
+	g.passed = g.passed || n > 0
+	if err != nil && g.failed == nil {
+		g.failed = err
+	}
+	return n, err
 }
 
 // guard prepares the invocation for its end: the standard streams pass

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,21 +74,18 @@ func pruneScenario(seed, leave func(w *world)) fault.Scenario {
 					if err := untouched(); err != nil {
 						return err
 					}
-					if result.Class != exit.Success {
+					missing, complete := unappended(result.Result)
+					if result.Class != exit.Success && !complete {
 						return &pruned{result: result}
 					}
-					var missing []string
 					for index, name := range w.names {
 						want := "start end:" + string(result.Servers[index].Outcome) + ":0"
 						if result.List.Empty() {
 							want = ""
 						}
 						got := w.entriesIn(context.WithoutCancel(ctx), name, attempt)
-						if events.warned(warningEndEntry, name) {
-							missing = append(missing, name)
-							if got == "start" {
-								continue
-							}
+						if got == "start" && slices.Contains(missing, name) {
+							continue
 						}
 						if got != want {
 							return fmt.Errorf("the audit log of %s holds %q for the command, want %q", name, got, want)

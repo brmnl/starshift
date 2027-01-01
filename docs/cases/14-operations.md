@@ -184,6 +184,7 @@ Test cases for the requirements of [14-operations.md](../spec/14-operations.md).
 | OPR-035-4 | OPR-035 | That partial state, after the cause is fixed: `remove --yes` removes the remaining objects and ends with exit class 0. |
 | OPR-035-5 | OPR-035 | While a removal in the project scope deletes the state of the project and environment on `web-1`, `deploy` for the same project and environment reaches the lock phase there: `deploy` ends with exit class 4 and names the removal as the holder, and at no moment do both hold the lock. |
 | OPR-035-6 | OPR-035 | A removal was interrupted after it stopped a container whose configured restart policy is `always` and before it removed it: after a restart of the server that container does not run. |
+| OPR-035-7 | OPR-035 | A removal is complete on every targeted server and the `end` entry cannot be appended to the audit log of one: the outcome of the command is `live_with_failures`, the exit class is 6, and the error says that nothing is to be repeated. |
 | OPR-036-1 | OPR-036 | A server with records of 8 earlier succeeded releases and `deploy.keep_releases` at 5: `prune --yes` deletes the records and the unused images of the 3 oldest, and those of the 5 newest remain. |
 | OPR-036-2 | OPR-036 | Nothing can be deleted: `prune --yes` says so and ends with exit class 0. |
 | OPR-036-3 | OPR-036 | A CI job without a terminal: `prune` without `--yes` prints the list, deletes nothing and ends with exit class 4. |

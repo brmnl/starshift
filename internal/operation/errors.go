@@ -458,9 +458,27 @@ func (d *deployment) notRetained(server string, err error) *exit.StructuredError
 	return failure
 }
 
+// decided returns the release of a deployment or rollback, or the empty
+// string for an operation without one.
+func (d *deployment) decided() string {
+	if d.plan == nil {
+		return ""
+	}
+	return d.plan.Decision.Release
+}
+
+// completed states that the change of the operation is complete on every
+// targeted server.
+func (d *deployment) completed() string {
+	if d.remove != nil || d.prune != nil {
+		return "the " + d.noun() + " is complete on every targeted server"
+	}
+	return "the release is live"
+}
+
 // endNotAppended reports an end entry that could not be appended to the
-// audit log of a server. It is a warning, and a deployment that had
-// succeeded ends with exit class 6 (STA-025, REL-031).
+// audit log of a server. It is a warning, and an operation that had
+// succeeded ends with exit class 6 (STA-025, CLI-029).
 func (d *deployment) endNotAppended(server string, err error, class exit.Class) {
 	if class != exit.Success {
 		d.emit(output.Warned{
@@ -475,17 +493,17 @@ func (d *deployment) endNotAppended(server string, err error, class exit.Class) 
 		Class:    exit.LiveWithFailures,
 		Code:     exit.AuditEndFailed,
 		Message:  "the end entry could not be appended to the audit log of " + server,
-		Scope:    exit.Scope{Server: server, Release: d.plan.Decision.Release, Operation: d.request.Operation, Phase: string(output.PhaseFinalise)},
+		Scope:    exit.Scope{Server: server, Release: d.decided(), Operation: d.request.Operation, Phase: string(output.PhaseFinalise)},
 		Cause:    err.Error(),
-		Observed: "the release is live; the audit log of the server holds the start entry of the operation without its end",
+		Observed: d.completed() + "; the audit log of the server holds the start entry of the operation without its end",
 		Next:     []exit.Action{{Action: "check the state directory of the server; nothing is to be repeated", Command: "starshift server check --servers " + server}},
 	})
 }
 
 // notReleased reports a lock that was not released in an orderly way. It
-// never replaces the outcome of the operation: it is a warning, and a
-// deployment that had succeeded ends with exit class 6 (STA-011,
-// REL-031).
+// never replaces the outcome of the operation: it is a warning, and an
+// operation that had succeeded ends with exit class 6 (STA-011,
+// CLI-029).
 func (d *deployment) notReleased(server string, failure *lock.ReleaseError, class exit.Class) {
 	if class != exit.Success {
 		d.emit(output.Warned{
@@ -500,9 +518,9 @@ func (d *deployment) notReleased(server string, failure *lock.ReleaseError, clas
 		Class:    exit.LiveWithFailures,
 		Code:     exit.LockReleaseFailed,
 		Message:  "the lock on " + server + " was not released in an orderly way",
-		Scope:    exit.Scope{Server: server, Release: d.plan.Decision.Release, Operation: d.request.Operation, Phase: string(output.PhaseFinalise)},
+		Scope:    exit.Scope{Server: server, Release: d.decided(), Operation: d.request.Operation, Phase: string(output.PhaseFinalise)},
 		Cause:    failure.Error(),
-		Observed: "the release is live; the lock becomes free by itself",
+		Observed: d.completed() + "; the lock becomes free by itself",
 		Next:     []exit.Action{{Action: "see the lock; nothing is to be repeated", Command: "starshift lock status"}},
 	})
 }

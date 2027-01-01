@@ -540,6 +540,7 @@ starshift remove [--servers <selection>] [--services <selection>] [--stateful <n
 | Invalid configuration | 3 |
 | Lock held, freeze, missing or declined confirmation, unreachable targeted server, a plan that grew after the confirmation, or a hook entry with unknown outcome | 4 |
 | The removal was completed in part | 5 |
+| The removal is complete on every targeted server, and a later step failed: the `end` entry of the audit log, the release of a lock, or writing the result | 6 |
 
 ### OPR-031 Objects that may be deleted
 **Tier:** Core
@@ -587,7 +588,7 @@ After printing the impact plan, `remove` shall ask for confirmation by the mecha
 
 ### OPR-035 Removal sequence and failure behaviour
 **Tier:** Core
-After the confirmation, `remove` shall take the lock on every targeted server; if one cannot be taken or a targeted server is unreachable, it changes nothing and ends with exit class 4, and the other servers can be removed from by naming them with `--servers`. Servers are processed one after another. On each, the routes in scope are withdrawn first; each container then gets the drain of a routed service ([06-ingress.md](06-ingress.md), ING-032), its stop signal and the stop timeout of its service ([08-services.md](08-services.md), SVC-026), and is removed; the records follow and, in the project scope, the networks, the images and the state, the state last. A container that `remove` has stopped shall not start again, also after a restart of the server. If a step fails on a server, `remove` stops, does not start the next server, reports per server what was removed and what remains, and ends with exit class 5, or 1 if nothing had been changed on any server; running the same command again observes what is left and completes the removal.
+After the confirmation, `remove` shall take the lock on every targeted server; if one cannot be taken or a targeted server is unreachable, it changes nothing and ends with exit class 4, and the other servers can be removed from by naming them with `--servers`. Servers are processed one after another. On each, the routes in scope are withdrawn first; each container then gets the drain of a routed service ([06-ingress.md](06-ingress.md), ING-032), its stop signal and the stop timeout of its service ([08-services.md](08-services.md), SVC-026), and is removed; the records follow and, in the project scope, the networks, the images and the state, the state last. A container that `remove` has stopped shall not start again, also after a restart of the server. If a step fails on a server, `remove` stops, does not start the next server, reports per server what was removed and what remains, and ends with exit class 5, or 1 if nothing had been changed on any server; if a step fails after the removal is complete on every targeted server, it ends with exit class 6, and nothing is to be repeated; running the same command again observes what is left and completes the removal.
 
 ## 8. Pruning
 
@@ -638,6 +639,7 @@ Rules for the list and for its deletion:
 | Invalid option or unknown server | 2 |
 | Invalid configuration | 3 |
 | Lock held, freeze, missing or declined confirmation, or unreachable targeted server | 4 |
+| Everything listed was deleted, and a later step failed: the `end` entry of the audit log, the release of a lock, or writing the result | 6 |
 
 ### OPR-037 What prune protects
 **Tier:** Core

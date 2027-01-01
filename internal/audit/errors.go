@@ -65,19 +65,25 @@ func (e *AppendError) Stops() bool {
 	return e.Event == state.EventStart && e.Kind != KindServerExec && e.Kind != KindServerShell
 }
 
+// runsCommand reports whether the operation runs a command of the user,
+// whose outcome decides the exit class.
+func (k Kind) runsCommand() bool {
+	return k == KindRun || k == KindExec || k == KindServerExec || k == KindServerShell
+}
+
 // ExitClass returns the exit class with which the operation ends, given
 // the class with which it would end if the entry had been appended:
 //
 //   - exit class 1 where Stops reports true;
-//   - exit class 6 for a deployment or rollback that had succeeded and
-//     whose end entry is missing;
+//   - exit class 6 for an operation that had succeeded and whose end entry
+//     is missing, except for the commands that run a command of the user;
 //   - the given class in every other case, in which the missing entry is
 //     a warning only.
 func (e *AppendError) ExitClass(class exit.Class) exit.Class {
 	switch {
 	case e.Stops():
 		return exit.Failed
-	case e.Event == state.EventEnd && (e.Kind == KindDeploy || e.Kind == KindRollback) && class == exit.Success:
+	case e.Event == state.EventEnd && !e.Kind.runsCommand() && class == exit.Success:
 		return exit.LiveWithFailures
 	default:
 		return class

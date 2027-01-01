@@ -81,6 +81,7 @@ const (
 	NetGatewayMode                  Code = "net.gateway_mode"
 	NetIngressNetworkNotInternal    Code = "net.ingress_network_not_internal"
 	NetworkCreateFailed             Code = "network.create_failed"
+	OutputNotWritten                Code = "output.not_written"
 	PlanNotBuilt                    Code = "plan.not_built"
 	PlanNotConfirmed                Code = "plan.not_confirmed"
 	PlanNotObserved                 Code = "plan.not_observed"
@@ -217,7 +218,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    AuditEndFailed,
 			Classes: []Class{LiveWithFailures},
-			Meaning: "The end entry of a deployment or rollback that had succeeded could not be appended to the audit log of a server. The release is live, and the audit log of the server holds the start entry of the operation without its end",
+			Meaning: "The end entry of an operation that had succeeded could not be appended to the audit log of a server. The change is complete on every targeted server, and the audit log of the server holds the start entry of the operation without its end",
 			Next:    "Nothing is to be repeated. Check the state directory of the server with `starshift server check`",
 		},
 		{
@@ -559,7 +560,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    LockReleaseFailed,
 			Classes: []Class{LiveWithFailures},
-			Meaning: "A lock of a deployment or rollback that had succeeded was not released in an orderly way. The release is live, and the lock becomes free by itself",
+			Meaning: "A lock of an operation that had succeeded was not released in an orderly way. The change is complete on every targeted server, and the lock becomes free by itself",
 			Next:    "Nothing is to be repeated. `starshift lock status` shows the lock",
 		},
 		{
@@ -639,6 +640,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed},
 			Meaning: "A network of the project and environment could not be created on a server. No service was touched there; networks that were created stay and are used again",
 			Next:    "Correct the cause that the error names, such as exhausted address pools of the engine, then deploy again",
+		},
+		{
+			Code:    OutputNotWritten,
+			Classes: []Class{Failed, LiveWithFailures},
+			Meaning: "The result of the command could not be written to standard output, for example because the disk is full. The class is 6 when the change of the command is complete on every targeted server, and 1 for a command that changes no server. The error states what the command did",
+			Next:    "Correct the cause. With class 6 the command itself is complete and is not to be repeated; `starshift status` shows what the servers hold",
 		},
 		{
 			Code:    PlanNotBuilt,

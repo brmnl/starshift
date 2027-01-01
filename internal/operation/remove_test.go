@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/lock"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/state"
 )
@@ -932,5 +933,87 @@ func TestRemove_Interrupted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A removal, or a clean-up, that is complete on every targeted server and
+// whose end entry cannot be appended to the audit log of one ends with the
+// exit class 6, and the error says that nothing is to be repeated (case
+// STA-025-11).
+//
+// Spec: STA-025, CLI-029, OPR-035, OPR-036
+func TestRemoveAndPrune_EndEntryNotAppended(t *testing.T) {
+	t.Parallel()
+	check := func(t *testing.T, result Result, complete string) {
+		t.Helper()
+		if got, want := codes(result), "audit.end_failed/6@web1"; got != want || result.Class != exit.LiveWithFailures || result.Outcome != output.OutcomeLiveWithFailures {
+			t.Fatalf("result: got %q with the exit class %d and the outcome %q, want %q, 6 and live_with_failures", got, result.Class, result.Outcome, want)
+		}
+		if failure := result.Errors[0]; !strings.Contains(failure.Observed, complete) || !strings.Contains(failure.Next[0].Action, "nothing is to be repeated") {
+			t.Errorf("error: got %+v, want it to state %q and that nothing is to be repeated", failure, complete)
+		}
+	}
+	// broken returns the events of a run. When the finalise phase begins,
+	// a directory takes the place of the audit log of web1.
+	broken := func(w *world) Reporter {
+		return &atFinalise{recorder: &recorder{}, do: func() {
+			log := filepath.Join(w.servers[web1].Files().Root(), state.AuditFile)
+			if err := os.Remove(log); err != nil {
+				t.Errorf("remove the audit log: got %v, want no error", err)
+			}
+			if err := os.Mkdir(log, 0o750); err != nil {
+				t.Errorf("create a directory in the place of the audit log: got %v, want no error", err)
+			}
+		}}
+	}
+	t.Run("remove", func(t *testing.T) {
+		t.Parallel()
+		w := removalWorld(t)
+		result, _ := w.removeOnce(1, func(request *RemoveRequest) { request.Events = broken(w) })
+		check(t, result.Result, "the removal is complete on every targeted server")
+	})
+	t.Run("prune", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, shop)
+		w.seedPast(8)
+		result, _ := w.pruneOnce(1, func(request *PruneRequest, _ fleet) { request.Events = broken(w) })
+		check(t, result.Result, "the clean-up is complete on every targeted server")
+	})
+}
+
+// atFinalise records the events of a run, and does something when the
+// finalise phase begins.
+type atFinalise struct {
+	*recorder
+	do func()
+}
+
+func (a *atFinalise) Emit(e output.Event) {
+	if begun, is := e.(output.PhaseStarted); is && begun.Phase == output.PhaseFinalise {
+		a.do()
+	}
+	a.recorder.Emit(e)
+}
+
+// A lock that was not released in an orderly way gives a complete removal
+// the exit class 6, and is a warning after a removal that did not succeed.
+//
+// Spec: STA-011, CLI-029
+func TestRemove_LockNotReleased(t *testing.T) {
+	t.Parallel()
+	failure := &lock.ReleaseError{Server: web2, Cause: io.ErrUnexpectedEOF}
+	for _, class := range []exit.Class{exit.Success, exit.Partial} {
+		events := &recorder{}
+		d := &deployment{remove: &RemoveRequest{}, request: Request{Events: events}}
+		d.notReleased(web2, failure, class)
+		if class != exit.Success {
+			if len(d.errors) != 0 || !events.warned(warningLockRelease, web2) {
+				t.Errorf("after the exit class %d: got the errors %v, want a warning alone", class, d.errors)
+			}
+			continue
+		}
+		if len(d.errors) != 1 || d.errors[0].Class != exit.LiveWithFailures || d.errors[0].Code != exit.LockReleaseFailed || !strings.Contains(d.errors[0].Observed, "the removal is complete on every targeted server") {
+			t.Errorf("after a complete removal: got %v, want one error lock.release_failed of the class 6 that says so", d.errors)
+		}
 	}
 }

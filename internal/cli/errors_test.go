@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -416,7 +417,7 @@ func failures() []failure {
 		{name: "option_that_does_not_apply", args: []string{"version", "--servers", "web-1"}, wantCode: "usage.option_not_applicable"},
 		{name: "invalid_environment_variable", args: []string{"version"}, env: map[string]string{"STARSHIFT_OUTPUT": "xml"}, jsonByOption: true, wantCode: "usage.invalid_environment_variable"},
 		{name: "invalid_environment_variable_of_a_setting_that_the_command_does_not_use", args: []string{"version"}, env: map[string]string{"STARSHIFT_LOG_FILES": "maybe"}, wantCode: "usage.invalid_environment_variable"},
-		{name: "result_that_cannot_be_written", args: []string{"version"}, stdoutFailsOnce: true, wantCode: "internal.unexpected"},
+		{name: "result_that_cannot_be_written", args: []string{"version"}, stdoutFailsOnce: true, wantCode: "output.not_written"},
 		{name: "no_subcommand", args: []string{"config"}, wantCode: "usage.missing_command"},
 		{name: "unknown_subcommand", args: []string{"config", "render"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_subcommand_with_a_close_name", args: []string{"config", "vlidate"}, wantCode: "usage.unknown_command"},
@@ -744,6 +745,13 @@ func TestEveryErrorIsComplete(t *testing.T) {
 				t.Errorf("standard error with text output:\n got %q\nwant the same as with JSON output, %q", asText.stderr, asJSON.stderr)
 			}
 		})
+	}
+	// No command line reaches an internal error on purpose: any error that
+	// is not a structured one is reported as one, with every field.
+	internal := structured(errors.New("unexpected"))
+	reported[internal.Code] = true
+	if internal.Class != exit.Failed || internal.Message == "" || internal.Cause != "unexpected" || internal.Observed == "" || len(internal.Next) == 0 {
+		t.Errorf("internal error: got %+v, want the class 1 and every field", internal)
 	}
 	waiting := notYetReachable()
 	withEngine := reportedWithAnEngine()

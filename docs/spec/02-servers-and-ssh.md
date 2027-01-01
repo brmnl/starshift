@@ -658,6 +658,7 @@ With `--apply`, `server setup` shall run on each selected server the script that
 | A step failed on a server, which includes a refusal by the script | 1 |
 | No step ran on any server, because the confirmation was declined or could not be asked, elevation was not possible on a server with pending steps, a server could not be reached, or a server lacks something for which the command provides no step | 4 |
 | The connection was lost while the script ran, so that its outcome is not known | 5 |
+| The setup is complete on every server, without a blocking finding, and a later step failed: the `end` entry of the audit log, or writing the result | 6 |
 
 Each row gives the exit class of its outcome on its own. When servers end with different outcomes, the exit class of the command follows from [15-cli-and-output.md](15-cli-and-output.md) (CLI-029), which alone states the precedence; class 4 is a refusal before any server was changed and is not the class of a command that ran a step on a server.
 

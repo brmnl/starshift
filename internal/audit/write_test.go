@@ -705,8 +705,8 @@ func exactly(t *testing.T, operation Operation) []string {
 // What a missing entry means for the operation: without its start entry
 // an operation ends with exit class 1 before it changes anything, except
 // "server exec" and "server shell", which run with a warning. A missing
-// end entry is a warning, and a deployment or rollback that had succeeded
-// ends with exit class 6.
+// end entry is a warning, and an operation that had succeeded ends with
+// exit class 6, except one that runs a command of the user.
 //
 // Spec: STA-025
 func TestAppendError_WhatFollows(t *testing.T) {
@@ -732,7 +732,9 @@ func TestAppendError_WhatFollows(t *testing.T) {
 		{KindRollback, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures, exit.Failed: exit.Failed}},
 		{KindRun, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Success, exit.Failed: exit.Failed}},
 		{KindExec, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Success, exit.Class(3): exit.Class(3)}},
-		{KindServiceUpdate, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Success}},
+		{KindServiceUpdate, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures}},
+		{KindRemove, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures, exit.Partial: exit.Partial}},
+		{KindServerSetup, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.LiveWithFailures, exit.ProblemsFound: exit.ProblemsFound}},
 		{KindServerExec, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Success}},
 		{KindServerShell, state.EventEnd, false, map[exit.Class]exit.Class{exit.Success: exit.Success}},
 	}

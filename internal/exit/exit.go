@@ -27,7 +27,8 @@ const (
 	Refused Class = 4
 	// Partial means a partial or unknown state.
 	Partial Class = 5
-	// LiveWithFailures means that the new release serves and a later step failed.
+	// LiveWithFailures means that the change is complete on every targeted server
+	// and that a later step failed.
 	LiveWithFailures Class = 6
 	// ProblemsFound means that a checking or reporting command found a problem.
 	ProblemsFound Class = 7
