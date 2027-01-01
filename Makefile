@@ -25,8 +25,12 @@ MODULES := . caddy
 # The local name of the image that "make ingress-image" builds.
 INGRESS_IMAGE ?= starshift-ingress:local
 
+# The platforms of the operator machine (docs/spec/17-distribution-and-
+# compatibility.md, DST-020), in the terms of Go.
+PLATFORMS := linux/amd64 linux/arm64 darwin/arm64
+
 .PHONY: check
-check: fmt-check lint test vuln modules speccheck
+check: fmt-check lint test vuln modules speccheck cross
 
 .PHONY: fmt-check
 fmt-check: $(GOLANGCI_LINT)
@@ -83,6 +87,20 @@ fmt: $(GOLANGCI_LINT)
 .PHONY: build
 build:
 	CGO_ENABLED=0 go build -trimpath -o bin/starshift ./cmd/starshift
+
+# The program builds for every platform of PLATFORMS, and the packages
+# with their tests, also those with the build tag "integration", compile
+# for macOS, which "go vet" shows. The unit tests run on macOS in the job
+# "macos" of CI.
+.PHONY: cross
+cross:
+	@set -e; for platform in $(PLATFORMS); do \
+		echo "go build for $$platform"; \
+		CGO_ENABLED=0 GOOS=$${platform%/*} GOARCH=$${platform#*/} go build -trimpath -o /dev/null ./cmd/starshift; \
+	done
+	@echo "go vet for darwin/arm64, with and without the build tag integration"
+	@GOOS=darwin GOARCH=arm64 go vet ./...
+	@GOOS=darwin GOARCH=arm64 go vet -tags integration ./...
 
 # The image of the ingress for the architecture of this machine, under a
 # local name. Nothing is published. The measurement of the traffic switch
