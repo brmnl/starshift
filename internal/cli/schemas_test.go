@@ -875,9 +875,9 @@ func writtenDocuments(t *testing.T) []written {
 	asJSON := map[string]string{"STARSHIFT_OUTPUT": "json"}
 	inProject(t)
 	for _, args := range commandLines() {
-		// Help is text, and the typed --short takes precedence over JSON
+		// Help is text, config render prints a text of its own, and the typed --short takes precedence over JSON
 		// output that only the variable selects.
-		if helpRequested(args) || slices.Contains(args, "--short") {
+		if helpRequested(args) || slices.Contains(args, "--short") || slices.Contains(args, "render") {
 			continue
 		}
 		name := "starshift_" + strings.Join(args, "_")

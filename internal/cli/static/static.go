@@ -1,7 +1,7 @@
 // Package static holds the static commands of starshift: the commands
 // that only read or check and that contact no server, resolve no secret,
-// run no hook and write no file. They are version, config validate and
-// config show. The package also loads the effective configuration that
+// run no hook and write no file. They are version, config validate,
+// config show and config render. The package also loads the effective configuration that
 // every other command starts from, which is static work as well.
 //
 // The package is the place of this code so that the rule can be checked
@@ -65,6 +65,25 @@ type Call struct {
 	Document func(schema output.Schema, errs []*exit.StructuredError) output.Document
 	// WriteErrors writes errors in their text layout to standard error.
 	WriteErrors func(errs []*exit.StructuredError)
+
+	// reader reads the environment variables of the configuration in this
+	// run; see variables.
+	reader *variableReader
+}
+
+// variables returns the reader of the environment variables that the
+// template file and the references of the configuration name. One run has
+// one, so that no diagnostic shows a value that the run read anywhere.
+func (c *Call) variables() *variableReader {
+	if c.reader == nil {
+		c.reader = &variableReader{lookup: c.LookupEnv}
+	}
+	return c.reader
+}
+
+// options returns what the run knows before it loads the configuration.
+func (c *Call) options() config.Options {
+	return config.Options{Path: c.ConfigFile, ToolVersion: c.Build.Version, LookupEnv: c.variables().get}
 }
 
 // printer writes formatted text and keeps the first error of its writer.

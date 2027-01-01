@@ -25,10 +25,17 @@ import (
 //
 // Parse starts no program, opens no file and no connection.
 func Parse(file string, data []byte) (*Node, Diagnostics) {
+	return parse(file, data, false)
+}
+
+// parse is Parse for the text of a file or, with rendered, for the output
+// of a template. No diagnostic quotes a value of the latter.
+func parse(file string, data []byte, rendered bool) (*Node, Diagnostics) {
 	b := &builder{
-		file: file,
-		done: map[*yaml.Node]*Node{},
-		open: map[*yaml.Node]bool{},
+		file:     file,
+		rendered: rendered,
+		done:     map[*yaml.Node]*Node{},
+		open:     map[*yaml.Node]bool{},
 	}
 	root := b.document(data)
 	if b.stop != nil {
@@ -41,7 +48,10 @@ func Parse(file string, data []byte) (*Node, Diagnostics) {
 // builder turns the node tree of the YAML library into the document. It
 // counts what the limits bound and collects the diagnostics.
 type builder struct {
-	file  string
+	file string
+	// rendered states that the text is the output of a template.
+	rendered bool
+
 	diags Diagnostics
 	// stop is the problem that ended the work. Nothing is built after it
 	// is set.
@@ -262,7 +272,7 @@ func (b *builder) scalar(y *yaml.Node) *Node {
 	if !b.count(1, position(y)) {
 		return nil
 	}
-	n := &Node{Kind: KindScalar, Pos: position(y), Text: y.Value, Style: StylePlain, size: 1}
+	n := &Node{Kind: KindScalar, Pos: position(y), Text: y.Value, Style: StylePlain, rendered: b.rendered, size: 1}
 	switch {
 	case y.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0:
 		n.Style = StyleQuoted
@@ -288,7 +298,7 @@ func (b *builder) mapping(y *yaml.Node, depth int) *Node {
 	if !b.enter(y, depth) {
 		return nil
 	}
-	n := &Node{Kind: KindMap, Pos: position(y), size: 1, height: 1}
+	n := &Node{Kind: KindMap, Pos: position(y), rendered: b.rendered, size: 1, height: 1}
 	m := &members{keys: make(map[string]Position, len(y.Content)/2)}
 	for i := 0; i+1 < len(y.Content); i += 2 {
 		k, v := y.Content[i], y.Content[i+1]
@@ -417,7 +427,7 @@ func (b *builder) list(y *yaml.Node, depth int) *Node {
 	if !b.enter(y, depth) {
 		return nil
 	}
-	n := &Node{Kind: KindList, Pos: position(y), size: 1, height: 1}
+	n := &Node{Kind: KindList, Pos: position(y), rendered: b.rendered, size: 1, height: 1}
 	for i, item := range y.Content {
 		b.push(segment{index: i, isIndex: true})
 		child := b.value(item, depth+1)

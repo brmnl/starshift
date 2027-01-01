@@ -72,11 +72,17 @@ func (h *header) minimumToolVersion() *Diagnostic {
 	running, ok := parseRunning(h.tool)
 	if !ok {
 		h.report.add(SeverityWarning, codeToolNotEvaluated, v, fmt.Sprintf(
-			"this build of starshift has no release version (%s), so the minimum version %s is not checked", h.tool, required), "")
+			"this build of starshift has no release version (%s), so the minimum version%s is not checked", h.tool, literal(v, required.String())), "")
 		return nil
 	}
 	if !running.before(required) {
 		return nil
+	}
+	if v.node.unquoted() {
+		d := h.report.diagnostic(SeverityError, codeToolTooOld, v, fmt.Sprintf(
+			"this file requires a newer version of starshift than the running version %s", h.tool))
+		d.Hint = "upgrade starshift to the version that the key states"
+		return &d
 	}
 	d := h.report.diagnostic(SeverityError, codeToolTooOld, v, fmt.Sprintf(
 		"this file requires starshift %s or newer; the running version is %s", required, h.tool))
@@ -111,17 +117,30 @@ func (h *header) formatVersion() (int, *Diagnostic) {
 	// format version or smaller than the first one.
 	number, err := strconv.Atoi(text)
 	if (err != nil && !strings.HasPrefix(text, "-")) || number > FormatVersion {
+		what := "the format version " + text
+		if v.node.unquoted() {
+			what = "a newer format version"
+		}
 		d := h.report.diagnostic(SeverityError, codeUnsupportedVersion, v, fmt.Sprintf(
-			"the file has the format version %s; the newest format version that starshift %s supports is %d; a newer starshift is needed",
-			text, h.tool, FormatVersion))
+			"the file has %s; the newest format version that starshift %s supports is %d; a newer starshift is needed",
+			what, h.tool, FormatVersion))
 		d.Hint = "install a newer version of starshift"
 		return FormatVersion, &d
 	}
 	if err != nil || number < 1 {
-		h.report.fault(codeValueInvalid, v, fmt.Sprintf("there is no format version %s; accepted is the format version %d", text, FormatVersion), "")
+		h.report.fault(codeValueInvalid, v, fmt.Sprintf("the format version%s does not exist; accepted is the format version %d", literal(v, text), FormatVersion), "")
 		return FormatVersion, nil
 	}
 	return number, nil
+}
+
+// literal returns the text of a value after a space, or an empty string
+// for a value that no diagnostic quotes.
+func literal(v value, text string) string {
+	if v.node.unquoted() {
+		return ""
+	}
+	return " " + text
 }
 
 // project checks the key project and returns the project name, or an

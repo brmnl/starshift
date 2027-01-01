@@ -279,7 +279,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    ConfigUnreadable,
 			Classes: []Class{InvalidConfiguration},
-			Meaning: "The configuration file exists and cannot be read: it is a directory or another file that is not regular, it leads out of its directory through a symbolic link, the account may not read it, or it is a template file, which this version of `starshift` does not render",
+			Meaning: "The configuration file exists and cannot be read: it is a directory or another file that is not regular, it leads out of its directory through a symbolic link, or the account may not read it",
 			Next:    "Check the path and the permissions of the file",
 		},
 		{

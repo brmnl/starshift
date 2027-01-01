@@ -29,7 +29,7 @@ func (p *printer) printf(format string, args ...any) {
 }
 
 // writeOverview writes the overview of all commands, and the aliases of
-// the configuration file after them.
+// the configuration file, as output shows them, after them.
 func writeOverview(w io.Writer, commands []command, aliases []config.Alias) error {
 	p := &printer{w: w}
 	p.printf("starshift builds container images and deploys them to Linux servers over SSH.\n\n")
@@ -58,7 +58,7 @@ func writeOverview(w io.Writer, commands []command, aliases []config.Alias) erro
 			width = max(width, len(alias.Name))
 		}
 		for _, alias := range aliases {
-			p.printf("  %-*s  %s\n", width, alias.Name, shownAlias(alias.Value))
+			p.printf("  %-*s  %s\n", width, alias.Name, alias.Value)
 		}
 	}
 	p.printf("\nGlobal options:\n")

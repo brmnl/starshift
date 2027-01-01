@@ -239,7 +239,7 @@ func (s *semantics) hostNames() {
 		case servers.count() > 1 && !s.dnsValidation():
 			// TLS-007: the validation request of the HTTP and TLS-ALPN
 			// challenges reaches a server that did not start it.
-			s.fault(codeValueInvalid, uses[0].host, "the host name "+name+" has tls: auto and is served by the servers "+s.named(servers)+
+			s.fault(codeValueInvalid, uses[0].host, the("host name", uses[0].host)+" has tls: auto and is served by the servers "+s.named(servers)+
 				"; each server would ask for its own certificate, and the challenge of one reaches another; "+
 				`the arrangements are tls: "off" behind a load balancer that terminates TLS, with ingress.trusted_proxies; `+
 				"tls with mode: files, whose pair is delivered to every server; and tls: auto with DNS validation under ingress.acme.dns")

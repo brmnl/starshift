@@ -12,6 +12,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 )
 
 const (
@@ -37,7 +38,7 @@ func (c *Call) loadConfiguration(ctx context.Context) (*config.Config, error) {
 	if c.EmptyConfigOption {
 		return nil, emptyConfigOption()
 	}
-	cfg, err := config.Load(ctx, config.Options{Path: c.ConfigFile, ToolVersion: c.Build.Version})
+	cfg, err := config.Load(ctx, c.options())
 	return c.withCheckedAliases(cfg, err)
 }
 
@@ -186,7 +187,7 @@ func writeDiagnostics(w io.Writer, diags config.Diagnostics) error {
 			p.printf("%s not shown; the JSON output of \"starshift config validate\" holds all\n", further(len(diags)-maxDiagnosticLines))
 			break
 		}
-		p.printf("%s\n", d.String())
+		p.printf("%s\n", output.Line(d.String()))
 	}
 	p.printf("%s\n", summary(countDiagnostics(diags)))
 	return p.err
@@ -256,21 +257,27 @@ func combineDiagnostics(file config.Diagnostics, environments []string, perEnvir
 	return mergeDiagnostics(lists...)
 }
 
-// variableReader reads the environment variables that a configuration
-// refers to, and keeps the values that it returned, so that no diagnostic
-// shows one of them.
+// variableReader reads the environment variables that a configuration or
+// its template file refers to, and keeps the values that it returned, so
+// that no diagnostic shows one of them.
 type variableReader struct {
 	lookup func(name string) (string, bool)
 	// values holds the values of at least minRedactedLength characters,
-	// each once.
+	// each once, also as they are without the white space around them: a
+	// message can hold a value that lost it.
 	values []string
 }
 
 // get returns the value of a variable and whether the variable is set.
 func (r *variableReader) get(name string) (string, bool) {
 	value, set := r.lookup(name)
-	if set && utf8.RuneCountInString(value) >= minRedactedLength && !slices.Contains(r.values, value) {
-		r.values = append(r.values, value)
+	if !set {
+		return value, set
+	}
+	for _, form := range []string{value, strings.TrimSpace(value)} {
+		if utf8.RuneCountInString(form) >= minRedactedLength && !slices.Contains(r.values, form) {
+			r.values = append(r.values, form)
+		}
 	}
 	return value, set
 }
@@ -329,17 +336,17 @@ func (c *Call) environmentRequired(e *config.SelectionError) *exit.StructuredErr
 // no such environment, the diagnostics are those of the file, and the
 // environment is empty.
 func (c *Call) everyDiagnostic(invalid *config.InvalidError) (diags config.Diagnostics, environment string) {
+	reader := c.variables()
 	if invalid.Partial == nil {
-		return invalid.Diagnostics, ""
+		return reader.redact(invalid.Diagnostics), ""
 	}
 	environment, err := c.selectEnvironment(invalid.Partial)
 	if err != nil {
-		return invalid.Diagnostics, ""
+		return reader.redact(invalid.Diagnostics), ""
 	}
-	reader := &variableReader{lookup: c.LookupEnv}
 	var further *config.InvalidError
 	if _, err := invalid.Partial.Resolve(environment, reader.get); !errors.As(err, &further) {
-		return invalid.Diagnostics, ""
+		return reader.redact(invalid.Diagnostics), ""
 	}
 	return reader.redact(mergeDiagnostics(invalid.Diagnostics, further.Diagnostics)), environment
 }
@@ -469,7 +476,7 @@ func Inspect(ctx context.Context, c *Call) (*Inspection, error) {
 		return nil, err
 	}
 
-	reader := &variableReader{lookup: c.LookupEnv}
+	reader := c.variables()
 	effective, err := cfg.Resolve(environment, reader.get)
 	switch {
 	case errors.As(err, &invalid):

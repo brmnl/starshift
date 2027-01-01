@@ -191,7 +191,7 @@ When the configuration file is a template file, `starshift` shall render it with
 
 ### CFG-020 Permitted template functions
 **Tier:** Release 1
-The functions available to a template shall be exactly the built-in functions `and`, `or`, `not`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `len`, `index` and `printf` and those of the table; a template that calls any other function, including the removed built-in functions `call`, `html`, `js`, `urlquery`, `print`, `println` and `slice`, is rejected when it is parsed. Every function depends only on its arguments and on the environment variables it names: none runs a command, reads or writes a file, opens a network connection, or returns the time, a random value, the machine name or the user name. A value inserted without `quote` or `toJson` becomes YAML text as it is.
+The functions available to a template shall be exactly the built-in functions `and`, `or`, `not`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `len`, `index` and `printf` and those of the table; a template that calls any other function, including the removed built-in functions `call`, `html`, `js`, `urlquery`, `print`, `println` and `slice`, is rejected when it is parsed. Every function depends only on its arguments and on the environment variables it names: none runs a command, reads or writes a file, opens a network connection, or returns the time, a random value, the machine name or the user name. The verb `%p` of `printf`, which would give an address in memory, is an error. `env` and `envOr` fail for a variable whose value is not valid UTF-8 and name it. A value inserted without `quote` or `toJson` becomes YAML text as it is.
 
 | Function | Result |
 |---|---|
@@ -205,7 +205,7 @@ The functions available to a template shall be exactly the built-in functions `a
 | `hasPrefix PREFIX S`, `hasSuffix SUFFIX S`, `contains PART S` | `true` or `false` |
 | `replace OLD NEW S` | `S` with every occurrence of `OLD` replaced by `NEW` |
 | `split SEPARATOR S` | List of the parts of `S`; an empty `S` gives an empty list |
-| `join SEPARATOR LIST` | The entries of `LIST` joined into one string |
+| `join SEPARATOR LIST` | The entries of `LIST`, which are strings, numbers or booleans, joined into one string |
 | `quote S` | `S` as a double-quoted YAML scalar with all necessary escapes |
 | `toJson VALUE` | `VALUE` (a string, boolean, number or list) encoded as JSON, which is valid YAML in flow style |
 | `list VALUE...` | List of the arguments |
@@ -215,7 +215,7 @@ The functions available to a template shall be exactly the built-in functions `a
 
 ### CFG-021 Isolation and limits of rendering
 **Tier:** Release 1
-Rendering a template shall run no command, read no file other than the template file, write no file and open no network connection. It shall be deterministic: the same template file and the same values of the variables it looks up give the same output, byte for byte. It shall stop with exit class 3 and name the limit when the output reaches the size limit of CFG-006 or after `5s`, at which `starshift` ends its own process whatever the template is doing. The memory that rendering uses is not limited.
+Rendering a template shall run no command, read no file other than the template file, write no file and open no network connection. It shall be deterministic: the same template file and the same values of the variables it looks up give the same output, byte for byte. It shall stop with exit class 3 and name the limit when the output exceeds the size limit of CFG-006, when blocks and calls of templates are nested deeper than 10,000 levels, or after `5s`, at which `starshift` ends its own process whatever the template is doing. The memory that rendering uses is not limited.
 Why: a template is code of the project with the trust of a hook; the limits keep a static command from hanging and do not make the template of an untrusted project safe to render.
 
 ### CFG-022 Template error reporting
@@ -501,11 +501,11 @@ A path in the configuration that names a location on a server or inside a contai
 
 ### CFG-042 `config render`
 **Tier:** Release 1
-`starshift config render` shall print to standard output, unchanged and without redaction, the YAML text that `starshift` parses: the rendered output of a template file, or the content of a plain file. It selects no environment, substitutes no `${VAR}` reference and validates nothing: an invalid output is still printed. A template error is reported as in CFG-022, and nothing is written to standard output.
+`starshift config render` shall print to standard output, unchanged and without redaction, the YAML text that `starshift` parses: the rendered output of a template file, or the content of a plain file. The text is a payload, so there is no JSON form of it ([15-cli-and-output.md](15-cli-and-output.md), CLI-008). The command selects no environment, substitutes no `${VAR}` reference and validates nothing: an invalid output is still printed. A template error is reported as in CFG-022, and nothing is written to standard output.
 
 | Option | Meaning |
 |---|---|
-| `--line-numbers` | Prefix each line with its line number in the rendered output |
+| `--line-numbers` | Prefix each line with its line number in the rendered output: the number, right-aligned, and two spaces. Lines are counted as the diagnostics count them |
 
 | Outcome | Exit class |
 |---|---|
@@ -566,6 +566,7 @@ With `--provenance`, `config show` shall state for every scalar and every list o
 | `config show`, diagnostics | A scalar whose key path ends in a name chosen by the user that is sensitive, such as a variable name in an `environment` map; this is every scalar directly under such a name | `[redacted]` |
 | `config show`, diagnostics | A scalar that contains a substituted variable with a sensitive name | `[redacted]` |
 | `config show` | A scalar that contains a value of at least 4 characters which a template read through `env` or `envOr` from a variable with a sensitive name | `[redacted]` |
+| The aliases in the help (CLI-002), and the expanded command line of an alias on standard error and in the operation log (HKS-026) | A value of an alias, or a word of the command line, that contains such a value of a template | `[redacted]` |
 | `config show`, diagnostics | A URL with a password in its user information part | The password is replaced by `[redacted]`. A password that holds `/`, `?` or `#` as it stands is hidden as well: where the text between `://` and the first of these characters holds a `:` and does not begin with `[`, and an `@` follows later in the same word, everything from that `:` to the last `@` of the word is replaced. This can hide a harmless part of a URL that has a port and an `@` in its path or query |
 | Diagnostics, including the message of a template error (CFG-022) | Every value of at least 4 characters that the invocation read from an environment variable, through `env`, `envOr` or a `${VAR}` reference, whatever the name of the variable | Each occurrence in the message and in the hint is replaced by `[redacted]`, also in a text that the file writes literally and that happens to equal such a value: the redaction takes precedence over the permission of CFG-034 to quote. The file and the key path are written in the file and are not changed. A shorter value is not removed, because replacing it would damage unrelated text |
 | Diagnostics | The `message` of a reference `${VAR:?message}` or `${VAR?message}` (CFG-016) | Shown as written, also under a sensitive name: it is text of the file and no value |

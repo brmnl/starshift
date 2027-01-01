@@ -91,11 +91,11 @@ func (a *app) expandAlias(ctx context.Context, all []command) error {
 	// alias holds "--". Whether it does is known only after the aliases
 	// were read: the file that is selected without the options after the
 	// name decides first.
-	selected := before
-	aliases, words, found, err := a.lookUp(ctx, all, word, before)
+	selected, call := before, a.staticCall(before)
+	aliases, words, found, err := lookUp(ctx, call, all, word)
 	if len(before) == 0 && len(after) > 0 && (err != nil || !slices.Contains(words, "--")) {
-		selected = after
-		aliases, words, found, err = a.lookUp(ctx, all, word, after)
+		selected, call = after, a.staticCall(after)
+		aliases, words, found, err = lookUp(ctx, call, all, word)
 		if err == nil && slices.Contains(words, "--") {
 			return conflictingOptions(nil, "--config is typed after the alias "+word+", which passes on what follows it",
 				"the value of the alias holds \"--\", so the option would reach the command after it and not starshift; type --config before the alias")
@@ -109,15 +109,19 @@ func (a *app) expandAlias(ctx context.Context, all []command) error {
 	}
 	switch {
 	case err != nil:
-		return a.staticCall(selected).AliasFailure(word, err)
+		return call.AliasFailure(word, err)
 	case !found:
 		return unknownWord(word, all, aliases)
 	}
 	a.alias = word
 	a.args = expand(a.args, at, words, all)
+	a.shownArgs = make([]string, 0, len(a.args))
+	for _, arg := range a.args {
+		a.shownArgs = append(a.shownArgs, aliases.Shown(arg))
+	}
 	// Standard error is the last place to report to: a failure to write
 	// there cannot be reported anywhere.
-	_, _ = fmt.Fprintf(a.inv.Stderr, "starshift %s\n", config.WithoutPasswords(output.CommandLine(a.args)))
+	_, _ = fmt.Fprintf(a.inv.Stderr, "starshift %s\n", output.CommandLine(a.shownArgs))
 	ln, usageErr := scan(a.args, all)
 	a.line = ln
 	if usageErr != nil {
@@ -154,8 +158,8 @@ func (a *app) staticCall(paths []string) *static.Call {
 // lookUp reads the aliases of the configuration file and returns them
 // with the words of the alias of the given name. Without a configuration
 // file it returns nothing and no error.
-func (a *app) lookUp(ctx context.Context, all []command, name string, paths []string) (aliases *config.Aliases, words []string, found bool, err error) {
-	aliases, err = a.staticCall(paths).Aliases(ctx)
+func lookUp(ctx context.Context, call *static.Call, all []command, name string) (aliases *config.Aliases, words []string, found bool, err error) {
+	aliases, err = call.Aliases(ctx)
 	if err != nil || aliases == nil {
 		return nil, nil, false, err
 	}
@@ -168,22 +172,21 @@ func (a *app) lookUp(ctx context.Context, all []command, name string, paths []st
 // line on standard error names the reason, and the help is printed
 // without aliases (CLI-002).
 func (a *app) aliasesForHelp(ctx context.Context) []config.Alias {
-	aliases, err := a.staticCall(a.line.given[optionConfig]).Aliases(ctx)
+	call := a.staticCall(a.line.given[optionConfig])
+	aliases, err := call.Aliases(ctx)
 	if err != nil {
 		// A note on standard error; a failure to write it changes nothing.
-		_ = a.messages.Warning("the aliases of the configuration file are not listed: " + static.Reason(err))
+		_ = a.messages.Warning("the aliases of the configuration file are not listed: " + call.Reason(err))
 		return nil
 	}
 	if aliases == nil {
 		return nil
 	}
-	return aliases.List()
-}
-
-// shownAlias returns the value of an alias as the help shows it: on one
-// line, without control characters and without the password of a URL.
-func shownAlias(value string) string {
-	return config.WithoutPasswords(output.Line(value))
+	shown := aliases.List()
+	for i := range shown {
+		shown[i].Value = output.Line(aliases.Shown(shown[i].Value))
+	}
+	return shown
 }
 
 // unknownWord returns the usage error of a first word that is neither a

@@ -35,6 +35,7 @@ func runSemanticCases(t *testing.T, tests []semanticCase) {
 			}
 			effective, diags := validateIn(t, tt.text, environment, tt.set)
 			compare(t, diags, tt.want)
+			checkRendered(t, tt.text, environment, tt.set, diags)
 			if got := effective != nil; got != !diags.HasErrors() {
 				t.Errorf("effective configuration: got %t, want %t", got, !diags.HasErrors())
 			}

@@ -38,6 +38,7 @@ func runStructureCases(t *testing.T, tests []structureCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg, diags := decodeText(t, tt.text, "1.4.0")
 			compare(t, diags, tt.want)
+			checkRendered(t, tt.text, "", nil, diags)
 			if got := cfg != nil; got != (len(tt.want) == 0) {
 				t.Errorf("configuration is loaded: got %t, want %t", got, len(tt.want) == 0)
 			}

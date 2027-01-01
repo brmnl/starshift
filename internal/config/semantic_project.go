@@ -94,7 +94,11 @@ func (s *semantics) passedVariables(passed value, own string) {
 			if variable != selection && (!isPrefix || !strings.HasPrefix(variable, prefix)) {
 				break
 			}
-			message := "the variable " + variable + " is the source of the secret " + name + " and is not passed on"
+			what := "the variable " + variable
+			if element.node.unquoted() {
+				what = "a variable of the entry"
+			}
+			message := what + " is the source of the secret " + name + " and is not passed on"
 			if own != "" {
 				message += " to the command of the secret " + own
 			}

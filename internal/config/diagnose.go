@@ -47,7 +47,7 @@ func (c *Config) Diagnose(environment string, lookup func(name string) (value st
 	// is gone once every such variable has a value. The messages of the
 	// diagnostics hold no value, so the diagnostics of the two runs are
 	// compared as they are.
-	early, withValues := &report{file: c.Source.Name}, &report{file: c.Source.Name}
+	early, withValues := &report{file: c.Source.shown()}, &report{file: c.Source.shown()}
 	c.substituted(environment, lookup, early)
 	c.substituted(environment, func(name string) (string, bool) {
 		if value, set := lookup(name); set {

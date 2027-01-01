@@ -47,6 +47,10 @@ const (
 	codeLimitAnchors   = "limit.anchors"
 	codeLimitAliases   = "limit.aliases"
 	codeLimitValues    = "limit.values"
+
+	codeTemplate         = "template.error"
+	codeLimitRenderTime  = "limit.render_time"
+	codeLimitRenderDepth = "limit.render_depth"
 )
 
 // Diagnostic is one finding about a configuration file.

@@ -419,7 +419,7 @@ func failures() []failure {
 		{name: "invalid_environment_variable_of_a_setting_that_the_command_does_not_use", args: []string{"version"}, env: map[string]string{"STARSHIFT_LOG_FILES": "maybe"}, wantCode: "usage.invalid_environment_variable"},
 		{name: "result_that_cannot_be_written", args: []string{"version"}, stdoutFailsOnce: true, wantCode: "output.not_written"},
 		{name: "no_subcommand", args: []string{"config"}, wantCode: "usage.missing_command"},
-		{name: "unknown_subcommand", args: []string{"config", "render"}, wantCode: "usage.unknown_command"},
+		{name: "unknown_subcommand", args: []string{"config", "print"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_subcommand_with_a_close_name", args: []string{"config", "vlidate"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_option_of_a_subcommand", args: []string{"config", "validate", "--strikt"}, wantCode: "usage.unknown_option"},
 		{name: "option_of_a_subcommand_before_it", args: []string{"config", "--strict", "validate"}, wantCode: "usage.unknown_option"},
@@ -443,8 +443,12 @@ func failures() []failure {
 			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.not_found",
 		},
 		{
-			name: "template_file", args: []string{"config", "validate"},
-			files: map[string]string{"starshift.yaml.tmpl": validConfiguration}, wantCode: "config.unreadable",
+			name: "directory_as_the_configuration_file", args: []string{"config", "validate", "--config", "."},
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.unreadable",
+		},
+		{
+			name: "template_with_an_error", args: []string{"config", "validate"},
+			files: map[string]string{"starshift.yaml.tmpl": "{{ exec \"id\" }}\n"}, diagnostics: true, ownDocument: true, wantCode: "config.invalid",
 		},
 		{
 			name: "configuration_that_is_not_valid", args: []string{"config", "validate"},

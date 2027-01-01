@@ -627,18 +627,17 @@ func TestInvalidError(t *testing.T) {
 	}
 }
 
-// A template file is found like a plain file. It is rendered from Release
-// 1 on; until then loading one ends with the exit class 3.
+// A template file is found like a plain file, and its rendered output is
+// loaded like the content of one.
 func TestLoad_TemplateFile(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "starshift.yaml.tmpl", minimal)
 	cfg, err := Load(t.Context(), Options{Dir: dir, ToolVersion: "1.4.0"})
-	if cfg != nil {
-		t.Errorf("Load: got a configuration, want none")
+	if err != nil {
+		t.Fatalf("Load: got error %v, want a configuration", err)
 	}
-	source := wantSourceError(t, err)
-	if !strings.Contains(source.Message, "starshift.yaml.tmpl") || !strings.Contains(source.Message, "template file") {
-		t.Errorf("message: got %q, want it to name the template file", source.Message)
+	if cfg.Source.Name != "starshift.yaml.tmpl" || !cfg.Source.Template || cfg.Project != "myapp" {
+		t.Errorf("Load: got the source %+v and the project %q, want the template file and myapp", cfg.Source, cfg.Project)
 	}
 }
 
@@ -679,7 +678,8 @@ func TestLoad_ChangesNoFile(t *testing.T) {
 	}{
 		{name: "valid_configuration", file: "starshift.yaml", text: text, valid: true},
 		{name: "invalid_configuration", file: "starshift.yaml", text: text + "project: other\n"},
-		{name: "template_file", file: "starshift.yaml.tmpl", text: text},
+		{name: "template_file", file: "starshift.yaml.tmpl", text: text, valid: true},
+		{name: "template_file_with_an_error", file: "starshift.yaml.tmpl", text: text + "{{ env \"NOT_SET\" }}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

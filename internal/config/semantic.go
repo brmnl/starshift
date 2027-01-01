@@ -381,10 +381,11 @@ func (s *semantics) require(holder value, key string) (value, bool) {
 
 // the names what a scalar refers to for a message: "the secret token" for a
 // name that is written in the file, and for a scalar that a substitution
-// gave the variables and not the name.
+// gave the variables and not the name. For the output of a template the
+// name is left out.
 func the(what string, v value) string {
 	text, _ := v.word()
-	if len(v.node.Variables) > 0 {
+	if v.node.unquoted() {
 		return subject(v, what)
 	}
 	return "the " + what + " " + text
@@ -459,10 +460,11 @@ func (s *semantics) named(set serverSet) string {
 }
 
 // quoted returns the text of a value in quotes for a message, or an empty
-// string for a value that a substitution gave, which no diagnostic holds.
+// string for a value that a substitution or a template gave, which no
+// diagnostic holds.
 func quoted(v value) string {
 	text, ok := v.word()
-	if !ok || len(v.node.Variables) > 0 || v.node.substituted {
+	if !ok || v.node.unquoted() || v.node.substituted {
 		return ""
 	}
 	return " " + strconv.Quote(text)

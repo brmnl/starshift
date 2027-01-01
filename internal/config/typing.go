@@ -52,17 +52,21 @@ func (r *report) text(v value, accepted string) (string, bool) {
 		return n.Text, true
 	case isNull(n):
 		empty := `""`
-		if n.Text != "" {
+		if n.Text != "" && !n.unquoted() {
 			empty += " for an empty string, or " + strconv.Quote(n.Text) + " for that word"
 		}
 		r.noValue(v, orType(accepted, typeString), empty)
 		return "", false
 	case needsQuotes(n.Text):
-		message := "quote this value: without quotes, " + n.Text + " is not taken as a string"
+		word, hint := n.Text, "write "+strconv.Quote(n.Text)
+		if n.unquoted() {
+			word, hint = "it", "the template function quote writes a value in quotes"
+		}
+		message := "quote this value: without quotes, " + word + " is not taken as a string"
 		if accepted != "" {
 			message += "; required is " + accepted
 		}
-		r.fault(codeValueType, v, message, "write "+strconv.Quote(n.Text))
+		r.fault(codeValueType, v, message, hint)
 		return "", false
 	}
 	return n.Text, true
@@ -142,7 +146,7 @@ func (r *report) duration(v value, limits span, accepted string) (time.Duration,
 	if err != nil {
 		fault := "a duration is one or more pairs of a whole number and one of the units h, m, s and ms, such as 30s or 1m30s"
 		var syntax *duration.SyntaxError
-		if errors.As(err, &syntax) && len(v.node.Variables) == 0 {
+		if errors.As(err, &syntax) && !v.node.unquoted() {
 			fault = syntax.Reason
 		}
 		r.mistyped(v, "duration", fault, accepted)
@@ -173,7 +177,7 @@ func (r *report) size(v value, accepted string) (int64, bool) {
 	if err != nil {
 		fault := "a size is a whole number and one of the units B, KiB, MiB, GiB and TiB, such as 512MiB"
 		var syntax *size.SyntaxError
-		if errors.As(err, &syntax) && len(v.node.Variables) == 0 {
+		if errors.As(err, &syntax) && !v.node.unquoted() {
 			fault = syntax.Reason
 		}
 		r.mistyped(v, "size", fault, accepted)
