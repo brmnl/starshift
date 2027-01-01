@@ -10,6 +10,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -21,7 +22,7 @@ import (
 //
 // Spec: ING-030, ING-023, ING-014, ING-031, NET-012, NET-004, SVC-016
 func TestDeployRouted_FirstDeployment(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	before := w.live()
 	out, err := deployRouted(t.Context(), w, w.direct(1))
@@ -75,7 +76,7 @@ func TestDeployRouted_FirstDeployment(t *testing.T) {
 //
 // Spec: ING-030, ING-016, ING-032, ING-034, ING-049, REL-014
 func TestDeployRouted_Replacement(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	servingRouted(w)
 	old := w.record().Container
@@ -115,7 +116,7 @@ func TestDeployRouted_Replacement(t *testing.T) {
 //
 // Spec: ING-032
 func TestDeployRouted_Drain(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name string
 		// held is the time for which requests stay on the old container;
@@ -166,7 +167,7 @@ func TestDeployRouted_Drain(t *testing.T) {
 //
 // Spec: ING-033, ING-031, SVC-016, SVC-020, REL-015
 func TestDeployRouted_NotReady(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	servingRouted(w)
 	old := w.record().Container
@@ -217,7 +218,7 @@ func TestDeployRouted_NotReady(t *testing.T) {
 //
 // Spec: ING-016, ING-033
 func TestDeployRouted_RejectedConfiguration(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	live := w.live()
 	w.caddy.Reject = func(text string) string {
@@ -250,7 +251,7 @@ func TestDeployRouted_RejectedConfiguration(t *testing.T) {
 //
 // Spec: REL-021, ING-023
 func TestDeployRouted_RoutesOnly(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	out, err := deployRouted(t.Context(), w, w.direct(1))
 	if err != nil {
@@ -287,7 +288,7 @@ func TestDeployRouted_RoutesOnly(t *testing.T) {
 //
 // Spec: ING-030, ING-032, ING-018
 func TestDeployRouted_AfterAnInterruptedSwitch(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	servingRouted(w)
 	old := w.record().Container
@@ -344,7 +345,7 @@ func TestDeployRouted_AfterAnInterruptedSwitch(t *testing.T) {
 //
 // Spec: ING-001, ING-033
 func TestDeployRouted_IngressNotRunning(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	observed, err := w.ingress().Observe(t.Context())
 	if err != nil {
@@ -376,7 +377,7 @@ func TestDeployRouted_IngressNotRunning(t *testing.T) {
 //
 // Spec: ING-019, ING-048
 func TestDeployRouted_PointerUnreadable(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name string
 		harm func(t *testing.T, w *world)
@@ -426,7 +427,7 @@ func TestDeployRouted_PointerUnreadable(t *testing.T) {
 //
 // Spec: ING-030, ING-033, ING-018
 func TestDeployRouted_SwitchNotConfirmed(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	w := newRoutedWorld(t)
 	servingRouted(w)
 	old := w.record().Container

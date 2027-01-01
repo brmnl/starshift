@@ -7,6 +7,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -78,7 +79,7 @@ func web(id, name string) state.Service {
 // case sets up a server, makes the requests of a run, and names the
 // invariants that the run breaks.
 func TestMonitor(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	force := engine.RemoveOptions{Force: true, Volumes: true}
 	// running sets up the service "web" with a current container that
 	// runs, and wanted sets what its record wants.

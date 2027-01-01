@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -69,7 +70,7 @@ func told(t *testing.T, progress []Progress) string {
 //
 // Spec: CLI-017, CLI-018, CLI-025, REL-017
 func TestRollout_TellsItsWatcher(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name string
 		// broken makes the new container of web exit before it is ready.
@@ -123,7 +124,7 @@ func TestRollout_TellsItsWatcher(t *testing.T) {
 //
 // Spec: CLI-019
 func TestRollout_TellsItsWatcherOfAnUnknownResult(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	former := w.container(oldDefinition(), true)

@@ -13,6 +13,7 @@ import (
 	rendered "github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -294,7 +295,7 @@ func TestDefinitionOf_Refused(t *testing.T) {
 //
 // Spec: SVC-003, SVC-004, SVC-005, SVC-007, SVC-013, SVC-026, SVC-028, SVC-034, SVC-036, SVC-038, SVC-039, SVC-041, NET-004, NET-011, REL-002
 func TestDeploy_CreatesTheContainerOfTheDefinition(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	if _, err := w.server.NetworkCreate(t.Context(), engine.NetworkSpec{Name: "shop-production-default"}); err != nil {

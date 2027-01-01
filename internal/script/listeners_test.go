@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // The script reports the sockets that listen on a port of this machine:
@@ -15,7 +17,7 @@ import (
 //
 // Spec: IMG-034, IMG-036
 func TestReadListeners(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Skipf("no listener on 127.0.0.1: %v", err)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -282,7 +283,7 @@ func servicesOf(ctx context.Context, t *testing.T, w *world) []string {
 // changes. After an interruption it does not reach the server, and after
 // the loss of the lock it runs and makes the check itself.
 func TestInjector_Runner(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		kind Kind
 		// first and second are what the two writes return, and want is
@@ -379,7 +380,7 @@ func (onlyRuns) Run(context.Context, script.Script, []byte) (script.Output, erro
 // step boundary. After the death of the process and after the loss of the
 // connection no session is started.
 func TestInjector_Session(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	ctx := context.Background()
 
 	t.Run("started", func(t *testing.T) {

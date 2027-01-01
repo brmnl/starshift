@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 	ending "github.com/brmnl/starshift/internal/stop"
 )
@@ -24,7 +25,7 @@ import (
 // release is live.
 func liveWorld(t *testing.T) *world {
 	t.Helper()
-	requireTools(t)
+	scripttest.Require(t)
 	w := newTaskWorld(t)
 	live(w)
 	return w
@@ -251,7 +252,7 @@ func TestTask_FollowedOutput(t *testing.T) {
 		})
 	}
 	t.Run("log_that_cannot_be_read", func(t *testing.T) {
-		requireTools(t)
+		scripttest.Require(t)
 		w := newTaskWorld(t)
 		w.server = model.New(t, w.clock, model.Options{UnreadableLogs: true})
 		w.server.Files().MakeDirs(t, w.namespace)
@@ -684,7 +685,7 @@ func TestStartTask_FailsToStart(t *testing.T) {
 	})
 	t.Run("image_that_cannot_be_pulled", func(t *testing.T) {
 		w := newTaskWorld(t)
-		requireTools(t)
+		scripttest.Require(t)
 		withoutContainer(w)
 		got := w.invoke(t.Context(), &pullRefused{Engine: w.server}, w.server.Runner(), 1, invocation{command: succeeds, limit: taskLimit}, nil)
 		reported := reportedTask(t, got.err, exit.TaskImageUnavailable, exit.Refused)
@@ -694,7 +695,7 @@ func TestStartTask_FailsToStart(t *testing.T) {
 	})
 	t.Run("image_pulled_by_its_digest", func(t *testing.T) {
 		w := newTaskWorld(t)
-		requireTools(t)
+		scripttest.Require(t)
 		withoutContainer(w)
 		got := w.run(1, invocation{command: succeeds, limit: taskLimit})
 		if err := exitedWith(0, true)(got); err != nil {
@@ -1030,7 +1031,7 @@ func TestTaskBase(t *testing.T) {
 		// Case 6: the newest succeeded record is that of the old release,
 		// and the service runs the image of the new one.
 		w := liveWorld(t)
-		requireTools(t)
+		scripttest.Require(t)
 		if err := w.server.ContainerRemove(t.Context(), w.record().Container.ID, engine.RemoveOptions{Force: true, Volumes: true}); err != nil {
 			t.Fatalf("ContainerRemove: got %v, want no error", err)
 		}
@@ -1043,7 +1044,7 @@ func TestTaskBase(t *testing.T) {
 	})
 	t.Run("no_current_container", func(t *testing.T) {
 		w := newTaskWorld(t)
-		requireTools(t)
+		scripttest.Require(t)
 		withoutContainer(w)
 		base, err := w.unlockedServer(1).TaskBase(t.Context(), request(w, ""))
 		if err != nil || base.Image != pulledImage || base.Release != newRelease || base.Container != nil {
@@ -1067,14 +1068,14 @@ func TestTaskBase(t *testing.T) {
 	t.Run("never_deployed", func(t *testing.T) {
 		// Case 4.
 		w := newTaskWorld(t)
-		requireTools(t)
+		scripttest.Require(t)
 		_, err := w.unlockedServer(1).TaskBase(t.Context(), request(w, ""))
 		wantTaskError(t, err, exit.ServiceNotDeployed, exit.Refused)
 	})
 	t.Run("record_missing", func(t *testing.T) {
 		// Case 5: no older release is used, and the file is named.
 		w := newTaskWorld(t)
-		requireTools(t)
+		scripttest.Require(t)
 		w.container(oldDefinition(), true)
 		w.putRelease(w.past(1, oldRelease, state.StatusSucceeded))
 		_, err := w.unlockedServer(1).TaskBase(t.Context(), request(w, ""))
@@ -1095,7 +1096,7 @@ func TestTaskBase(t *testing.T) {
 	})
 	t.Run("stateful_service", func(t *testing.T) {
 		w := newTaskWorld(t)
-		requireTools(t)
+		scripttest.Require(t)
 		stateful := TaskBaseRequest{Target: w.target(), Stateful: true}
 		_, err := w.unlockedServer(1).TaskBase(t.Context(), stateful)
 		wantTaskError(t, err, exit.ServiceNotDeployed, exit.Refused)

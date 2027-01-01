@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/stop"
 )
@@ -217,7 +218,7 @@ func reading() Scenario {
 // order of the requests between the servers was in the run without an
 // interruption.
 func TestScenario_PerServer(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	scenario := reading()
 	scenario.Kinds = []Kind{LostBefore, DeathAfter, Signal}

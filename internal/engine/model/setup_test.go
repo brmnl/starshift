@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // A model that was set up states its state directory and the directory of
@@ -18,7 +19,7 @@ import (
 // the test to root in the answer of the script of the facts, and in no
 // other answer.
 func TestSetUp_RightsOfTheStateDirectory(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	ctx := context.Background()
 	s := newServer(t)
 	s.SetUp(t)

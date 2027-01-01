@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // The script states what the checks of a server need: the shell and the
@@ -17,7 +19,7 @@ import (
 //
 // Spec: HST-032, HST-037, STA-002, STA-003
 func TestReadFacts(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	local := LocalRunner{Path: os.Getenv("PATH")}
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")

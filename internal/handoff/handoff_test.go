@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -448,11 +448,7 @@ func (held) Check(context.Context) error { return nil }
 //
 // Spec: REL-013, REL-019, REL-023, DAT-007, DAT-008
 func TestStateful_FromThePlanToTheRun(t *testing.T) {
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
+	scripttest.Require(t)
 	ctx := t.Context()
 	clock := model.NewClock()
 	server := model.New(t, clock, model.Options{})

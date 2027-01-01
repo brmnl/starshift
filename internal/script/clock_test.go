@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // The script states the time on the clock of the server, which is the
@@ -11,7 +13,7 @@ import (
 //
 // Spec: REL-004
 func TestServerTime(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Run("time_of_the_server", func(t *testing.T) {
 		// The stand-in of date is the clock of the server.
 		got, err := ServerTime(t.Context(), fixedClock(t))

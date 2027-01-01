@@ -4,12 +4,12 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -18,17 +18,6 @@ const (
 	operation      = "3f9a1c2b5d6e7f8091a2b3c4d5e6f708"
 	otherOperation = "9b8c7d6e5d6e7f8091a2b3c4d5e6f708"
 )
-
-// requireTools skips a test on a machine without bash or flock. The
-// scripts run with the real programs or not at all.
-func requireTools(tb testing.TB) {
-	tb.Helper()
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			tb.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
-}
 
 // fixture is a temporary directory that stands for the state directory of
 // a server, with the lock of the project "shop" and the environment
@@ -59,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 // holds a lock.
 func bareFixture(t *testing.T) *fixture {
 	t.Helper()
-	requireTools(t)
+	scripttest.Require(t)
 	namespace, err := state.NewNamespace("shop", "production")
 	if err != nil {
 		t.Fatalf("NewNamespace: got %v, want no error", err)

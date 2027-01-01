@@ -13,6 +13,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -89,7 +90,7 @@ func (w *world) same(before engine.Container) bool {
 //
 // Spec: DAT-001, DAT-003, DAT-004, DAT-007, DAT-008, DAT-022, DAT-039, REL-023
 func TestDeployStateful_FirstCreation(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newBareDatabaseWorld(t)
 	c := renderService(t, dbConfig, dbName, dbImage)
@@ -209,7 +210,7 @@ func mapsEqual(a, b map[string]string) bool {
 //
 // Spec: DAT-007, DAT-022, DAT-023, DAT-039
 func TestDeployStateful_ReusesVolumes(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newDatabaseWorld(t)
 	w.putVolume(dbVolume, w.managed())
@@ -251,7 +252,7 @@ func TestDeployStateful_ReusesVolumes(t *testing.T) {
 //
 // Spec: DAT-003, DAT-004, DAT-008, REL-023
 func TestDeployStateful_LeftAsItIs(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	tests := []struct {
 		name   string
@@ -312,7 +313,7 @@ func TestDeployStateful_LeftAsItIs(t *testing.T) {
 //
 // Spec: DAT-003, DAT-004, DAT-007, DAT-039, REL-023
 func TestDeployStateful_CreatesAgainFromTheRecord(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	changed := renderService(t, dbChanged, dbName, dbLaterImage)
 	tests := []struct {
@@ -394,7 +395,7 @@ func TestDeployStateful_CreatesAgainFromTheRecord(t *testing.T) {
 //
 // Spec: DAT-007, DAT-039, REL-023
 func TestDeployStateful_CreationFails(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name    string
 		process model.Process
@@ -469,7 +470,7 @@ func TestDeployStateful_CreationFails(t *testing.T) {
 //
 // Spec: DAT-007, DAT-008, REL-023
 func TestDeployStateful_StoppedAndUpdating(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	changed := renderService(t, dbChanged, dbName, dbLaterImage)
 	updatingWithContainer := func(w *world) {
@@ -562,7 +563,7 @@ func TestDeployStateful_StoppedAndUpdating(t *testing.T) {
 //
 // Spec: DAT-004
 func TestDeployStateful_RecordMissingOrUnreadable(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	t.Run("unreadable_without_a_container", func(t *testing.T) {
 		t.Parallel()
@@ -611,7 +612,7 @@ func TestDeployStateful_RecordMissingOrUnreadable(t *testing.T) {
 //
 // Spec: DAT-007, DAT-008, DAT-023, DAT-025, DAT-027, DAT-028
 func TestDeployStateful_ChecksRefuse(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	const withExternal = dbConfig + "      - {source: legacy_reports, target: /reports, external: true}\n"
 	// writer starts a container of another project that mounts the volume
@@ -879,7 +880,7 @@ func TestStatefulService_Validate(t *testing.T) {
 //
 // Spec: DAT-004
 func TestDeployStateful_RecordTooLarge(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newDatabaseWorld(t)
 	service := w.database(renderService(t, dbConfig, dbName, dbImage))
@@ -915,7 +916,7 @@ func TestStatefulName(t *testing.T) {
 //
 // Spec: REL-033, CLI-032, DAT-007
 func TestDeployStateful_WorkEnds(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	t.Run("before_a_first_creation", func(t *testing.T) {
 		t.Parallel()

@@ -11,6 +11,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/secret"
 )
 
@@ -36,7 +37,7 @@ func (w *world) networksOf() []engine.Network {
 //
 // Spec: NET-001, NET-002, NET-026, NET-027
 func TestCreateNetworks(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	for _, ipv6 := range []bool{true, false} {
 		name := map[bool]string{true: "server_with_ipv6", false: "server_without_ipv6"}[ipv6]
 		t.Run(name, func(t *testing.T) {
@@ -92,7 +93,7 @@ func TestCreateNetworks(t *testing.T) {
 //
 // Spec: NET-002, NET-003, OPR-023
 func TestNetworks_Findings(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name string
 		spec engine.NetworkSpec
@@ -162,7 +163,7 @@ func (r refusing) NetworkCreate(context.Context, engine.NetworkSpec) (string, er
 //
 // Spec: NET-002, REL-029, STA-012
 func TestCreateNetworks_Failures(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Run("refused_by_the_engine", func(t *testing.T) {
 		w := newBareWorld(t)
 		s := w.direct(1)
@@ -205,7 +206,7 @@ func TestCreateNetworks_Failures(t *testing.T) {
 //
 // Spec: IMG-042, IMG-031, IMG-008
 func TestImages(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	const absent = "registry.example.com/shop/absent@sha256:4444444444444444444444444444444444444444444444444444444444444444"
 	const published = "registry.example.com/shop/published@sha256:5555555555555555555555555555555555555555555555555555555555555555"
 	w := newBareWorld(t)

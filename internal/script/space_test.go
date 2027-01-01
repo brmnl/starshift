@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // The script states the space that is free on the file system that holds
@@ -17,7 +19,7 @@ import (
 //
 // Spec: HST-037, HST-044
 func TestReadSpace(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	local := LocalRunner{Path: os.Getenv("PATH")}
 	dir := t.TempDir()
 
@@ -32,7 +34,9 @@ func TestReadSpace(t *testing.T) {
 		}
 		// Other programs write while the test runs, so the two readings
 		// differ by what they wrote: at most a gibibyte is allowed here.
-		want := int64(held.Bavail) * held.Bsize >> 10 //nolint:gosec // the number of free blocks of a file system fits
+		// The block size is an int64 on Linux and a uint32 on macOS.
+		blockSize := int64(held.Bsize)               //nolint:unconvert // the conversion is needed on macOS
+		want := int64(held.Bavail) * blockSize >> 10 //nolint:gosec // the number of free blocks of a file system fits
 		if difference := free - want; difference < -(1<<20) || difference > 1<<20 {
 			t.Errorf("ReadSpace: got %d KiB, want about the %d KiB that the kernel states", free, want)
 		}

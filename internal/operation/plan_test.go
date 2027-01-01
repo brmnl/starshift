@@ -13,6 +13,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/stop"
 )
 
@@ -203,7 +204,7 @@ func (w *waiting) Read([]byte) (int, error) {
 //
 // Spec: REL-033, CLI-014, CLI-032
 func TestDeploy_ConfirmationEndedWhileItWaits(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name    string
 		reason  *stop.EndError

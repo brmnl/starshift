@@ -4,34 +4,23 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	osexec "os/exec"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
 // operation is the operation that holds the lock in the tests.
 const operation = "3f9a1c2b5d6e7f8091a2b3c4d5e6f708"
 
-// requireTools skips a test on a machine without the programs that the
-// fixed scripts start.
-func requireTools(t *testing.T) {
-	t.Helper()
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := osexec.LookPath(tool); err != nil {
-			t.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
-}
-
 // The fixed scripts run unchanged in the state directory of the model: a
 // change is made while the operation holds the lock, and is refused with
 // the lock reported as lost after the hold has ended.
 func TestFiles_FixedScripts(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	ctx := context.Background()
 	s := newServer(t)
 	namespace, err := state.NewNamespace("shop", "production")
@@ -121,7 +110,7 @@ func TestFiles_Read(t *testing.T) {
 // state directory of the model, through the runner of the server: a test
 // may hold a lock with the real session in the place of Hold.
 func TestFiles_LockSession(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	ctx := context.Background()
 	s := newServer(t)
 	namespace, err := state.NewNamespace("shop", "production")

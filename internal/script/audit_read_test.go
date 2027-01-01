@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -27,7 +28,7 @@ type readers struct {
 
 func newReaders(t *testing.T, path string) *readers {
 	t.Helper()
-	requireTools(t)
+	scripttest.Require(t)
 	r := &readers{LocalRunner: LocalRunner{Path: path}}
 	t.Cleanup(func() {
 		r.mu.Lock()

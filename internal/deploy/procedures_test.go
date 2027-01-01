@@ -12,6 +12,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -104,7 +105,7 @@ func (h hooked) ContainerKill(ctx context.Context, id, signal string) error {
 
 // Spec: REL-015, REL-007, SVC-012, SVC-014, SVC-025, SVC-026, SVC-028, DAT-029, DAT-039
 func TestDeploy_StartFirst_Replaces(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	former := w.container(oldDefinition(), true)
@@ -197,7 +198,7 @@ func TestDeploy_StartFirst_Replaces(t *testing.T) {
 
 // Spec: REL-015, REL-030, SVC-019, SVC-020, OPR-028, SVC-025
 func TestDeploy_NewContainerFails(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	lines := make([]string, 500)
 	for i := range lines {
 		lines[i] = fmt.Sprintf("line %d", i+1)
@@ -355,7 +356,7 @@ func TestDeploy_NewContainerFails(t *testing.T) {
 
 // Spec: SVC-017, SVC-018, SVC-019, SVC-020
 func TestDeploy_Readiness(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name      string
 		process   model.Process
@@ -417,7 +418,7 @@ func TestDeploy_Readiness(t *testing.T) {
 
 // Spec: REL-015, SVC-026
 func TestDeploy_StopOfTheFormerContainer(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name string
 		// process is the process of the former container.
@@ -476,7 +477,7 @@ func TestDeploy_StopOfTheFormerContainer(t *testing.T) {
 
 // Spec: REL-019, REL-020, STA-021
 func TestDeploy_Unchanged(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	if _, err := w.direct(1).Deploy(t.Context(), w.wanted(StartFirst)); err != nil {
@@ -522,7 +523,7 @@ func TestDeploy_Unchanged(t *testing.T) {
 
 // Spec: REL-016, SVC-023
 func TestDeploy_StopFirst(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	failing := model.Process{Health: engine.HealthHealthy, HealthAfter: 10 * time.Second, Exit: &model.Exit{After: time.Second, Code: 1}, Output: []string{"crash"}}
 	tests := []struct {
 		name string
@@ -691,7 +692,7 @@ func TestDeploy_StopFirst(t *testing.T) {
 
 // Spec: DAT-028, REL-016
 func TestDeploy_StopFirst_ExclusiveStorage(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	volume := func(name string, readOnly bool) engine.Mount {
 		return engine.Mount{Type: engine.MountVolume, Source: name, Target: "/data", ReadOnly: readOnly}
 	}
@@ -782,7 +783,7 @@ func TestDeploy_StopFirst_ExclusiveStorage(t *testing.T) {
 
 // Spec: REL-030, REL-031, REL-037
 func TestDeploy_RetirementNotConfirmed(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	old := oldDefinition()
@@ -834,7 +835,7 @@ func fixedSuffix() *bytes.Reader {
 
 // Spec: REL-030
 func TestDeploy_NameInUse(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	name := containerName(Target{Name: serviceName, Namespace: namespace(t)}, newRelease, "abcd")
 
 	t.Run("held_by_an_object_without_the_labels", func(t *testing.T) {
@@ -899,7 +900,7 @@ func TestDeploy_NameInUse(t *testing.T) {
 // it. The digest is pulled and the creation repeated once (design, rule
 // R3, step 2).
 func TestDeploy_PullsAMissingImage(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	const reference = "registry.example.com/shop/worker@sha256:4444444444444444444444444444444444444444444444444444444444444444"
@@ -917,7 +918,7 @@ func TestDeploy_PullsAMissingImage(t *testing.T) {
 
 // Spec: SVC-051, REL-019
 func TestDeploy_ServiceStoppedOnPurpose(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name  string
 		setup func(w *world)
@@ -988,7 +989,7 @@ func TestDeploy_ServiceStoppedOnPurpose(t *testing.T) {
 
 // Spec: SVC-052, SVC-025
 func TestStop(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	restarting := func(w *world) {
 		old := oldDefinition()
 		old.Image = w.image(model.Process{Exit: &model.Exit{After: time.Hour, Code: 1}, Output: []string{"worker waits for jobs"}})
@@ -1072,7 +1073,7 @@ func TestStop(t *testing.T) {
 
 // Spec: SVC-050
 func TestStop_ServiceThatIsNotDeployed(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name  string
 		setup func(w *world)
@@ -1099,7 +1100,7 @@ func TestStop_ServiceThatIsNotDeployed(t *testing.T) {
 
 // Spec: REL-022, DAT-029, DAT-039, STA-021
 func TestRemove(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	if _, err := w.server.VolumeCreate(t.Context(), engine.VolumeSpec{Name: "shop-production-uploads"}); err != nil {
@@ -1137,7 +1138,7 @@ func TestRemove(t *testing.T) {
 
 // Spec: STA-005
 func TestProcedures_RecordMissingOrUnreadable(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	procedures := map[string]func(ctx context.Context, w *world, s *Server) (Outcome, error){
 		"deploy": deploy(StartFirst),
 		"stop":   stop,
@@ -1207,7 +1208,7 @@ func TestProcedures_RecordMissingOrUnreadable(t *testing.T) {
 
 // Spec: STA-012, REL-032
 func TestProcedures_LockLostBeforeTheFirstChange(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	procedures := map[string]func(ctx context.Context, w *world, s *Server) (Outcome, error){
 		"deploy_start_first": deploy(StartFirst),
 		"deploy_stop_first":  deploy(StopFirst),
@@ -1247,7 +1248,7 @@ func TestProcedures_LockLostBeforeTheFirstChange(t *testing.T) {
 
 // Spec: OPR-028
 func TestClear_KeepsTheLogTail(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name    string
 		options model.Options
@@ -1361,7 +1362,7 @@ func (a answers) ContainerRemove(ctx context.Context, id string, options engine.
 
 // Spec: REL-030
 func TestDeploy_AnswersOfTheEngine(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	busy := func(n int) *int { return &n }
 	tests := []struct {
 		name    string
@@ -1437,7 +1438,7 @@ func TestDeploy_AnswersOfTheEngine(t *testing.T) {
 
 // Spec: SVC-052
 func TestStop_ContainerThatCannotBeStopped(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	old := oldDefinition()
@@ -1473,7 +1474,7 @@ func TestStop_ContainerThatCannotBeStopped(t *testing.T) {
 // (design, section 3.3), so that they do not push out the tails of other
 // containers.
 func TestClear_LeftoverThatIsNotRemovedGetsATailInEveryRun(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	stuck := oldDefinition()
@@ -1503,7 +1504,7 @@ func TestClear_LeftoverThatIsNotRemovedGetsATailInEveryRun(t *testing.T) {
 // listed the containers does not exist any more: nothing is left to stop
 // or to remove, and the procedure completes (F-740, F-743, F-656).
 func TestProcedures_ContainerThatIsGoneAfterTheListing(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name      string
 		setup     func(w *world)
