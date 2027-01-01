@@ -18,6 +18,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/version"
@@ -53,6 +54,9 @@ type Call struct {
 	// Servers holds the values of --servers, one for each use of the
 	// option, for a command that takes a selection of servers.
 	Servers []string
+	// CheckAlias checks an alias of the configuration against the
+	// commands and the options of starshift, which the command line knows.
+	CheckAlias config.AliasCheck
 	// Help holds the next action of a usage error: the command line that
 	// prints the help of the command.
 	Help []exit.Action

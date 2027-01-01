@@ -134,13 +134,18 @@ Test cases for the requirements of [13-hooks.md](../spec/13-hooks.md).
 | HKS-025-8 | HKS-025 | A configuration file that cannot be parsed: `starshift --help` prints the general help without aliases and ends with exit class 0. |
 | HKS-025-9 | HKS-025 | `environments: { staging: { aliases: { c: "status" } } }`: `config validate` ends with exit class 3. |
 | HKS-025-10 | HKS-025 | A project whose only environment is `production` and `aliases: { web-logs: "logs --services web --environment production" }`: `starshift web-logs` finds the alias without an environment having been selected and behaves as `starshift logs --services web --environment production`. |
+| HKS-025-11 | HKS-025 | `aliases: { ship: "deploy -qy" }`: `config validate` ends with exit class 3 and names the alias `ship` and the option `-y`. |
 | HKS-026-1 | HKS-026 | `aliases: { say: "exec web -- echo" }`: `starshift say hello there` behaves as `starshift exec web -- echo hello there`. |
 | HKS-026-2 | HKS-026 | `aliases: { greet: "exec web -- echo 'hello world'" }`: with `starshift greet` the command in the container receives `hello world` as one argument. |
 | HKS-026-3 | HKS-026 | An alias whose value contains `$HOME`: the command receives the literal text `$HOME`. |
 | HKS-026-4 | HKS-026 | `aliases: { tail: "logs --services ${SVC}" }` and `SVC=web`: with `starshift tail` the selection is the literal text `${SVC}`, not `web`. |
 | HKS-026-5 | HKS-026 | `aliases: { stage-logs: "logs --environment staging --services web" }`: `starshift stage-logs --environment production --services worker` and `starshift --environment production stage-logs --services worker` behave as `starshift logs --environment production --services worker`, show that expanded command line, and report no usage error about a repeated option. |
 | HKS-026-6 | HKS-026 | `aliases: { console: "exec web -- bin/console" }`: with `starshift console` the first line on standard error shows `starshift exec web -- bin/console` before a server is contacted. |
+| HKS-026-7 | HKS-026 | `aliases: { task: "run web -- bin/task" }`: `starshift task --config task.ini` behaves as `starshift run web -- bin/task --config task.ini`: the option reaches `bin/task`, and `starshift` uses the configuration file that it finds. |
+| HKS-026-8 | HKS-026 | `aliases: { v: "version v" }`: `starshift v` shows `starshift version v` and ends with exit class 2, because the word `v` of the expansion is an argument and no alias. |
 | HKS-027-1 | HKS-027 | `aliases: { deploy: "deploy --version latest" }`: every command that loads the configuration reports that `deploy` is a command and cannot be an alias, and ends with exit class 3. |
 | HKS-027-2 | HKS-027 | `aliases: { tail: "logs --services web --no-such-option" }`: `config validate` reports the unknown option in the alias `tail` and ends with exit class 3. |
 | HKS-027-3 | HKS-027 | A configuration with the alias `console`: `starshift consle` ends with exit class 2, and the message lists `console`. |
 | HKS-027-4 | HKS-027 | A directory without a configuration file: `starshift console` ends with exit class 2 and reports `console` as an unknown command. |
+| HKS-027-5 | HKS-027 | `aliases: { a: "logs --services" }` and `aliases: { b: "version --servers web-1" }`: `config validate` ends with exit class 3 for each and names the alias and the option. |
+| HKS-027-6 | HKS-027 | `aliases: { locks: "lock" }`: `config validate` accepts the alias, and `starshift locks status` behaves as `starshift lock status`. |

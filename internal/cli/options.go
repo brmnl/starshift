@@ -272,6 +272,27 @@ type line struct {
 	// arguments: a command that defines such arguments passes them on
 	// unchanged.
 	passed []string
+	// placed holds the options in the order typed, each with its place
+	// among the arguments that were read.
+	placed []placedOption
+	// wordAt is the index of word among the arguments that were read.
+	wordAt int
+}
+
+// placedOption is one use of an option on a command line.
+type placedOption struct {
+	name  string
+	value string
+	// from is the index of the argument that holds the option, and to
+	// that of the first argument after it and after its value. The short
+	// options of one group share their argument.
+	from, to int
+}
+
+// give records one use of an option.
+func (ln *line) give(name, value string, from, to int) {
+	ln.given[name] = append(ln.given[name], value)
+	ln.placed = append(ln.placed, placedOption{name: name, value: value, from: from, to: to})
 }
 
 // list returns the list of an option that takes one: the values of every
@@ -289,6 +310,16 @@ func (ln line) list(name string) []string {
 // the first problem in the order of the command line. A request for help is
 // recorded before anything is checked, so that it takes precedence.
 func scan(args []string, commands []command) (line, *exit.StructuredError) {
+	ln, err := read(args, commands)
+	if err == nil {
+		err = check(ln)
+	}
+	return ln, err
+}
+
+// read reads a command line as scan does, without the rules that need the
+// whole command line. Without an error the line names a command.
+func read(args []string, commands []command) (line, *exit.StructuredError) {
 	ln := line{given: map[string][]string{}}
 	options, passedOn := splitAtEndOfOptions(args)
 	ln.help = helpRequested(options)
@@ -311,12 +342,12 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 			case !opt.kind.takesValue() && hasValue:
 				fail(invalidValue(ln.command, fmt.Sprintf("--%s takes no value", name), "the option is a switch and was given the value "+quote(value)))
 			case !opt.kind.takesValue():
-				ln.given[name] = append(ln.given[name], "")
+				ln.give(name, "", i, i+1)
 			case hasValue:
-				ln.given[name] = append(ln.given[name], value)
+				ln.give(name, value, i, i+1)
 			case i+1 < len(options):
 				i++
-				ln.given[name] = append(ln.given[name], options[i])
+				ln.give(name, options[i], i-1, i+1)
 			default:
 				fail(invalidValue(ln.command, fmt.Sprintf("--%s needs a value", name), "the option was given without its value <"+opt.value+">"))
 			}
@@ -327,7 +358,7 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 					fail(unknownOption("-"+string(letter), ln.command))
 					continue
 				}
-				ln.given[opt.name] = append(ln.given[opt.name], "")
+				ln.give(opt.name, "", i, i+1)
 			}
 		case ln.command == nil && ln.word == "":
 			words := []string{arg}
@@ -338,12 +369,12 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 			case ok:
 				ln.command = &cmd
 			case ln.group != "":
-				ln.word = arg
+				ln.word, ln.wordAt = arg, i
 				fail(unknownSubcommand(ln.group, arg, commands))
 			case len(subcommands(commands, arg)) > 0:
 				ln.group = arg
 			default:
-				ln.word = arg
+				ln.word, ln.wordAt = arg, i
 				fail(unknownCommand(arg, commands))
 			}
 		default:
@@ -358,7 +389,7 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 	}
 	switch {
 	case ln.command != nil:
-		return ln, check(ln)
+		return ln, nil
 	case ln.group != "":
 		return ln, noSubcommand(ln.group, commands)
 	default:
@@ -366,8 +397,9 @@ func scan(args []string, commands []command) (line, *exit.StructuredError) {
 	}
 }
 
-// check applies the rules that need the whole command line.
-func check(ln line) *exit.StructuredError {
+// applicable returns the error of a global option that the command does not
+// accept.
+func applicable(ln line) *exit.StructuredError {
 	cmd := ln.command
 	for _, opt := range globalOptions() {
 		if len(ln.given[opt.name]) > 0 && !cmd.accepts(opt) {
@@ -380,6 +412,15 @@ func check(ln line) *exit.StructuredError {
 				Next:     helpOf(cmd),
 			}
 		}
+	}
+	return nil
+}
+
+// check applies the rules that need the whole command line.
+func check(ln line) *exit.StructuredError {
+	cmd := ln.command
+	if err := applicable(ln); err != nil {
+		return err
 	}
 	if len(ln.given[optionQuiet]) > 0 && len(ln.given[optionVerbose]) > 0 {
 		return conflictingOptions(cmd, "--quiet and --verbose contradict each other", "both options were given")
@@ -528,6 +569,7 @@ func subcommandList(group string, commands []command) string {
 	return "subcommands " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
+// unknownCommand returns the error of a first word that is not a command.
 func unknownCommand(word string, commands []command) *exit.StructuredError {
 	message := quote(word) + " is not a command"
 	if closest, ok := closestName(word, firstWords(commands)); ok {

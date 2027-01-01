@@ -116,6 +116,11 @@ type app struct {
 	// supplied holds the settings that environment variables supplied.
 	supplied []supplied
 	line     line
+	// args is the command line that runs: that of the invocation or,
+	// after an alias was expanded, the expanded one. alias is the name of
+	// that alias, or the empty string.
+	args  []string
+	alias string
 	// settings is how the invocation presents what it writes.
 	settings output.Settings
 	// messages writes notices and further detail to standard error.
@@ -148,17 +153,31 @@ func (a *app) run(ctx context.Context) error {
 	all := commands()
 
 	ln, usageErr := scan(inv.Args, all)
-	a.line = ln
+	a.line, a.args = ln, inv.Args
 	if ln.help {
 		// Help is text, whatever form of the result was asked for.
 		a.present()
-		return a.help(all)
+		return a.help(ctx, all)
+	}
+	var lineErr error
+	if usageErr != nil {
+		lineErr = usageErr
+	}
+	if usageErr != nil && ln.unknownFirstWord() && usageErr.Code == exit.UsageUnknownCommand {
+		// The first word can be an alias (CFG-030). It is the first
+		// problem of the command line, so nothing typed before it is
+		// wrong.
+		lineErr = a.expandAlias(ctx, all)
+		if a.line.help {
+			a.present()
+			return a.help(ctx, all)
+		}
 	}
 	values, errs := readEnvironment(inv.Getenv)
 	a.selectOutput(values[environmentOutput])
 	a.present()
-	if usageErr != nil {
-		errs = append(errs, usageErr)
+	if lineErr != nil {
+		errs = append(errs, structured(lineErr))
 	}
 	if len(errs) > 0 {
 		return a.report(errs)
@@ -168,7 +187,7 @@ func (a *app) run(ctx context.Context) error {
 	a.noteEnvironment()
 
 	root := a.newRoot(all)
-	root.SetArgs(inv.Args)
+	root.SetArgs(a.args)
 	if err := root.ExecuteContext(ctx); err != nil {
 		// A command that writes its own document for a failure has
 		// reported the failure.
@@ -192,7 +211,7 @@ func (a *app) run(ctx context.Context) error {
 // help prints the help of the command that the command line names. When it
 // names a command with subcommands and none of them, the help lists the
 // subcommands, and when it names no command, the help is the overview.
-func (a *app) help(all []command) error {
+func (a *app) help(ctx context.Context, all []command) error {
 	var err error
 	switch {
 	case a.line.command != nil:
@@ -200,7 +219,7 @@ func (a *app) help(all []command) error {
 	case a.line.group != "":
 		err = writeGroupHelp(a.inv.Stdout, a.line.group, parentPurposes()[a.line.group], all)
 	default:
-		err = writeOverview(a.inv.Stdout, all)
+		err = writeOverview(a.inv.Stdout, all, a.aliasesForHelp(ctx))
 	}
 	if err != nil {
 		return a.fail(fmt.Errorf("write the help: %w", err))

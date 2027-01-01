@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/brmnl/starshift/internal/config"
 )
 
 const rootSynopsis = "starshift [global options] <command> [options] [arguments]"
@@ -26,8 +28,9 @@ func (p *printer) printf(format string, args ...any) {
 	_, p.err = fmt.Fprintf(p.w, format, args...)
 }
 
-// writeOverview writes the overview of all commands.
-func writeOverview(w io.Writer, commands []command) error {
+// writeOverview writes the overview of all commands, and the aliases of
+// the configuration file after them.
+func writeOverview(w io.Writer, commands []command, aliases []config.Alias) error {
 	p := &printer{w: w}
 	p.printf("starshift builds container images and deploys them to Linux servers over SSH.\n\n")
 	p.printf("Usage:\n  %s\n", rootSynopsis)
@@ -46,6 +49,16 @@ func writeOverview(w io.Writer, commands []command) error {
 				first = false
 			}
 			p.printf("  %-*s  %s\n", width, cmd.name, cmd.purpose)
+		}
+	}
+	if len(aliases) > 0 {
+		p.printf("\nAliases of the configuration file:\n")
+		width = 0
+		for _, alias := range aliases {
+			width = max(width, len(alias.Name))
+		}
+		for _, alias := range aliases {
+			p.printf("  %-*s  %s\n", width, alias.Name, shownAlias(alias.Value))
 		}
 	}
 	p.printf("\nGlobal options:\n")

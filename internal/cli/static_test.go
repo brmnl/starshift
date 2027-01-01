@@ -68,6 +68,7 @@ hooks:
     - run: touch marker-of-finally
 aliases:
   ship: deploy
+  check: config validate
 environments:
   staging: {}
   production:
@@ -130,6 +131,10 @@ func staticCommandLines() [][]string {
 		// client.
 		{"doctor", "--help"},
 		{"doctor", "--environment", "staging", "-h"},
+		// So are an alias of a static command and the overview, which
+		// lists the aliases.
+		{"check"},
+		{"--help"},
 	}
 }
 

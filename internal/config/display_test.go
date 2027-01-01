@@ -310,8 +310,8 @@ func TestWithoutPasswords(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := withoutPasswords(tt.text); got != tt.want {
-				t.Errorf("withoutPasswords(%q): got %q, want %q", tt.text, got, tt.want)
+			if got := WithoutPasswords(tt.text); got != tt.want {
+				t.Errorf("WithoutPasswords(%q): got %q, want %q", tt.text, got, tt.want)
 			}
 		})
 	}

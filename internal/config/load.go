@@ -64,15 +64,29 @@ type Config struct {
 // reads the candidate names in Dir and in its parent directories, and the
 // configuration file.
 func Load(ctx context.Context, opts Options) (*Config, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	source, err := Locate(opts.Dir, opts.Path)
+	source, data, err := content(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
+	tool := opts.ToolVersion
+	if tool == "" {
+		tool = version.Current().Version
+	}
+	return decode(source, data, tool)
+}
+
+// content finds the configuration file and returns its text. An error is
+// that of Load.
+func content(ctx context.Context, opts Options) (Source, []byte, error) {
+	if err := ctx.Err(); err != nil {
+		return Source{}, nil, err
+	}
+	source, err := Locate(opts.Dir, opts.Path)
+	if err != nil {
+		return Source{}, nil, err
+	}
 	if source.Template {
-		return nil, &SourceError{
+		return Source{}, nil, &SourceError{
 			Message:  fmt.Sprintf("the configuration file %s is a template file, which this version of starshift does not render", source.Name),
 			Cause:    "a file whose name ends in " + templateSuffix + " is a template file",
 			Observed: nothingLoaded,
@@ -81,19 +95,15 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 	}
 	data, tooLarge, err := read(source)
 	if err != nil {
-		return nil, err
+		return Source{}, nil, err
 	}
 	if tooLarge != nil {
-		return nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*tooLarge}}
+		return Source{}, nil, &InvalidError{Source: source, Diagnostics: Diagnostics{*tooLarge}}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return Source{}, nil, err
 	}
-	tool := opts.ToolVersion
-	if tool == "" {
-		tool = version.Current().Version
-	}
-	return decode(source, data, tool)
+	return source, data, nil
 }
 
 // decode checks the text of a configuration file. It runs the steps 2 to 4
