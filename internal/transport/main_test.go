@@ -379,7 +379,9 @@ func argumentAfter(arguments []string, option string) string {
 
 // appendTo adds data to a file in the directory of the stand-in.
 func appendTo(directory *os.Root, name string, data []byte) {
-	file, err := directory.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	file, err := openShared(func() (*os.File, error) {
+		return directory.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -394,7 +396,9 @@ func appendTo(directory *os.Root, name string, data []byte) {
 // appendToFile adds text to a log of a client, which the transport names
 // relative to the runtime directory of the test.
 func appendToFile(name, text string) {
-	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // The name is an argument that the transport built.
+	file, err := openShared(func() (*os.File, error) {
+		return os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // The name is an argument that the transport built.
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -718,4 +722,20 @@ func value(directives []directive, keyword string) string {
 		}
 	}
 	return ""
+}
+
+// sharedOpenAttempts limits the opens of a file that several stand-ins
+// create and append to at the same moment. On macOS such an open can fail
+// with "no such file or directory" while another process creates the
+// file (docs/design/assumptions.md, F-1252); a later open finds it.
+const sharedOpenAttempts = 5
+
+// openShared opens a file for appending and creates it when it is
+// missing, with the opens that F-1252 needs.
+func openShared(open func() (*os.File, error)) (*os.File, error) {
+	file, err := open()
+	for attempt := 1; errors.Is(err, fs.ErrNotExist) && attempt < sharedOpenAttempts; attempt++ {
+		file, err = open()
+	}
+	return file, err
 }

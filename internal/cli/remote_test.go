@@ -150,7 +150,9 @@ func standIn() {
 	if err != nil {
 		panic(err)
 	}
-	starts, err := directory.OpenFile(standInStartsFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	starts, err := openShared(func() (*os.File, error) {
+		return directory.OpenFile(standInStartsFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	})
 	if err != nil {
 		panic(err)
 	}
