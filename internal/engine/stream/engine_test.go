@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -918,11 +919,21 @@ func TestExecStart_Streams(t *testing.T) {
 	if stdout.String() != "to output\nmore\n" || stderr.String() != "to error\n" {
 		t.Errorf("output: got %q and %q, want the frames of each stream", stdout.String(), stderr.String())
 	}
-	s.mu.Lock()
-	inputs := strings.Join(s.inputs, "|")
-	s.mu.Unlock()
-	if !strings.HasSuffix(inputs, "input\n") {
-		t.Errorf("input that reached the stand-in: got %q, want the input of the process at its end", inputs)
+	// The stand-in records the input of a connection when the connection
+	// has closed, in the order in which the connections close: the input
+	// of the exec is the one that holds its request, whenever it comes.
+	var inputs []string
+	for wait := time.Now().Add(10 * time.Second); time.Now().Before(wait); time.Sleep(5 * time.Millisecond) {
+		s.mu.Lock()
+		inputs = slices.Clone(s.inputs)
+		s.mu.Unlock()
+		if slices.ContainsFunc(inputs, func(in string) bool { return strings.Contains(in, `"Detach"`) }) {
+			break
+		}
+	}
+	execInput := slices.IndexFunc(inputs, func(in string) bool { return strings.Contains(in, `"Detach"`) })
+	if execInput < 0 || !strings.HasSuffix(inputs[execInput], "input\n") {
+		t.Errorf("input that reached the stand-in: got %q, want the input of the process at the end of the input of the exec", inputs)
 	}
 	if used := e.pool.used(); used != 0 {
 		t.Errorf("streams of the engine after the exec: got %d, want none", used)
