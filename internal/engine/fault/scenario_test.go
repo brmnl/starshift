@@ -514,7 +514,7 @@ func TestScenario_Cases(t *testing.T) {
 // A run that ends before the boundary of its interruption is a finding
 // that states the error of the run.
 func TestScenario_RunEndsBeforeTheBoundary(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	s := proof(faultNone)
 	setup := s.Setup
 	s.Setup = func(tb testing.TB) Stage {

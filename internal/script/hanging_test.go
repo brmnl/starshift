@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // A script that hangs is killed at its deadline, and the error names the
 // program in which it hung, without the arguments of the program.
 func TestLocalRunner_HangingScript(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	runner := LocalRunner{Path: os.Getenv("PATH")}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
@@ -52,7 +54,7 @@ func TestGroupWatch_NotRead(t *testing.T) {
 
 // A script that is cancelled before its deadline has no list.
 func TestLocalRunner_CancelledScript(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	runner := LocalRunner{Path: os.Getenv("PATH")}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
