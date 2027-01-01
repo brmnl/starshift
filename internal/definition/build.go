@@ -181,20 +181,20 @@ func build(request Request, base bool) (Container, error) {
 	var routes []Route
 	var drain Duration
 	if routed(service) && !base {
-		// The routes of a service whose container is replaced stop-first,
-		// and those of a stateful service, need the routes that answer 503
-		// while the service has no container (ING-024, ING-027).
-		switch {
-		case placed.Stateful:
+		// The routes of a stateful service need the update of a stateful
+		// service with a route (ING-027).
+		if placed.Stateful {
 			return Container{}, &UnsupportedError{Service: request.Service, Key: "routes", Requirement: "ING-027: the routes of a stateful service"}
-		case mode == state.ModeStopFirst:
-			return Container{}, &UnsupportedError{Service: request.Service, Key: "routes", Requirement: "ING-024: the routes of a service that is replaced stop-first"}
 		}
 		var err error
 		if routes, err = r.routes(request.Service, service); err != nil {
 			return Container{}, err
 		}
 		drain = r.period(service, "drain_timeout", false)
+	} else if !placed.Stateful && !base {
+		// A service without a route drains with the timeout of the
+		// deployment where its routes are withdrawn (ING-023, REL-009).
+		drain = r.period(child(applied.Document, "deploy"), "drain_timeout", false)
 	}
 	if r.err != nil {
 		return Container{}, r.err

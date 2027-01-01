@@ -78,12 +78,19 @@ type Settings struct {
 	// (TLS-030), the first in bytes.
 	LogMaxSize  int64 `json:"log_max_size"`
 	LogMaxFiles int   `json:"log_max_files"`
+	// AccessLog is the setting ingress.access_log (TLS-028): false turns
+	// the access log off for every project on the server. Nil, as in the
+	// settings of an earlier version, means true.
+	AccessLog *bool `json:"access_log"`
 	// Operation is the operation that wrote the settings.
 	Operation string `json:"operation"`
 }
 
 // Encode returns the content of the file.
 func (s Settings) Encode() ([]byte, error) { return encode(s) }
+
+// AccessLogs reports whether the ingress writes access logs (TLS-028).
+func (s Settings) AccessLogs() bool { return s.AccessLog == nil || *s.AccessLog }
 
 // Stop returns the stop timeout.
 func (s Settings) Stop() time.Duration {
@@ -144,6 +151,24 @@ type Route struct {
 	// delivered files that it names. No version writes an entry yet.
 	Snippets []string `json:"snippets"`
 	Files    []string `json:"files"`
+	// AccessLog is the access log of the host names of the route
+	// (TLS-028, TLS-029). The zero value is the default.
+	AccessLog AccessLog `json:"access_log"`
+}
+
+// AccessLog is what the access log of a host name holds
+// (docs/spec/07-tls-and-request-handling.md, TLS-028 and TLS-029).
+type AccessLog struct {
+	// Off turns the access log of the host name off.
+	Off bool `json:"off"`
+	// RequestHeaders and ResponseHeaders name the headers that an entry
+	// includes.
+	RequestHeaders  []string `json:"request_headers"`
+	ResponseHeaders []string `json:"response_headers"`
+	// MaskClientAddress masks every address field, and RedactQuery writes
+	// the path without the query.
+	MaskClientAddress bool `json:"mask_client_address"`
+	RedactQuery       bool `json:"redact_query"`
 }
 
 // Upstream is the member upstream of an entry. The entry names no
@@ -227,6 +252,8 @@ func (s Site) normal() Site {
 			route.Paths = append([]string{}, route.Paths...)
 			route.Snippets = append([]string{}, route.Snippets...)
 			route.Files = append([]string{}, route.Files...)
+			route.AccessLog.RequestHeaders = append([]string{}, route.AccessLog.RequestHeaders...)
+			route.AccessLog.ResponseHeaders = append([]string{}, route.AccessLog.ResponseHeaders...)
 			routes = append(routes, route)
 		}
 		entry.Routes = routes

@@ -527,7 +527,7 @@ func routesDeclared(effective *config.Effective) bool {
 // the verification of the signature of that image by cosign where the
 // search path of the invocation holds the program (ING-002).
 func (a *app) ingressRequest(settings ingress.Config) operations.Ingress {
-	request := operations.Ingress{Config: settings, Repository: a.inv.hooks.ingressRepository}
+	request := operations.Ingress{Config: settings, Repository: a.inv.hooks.ingressRepository, ACME: a.inv.hooks.acme}
 	verifier := cosign.New(cosign.NewEnvironment(a.inv.Getenv), 0)
 	if path, found := verifier.Path(); found {
 		request.Cosign, request.Verify = path, verifier.Verify

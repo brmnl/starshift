@@ -22,10 +22,10 @@ const (
 )
 
 // routed returns, for every service that the site records of the live
-// ingress generation hold an entry with an upstream for, the identifier
-// of its current container: the container that carries the upstream
-// alias which the pointer file of the service holds, or the empty text
-// where no container carries it. The upstream alias of a container is its
+// ingress generation hold an entry for, the identifier of its current
+// container: the container that carries the upstream alias which the
+// pointer file of the service holds, or the empty text where the entry
+// has no upstream or no container carries it. The upstream alias of a container is its
 // name without the project and the environment (rule R3, step 1).
 //
 // A server without an ingress, and a file that cannot be read as what it
@@ -80,11 +80,13 @@ func routed(ctx context.Context, files Files, containers []engine.ContainerSumma
 			continue
 		}
 		for service, entry := range site.Services {
+			// An entry without an upstream states that the service has
+			// no current container (design, section 4.2, item 1).
+			key := serviceKey{site.Project, site.Environment, service}
+			current[key] = ""
 			if text := strings.TrimSpace(string(entry.Upstream)); text == "" || text == "null" {
 				continue
 			}
-			key := serviceKey{site.Project, site.Environment, service}
-			current[key] = ""
 			pointer, err := files.ReadFile(ctx, upstreamsDir+"/"+site.Project+"-"+site.Environment+"/"+service)
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {

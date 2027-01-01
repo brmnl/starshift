@@ -392,7 +392,7 @@ func FuzzSiteFile(f *testing.F) {
 			return
 		}
 		published := 443 + int(flags>>4)
-		text := ingress.SiteFile(7, site, published)
+		text := ingress.SiteFile(7, site, published, false)
 		if first, _, _ := strings.Cut(text, "\n"); first != "# starshift generation 7; "+project+" "+environment {
 			t.Fatalf("first line of the site file: got %q, want the generation, the project and the environment", first)
 		}

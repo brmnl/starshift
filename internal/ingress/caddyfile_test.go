@@ -103,7 +103,7 @@ func TestMainFile(t *testing.T) {
 //
 // Spec: ING-014, ING-022, ING-023, ING-024, ING-049, TLS-013, TLS-014, TLS-025
 func TestSiteFile(t *testing.T) {
-	got := SiteFile(42, shop(), 443)
+	got := SiteFile(42, shop(), 443, false)
 	golden(t, "site.caddy", got)
 	for _, want := range []string{
 		"# starshift generation 42; shop production\n",
@@ -129,11 +129,80 @@ func TestSiteFile(t *testing.T) {
 	}
 	// A host name that redirects names the port of the server where it
 	// is not 443.
-	if other := SiteFile(42, shop(), 8443); !strings.Contains(other, "\tredir https://secure.shop.test:8443{uri} 308\n") {
+	if other := SiteFile(42, shop(), 8443, false); !strings.Contains(other, "\tredir https://secure.shop.test:8443{uri} 308\n") {
 		t.Errorf("site file with the HTTPS port 8443: got no redirect that names the port")
 	}
 	// The text is the same for the same site.
-	if again := SiteFile(42, shop(), 443); again != got {
+	if again := SiteFile(42, shop(), 443, false); again != got {
 		t.Errorf("site file: got another text for the same site")
+	}
+}
+
+// With the access log of the server, every block of a host name whose
+// access log is not off writes one JSON object for each request: the
+// headers are left out, and the handler of a route appends the project,
+// the environment, the service and the headers that the host name
+// names. A host name can mask the address fields and remove the query.
+// Without the access log of the server no block writes one.
+//
+// Spec: TLS-028, TLS-029
+func TestSiteFile_AccessLog(t *testing.T) {
+	site := shop()
+	secure := site.Services["web"]
+	secure.Routes[0].AccessLog = AccessLog{RequestHeaders: []string{"X-Request-Id"}, ResponseHeaders: []string{"X-Served-By"}, MaskClientAddress: true, RedactQuery: true}
+	site.Services["web"] = secure
+	admin := site.Services["admin"]
+	admin.Routes[0].AccessLog = AccessLog{Off: true}
+	site.Services["admin"] = admin
+	got := SiteFile(42, site, 443, true)
+	golden(t, "site_access_log.caddy", got)
+	for _, want := range []string{
+		"\tlog {\n\t\toutput stderr\n\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n\t\t\t\trequest>headers delete\n\t\t\t\tresp_headers delete\n",
+		"\t\t\t\trequest>remote_ip ip_mask {\n\t\t\t\t\tipv4 24\n\t\t\t\t\tipv6 48\n\t\t\t\t}\n",
+		"\t\t\t\trequest>uri regexp \\?.*$ \"\"\n",
+		"\t\tlog_append project shop\n\t\tlog_append environment production\n\t\tlog_append service web\n",
+		"\t\tlog_append request_header.X-Request-Id {http.request.header.X-Request-Id}\n",
+		"\t\tlog_append response_header.X-Served-By {http.reverse_proxy.header.X-Served-By}\n",
+		"http://secure.shop.test:80 {\n\tlog {\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("site file: got no %q, want it", want)
+		}
+	}
+	if strings.Contains(got, "http://admin.shop.test:80 {\n\tlog {") {
+		t.Errorf("site file: got an access log for admin.shop.test, whose access log is off")
+	}
+	if quiet := SiteFile(42, site, 443, false); strings.Contains(quiet, "log") {
+		t.Errorf("site file without the access log of the server: got %s, want no access log", quiet)
+	}
+}
+
+// A host name of the TLS mode auto names the ACME issuer, so that the
+// certificate authority is Let's Encrypt alone, and redirects over HTTP.
+// The main file names the certificate authority of a test only where the
+// seam gives one.
+//
+// Spec: TLS-003, TLS-014
+func TestSiteFile_Auto(t *testing.T) {
+	site := Site{
+		Format: state.Format, Project: "shop", Environment: "production", Network: "shop-production-ingress",
+		Services: map[string]Entry{"web": {Upstream: &Upstream{Port: 8080}, Routes: []Route{{Hosts: []string{"shop.example.com"}, Port: 8080, TLS: tlsAuto, RedirectToHTTPS: true, ConnectTimeout: "3s"}}}},
+	}
+	got := SiteFile(42, site, 443, false)
+	for _, want := range []string{
+		"https://shop.example.com:443 {\n\ttls {\n\t\tissuer acme\n\t}\n",
+		"http://shop.example.com:80 {\n\tredir https://shop.example.com{uri} 308\n}\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("site file: got %s, want %q in it", got, want)
+		}
+	}
+	settings := Settings{Operation: "op", HTTP3: true, LogLevel: "info"}
+	if plain := MainFile(1, settings); strings.Contains(plain, "acme_ca") {
+		t.Errorf("main file: got %s, want no certificate authority of a test", plain)
+	}
+	seam := mainFile(1, settings, &ACME{Directory: "https://pebble:14000/dir", Root: "/etc/caddy/acme-root.pem"})
+	if !strings.Contains(seam, "\tacme_ca https://pebble:14000/dir\n\tacme_ca_root /etc/caddy/acme-root.pem\n") {
+		t.Errorf("main file with the seam: got %s, want the directory and the root of the test", seam)
 	}
 }

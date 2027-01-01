@@ -864,6 +864,7 @@ func (d *RollbackDraft) member(s *site, service string, record state.Release, en
 	if held, declared := r.Inventory.Service(service); declared && held.Enabled {
 		member.Needs = needsOf(r.Effective.Document, service)
 	}
+	member.RoutedBefore = routedBefore(s.obs.Records, service)
 	if container.Mode == state.ModeStopFirst {
 		if running, holder, found := describing(s.obs.Records, service); found {
 			if former, complete := recorded(container.Project, container.Environment, service, s.server.Name, holder, running); complete {

@@ -43,10 +43,11 @@ const routedKeys = `    port: 8080
 func TestBuild_Routes(t *testing.T) {
 	c := one(t, routedKeys)
 	want := []Route{
-		{Hosts: []string{"shop.example.com", "www.shop.example.com"}, Port: 8080, TLS: TLSOff, ConnectTimeout: Duration(3 * time.Second)},
+		{Hosts: []string{"shop.example.com", "www.shop.example.com"}, Port: 8080, TLS: TLSOff, ConnectTimeout: Duration(3 * time.Second), AccessLog: AccessLog{RequestHeaders: []string{}, ResponseHeaders: []string{}}},
 		{
 			Hosts: []string{"shop.example.com"}, Paths: []string{"/api", "/api/v2"}, StripPrefix: true, Port: 9000, TLS: TLSOff,
 			ConnectTimeout: Duration(500 * time.Millisecond), ResponseHeaderTimeout: Duration(10 * time.Second),
+			AccessLog: AccessLog{RequestHeaders: []string{}, ResponseHeaders: []string{}},
 		},
 	}
 	if !reflect.DeepEqual(c.Routes, want) {
@@ -153,11 +154,42 @@ func TestNewManifest_Routes(t *testing.T) {
 		return m
 	}
 	one := manifest("    port: 8080\n    routes: [{hosts: [shop.example.com], tls: \"off\"}]\n")
-	if want := `"routes":[{"connect_timeout":"3s","hosts":["shop.example.com"],"paths":[],"port":8080,"redirect_to_https":false,"response_header_timeout":"0s","service":"app","strip_prefix":false,"tls":"off"}]`; !strings.Contains(string(one.Canonical), want) {
+	if want := `"routes":[{"access_log":{"mask_client_address":false,"off":false,"redact_query":false,"request_headers":[],"response_headers":[]},"connect_timeout":"3s","hosts":["shop.example.com"],"paths":[],"port":8080,"redirect_to_https":false,"response_header_timeout":"0s","service":"app","strip_prefix":false,"tls":"off"}]`; !strings.Contains(string(one.Canonical), want) {
 		t.Errorf("canonical manifest: got %s, want %s in it", one.Canonical, want)
 	}
 	if other := manifest("    port: 8080\n    routes: [{hosts: [other.example.com], tls: \"off\"}]\n"); other.Hash == one.Hash {
 		t.Errorf("manifest hash with another host name: got the same hash, want another")
+	}
+}
+
+// The key access_log of a route, as a boolean and as a map, is read into
+// the access log of its host names (TLS-028, TLS-029).
+//
+// Spec: TLS-028, TLS-029
+func TestBuild_AccessLog(t *testing.T) {
+	route := func(keys string) string {
+		return "    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n        tls: \"off\"\n" + keys
+	}
+	tests := []struct {
+		name string
+		keys string
+		want AccessLog
+	}{
+		{"default", route(""), AccessLog{RequestHeaders: []string{}, ResponseHeaders: []string{}}},
+		{"off", route("        access_log: false\n"), AccessLog{Off: true, RequestHeaders: []string{}, ResponseHeaders: []string{}}},
+		{
+			"map", route("        access_log:\n          request_headers: [X-Request-Id]\n          response_headers: [X-Served-By]\n          mask_client_address: true\n          redact_query: true\n"),
+			AccessLog{RequestHeaders: []string{"X-Request-Id"}, ResponseHeaders: []string{"X-Served-By"}, MaskClientAddress: true, RedactQuery: true},
+		},
+		{"map that turns it off", route("        access_log: {enabled: false}\n"), AccessLog{Off: true, RequestHeaders: []string{}, ResponseHeaders: []string{}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := one(t, tt.keys)
+			if len(c.Routes) != 1 || !reflect.DeepEqual(c.Routes[0].AccessLog, tt.want) {
+				t.Errorf("access log: got %+v, want %+v", c.Routes, tt.want)
+			}
+		})
 	}
 }
 
@@ -178,8 +210,6 @@ func TestBuild_RoutesNotBuilt(t *testing.T) {
 		{"snippets", route("        snippets: [filter]\n"), "routes[0].snippets"},
 		{"an allow-list", route("        allow_ips: [192.0.2.0/24]\n"), "routes[0].allow_ips"},
 		{"buffering", route("        buffering: {request: 1MiB}\n"), "routes[0].buffering"},
-		{"settings of the access log", route("        access_log: {mask_client_address: true}\n"), "routes[0].access_log"},
-		{"the default TLS mode", "    port: 8080\n    routes: [{hosts: [shop.example.com]}]\n", "routes[0].tls"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,6 +221,31 @@ func TestBuild_RoutesNotBuilt(t *testing.T) {
 			var refused *UnsupportedError
 			if !errors.As(err, &refused) || refused.Key != tt.key || refused.Requirement == "" {
 				t.Errorf("Build: got %v, want an *UnsupportedError for the key %s with its requirement", err, tt.key)
+			}
+		})
+	}
+}
+
+// The TLS mode auto is the default of a route, and a route with it is
+// redirected to HTTPS unless it says otherwise (TLS-001, TLS-003,
+// TLS-014).
+//
+// Spec: TLS-001, TLS-003, TLS-014
+func TestBuild_TLSModeAuto(t *testing.T) {
+	tests := []struct {
+		name     string
+		keys     string
+		redirect bool
+	}{
+		{"default", "    port: 8080\n    routes: [{hosts: [shop.example.com]}]\n", true},
+		{"named", "    port: 8080\n    routes: [{hosts: [shop.example.com], tls: auto}]\n", true},
+		{"map", "    port: 8080\n    routes: [{hosts: [shop.example.com], tls: {mode: auto}, redirect_to_https: false}]\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := one(t, tt.keys)
+			if len(c.Routes) != 1 || c.Routes[0].TLS != TLSAuto || c.Routes[0].RedirectToHTTPS != tt.redirect {
+				t.Errorf("routes: got %+v, want the mode auto with the redirect %t", c.Routes, tt.redirect)
 			}
 		})
 	}

@@ -20,8 +20,9 @@ import (
 // The steps of a service with a route, with the step names of the
 // operation log (docs/spec/15-cli-and-output.md, CLI-025).
 const (
-	stepRoute = "apply_route"
-	stepDrain = "drain"
+	stepRoute       = "apply_route"
+	stepRemoveRoute = "remove_route"
+	stepDrain       = "drain"
 )
 
 // ServerWide is the server-wide lock of one server, which a procedure
@@ -369,9 +370,7 @@ func (r *run) deployRouted(ctx context.Context, service Service) (Outcome, error
 	}
 	// Step 3: compare.
 	if obs.record != nil && obs.record.Wanted == state.WantedStopped {
-		r.out.Result = state.ResultFailed
-		f := &failure{kind: failedIngress, text: "the service is stopped on purpose, and the routes of a stopped service are not carried out by this version", note: "nothing was changed for the service"}
-		return r.out, r.failed(f, exit.Failed, f.note+"; "+obs.serving(), r.again())
+		return r.keepStoppedRouted(work, obs, definition)
 	}
 	former := obs.current
 	same := service.unchanged(obs)
@@ -409,6 +408,12 @@ func (r *run) deployRouted(ctx context.Context, service Service) (Outcome, error
 		if err != nil {
 			return r.out, err
 		}
+	}
+
+	// A stop-first replacement has a point of no return (design, section
+	// 5.3). A change of the routes alone replaces no container.
+	if service.Mode == StopFirst && !same {
+		return r.stopFirstRouted(ctx, obs, service)
 	}
 
 	// Step 4: create. On a failure the current container is untouched.
@@ -538,6 +543,9 @@ func (r *run) deployRouted(ctx context.Context, service Service) (Outcome, error
 	if err := r.promote(work, obs, definition.Release, container); err != nil {
 		return r.out, err
 	}
+	// The wait for the certificates of added host names of the mode auto
+	// delays the run and fails nothing (TLS-005).
+	r.awaitCertificates(work, obs.view, definition)
 	r.out.Result = state.ResultDone
 	if same || former == nil {
 		return r.out, nil

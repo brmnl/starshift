@@ -262,7 +262,7 @@ NET-005 partial
 NET-006 partial
 NET-007
 NET-008
-NET-009
+NET-009 partial
 NET-010
 NET-011 partial
 NET-012 partial
@@ -276,8 +276,8 @@ NET-027 partial
 NET-028
 NET-029
 NET-030
-NET-032
-NET-033
+NET-032 partial
+NET-033 partial
 NET-036
 NET-039
 NET-040
@@ -461,16 +461,16 @@ SVC-044
 TLS-001 partial
 TLS-002 partial
 TLS-003 partial
-TLS-005
+TLS-005 partial
 TLS-006
-TLS-007
+TLS-007 partial
 TLS-013 partial
 TLS-014 partial
-TLS-015
+TLS-015 partial
 TLS-016
 TLS-024 partial
 TLS-025 partial
-TLS-028
+TLS-028 partial
 TLS-029 partial
 TLS-030 partial
 TLS-032

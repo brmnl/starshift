@@ -208,3 +208,30 @@ func TestMain_Arguments(t *testing.T) {
 		t.Errorf("Main: got the status %d, the output %q and the message %q, want 0 and the line of the status 308", status, out.String(), errOut.String())
 	}
 }
+
+// A certificate check reports whether the address presents a certificate
+// for the server name that is valid now, and not for another name or
+// where the handshake fails.
+//
+// Spec: TLS-005
+func TestRun_Certificate(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	address := strings.TrimPrefix(server.URL, "https://")
+	// The test server of the library presents a certificate for
+	// example.com.
+	held, err := Run(t.Context(), &Request{Address: address, Certificate: "example.com", Timeout: patience}, 1)
+	if err != nil || held.Certificate == nil || !*held.Certificate || held.NotAfter == "" || held.Status != nil {
+		t.Errorf("certificate of example.com: got %+v and the error %v, want a valid certificate with its expiry", held, err)
+	}
+	other, err := Run(t.Context(), &Request{Address: address, Certificate: "shop.example.net", Timeout: patience}, 1)
+	if err != nil || other.Certificate == nil || *other.Certificate || !strings.Contains(other.Error, "does not name") {
+		t.Errorf("certificate of another name: got %+v and the error %v, want none", other, err)
+	}
+	closed, err := Run(t.Context(), &Request{Address: closedAddress(t), Certificate: "example.com", Timeout: patience}, 1)
+	if err != nil || closed.Certificate == nil || *closed.Certificate || closed.Error == "" {
+		t.Errorf("certificate of a closed port: got %+v and the error %v, want none with the reason", closed, err)
+	}
+}

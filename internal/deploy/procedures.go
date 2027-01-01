@@ -59,6 +59,16 @@ func (s *Server) Deploy(ctx context.Context, service Service) (Outcome, error) {
 	}
 	// What the procedure has begun is completed whatever becomes of ctx.
 	work := context.WithoutCancel(ctx)
+	// A service whose release names no route, and for which the ingress
+	// still holds an entry, has its routes withdrawn (design, section
+	// 5.2).
+	if service.RoutedBefore {
+		if before, err := r.routedBefore(work); err != nil {
+			return r.out, err
+		} else if before {
+			return r.withdrawRoutes(ctx, service)
+		}
+	}
 	// Steps 1 and 2: observe and clear.
 	obs, err := r.observe(work)
 	if err != nil {
@@ -455,6 +465,12 @@ func (s *Server) Stop(ctx context.Context, target Target) (Outcome, error) {
 	}
 	// What the procedure has begun is completed whatever becomes of ctx.
 	ctx = context.WithoutCancel(ctx)
+	// A service with a route is stopped with its routes.
+	if routed, err := r.routedBefore(ctx); err != nil {
+		return r.out, err
+	} else if routed {
+		return r.stopRouted(ctx)
+	}
 	// Step 1: observe and clear.
 	obs, err := r.observe(ctx)
 	if err != nil {

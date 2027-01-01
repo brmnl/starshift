@@ -319,10 +319,12 @@ const probeProgram = "starshift-probe"
 
 // probeResult is the line that the subcommand writes.
 type probeResult struct {
-	Line      int    `json:"line"`
-	Status    *int   `json:"status"`
-	Connected *bool  `json:"connected"`
-	Error     string `json:"error"`
+	Line      int   `json:"line"`
+	Status    *int  `json:"status"`
+	Connected *bool `json:"connected"`
+	// Certificate is the result of a certificate check.
+	Certificate *bool  `json:"certificate"`
+	Error       string `json:"error"`
 }
 
 // runProbe runs the subcommand with the arguments in the ingress

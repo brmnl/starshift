@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/testserver"
 	"github.com/brmnl/starshift/internal/transport"
 )
@@ -213,6 +215,59 @@ func (p *webProject) site(t *testing.T, shape webShape) *site {
 	s.env["PATH"] = os.Getenv("PATH")
 	s.env["STARSHIFT_SSH_PROFILE"] = "isolated"
 	return s
+}
+
+// The images of the ACME test server of the tests, Pebble and its DNS
+// server (F-1153). Each is the index of version 2.7.0, by its digest.
+const (
+	pebbleImage       = "ghcr.io/letsencrypt/pebble:2.7.0@sha256:c156cabea562e43ed0060bddc03539c07de40e311b52c6b0e5ea710a496e56b8"
+	challtestsrvImage = "ghcr.io/letsencrypt/pebble-challtestsrv:2.7.0@sha256:26789c714fc40ab2de771fb34c06d13232b8ca4f96f77995483d5dfe8744f276"
+	// autoHost is the host name of the route with the TLS mode auto.
+	autoHost = "auto.shop.test"
+)
+
+// pebbleConfig is the configuration of Pebble: the challenges go to the
+// ports 80 and 443 of the ingress, and the certificate of its directory
+// is the one of its image, which names the host name pebble.
+const pebbleConfig = `{"pebble": {"listenAddress": "0.0.0.0:14000", "managementListenAddress": "0.0.0.0:15000",
+ "certificate": "test/certs/localhost/cert.pem", "privateKey": "test/certs/localhost/key.pem",
+ "httpPort": 80, "tlsPort": 443, "ocspResponderURL": "", "externalAccountBindingRequired": false}}
+`
+
+// startACME starts Pebble and its DNS server in the engine of a test
+// server, on the edge network of the ingress, whose container must exist:
+// the DNS server answers every host name with the address of the ingress
+// container on that network, so Pebble validates the challenges against
+// the ingress. It returns what a deployment gives the seam of the
+// certificate authority. The containers go with the test server.
+func (p *webProject) startACME(ctx context.Context, t *testing.T, server *testserver.Server) *ingress.ACME {
+	t.Helper()
+	// Each image is pulled by its digest and named by its tag, under
+	// which the engine of the test server loads it.
+	local := func(image string) string {
+		hostDocker(ctx, t, 10*time.Minute, "pull", "--quiet", image)
+		name, digest, _ := strings.Cut(image, "@")
+		repository, _, _ := strings.Cut(name, ":2")
+		hostDocker(ctx, t, time.Minute, "image", "tag", repository+"@"+digest, name)
+		return name
+	}
+	pebble := p.registry.Address + "/pebble@" + p.registry.PublishLocal(ctx, t, local(pebbleImage), "pebble", "2.7.0")
+	dns := p.registry.Address + "/challtestsrv@" + p.registry.PublishLocal(ctx, t, local(challtestsrvImage), "challtestsrv", "2.7.0")
+	edge := strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", `{{(index .NetworkSettings.Networks "starshift-edge").IPAddress}}`, "starshift-ingress"))
+	server.Docker(ctx, t, "container", "run", "--detach", "--name", "challtestsrv", "--network", "starshift-edge", "--", dns,
+		"-defaultIPv4", edge, "-defaultIPv6", "", "-http01", "", "-https01", "", "-tlsalpn01", "", "-doh", "", "-dns01", ":8053")
+	resolver := strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", `{{(index .NetworkSettings.Networks "starshift-edge").IPAddress}}`, "challtestsrv"))
+	server.ExecInput(ctx, t, pebbleConfig, "tee", "/root/pebble.json")
+	server.Docker(ctx, t, "container", "run", "--detach", "--name", "pebble", "--network", "starshift-edge", "--network-alias", "pebble",
+		"--env", "PEBBLE_VA_NOSLEEP=1", "--env", "PEBBLE_WFE_NONCEREJECT=0",
+		"--mount", "type=bind,src=/root/pebble.json,dst=/config/pebble.json,readonly",
+		"--", pebble, "-config", "/config/pebble.json", "-dnsserver", resolver+":8053")
+	// The root of the certificate of the directory lies below the
+	// directory of the ingress configuration, which the ingress container
+	// mounts at /etc/caddy.
+	server.Exec(ctx, t, "docker", "container", "cp", "pebble:/test/certs/pebble.minica.pem", "/var/lib/starshift/ingress/acme-root.pem")
+	server.Exec(ctx, t, "chmod", "0644", "/var/lib/starshift/ingress/acme-root.pem")
+	return &ingress.ACME{Directory: "https://pebble:14000/dir", Root: "/etc/caddy/acme-root.pem"}
 }
 
 // cosignStandIn places a stand-in for cosign in a folder of the test and
@@ -470,7 +525,7 @@ func recordedImage(ctx context.Context, t *testing.T, server *testserver.Server)
 // from the image that the tag of the line names in the registry of the
 // test, and a redeployment is a traffic switch under load.
 //
-// Spec: ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014
+// Spec: NET-009, TLS-003, TLS-005, TLS-015, TLS-028, TLS-029, ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014
 func TestIntegrationIngress(t *testing.T) {
 	image := os.Getenv(envIngressImage)
 	if image == "" {
@@ -546,6 +601,38 @@ func TestIntegrationIngress(t *testing.T) {
 		// service (ING-026).
 		if status, release, err := project.request(ctx, client, 0, "unknown.test"); err != nil || status != http.StatusMisdirectedRequest || release != "" {
 			t.Errorf("request for an unknown host name: got the status %d, the release %q and the error %v, want 421 from the ingress", status, release, err)
+		}
+		// The access log of the ingress holds one entry for the request
+		// for the host name of the route, with the project, the
+		// environment and the service, and none for the unknown host name
+		// (TLS-028, TLS-029).
+		var entries []map[string]any
+		for attempt := 0; attempt < 50 && len(entries) == 0; attempt++ {
+			stdout, stderr := first.ExecInput(ctx, t, "", "docker", "logs", "starshift-ingress")
+			for _, line := range strings.Split(stdout+stderr, "\n") {
+				var entry map[string]any
+				if json.Unmarshal([]byte(strings.TrimSpace(line)), &entry) != nil {
+					continue
+				}
+				if logger, _ := entry["logger"].(string); strings.HasPrefix(logger, "http.log.access") {
+					entries = append(entries, entry)
+				}
+			}
+			if len(entries) == 0 {
+				time.Sleep(200 * time.Millisecond)
+			}
+		}
+		var hosts []string
+		for _, entry := range entries {
+			request, _ := entry["request"].(map[string]any)
+			host, _ := request["host"].(string)
+			hosts = append(hosts, host)
+			if host == webHost && (entry["project"] != "shop" || entry["environment"] != "default" || entry["service"] != "web" || request["headers"] != nil) {
+				t.Errorf("access log entry of %s: got %v, want the project, the environment and the service, and no headers", webHost, entry)
+			}
+		}
+		if !slices.Contains(hosts, webHost) || slices.Contains(hosts, "unknown.test") {
+			t.Errorf("hosts of the access log: got %v, want %s and not unknown.test", hosts, webHost)
 		}
 		// The ingress container, as the engine of the server reports it.
 		inspected := first.Docker(ctx, t, "container", "inspect", "--format",
@@ -775,6 +862,63 @@ func TestIntegrationIngress(t *testing.T) {
 		}
 		if leftover := strings.TrimSpace(second.Docker(ctx, t, "container", "ls", "--all", "--filter", "name=starshift-ingress-helper", "--format", "{{.Names}}")); leftover != "" {
 			t.Errorf("helper container of web2: got %q, want none left", leftover)
+		}
+	})
+
+	// A route with the TLS mode auto, the default: the ingress obtains a
+	// certificate from the ACME test server, which validates a challenge
+	// against the ingress while HTTP requests for the host name are
+	// redirected, and the deployment waits for the certificate on the
+	// server (TLS-003, TLS-005, TLS-015).
+	t.Run("automatic_certificate", func(t *testing.T) {
+		acme := project.startACME(ctx, t, first)
+		secure := project.site(t, webShape{more: "  secure:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n" +
+			"    stop_timeout: 2s\n    health:\n      path: /ready\n    routes:\n      - hosts: [" + autoHost + "]\n" +
+			"  cache:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n    stop_timeout: 2s\n"})
+		got := deploy(t, secure, exit.Success, "", invocation{args: []string{"deploy", "--version", "v2", "--yes", "-v"}, acme: acme})
+		if strings.Contains(got.stderr, "tls.certificate_pending") {
+			t.Errorf("standard error:\n%s\nwant no pending certificate: the ACME test server issues one within the wait", got.stderr)
+		}
+		if !strings.Contains(got.stderr, "wait_certificate") {
+			t.Errorf("standard error:\n%s\nwant the step wait_certificate", got.stderr)
+		}
+		// The certificate that the ingress serves for the host name is one
+		// of the ACME test server.
+		dialer := &tls.Dialer{Config: &tls.Config{ServerName: autoHost, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}} //nolint:gosec // The test has no trust store with the root of the ACME test server.
+		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(project.addresses[0], "443"))
+		if err != nil {
+			t.Fatalf("TLS handshake for %s: got %v, want a certificate", autoHost, err)
+		}
+		certificates := conn.(*tls.Conn).ConnectionState().PeerCertificates
+		_ = conn.Close()
+		if len(certificates) == 0 || !strings.Contains(certificates[0].Issuer.CommonName, "Pebble") || certificates[0].VerifyHostname(autoHost) != nil {
+			t.Errorf("certificate of %s: got %+v, want one that Pebble issued for the host name", autoHost, certificates)
+		}
+		// HTTP requests for the host name are redirected (TLS-014), and the
+		// challenge was answered all the same (TLS-015).
+		if status, location := project.redirect(ctx, t, autoHost); status != http.StatusPermanentRedirect || location != "https://"+autoHost+"/a?b=c" {
+			t.Errorf("request over HTTP for %s: got the status %d and the location %q, want 308", autoHost, status, location)
+		}
+
+		// The ingress container shares a network only with the containers
+		// of services with a route: a process in it connects to the
+		// container of web on its port, and not to the container of
+		// cache, which has no route (NET-009).
+		probe := func(address string) string {
+			return first.Docker(ctx, t, "container", "exec", "starshift-ingress", "caddy", "starshift-probe", "--address", address, "--connect", "--timeout", "3s")
+		}
+		cache := strings.TrimSpace(first.Docker(ctx, t, "container", "ls", "--filter", "label=dev.starshift.service=cache", "--format", "{{.ID}}"))
+		addresses := strings.Fields(first.Docker(ctx, t, "container", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cache))
+		if len(addresses) == 0 {
+			t.Fatalf("addresses of the container of cache: got none, want one")
+		}
+		for _, address := range addresses {
+			if got := probe(net.JoinHostPort(address, "8080")); !strings.Contains(got, `"connected":false`) {
+				t.Errorf("connection from the ingress container to cache at %s: got %s, want none", address, got)
+			}
+		}
+		if got := probe(net.JoinHostPort(pointerOf(ctx, t, first), "8080")); !strings.Contains(got, `"connected":true`) {
+			t.Errorf("connection from the ingress container to web: got %s, want one", got)
 		}
 	})
 }

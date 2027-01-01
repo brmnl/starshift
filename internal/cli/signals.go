@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/stop"
 )
@@ -53,6 +54,11 @@ type frameHooks struct {
 	// A test of a deployment that builds sets it where the machine of the
 	// test has no Buildx of the minimum version.
 	build func(ctx context.Context, request buildRequest) (string, error)
+	// acme names the ACME test server of a test and the file of its root
+	// certificate below the directory of the ingress configuration, which
+	// certificates of the mode auto come from in place of Let's Encrypt.
+	// Nil means Let's Encrypt.
+	acme *ingress.ACME
 }
 
 // ending is the state of the end of one invocation. The frame, which

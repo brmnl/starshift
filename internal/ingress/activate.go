@@ -48,6 +48,23 @@ func (s *Server) Site(ctx context.Context, generation state.Generation, namespac
 	return site, true, nil
 }
 
+// Live reads the number of the live generation from live.caddy. found is
+// false where the server has no live generation: no ingress was
+// installed, and no project has a site on it. A live.caddy whose first
+// line names no generation is unreadable (docs/design/ingress.md, section
+// 10). It changes nothing and needs no lock.
+func (s *Server) Live(ctx context.Context) (generation state.Generation, found bool, err error) {
+	text, found, err := s.read(ctx, state.LiveFile)
+	if err != nil || !found {
+		return 0, false, err
+	}
+	generation, ok := generationOf(text)
+	if !ok {
+		return 0, false, unreadable(state.LiveFile, "names no generation in its first line")
+	}
+	return generation, true, nil
+}
+
 // Pointer reads the pointer file of a service and returns the upstream
 // alias that it holds. found is false where the file does not exist. A
 // file that does not hold exactly one upstream alias and a line feed is
@@ -214,12 +231,12 @@ func (s *Server) Activate(ctx context.Context, obs Observed, activation Activati
 	}
 	settings := *obs.Settings
 	settings.Operation = s.Operation
-	files := map[string][]byte{n.MainFile(): []byte(MainFile(n, settings)), n.SettingsFile(): settingsText}
+	files := map[string][]byte{n.MainFile(): []byte(mainFile(n, settings, s.ACME)), n.SettingsFile(): settingsText}
 	for name, content := range others {
 		files[n.SitesDir()+"/"+name] = content
 	}
 	if len(wanted.Services) > 0 {
-		text := []byte(SiteFile(n, wanted, obs.Settings.HTTPSPort))
+		text := []byte(SiteFile(n, wanted, obs.Settings.HTTPSPort, obs.Settings.AccessLogs()))
 		wanted.SHA256 = digestOf(text)
 		record, err := wanted.Encode()
 		if err != nil {

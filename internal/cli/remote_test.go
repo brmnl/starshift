@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
@@ -811,6 +812,9 @@ type invocation struct {
 	// build takes the place of the build with Buildx, as the frame hook of
 	// the same name states. Nil means the build with Buildx.
 	build func(ctx context.Context, request buildRequest) (string, error)
+	// acme names the ACME test server of the test, from which
+	// certificates of the mode auto come. Nil means Let's Encrypt.
+	acme *ingress.ACME
 }
 
 // run runs one invocation on the site, with a fixed clock and build. The
@@ -906,6 +910,7 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			ended:             func() { close(ended) },
 			ingressRepository: in.ingressRepository,
 			build:             in.build,
+			acme:              in.acme,
 		},
 		queryLimit: in.queryLimit,
 		setupLimit: in.setupLimit,

@@ -1,0 +1,249 @@
+# starshift generation 42; shop production
+http://[2001:db8::1]:80 {
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>uri regexp \?.*$ ""
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service web
+		log_append request_header.X-Request-Id {http.request.header.X-Request-Id}
+		log_append response_header.X-Served-By {http.reverse_proxy.header.X-Served-By}
+		starshift shop-production web
+		reverse_proxy {starshift.upstream}:8080 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 3s
+			}
+		}
+	}
+}
+http://admin.shop.test:80 {
+	@p0 path /admin /admin/*
+	handle @p0 {
+		starshift shop-production admin
+		reverse_proxy {starshift.upstream}:8081 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 3s
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+https://both.shop.test:443 {
+	tls internal
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service web
+		starshift shop-production web
+		reverse_proxy {starshift.upstream}:8080 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 500ms
+			}
+		}
+	}
+}
+http://both.shop.test:80 {
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service web
+		starshift shop-production web
+		reverse_proxy {starshift.upstream}:8080 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 500ms
+			}
+		}
+	}
+}
+http://closed.shop.test:80 {
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service closed
+		respond "Service unavailable." 503
+	}
+}
+http://pending.shop.test:80 {
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service pending
+		respond 503
+	}
+}
+https://secure.shop.test:443 {
+	tls internal
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service web
+		starshift shop-production web
+		reverse_proxy {starshift.upstream}:8080 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 10s
+			}
+		}
+	}
+}
+http://secure.shop.test:80 {
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	log_append project shop
+	log_append environment production
+	redir https://secure.shop.test{uri} 308
+}
+http://shop.example.com:80 {
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	@p0 path /api/v2 /api/v2/*
+	handle @p0 {
+		log_append project shop
+		log_append environment production
+		log_append service api
+		uri strip_prefix /api/v2
+		starshift shop-production api
+		reverse_proxy {starshift.upstream}:9000 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 3s
+			}
+		}
+	}
+	@p1 path /api /api/*
+	handle @p1 {
+		log_append project shop
+		log_append environment production
+		log_append service api
+		uri strip_prefix /api
+		starshift shop-production api
+		reverse_proxy {starshift.upstream}:9000 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 3s
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service web
+		log_append request_header.X-Request-Id {http.request.header.X-Request-Id}
+		log_append response_header.X-Served-By {http.reverse_proxy.header.X-Served-By}
+		starshift shop-production web
+		reverse_proxy {starshift.upstream}:8080 {
+			lb_try_duration 5s
+			transport http {
+				dial_timeout 3s
+			}
+		}
+	}
+}
+http://stopped.shop.test:80 {
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	handle {
+		log_append project shop
+		log_append environment production
+		log_append service stopped
+		respond 503
+	}
+}

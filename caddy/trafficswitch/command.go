@@ -19,7 +19,7 @@ func probeCommand() caddycmd.Command {
 	flags, request := probe.Flags()
 	return caddycmd.Command{
 		Name:  probe.Name,
-		Usage: "--address <host:port> [--connect] [--method GET|HEAD] [--path <path>] [--header <name: value>]... [--timeout <duration>]",
+		Usage: "--address <host:port> [--connect | --certificate <name>] [--method GET|HEAD] [--path <path>] [--header <name: value>]... [--timeout <duration>]",
 		Short: "Sends the readiness probe of starshift to a container and never follows a redirect",
 		Long: "Sends one HTTP request to the address, or with --connect opens one TCP connection, and writes the result as one line of JSON: " +
 			"the status of the first response, which is never followed when it is a redirect, or whether the connection was opened. " +

@@ -775,6 +775,7 @@ func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory
 		Operation: d.request.Operation,
 		Root:      root,
 		Auth:      d.auth,
+		ACME:      d.request.Ingress.ACME,
 	}
 	if wide, ok := held.(deploy.ServerWide); ok {
 		reached.Wide = wide
@@ -1810,6 +1811,14 @@ func (d *deployment) close(s *site, report deploy.Report, err error) {
 		d.fail(later)
 	}
 	for _, service := range report.Services {
+		// A warning of a procedure changes no outcome (TLS-005).
+		for _, warning := range service.Outcome.Warnings {
+			d.emit(output.Warned{
+				Place:   output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: service.Name},
+				Code:    output.WarningCode(warning.Code),
+				Message: warning.Message,
+			})
+		}
 		s.result.Services = append(s.result.Services, Service{Name: service.Name, Outcome: serviceOutcome(service.Result)})
 		if !s.told[service.Name] {
 			d.emit(output.ServiceFinished{

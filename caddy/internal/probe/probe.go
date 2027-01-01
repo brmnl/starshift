@@ -8,7 +8,11 @@
 // a time limit for the whole request. It never follows a redirect: the
 // status of the first response is the result, and its body is not read.
 // A connection check opens one TCP connection to the address and closes
-// it at once. Neither uses a proxy, a connection that a former request
+// it at once. A certificate check makes one TLS handshake with the
+// address for a server name and reports whether the certificate that the
+// address presents for it is valid at the current time; it trusts no
+// root, because it asks only whether a certificate is held
+// (docs/spec/07-tls-and-request-handling.md, TLS-005). Neither uses a proxy, a connection that a former request
 // left open or anything of the environment of the process.
 //
 // The result is one line of JSON on the standard output, and the
@@ -21,6 +25,8 @@
 //	caddy starshift-probe --address web-a1b2c3:9090 --connect --timeout 5s
 //	{"line":1,"connected":true}
 //	{"line":1,"status":0,"error":"dial tcp 10.0.3.7:8080: connect: connection refused"}
+//	caddy starshift-probe --address 127.0.0.1:443 --certificate shop.example.com --timeout 5s
+//	{"line":1,"certificate":true,"not_after":"2027-03-31T12:00:00Z"}
 //
 // The subcommand belongs to line 1 of the switch module: every image of
 // that line holds it.
@@ -28,6 +34,7 @@ package probe
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -65,6 +72,11 @@ type Result struct {
 	// Connected states for a connection check whether the connection was
 	// opened. It is left out of a probe.
 	Connected *bool `json:"connected,omitempty"`
+	// Certificate states for a certificate check whether the address
+	// presented a certificate for the server name that is valid now, and
+	// NotAfter is its expiry.
+	Certificate *bool  `json:"certificate,omitempty"`
+	NotAfter    string `json:"not_after,omitempty"`
 	// Error states why no response arrived or no connection was opened.
 	Error string `json:"error,omitempty"`
 }
@@ -75,6 +87,9 @@ type Request struct {
 	Address string
 	// Connect makes the request a connection check.
 	Connect bool
+	// Certificate makes the request a certificate check for this server
+	// name.
+	Certificate string
 	// Method is GET or HEAD, and Path the path with its optional query.
 	Method string
 	Path   string
@@ -107,6 +122,7 @@ func Flags() (*flag.FlagSet, *Request) {
 	set := flag.NewFlagSet(Name, flag.ContinueOnError)
 	set.StringVar(&r.Address, "address", "", "the host and the port of the container")
 	set.BoolVar(&r.Connect, "connect", false, "open a TCP connection only")
+	set.StringVar(&r.Certificate, "certificate", "", "check the certificate that the address presents for this server name")
 	set.StringVar(&r.Method, "method", http.MethodGet, "GET or HEAD")
 	set.StringVar(&r.Path, "path", "/", "the path with its optional query")
 	set.Var(headers{values: &r.Headers}, "header", "a request header \"Name: value\"; may be given several times")
@@ -133,7 +149,10 @@ func (r *Request) check() (host string, header http.Header, err error) {
 	if r.Timeout <= 0 || r.Timeout > maxTimeout {
 		return "", nil, &UsageError{Problem: fmt.Sprintf("--timeout %s is not above 0s and at most %s", r.Timeout, maxTimeout)}
 	}
-	if r.Connect {
+	if r.Connect || r.Certificate != "" {
+		if r.Certificate != "" && (len(r.Certificate) > 253 || strings.ContainsFunc(r.Certificate, func(c rune) bool { return c <= ' ' || c == 0x7f || c == '/' })) {
+			return "", nil, &UsageError{Problem: fmt.Sprintf("--certificate %q is no server name", r.Certificate)}
+		}
 		return "", nil, nil
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -172,6 +191,9 @@ func Run(ctx context.Context, r *Request, line int) (Result, error) {
 	result := Result{Line: line}
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
+	if r.Certificate != "" {
+		return certificate(ctx, r, result), nil
+	}
 	if r.Connect {
 		connected := false
 		result.Connected = &connected
@@ -217,6 +239,43 @@ func Run(ctx context.Context, r *Request, line int) (Result, error) {
 		result.Error = "the response arrived and its body could not be closed: " + err.Error()
 	}
 	return result, nil
+}
+
+// certificate makes the certificate check of a request.
+func certificate(ctx context.Context, r *Request, result Result) Result {
+	valid := false
+	result.Certificate = &valid
+	dialer := tls.Dialer{Config: &tls.Config{
+		ServerName: r.Certificate,
+		// The check asks whether a certificate is held, not whom it is
+		// trusted by: the root of an ACME test server or of the internal
+		// authority is in no trust store of the container.
+		InsecureSkipVerify: true, //nolint:gosec // The certificate is read, not trusted.
+		MinVersion:         tls.VersionTLS12,
+	}}
+	conn, err := dialer.DialContext(ctx, "tcp", r.Address)
+	if err != nil {
+		result.Error = err.Error()
+		return result
+	}
+	defer conn.Close() //nolint:errcheck // The connection was only read.
+	state := conn.(*tls.Conn).ConnectionState()
+	if len(state.PeerCertificates) == 0 {
+		result.Error = "the address presented no certificate"
+		return result
+	}
+	leaf := state.PeerCertificates[0]
+	now := time.Now()
+	result.NotAfter = leaf.NotAfter.UTC().Format(time.RFC3339)
+	switch {
+	case now.Before(leaf.NotBefore), now.After(leaf.NotAfter):
+		result.Error = "the certificate is not valid at " + now.UTC().Format(time.RFC3339)
+	case leaf.VerifyHostname(r.Certificate) != nil:
+		result.Error = "the certificate does not name " + r.Certificate
+	default:
+		valid = true
+	}
+	return result
 }
 
 // Main runs the subcommand with the parsed request and writes the result

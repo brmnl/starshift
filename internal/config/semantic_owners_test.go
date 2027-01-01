@@ -333,7 +333,7 @@ func TestSemantic_Services(t *testing.T) {
 	})
 }
 
-// Spec: SVC-008, ING-020, ING-021, ING-025, ING-032, TLS-001, TLS-002, TLS-003, TLS-014, ING-010
+// Spec: SVC-008, ING-020, ING-021, ING-025, ING-032, TLS-001, TLS-002, TLS-003, TLS-007, TLS-014, ING-010
 func TestSemantic_RoutesAndIngress(t *testing.T) {
 	const pemFiles = "secrets:\n  c: {file: certs/c.pem}\n  k: {file: certs/k.pem}\n"
 	runSemanticCases(t, []semanticCase{
@@ -377,6 +377,17 @@ func TestSemantic_RoutesAndIngress(t *testing.T) {
 			want: []expected{
 				fault(codeValueInvalid, "services.web.routes[0].hosts[0]", 10, "internal, files"),
 				fault(codeValueInvalid, "services.web.routes[2].hosts[0]", 12, "internal, files"),
+			},
+		},
+		{
+			name: "automatic_certificates_for_a_host_name_on_two_servers",
+			text: services("web: {servers: [app1, app2], port: 8080, routes: [{hosts: [shop.example.com]}]}",
+				"api: {servers: [app1], port: 3000, routes: [{hosts: [api.example.com], paths: [/v1]}]}",
+				"jobs: {servers: [app2], port: 3000, routes: [{hosts: [api.example.com], paths: [/v2]}]}",
+				"admin: {servers: [app1, app2], port: 3000, routes: [{hosts: [admin.example.com], tls: internal}]}"),
+			want: []expected{
+				fault(codeValueInvalid, "services.web.routes[0].hosts[0]", 7, "shop.example.com", "app1 and app2", "ingress.acme.dns", "mode: files"),
+				fault(codeValueInvalid, "services.api.routes[0].hosts[0]", 8, "api.example.com", "app1 and app2"),
 			},
 		},
 		{

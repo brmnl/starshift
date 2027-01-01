@@ -43,6 +43,12 @@ type Member struct {
 	// image of the definition: an earlier release created it then, and
 	// the release of the record left it unchanged (REL-016).
 	Former *definition.Container
+	// RoutedBefore states that the current record of the server, or a
+	// newer one, holds routes for the service: the ingress of the server
+	// may hold an entry for it, which a run withdraws where the service
+	// has no route any more (docs/spec/04-deployment-and-releases.md,
+	// REL-021).
+	RoutedBefore bool
 	// Platform is the platform of the image on the server.
 	Platform string
 	// Rendered is the rendered definition as the release record holds
@@ -442,6 +448,7 @@ func wanted(r Request, s *site, service string) (Member, *Unplanned, error) {
 			return Member{}, nil, &InputError{Field: "service " + service + " on " + s.server.Name, Problem: err.Error()}
 		}
 	}
+	member.RoutedBefore = routedBefore(s.obs.Records, service)
 	if container.Mode == state.ModeStopFirst {
 		if entry, record, found := describing(s.obs.Records, service); found {
 			if former, usable := recorded(container.Project, container.Environment, service, s.server.Name, record, entry); usable {
@@ -510,6 +517,22 @@ func describing(records Records, service string) (state.ReleaseService, state.Re
 		return entry, record, true
 	}
 	return state.ReleaseService{}, state.Release{}, false
+}
+
+// routedBefore reports whether the current record of a server, or a newer
+// one, holds a route for the service.
+func routedBefore(records Records, service string) bool {
+	for _, record := range records.read() {
+		entry, held := record.Services[service]
+		if !held || len(entry.Routes) == 0 {
+			continue
+		}
+		var routes []json.RawMessage
+		if json.Unmarshal(entry.Routes, &routes) == nil && len(routes) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // recorded returns the definition of a container as an entry of a release

@@ -235,7 +235,15 @@ func (s *semantics) hostNames() {
 				servers.join(use.svc.placed)
 			}
 		}
-		if servers.count() > 5 {
+		switch {
+		case servers.count() > 1 && !s.dnsValidation():
+			// TLS-007: the validation request of the HTTP and TLS-ALPN
+			// challenges reaches a server that did not start it.
+			s.fault(codeValueInvalid, uses[0].host, "the host name "+name+" has tls: auto and is served by the servers "+s.named(servers)+
+				"; each server would ask for its own certificate, and the challenge of one reaches another; "+
+				`the arrangements are tls: "off" behind a load balancer that terminates TLS, with ingress.trusted_proxies; `+
+				"tls with mode: files, whose pair is delivered to every server; and tls: auto with DNS validation under ingress.acme.dns")
+		case servers.count() > 5:
 			s.warn(codeManyServers, uses[0].host, "the host name is served by more than 5 servers, and each needs its own certificate; "+
 				"the default certificate authority issues at most 5 certificates a week for the same names", "")
 		}

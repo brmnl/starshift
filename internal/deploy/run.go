@@ -71,6 +71,18 @@ type Outcome struct {
 	// container is a leftover that the next run removes first (design,
 	// section 7.2, rule 3).
 	Retirement *exit.StructuredError
+	// Warnings holds the warnings of the procedure, which change neither
+	// its result nor the exit class: a certificate of the mode auto that
+	// is still pending (docs/spec/07-tls-and-request-handling.md,
+	// TLS-005).
+	Warnings []Warning
+}
+
+// Warning is one warning of a procedure: the identifier of its finding
+// and its text.
+type Warning struct {
+	Code    string
+	Message string
 }
 
 // run is one run of a procedure for one service.

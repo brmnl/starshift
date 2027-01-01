@@ -2,6 +2,7 @@ package check
 
 import (
 	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/engine"
@@ -104,6 +105,35 @@ func hasPrefix(subnets []string, six bool, bits int) bool {
 		}
 	}
 	return false
+}
+
+// Firewall returns the finding of the firewall backend that the engine of
+// a server reports (docs/spec/11-networking.md, NET-032), or nil for the
+// backend iptables, which is supported. The backend nftables is a
+// warning, and so is a report that names no backend or one that is not
+// known: isolation and port publishing cannot be relied on then. The
+// operation continues in both cases. starshift changes no backend and no
+// rule (NET-033).
+func Firewall(server string, info engine.Info) *Finding {
+	switch backend := info.FirewallBackend; backend {
+	case "iptables":
+		return nil
+	case "nftables":
+		f := warn(NetFirewallExperimental, server,
+			"the engine of "+server+" manages its firewall rules with the backend nftables, on which the separation of the networks and the confinement of published ports are not verified",
+			"the backend iptables", "no action is needed; starshift changes no firewall backend")
+		return &f
+	default:
+		observed := "the engine of " + server + " reports no firewall backend"
+		if backend != "" {
+			observed = "the engine of " + server + " reports the firewall backend " + strconv.Quote(backend) + ", which starshift does not know"
+		}
+		f := warn(NetFirewallNone, server,
+			observed+": the backend could not be determined, and the separation of the networks and the confinement of published ports cannot be relied on",
+			"the backend iptables",
+			"check the firewall management of Docker Engine on the server; starshift changes no firewall rule, and where whoever operates the server supplies the rules, the server entry states it with allow_unmanaged_firewall: true")
+		return &f
+	}
 }
 
 // NoIPv6 returns the fact that a server has no IPv6, so that its networks

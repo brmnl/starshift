@@ -185,6 +185,10 @@ type Server struct {
 	// Auth returns the credentials that a request to the registry of an
 	// image carries. Nil means that no request carries credentials.
 	Auth func(reference string) engine.RegistryAuth
+	// ACME names the certificate authority of a test for the mode auto,
+	// which the main file of every generation that the server writes
+	// names. Nil means the production directory of Let's Encrypt.
+	ACME *ACME
 }
 
 // UnknownError reports that a method stopped before its end and made no
