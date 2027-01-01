@@ -998,7 +998,12 @@ func (d *deployment) stored(ctx context.Context, runs []planner.Run) (map[string
 				if _, looked := found[index][reference]; member.NotSelected || looked {
 					continue
 				}
-				image, held, err := s.reached.ImageHeld(ctx, reference)
+				// A read that is sent is not cut off when the work of the
+				// invocation ends, as the reads of the records are not: its
+				// own deadline bounds it, and the phase that follows finds
+				// the end of the work. A lookup that a signal cut off would
+				// count as a server that could not be observed.
+				image, held, err := s.reached.ImageHeld(context.WithoutCancel(ctx), reference)
 				if err != nil {
 					return err
 				}

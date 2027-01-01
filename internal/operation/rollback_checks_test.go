@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/deploy"
+	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
@@ -252,5 +253,39 @@ func TestRollback_ReadinessCheckOfTheImage(t *testing.T) {
 		if got := inspected.HealthCheck; got.Disable || got.StartPeriod != 30*time.Second || got.StartInterval != time.Second {
 			t.Errorf("health check of the restored container of web on %s: got %+v, want the check of the image with a start period of 30s and a start interval of 1s", name, got)
 		}
+	}
+}
+
+// A signal that arrives while a rollback reads the records of a server
+// and looks its images up ends the rollback as a signal does: with the
+// exit class of the signal and one error that states it, and with nothing
+// changed on any server. The reads that were sent are completed, and no
+// server counts as one that could not be observed.
+//
+// Spec: REL-033, REL-038, CLI-032
+func TestRollback_SignalWhileItReadsTheServers(t *testing.T) {
+	t.Parallel()
+	// The boundaries of a server under the lock, before the comparison of
+	// its services: the list of the records, the two records and the
+	// lookup of the image.
+	for boundary := 6; boundary <= 9; boundary++ {
+		t.Run(fmt.Sprint(boundary), func(t *testing.T) {
+			t.Parallel()
+			w := seeded(t, shop)
+			before := map[string]string{}
+			for _, name := range w.names {
+				before[name] = w.identities(name) + " | " + w.records(name)
+			}
+			run := w.rollback(t.Context(), 1, "", at(fault.Signal, web1, boundary), func(request *RollbackRequest) { request.Plan.Images = nil })
+			if run.result.Class != exit.Interrupted || codes(run.result) != "interrupted.signal/130" || run.result.StateAfter != output.AfterUnchanged {
+				t.Fatalf("rollback with a signal at the boundary %d of %s (%s): got the class %d, %q and the state %s, want 130, interrupted.signal and unchanged",
+					boundary, web1, strings.Fields(run.boundaries(web1))[boundary-1], run.result.Class, codes(run.result), run.result.StateAfter)
+			}
+			for _, name := range w.names {
+				if got := w.identities(name) + " | " + w.records(name); got != before[name] {
+					t.Errorf("%s after the signal:\n got %q\nwant nothing changed, %q", name, got, before[name])
+				}
+			}
+		})
 	}
 }
