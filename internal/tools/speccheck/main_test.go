@@ -397,6 +397,71 @@ func TestReadState(t *testing.T) {
 	}
 }
 
+// The release workflow runs the tests of SEC-027 from this list, so a test
+// that names the requirement is listed, and a comment that the list would
+// miss fails.
+func TestListTests(t *testing.T) {
+	const integration = "//go:build integration\n\n"
+	body := "package x\n\nimport \"testing\"\n\n" +
+		"// Spec: SEC-027, SEC-011\nfunc TestA(t *testing.T) {}\n\n" +
+		"func TestB(t *testing.T) {\n\t// Spec: SEC-0270\n\tt.Run(\"c\", func(t *testing.T) {\n\t\t// Spec: SEC-027\n\t})\n}\n\n" +
+		"// Spec: SEC-032\nfunc FuzzC(f *testing.F) {}\n\n" +
+		"// Spec: SEC-027\nfunc TestA2(t *testing.T) {}\n"
+	tests := []struct {
+		name      string
+		tree      fstest.MapFS
+		id        string
+		want      []string
+		wantError bool
+	}{
+		{
+			name: "doc_comment_and_body",
+			tree: fstest.MapFS{"internal/x/x_test.go": {Data: []byte(body)}},
+			id:   "SEC-027",
+			want: []string{"./internal/x TestA", "./internal/x TestA2", "./internal/x TestB"},
+		},
+		{
+			name: "fuzz_function",
+			tree: fstest.MapFS{"internal/x/x_test.go": {Data: []byte(body)}},
+			id:   "SEC-032",
+			want: []string{"./internal/x FuzzC"},
+		},
+		{
+			name: "integration_tag",
+			tree: fstest.MapFS{
+				"internal/y/y_test.go":          {Data: []byte(integration + testFile("// Spec: SEC-027"))},
+				"internal/z/z_test.go":          {Data: []byte("//go:build !integration\n\n" + testFile("// Spec: SEC-027"))},
+				"internal/y/testdata/x_test.go": {Data: []byte(testFile("// Spec: SEC-027"))},
+			},
+			id:   "SEC-027",
+			want: []string{"./internal/y TestX integration", "./internal/z TestX"},
+		},
+		{
+			name:      "comment_outside_a_test",
+			tree:      fstest.MapFS{"internal/x/x_test.go": {Data: []byte("package x\n\n// Spec: SEC-027\nvar cases = 1\n")}},
+			id:        "SEC-027",
+			wantError: true,
+		},
+		{
+			name:      "no_identifier",
+			tree:      fstest.MapFS{},
+			id:        "SEC-27",
+			wantError: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := listTests(tt.tree, tt.id)
+			if (err != nil) != tt.wantError {
+				t.Fatalf("listTests: got error %v, want an error: %t", err, tt.wantError)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("listTests: got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRun_Base(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
