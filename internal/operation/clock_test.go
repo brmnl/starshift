@@ -10,19 +10,19 @@ import (
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
-	"github.com/brmnl/starshift/internal/script"
 )
 
 // dated returns a runner of the fixed scripts on this machine whose
 // program date is a stand-in with the given text: the clock of a server
-// of a test.
-func dated(t *testing.T, text string) script.LocalRunner {
+// of a test. It is the runner of a model server, which states the state
+// directory of a model as a server states its own.
+func dated(t *testing.T, text string) model.Runner {
 	t.Helper()
 	directory := t.TempDir()
 	if err := os.WriteFile(filepath.Join(directory, "date"), []byte(text), 0o700); err != nil { //nolint:gosec // a program of the test, which the script of the test runs
 		t.Fatalf("write the stand-in of date: got %v, want no error", err)
 	}
-	return script.LocalRunner{Path: directory + string(os.PathListSeparator) + os.Getenv("PATH")}
+	return model.NewRunner(directory + string(os.PathListSeparator) + os.Getenv("PATH"))
 }
 
 // The operation reads the clock of a server once and ties the clock of

@@ -20,7 +20,7 @@ import (
 const (
 	freshFacts  = "starshift facts\nbash 5 2\nsocket missing\nipv6 yes\nstate missing\nhost web1\nkernel 6.12.57-amd64\nend\n"
 	freshSurvey = "starshift survey\neuid 1000\naccount deploy\nostype Linux\narch x86_64 kernel\nos debian 13\nosname Debian GNU/Linux 13 (trixie)\ncpus 4\nmemory 8141204\nsh yes\n" +
-		"dpkg yes\npackage ca-certificates 20250419\nclient no\ndaemon no\nsocketaccess no\nmember no\nkey no\nsource no\nsystemd yes\nboot no\nflock yes\nsync yes\nend\n"
+		"dpkg yes\npackage ca-certificates 20250419\nclient no\ndaemon no\nsocketaccess no\nmember no\nkey no\nsource no\nsystemd yes\nboot no\nflock yes\nsync yes\nstat yes\ndf yes\nend\n"
 )
 
 // freshServer returns a server of Tier 1 without a Docker Engine. Each

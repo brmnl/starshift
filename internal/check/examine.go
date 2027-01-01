@@ -49,8 +49,9 @@ var errNotCounted = errors.New("the sessions were not counted")
 // "server check" are made from (docs/spec/02-servers-and-ssh.md,
 // HST-044), in this order: the sessions that it permits, what a session
 // prints, its facts with the file VERSION of its state directory, its
-// survey, and its engine. It changes nothing on the server and takes no
-// lock. The sessions are counted first, while nothing else uses the
+// survey, its engine, and the free space on the file system of the data
+// directory that the engine names. It changes nothing on the server and
+// takes no lock. The sessions are counted first, while nothing else uses the
 // connection.
 //
 // A question that the server does not answer is no error of Examine: the
@@ -118,6 +119,15 @@ func Examine(ctx context.Context, subject Subject) (Examined, error) {
 	}
 	if err := ended(); err != nil {
 		return e, err
+	}
+	// The engine names its data directory, and the server states the free
+	// space on the file system that holds it.
+	if e.Refused == nil && e.Info.DataRoot != "" {
+		e.SpaceAsked = true
+		e.FreeKiB, e.SpaceErr = script.ReadSpace(ctx, subject.Runner, e.Info.DataRoot)
+		if err := ended(); err != nil {
+			return e, err
+		}
 	}
 	return e, nil
 }

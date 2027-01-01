@@ -51,9 +51,11 @@ import (
 //	boot WORD                 yes or no: whether the Docker service is enabled for the start of the server
 //	flock WORD                yes or no: whether flock accepts the option -E
 //	sync WORD                 yes or no: whether sync takes a file or a directory as its operand
+//	stat WORD                 yes or no: whether stat states the owner, the group and the mode of a path in the form of the fixed scripts
+//	df WORD                   yes or no: whether df states the free space of a file system in the form of the fixed scripts
 //	locks WORD WORD WORD      for a state directory with its directory of the lock files: access, setgid, sticky
 //	end                       the last line: the values are complete
-const surveyText = prelude + `
+const surveyText = prelude + rightsText + spaceText + `
 # word prints yes when the status $1 is zero, and no otherwise.
 word() {
 	if [[ $1 -eq 0 ]]; then
@@ -278,6 +280,15 @@ main() {
 		fi
 	fi
 	printf 'sync %s\n' "$(word $status)"
+	# A stat and a df that have the options of the fixed scripts answer
+	# for the root directory in the form that those scripts read.
+	status=1
+	if [[ $(rights /) != unread && $(rights / follow) != unread ]]; then
+		status=0
+	fi
+	printf 'stat %s\n' "$(word $status)"
+	free_space / >/dev/null
+	printf 'df %s\n' "$(word $?)"
 
 	if [[ ! -L $root && -d $root && ! -L $root/locks && -d $root/locks ]]; then
 		[[ -r $root/locks && -w $root/locks && -x $root/locks ]]
@@ -355,6 +366,12 @@ type Survey struct {
 	// F-964).
 	FlockExit   bool
 	SyncOperand bool
+	// StatFormat states that stat prints the owner, the group and the mode
+	// of a path in the form that the fixed scripts read, and DfColumn that
+	// df prints the free space of a file system in that form (F-971,
+	// F-972).
+	StatFormat bool
+	DfColumn   bool
 	// Locks states that the state directory holds its directory of the
 	// lock files. LocksUsable, LocksSetgid and LocksSticky then state
 	// what Facts states for the state directory itself.
@@ -427,6 +444,7 @@ func parseSurvey(text string) (Survey, bool) {
 		"sh": &survey.Shell, "dpkg": &survey.Dpkg, "client": &survey.DockerProgram, "daemon": &survey.EngineProgram,
 		"socketaccess": &survey.SocketAccess, "member": &survey.GroupMember, "key": &survey.KeyStored, "source": &survey.SourceWritten,
 		"systemd": &survey.Systemd, "boot": &survey.StartAtBoot, "flock": &survey.FlockExit, "sync": &survey.SyncOperand,
+		"stat": &survey.StatFormat, "df": &survey.DfColumn,
 	}
 	for _, line := range strings.Split(text, "\n") {
 		name, value, _ := strings.Cut(line, " ")
@@ -502,7 +520,7 @@ func parseSurvey(text string) (Survey, bool) {
 	}
 	for _, needed := range []string{
 		"euid", "account", "ostype", "arch", "os", "osname", "cpus", "memory", "sh", "dpkg", "client", "daemon",
-		"socketaccess", "member", "key", "source", "systemd", "boot", "flock", "sync",
+		"socketaccess", "member", "key", "source", "systemd", "boot", "flock", "sync", "stat", "df",
 	} {
 		if !seen[needed] {
 			return Survey{}, false

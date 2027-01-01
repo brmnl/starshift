@@ -105,6 +105,13 @@ type Examined struct {
 	// script, or nil.
 	Survey    script.Survey
 	SurveyErr error
+	// SpaceAsked states that the server was asked for the free space on
+	// the file system of the data directory that its engine names. FreeKiB
+	// is that space in kibibytes, and SpaceErr the error for which it is
+	// not known, or nil.
+	SpaceAsked bool
+	FreeKiB    int64
+	SpaceErr   error
 	// Registries holds the registry addresses of the configuration that
 	// the engine is asked to contact (IMG-004).
 	Registries []string
@@ -402,22 +409,53 @@ func platformItems(e Examined) []Finding {
 	if !survey.SyncOperand {
 		lacking = append(lacking, "sync does not take a file or a directory as its operand")
 	}
+	if !survey.StatFormat {
+		lacking = append(lacking, "stat does not state the owner, the group and the mode of a path with the options -c and -L and the format %u %g %a %U %G")
+	}
+	if !survey.DfColumn {
+		lacking = append(lacking, "df does not state the free space of a file system with the options -k and --output=avail")
+	}
 	if !provided.Blocking() && len(lacking) > 0 {
 		provided = fail(PlatformTools, server, server+" does not provide what the fixed scripts need: "+strings.Join(lacking, "; "), provided.Expected,
 			"install flock of util-linux 2.24 or later and GNU coreutils 8.24 or later on the server")
 	} else if !provided.Blocking() {
-		provided.Observed += "; flock accepts -E, sync takes an operand, and the command line of the fixed scripts runs under the login shell of the account"
+		provided.Observed += "; flock accepts -E, sync takes an operand, stat and df answer in the form of the fixed scripts, and the command line of the fixed scripts runs under the login shell of the account"
 	}
-	findings = append(findings, provided)
-
-	resources := strconv.Itoa(survey.CPUs) + " CPUs, " + gibibytes(survey.MemoryKiB<<10) + " of memory"
-	if e.Asked && e.Refused == nil && e.Info.DataRoot != "" {
-		resources += "; the free space on the file system of " + e.Info.DataRoot + " is not established: no utility that the fixed scripts may start reports it"
-	} else {
-		resources += "; the free space on the file system of the data directory of Docker is not established"
-	}
-	findings = append(findings, pass(PlatformResources, server, resources, "no requirement"))
+	findings = append(findings, provided, resourcesItem(e))
 	return findings
+}
+
+// LowSpace is the free space on the file system of the data directory of
+// Docker below which the item platform.resources warns, in bytes (HST-044).
+const LowSpace = 2 << 30
+
+// resourcesItem returns the item platform.resources: the processors, the
+// memory, and the space that is free on the file system that holds the
+// data directory of Docker, with a warning below LowSpace. The engine
+// names its data directory, so the space is read only where the engine
+// answered; a space that the server then does not state is a result that
+// could not be established.
+func resourcesItem(e Examined) Finding {
+	server, survey := e.Server, e.Survey
+	expected := "no requirement; a warning where less than " + gibibytes(LowSpace) + " is free on the file system of the data directory of Docker"
+	resources := strconv.Itoa(survey.CPUs) + " CPUs, " + gibibytes(survey.MemoryKiB<<10) + " of memory"
+	switch {
+	case !e.SpaceAsked && (!e.Asked || e.Refused != nil):
+		return pass(PlatformResources, server, resources+"; the free space on the file system of the data directory of Docker is not established: no engine answered, and the engine names that directory", expected)
+	case !e.SpaceAsked:
+		return pass(PlatformResources, server, resources+"; the free space on the file system of the data directory of Docker is not established: the engine did not name that directory", expected)
+	case e.SpaceErr != nil:
+		return unknown(PlatformResources, server,
+			resources+"; the free space on the file system of "+e.Info.DataRoot+", the data directory of Docker on "+server+", could not be read: "+e.SpaceErr.Error(), expected,
+			"check that the account may reach the directory and that df of the core utilities is installed on the server, then check the server again")
+	}
+	free := e.FreeKiB << 10
+	resources += ", " + gibibytes(free) + " free on the file system of " + e.Info.DataRoot + ", the data directory of Docker"
+	if free < LowSpace {
+		return warn(PlatformResources, server, resources+": less than "+gibibytes(LowSpace)+" is free on "+server, expected,
+			"free space on that file system of the server or enlarge it; images and stopped containers that nothing uses take most of it")
+	}
+	return pass(PlatformResources, server, resources, expected)
 }
 
 // gibibytes returns a number of bytes in gibibytes with one decimal.
@@ -637,9 +675,10 @@ func bootItem(e Examined) Finding {
 		"make sure that the init system of the server starts Docker Engine")
 }
 
-// stateItem returns the item state.directory. Beside what State checks
-// it looks at the directory of the lock files, which carries the access
-// rights of the state directory (STA-003).
+// stateItem returns the item state.directory. Beside what State checks,
+// which holds the owner, the group and the mode of the state directory
+// and of its directory of the lock files (STA-003), it looks at whether
+// the account may use the directory of the lock files.
 func stateItem(e Examined) Finding {
 	server := e.Server
 	expected := "the state directory as server setup prepares it"
@@ -653,35 +692,54 @@ func stateItem(e Examined) Finding {
 	if finding.Blocking() || e.SurveyErr != nil || !e.Survey.Locks {
 		return finding
 	}
-	var found []string
 	if !e.Survey.LocksUsable {
-		found = append(found, "the account may not read, write and search it")
-	}
-	if !e.Survey.LocksSetgid {
-		found = append(found, "it does not pass its group on (mode without the bit 2000)")
-	}
-	if e.Survey.LocksSticky {
-		found = append(found, "it carries the sticky bit")
-	}
-	if len(found) > 0 {
 		failed := fail(StateDirectory, server,
-			"the directory of the lock files of the state directory on "+server+" has not its access rights: "+strings.Join(found, "; ")+"; expected is the group of the Docker socket and the mode 2770",
-			finding.Expected, setup)
+			"the directory of the lock files of the state directory on "+server+" has the owner root, the group of the Docker socket and the mode "+StateMode+
+				", and the account may not read, write and search it: the account is no member of that group in this session",
+			finding.Expected, "add the account to the group of the Docker socket: starshift server setup --grant-docker-access shows the step; it grants access equivalent to root")
 		failed.Condition = ConditionUnusable
 		return failed
 	}
-	finding.Observed += "; the account may use it and its directory of the lock files, both pass their group on and carry no sticky bit; their owner and their exact mode are not read: no utility that the fixed scripts may start reports them"
+	finding.Observed += "; the account may use both"
 	return finding
 }
 
 // DirectoryReady reports whether the state directory and its directory
-// of the lock files exist as step 6 of the setup script leaves them, as
-// far as the fixed scripts read it: both are directories that the account
-// may use, pass their group on and carry no sticky bit, on a file system
-// that STA-002 accepts.
+// of the lock files exist as step 6 of the setup script leaves them
+// (HST-047): both are directories with the owner root, the group of the
+// Docker socket and the mode 2770, which the account may use, on a file
+// system that STA-002 accepts. Where it reports false for a directory
+// that exists, step 6 is pending and corrects the rights.
 func DirectoryReady(facts script.Facts, survey script.Survey) bool {
-	return facts.State == script.KindDirectory && facts.Usable && facts.Setgid && !facts.Sticky && !networked(facts.FileSystem) &&
-		facts.Locks && survey.Locks && survey.LocksUsable && survey.LocksSetgid && !survey.LocksSticky
+	return DirectoryWritable(facts, survey) && RightsMet(facts)
+}
+
+// DirectoryWritable reports whether the state directory and its
+// directory of the lock files exist on a local file system and the
+// account may write to both, whatever their owner, their group and their
+// mode. "server setup --apply" appends its audit entries on such a server
+// (HST-048; docs/spec/05-state-locking-and-recovery.md, STA-025).
+func DirectoryWritable(facts script.Facts, survey script.Survey) bool {
+	return facts.State == script.KindDirectory && facts.Usable && !networked(facts.FileSystem) &&
+		facts.Locks && survey.Locks && survey.LocksUsable
+}
+
+// FoundRights states, for a state directory that exists with another
+// owner, another group or another mode than STA-003 names, what was
+// found, so that "server setup" never adopts or corrects such a directory
+// without saying so. Where the server has no socket of an engine yet, the
+// group is not compared. It returns the empty string for a state
+// directory that does not exist, whose rights are met or whose rights
+// were not read.
+func FoundRights(facts script.Facts) string {
+	if facts.State != script.KindDirectory || !facts.StateRights.Read {
+		return ""
+	}
+	found := differing("its", facts.StateRights, facts.SocketRights)
+	if facts.Locks && facts.LockRights.Read {
+		found = append(found, differing("the directory of its lock files: its", facts.LockRights, facts.SocketRights)...)
+	}
+	return strings.Join(found, "; ")
 }
 
 // conflicting names the packages that conflict with the packages of
@@ -727,9 +785,12 @@ func SetupFacts(e Examined, grant bool) script.SetupFacts {
 	survey := e.Survey
 	_, certificates := survey.Packages["ca-certificates"]
 	_, curl := survey.Packages["curl"]
+	// The file VERSION is looked at apart from the rights of the directory
+	// that holds it: a directory whose rights step 6 corrects can hold a
+	// file that step 7 has no reason to write again.
 	written := false
 	if e.Asked && e.Refused == nil && e.Facts.State == script.KindDirectory {
-		written = !State(e.Server, e.Facts, e.Version, e.Info.ID).Blocking()
+		written = !completed(e.Server, e.Version, e.Info.ID).Blocking()
 	}
 	return script.SetupFacts{
 		Tier1:              TierOne(survey) && survey.Dpkg,

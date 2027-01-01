@@ -169,7 +169,7 @@ func Local(server string, info engine.Info, facts script.Facts) Finding {
 // Tools checks what a server provides to the fixed scripts (HST-037):
 // Bash 4.0 or later and the utilities that the scripts start.
 func Tools(server string, facts script.Facts) Finding {
-	expected := "Bash 4.0 or later, flock of util-linux, env, chmod, date, head, mkdir, mv, rm, sha256sum, sync, tail and wc"
+	expected := "Bash 4.0 or later, flock of util-linux, env, chmod, date, df, head, mkdir, mv, rm, sha256sum, stat, sync, tail and wc"
 	var lacking []string
 	if facts.BashMajor < 4 {
 		lacking = append(lacking, "Bash "+strconv.Itoa(facts.BashMajor)+"."+strconv.Itoa(facts.BashMinor)+" is older than 4.0")
@@ -206,48 +206,142 @@ func networked(kind string) bool {
 	return false
 }
 
-// State checks the state directory of a server (STA-002, HST-037): it is
-// a directory on a local file system that the account can use, with the
-// access rights that pass its group on, and server setup has completed it
-// for the engine that answers, in a format that this version reads.
-// engineID is the identity of the engine that answers.
+// StateMode is the mode of the state directory and of its directory of
+// the lock files in octal form, as stat prints it
+// (docs/spec/05-state-locking-and-recovery.md, STA-003).
+const StateMode = "2770"
+
+// expectedState is what the checks of the state directory need.
+const expectedState = "the state directory " + state.Dir + " as server setup prepares it for the engine of the server"
+
+// stateFinding returns a failed finding of the state directory with its
+// narrower condition.
+func stateFinding(server, condition, observed, remediation string) Finding {
+	f := fail(StateDirectory, server, observed, expectedState, remediation)
+	f.Condition = condition
+	return f
+}
+
+// differing returns what the rights of a directory of the state
+// directory differ in from STA-003: the owner root, the group of the
+// Docker socket and the mode 2770. what names the directory in a phrase,
+// such as "its". It returns nothing for rights that meet the requirement.
+// Where the rights of the socket were not read, the group is not
+// compared; a caller that needs the group met asks for them first.
+func differing(what string, found, socket script.Rights) []string {
+	var differs []string
+	if found.UID != 0 {
+		differs = append(differs, what+" owner is "+found.Owner()+", not root")
+	}
+	if socket.Read && found.GID != socket.GID {
+		differs = append(differs, what+" group is "+found.OwningGroup()+", not the group of the Docker socket, "+socket.OwningGroup())
+	}
+	if found.Mode != StateMode {
+		differs = append(differs, what+" mode is "+found.Mode+", not "+StateMode)
+	}
+	return differs
+}
+
+// RightsMet reports whether the state directory and its directory of the
+// lock files carry the access rights of STA-003, as the facts of the
+// server state them: both are owned by root, carry the group of the
+// Docker socket and have the mode 2770. Rights that could not be read
+// are not met.
+func RightsMet(facts script.Facts) bool {
+	rights, locks, socket := facts.StateRights, facts.LockRights, facts.SocketRights
+	return rights.Read && locks.Read && socket.Read && len(differing("", rights, socket)) == 0 && len(differing("", locks, socket)) == 0
+}
+
+// directory checks the state directory of a server as step 6 of the
+// setup script leaves it (STA-002, STA-003): a directory and no symbolic
+// link, with the owner root, the group of the Docker socket and the mode
+// 2770, that the account can use, on a local file system, with its
+// directory of the lock files, which carries the same rights. It returns
+// the finding of the first condition that is not met, and false where
+// every condition is met.
 //
-// The owner, the group and the exact mode of STA-003 are not compared:
-// the shell reads what the account may do and whether the directory
-// passes its group on, and the utilities of HST-037 hold none that reads
-// more.
-func State(server string, facts script.Facts, file VersionFile, engineID string) Finding {
-	expected := "the state directory " + state.Dir + " as server setup prepares it for the engine of the server"
-	finding := func(condition, observed, remediation string) Finding {
-		f := fail(StateDirectory, server, observed, expected, remediation)
-		f.Condition = condition
-		return f
+// The check fails closed: rights that the server did not state are a
+// finding whose result is not established, never a pass.
+func directory(server string, facts script.Facts) (Finding, bool) {
+	needed := "needed are the owner root, the group of the Docker socket and the mode " + StateMode + ", for the state directory and for its directory of the lock files"
+	repair := "starshift server setup shows the step that gives " + state.Dir + " and its directory of the lock files the owner root, the group of the Docker socket and the mode " + StateMode + ", and with --apply it runs the step"
+	unread := func(what string) (Finding, bool) {
+		return Finding{
+			ID: StateDirectory, Result: Unknown, Server: server, Condition: ConditionNotRead,
+			Observed:    "the owner, the group and the mode of " + what + " on " + server + " could not be read with stat; " + needed,
+			Expected:    expectedState,
+			Remediation: "check that stat of the core utilities is installed on the server and that the account may reach the path, then check the server with starshift server check",
+		}, true
 	}
 	switch {
 	case facts.State == script.KindMissing:
-		return finding(ConditionMissing, "the state directory "+state.Dir+" does not exist on "+server, setup)
+		return stateFinding(server, ConditionMissing, "the state directory "+state.Dir+" does not exist on "+server, setup), true
 	case facts.State != script.KindDirectory:
-		return finding(ConditionUnusable, "the state directory "+state.Dir+" on "+server+" is no directory ("+facts.State+")",
-			"look at "+state.Dir+" on the server: it must be a directory and no symbolic link; then "+setup)
-	case !facts.Usable || !facts.Setgid || facts.Sticky:
-		var found []string
-		if !facts.Usable {
-			found = append(found, "the account may not read, write and search it")
-		}
-		if !facts.Setgid {
-			found = append(found, "it does not pass its group on (mode without the bit 2000)")
-		}
-		if facts.Sticky {
-			found = append(found, "it carries the sticky bit")
-		}
-		return finding(ConditionUnusable,
-			"the state directory "+state.Dir+" on "+server+" has not its access rights: "+strings.Join(found, "; ")+"; expected is the owner root, the group of the Docker socket and the mode 2770",
-			"give "+state.Dir+" the owner root, the group of the Docker socket and the mode 2770; "+setup)
+		return stateFinding(server, ConditionUnusable, "the state directory "+state.Dir+" on "+server+" is no directory ("+facts.State+")",
+			"look at "+state.Dir+" on the server: it must be a directory and no symbolic link; then "+setup), true
+	case !facts.StateRights.Read:
+		return unread("the state directory " + state.Dir)
+	case !facts.SocketRights.Read:
+		return unread("the socket " + script.EngineSocket + ", whose group the state directory carries,")
+	case facts.Locks && !facts.LockRights.Read:
+		return unread("the directory of the lock files of the state directory " + state.Dir)
+	}
+	var found []string
+	if !facts.Usable {
+		found = append(found, "the account may not read, write and search it")
+	}
+	found = append(found, differing("its", facts.StateRights, facts.SocketRights)...)
+	if facts.Locks {
+		found = append(found, differing("the directory of its lock files: its", facts.LockRights, facts.SocketRights)...)
+	}
+	switch {
+	case len(found) > 0:
+		return stateFinding(server, ConditionUnusable,
+			"the state directory "+state.Dir+" on "+server+" has not its access rights: "+strings.Join(found, "; ")+"; "+needed, repair), true
 	case networked(facts.FileSystem):
-		return finding(ConditionUnusable,
+		return stateFinding(server, ConditionUnusable,
 			"the state directory "+state.Dir+" on "+server+" lies on the file system "+facts.FileSystem+", which is no local file system",
-			"place "+state.Dir+" on a local file system; ext4, XFS and Btrfs are supported")
-	case !facts.Locks || errors.Is(file.Err, fs.ErrNotExist):
+			"place "+state.Dir+" on a local file system; ext4, XFS and Btrfs are supported"), true
+	case !facts.Locks:
+		return stateFinding(server, ConditionMissing, "server setup has not completed the state directory "+state.Dir+" on "+server, setup), true
+	}
+	return Finding{}, false
+}
+
+// State checks the state directory of a server (STA-002, STA-003,
+// HST-037): it is a directory on a local file system that the account can
+// use, it and its directory of the lock files have the owner root, the
+// group of the Docker socket and the mode 2770, and server setup has
+// completed it for the engine that answers, in a format that this version
+// reads. engineID is the identity of the engine that answers.
+//
+// The owner, the group and the mode are those that the stat of the server
+// states. A directory with another owner, another group or another mode
+// is refused, also where the account can use it: a state directory that
+// others may write is never adopted.
+func State(server string, facts script.Facts, file VersionFile, engineID string) Finding {
+	if finding, found := directory(server, facts); found {
+		return finding
+	}
+	finding := completed(server, file, engineID)
+	if finding.Result == Pass {
+		finding.Observed += "; it and its directory of the lock files have the owner root, the group of the Docker socket, " +
+			facts.SocketRights.OwningGroup() + ", and the mode " + StateMode
+	}
+	return finding
+}
+
+// completed checks that server setup has completed the state directory of
+// a server for the engine that answers: its file VERSION names that
+// engine, in a format that this version reads. It looks at the file alone,
+// not at the directory that holds it.
+func completed(server string, file VersionFile, engineID string) Finding {
+	expected := expectedState
+	finding := func(condition, observed, remediation string) Finding {
+		return stateFinding(server, condition, observed, remediation)
+	}
+	switch {
+	case errors.Is(file.Err, fs.ErrNotExist):
 		return finding(ConditionMissing, "server setup has not completed the state directory "+state.Dir+" on "+server, setup)
 	case file.Err != nil:
 		return Finding{

@@ -24,11 +24,20 @@ func fit() engine.Info {
 	}
 }
 
+// rights returns the rights of a directory of a state directory as server
+// setup leaves them: the owner root, the group docker of the Docker
+// socket and the mode 2770.
+func rights() script.Rights {
+	return script.Rights{Read: true, UID: 0, GID: 989, Mode: StateMode, User: "root", Group: "docker"}
+}
+
 // facts returns what a server that is set up states about itself.
 func facts() script.Facts {
 	return script.Facts{
 		BashMajor: 5, BashMinor: 2, Socket: script.KindSocket, IPv6: true,
-		State: script.KindDirectory, Usable: true, Setgid: true, Locks: true, FileSystem: "ext4",
+		SocketRights: script.Rights{Read: true, UID: 0, GID: 989, Mode: "660", User: "root", Group: "docker"},
+		State:        script.KindDirectory, Usable: true, Setgid: true, Locks: true, FileSystem: "ext4",
+		StateRights: rights(), LockRights: rights(),
 		Host: "web1", Kernel: "6.12.0",
 	}
 }
@@ -197,9 +206,29 @@ func TestToolsAndState(t *testing.T) {
 		{name: "missing", change: func(f *script.Facts) { *f = script.Facts{State: script.KindMissing} }, code: exit.StateDirectoryMissing, names: "starshift server setup"},
 		{name: "a_symbolic_link", change: func(f *script.Facts) { f.State = script.KindLink }, code: exit.StateDirectoryUnusable, names: "link"},
 		{name: "a_file", change: func(f *script.Facts) { f.State = script.KindOther }, code: exit.StateDirectoryUnusable, names: "no directory"},
-		{name: "not_usable_by_the_account", change: func(f *script.Facts) { f.Usable = false }, code: exit.StateDirectoryUnusable, names: "2770"},
-		{name: "group_not_passed_on", change: func(f *script.Facts) { f.Setgid = false }, code: exit.StateDirectoryUnusable, names: "2770"},
-		{name: "sticky_bit", change: func(f *script.Facts) { f.Sticky = true }, code: exit.StateDirectoryUnusable, names: "sticky"},
+		{name: "not_usable_by_the_account", change: func(f *script.Facts) { f.Usable = false }, code: exit.StateDirectoryUnusable, names: "the account may not read, write and search it"},
+		// The owner, the group and the mode are compared exactly, also where
+		// the account can use the directory (STA-003; cases HST-044-2 and
+		// STA-002-3).
+		{name: "group_not_passed_on", change: func(f *script.Facts) { f.StateRights.Mode = "770" }, code: exit.StateDirectoryUnusable, names: "its mode is 770, not 2770"},
+		{name: "sticky_bit", change: func(f *script.Facts) { f.StateRights.Mode = "3770" }, code: exit.StateDirectoryUnusable, names: "its mode is 3770, not 2770"},
+		{name: "writable_by_others", change: func(f *script.Facts) { f.StateRights.Mode = "2777" }, code: exit.StateDirectoryUnusable, names: "its mode is 2777, not 2770"},
+		{name: "mode_0755", change: func(f *script.Facts) { f.StateRights.Mode = "755" }, code: exit.StateDirectoryUnusable, names: "its mode is 755, not 2770"},
+		{name: "another_owner", change: func(f *script.Facts) { f.StateRights.UID, f.StateRights.User = 1000, "deploy" }, code: exit.StateDirectoryUnusable, names: "its owner is deploy (1000), not root"},
+		{name: "an_owner_without_a_name", change: func(f *script.Facts) { f.StateRights.UID, f.StateRights.User = 12345, "UNKNOWN" }, code: exit.StateDirectoryUnusable, names: "its owner is number 12345, not root"},
+		{name: "another_group", change: func(f *script.Facts) { f.StateRights.GID, f.StateRights.Group = 1000, "deploy" }, code: exit.StateDirectoryUnusable, names: "its group is deploy (1000), not the group of the Docker socket, docker (989)"},
+		{name: "the_group_root", change: func(f *script.Facts) { f.StateRights.GID, f.StateRights.Group = 0, "root" }, code: exit.StateDirectoryUnusable, names: "its group is root (0), not the group of the Docker socket, docker (989)"},
+		{name: "lock_files_writable_by_others", change: func(f *script.Facts) { f.LockRights.Mode = "2777" }, code: exit.StateDirectoryUnusable, names: "the directory of its lock files: its mode is 2777, not 2770"},
+		{name: "lock_files_of_another_group", change: func(f *script.Facts) { f.LockRights.GID, f.LockRights.Group = 1000, "" }, code: exit.StateDirectoryUnusable, names: "the directory of its lock files: its group is number 1000, not the group of the Docker socket"},
+		{name: "lock_files_of_another_owner", change: func(f *script.Facts) { f.LockRights.UID, f.LockRights.User = 1000, "deploy" }, code: exit.StateDirectoryUnusable, names: "the directory of its lock files: its owner is deploy (1000), not root"},
+		{name: "several_differences", change: func(f *script.Facts) {
+			f.StateRights = script.Rights{Read: true, UID: 1000, GID: 1000, Mode: "2777", User: "deploy", Group: "deploy"}
+		}, code: exit.StateDirectoryUnusable, names: "its owner is deploy (1000), not root; its group is deploy (1000), not the group of the Docker socket, docker (989); its mode is 2777, not 2770; needed are the owner root, the group of the Docker socket and the mode 2770"},
+		// A value that could not be read never passes.
+		{name: "rights_not_read", change: func(f *script.Facts) { f.StateRights = script.Rights{} }, code: exit.StateReadFailed, names: "could not be read with stat"},
+		{name: "rights_of_the_lock_files_not_read", change: func(f *script.Facts) { f.LockRights = script.Rights{} }, code: exit.StateReadFailed, names: "the directory of the lock files"},
+		{name: "group_of_the_socket_not_read", change: func(f *script.Facts) { f.SocketRights = script.Rights{} }, code: exit.StateReadFailed, names: "/var/run/docker.sock"},
+		{name: "rights_not_read_and_not_usable", change: func(f *script.Facts) { f.StateRights, f.Usable = script.Rights{}, false }, code: exit.StateReadFailed, names: "could not be read with stat"},
 		{name: "network_file_system", change: func(f *script.Facts) { f.FileSystem = "nfs4" }, code: exit.StateDirectoryUnusable, names: "nfs4"},
 		{name: "file_system_in_user_space", change: func(f *script.Facts) { f.FileSystem = "fuse.sshfs" }, code: exit.StateDirectoryUnusable, names: "fuse.sshfs"},
 		{name: "without_the_lock_files", change: func(f *script.Facts) { f.Locks = false }, code: exit.StateDirectoryMissing, names: "server setup has not completed"},
@@ -234,7 +263,13 @@ func TestToolsAndState(t *testing.T) {
 			if finding.ID != StateDirectory || finding.Blocking() != (tt.code != "") {
 				t.Fatalf("finding: got %+v, want %s that blocks: %t", finding, StateDirectory, tt.code != "")
 			}
+			if met := RightsMet(stated); tt.change != nil && stated.State == script.KindDirectory && met != (stated.StateRights == rights() && stated.LockRights == rights() && stated.SocketRights.Read) {
+				t.Errorf("RightsMet: got %t for %+v, want it true only for the rights of a state directory", met, stated)
+			}
 			if tt.code == "" {
+				if !strings.Contains(finding.Observed, "the owner root, the group of the Docker socket, docker (989), and the mode 2770") {
+					t.Errorf("finding that passes: got %q, want it to state the rights that were found", finding.Observed)
+				}
 				return
 			}
 			refusal := finding.Refusal()
@@ -421,5 +456,48 @@ func TestServer(t *testing.T) {
 	without.Facts.IPv6 = false
 	if findings := Server(without); len(Blockers(findings)) != 0 || !slices.ContainsFunc(findings, func(f Finding) bool { return f.ID == NetIPv6KernelDisabled && f.Severity() == Info }) {
 		t.Errorf("a server without IPv6: got %+v, want the fact %s and no blocking finding", findings, NetIPv6KernelDisabled)
+	}
+}
+
+// The preflight phase of a command that changes servers makes its checks
+// of a server with Server: a state directory with another owner, another
+// group or another mode refuses the command with exit class 4, before any
+// change, and the message shows what was found and what is needed, also
+// where the account can use the directory. Rights that the server did
+// not state refuse it as well.
+//
+// Spec: STA-002, STA-003, HST-037
+func TestServer_StateDirectoryWithOtherRights(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(f *script.Facts)
+		code   exit.Code
+		names  string
+	}{
+		{"writable_by_others", func(f *script.Facts) { f.StateRights.Mode = "2777" }, exit.StateDirectoryUnusable, "its mode is 2777, not 2770"},
+		{"another_group", func(f *script.Facts) { f.StateRights.GID, f.StateRights.Group = 1000, "deploy" }, exit.StateDirectoryUnusable, "its group is deploy (1000), not the group of the Docker socket, docker (989)"},
+		{"another_owner", func(f *script.Facts) { f.StateRights.UID, f.StateRights.User = 1000, "deploy" }, exit.StateDirectoryUnusable, "its owner is deploy (1000), not root"},
+		{"lock_files_writable_by_others", func(f *script.Facts) { f.LockRights.Mode = "2777" }, exit.StateDirectoryUnusable, "the directory of its lock files: its mode is 2777, not 2770"},
+		{"rights_that_stat_did_not_state", func(f *script.Facts) { f.StateRights = script.Rights{} }, exit.StateReadFailed, "could not be read with stat"},
+		{"no_stat", func(f *script.Facts) {
+			f.MissingTools, f.StateRights, f.LockRights, f.SocketRights = []string{"stat"}, script.Rights{}, script.Rights{}, script.Rights{}
+		}, exit.PlatformTools, "missing: stat"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			observed := Observed{Server: "web1", Info: fit(), Facts: facts(), Version: versionFile(t, "engine-of-web1")}
+			tt.change(&observed.Facts)
+			blocking := Blockers(Server(observed))
+			if len(blocking) == 0 {
+				t.Fatalf("Server: got no blocking finding, want the state directory refused")
+			}
+			refusal := blocking[0].Refusal()
+			if refusal.Class != exit.Refused || refusal.Code != tt.code || !strings.Contains(refusal.Message, tt.names) || refusal.Observed != "nothing was changed on any server" {
+				t.Errorf("refusal: got %+v, want exit class 4, the code %s and the words %q", refusal, tt.code, tt.names)
+			}
+			if last := blocking[len(blocking)-1]; last.ID != StateDirectory {
+				t.Errorf("last blocking finding: got %s, want %s", last.ID, StateDirectory)
+			}
+		})
 	}
 }

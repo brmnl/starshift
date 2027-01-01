@@ -37,7 +37,9 @@ func serverCheckCommand() command {
 			"prints, the operating system and the architecture, the shell and the\n" +
 			"utilities of the fixed scripts, the Docker Engine with its version, its\n" +
 			"mode, its control groups, its security options and its identity, the\n" +
-			"package and the settings of the engine, and the state directory. The\n" +
+			"package and the settings of the engine, the free space on the file\n" +
+			"system of the data directory of Docker, with a warning below 2 GiB, and\n" +
+			"the state directory with its owner, its group and its mode. The\n" +
 			"first line of a server shows the account, the address, the port and the\n" +
 			"SSH profile, and the last line says ready or not ready and counts the\n" +
 			"blocking findings and the warnings. A server that cannot be reached is\n" +
@@ -46,9 +48,9 @@ func serverCheckCommand() command {
 			"On the operator machine it writes one thing: the engine identity of a\n" +
 			"server that the project has no record of, in the file .starshift/engines.\n" +
 			"To count the sessions it opens 10 at once on the connection of a\n" +
-			"server. The free space of a server and the owner and exact mode of the\n" +
-			"state directory are not read: the fixed scripts start no utility that\n" +
-			"reports them.",
+			"server. A state directory whose owner, group or mode differs from root,\n" +
+			"the group of the Docker socket and 2770 fails its item, also where the\n" +
+			"account can use it, and server setup provides the step that corrects it.",
 		options: []option{
 			{name: optionStrict, kind: kindSwitch, def: "off", meaning: "Count every warning as blocking for the exit class"},
 		},

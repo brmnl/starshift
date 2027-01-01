@@ -444,7 +444,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    PlatformTools,
 			Classes: []Class{Refused},
-			Meaning: "A server does not provide what the fixed scripts need: Bash 4.0 or later, `flock` and the named utilities. Nothing was changed on any server",
+			Meaning: "A server does not provide what the fixed scripts need: Bash 4.0 or later, `flock` and the named utilities, `stat` and `df` among them. Nothing was changed on any server",
 			Next:    "Install the programs that the message names on the server",
 		},
 		{
@@ -660,8 +660,8 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    SetupRootUnavailable,
 			Classes: []Class{Refused},
-			Meaning: "`server setup --apply` cannot run its script as `root` on a server: the account is not `root`, and `sudo -n` is not permitted without a password or is not installed. Nothing was changed on that server, and `starshift` never asks for a password for `sudo`",
-			Next:    "Run the script that `starshift server setup` prints as `root` on the server, or permit `sudo` without a password for the account",
+			Meaning: "`server setup --apply` cannot run its script as `root` on a server: the account is not `root`, and `sudo -n` is not permitted without a password or is not installed. The cause says which of the two the answer of the server shows. Nothing was changed on that server, and `starshift` never asks for a password for `sudo`",
+			Next:    "Run the script that `starshift server setup` prints as `root` on the server, or permit `sudo` without a password for the account; a rule for the one command line `bash --noprofile --norc -s` suffices",
 		},
 		{
 			Code:    SetupStepFailed,
@@ -810,8 +810,8 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    StateDirectoryUnusable,
 			Classes: []Class{Refused},
-			Meaning: "The state directory of a server, or a lock file in it, is not what it must be: it is a symbolic link, or it is no directory or no regular file. Nothing was read through it",
-			Next:    "Look at the named path on the server, then check the server with `starshift server check`",
+			Meaning: "The state directory of a server, or a lock file in it, is not what it must be: it is a symbolic link, or it is no directory or no regular file, or the owner, the group or the mode of the state directory or of its folder of lock files is not `root`, the group of the Docker socket and `2770`, or it lies on a file system that is not local. Nothing was read through it, and nothing was changed",
+			Next:    "Look at the named path on the server, then check the server with `starshift server check`; `starshift server setup` shows the step that corrects the owner, the group and the mode",
 		},
 		{
 			Code:    StateOtherEngine,
@@ -822,7 +822,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    StateReadFailed,
 			Classes: []Class{Failed},
-			Meaning: "The state directory of a server could not be read: the fixed script that reads it failed, did not end within its deadline, or answered in a form that is not understood. Nothing was changed",
+			Meaning: "The state directory of a server could not be read: the fixed script that reads it failed, did not end within its deadline, or answered in a form that is not understood, or the server did not state the owner, the group and the mode of the state directory. Nothing was changed",
 			Next:    "Check the server with `starshift server check`, then run the command again",
 		},
 		{

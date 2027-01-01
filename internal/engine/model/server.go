@@ -174,8 +174,49 @@ func (s *Server) Files() Files { return s.files }
 // Runner returns the runner of the fixed scripts on the server: the real
 // shell and utilities of the machine of the test. It runs a script to its
 // end and starts a lock session.
-func (s *Server) Runner() script.LocalRunner {
-	return script.LocalRunner{Path: os.Getenv("PATH")}
+func (s *Server) Runner() Runner {
+	return NewRunner(os.Getenv("PATH"))
+}
+
+// NewRunner returns the runner of a model server with the given search
+// path for the shell and the utilities. A test that replaces a utility of
+// a server by a stand-in names a path that holds the stand-in first.
+func NewRunner(path string) Runner {
+	return Runner{LocalRunner: script.LocalRunner{Path: path}, user: strconv.Itoa(os.Getuid())}
+}
+
+// Runner runs the fixed scripts of a model server on the machine of the
+// test, unchanged, and translates one answer. The account of the test
+// owns the state directory of the model, where root owns that of a server
+// (docs/spec/05-state-locking-and-recovery.md, STA-003), and a test
+// cannot make root the owner of a directory. In the answer of the script
+// of the facts the runner therefore states the user of the test as root.
+// The checks of the state directory then read the group and the mode that
+// the directory has, and the owner that it has on a server.
+type Runner struct {
+	script.LocalRunner
+	// user is the number of the user of the test.
+	user string
+}
+
+// Run runs the script as the LocalRunner does. In the lines of the facts
+// that state the rights of a path, "NAME UID GID MODE USER GROUP", it
+// replaces the user of the test by root.
+func (r Runner) Run(ctx context.Context, s script.Script, values []byte) (script.Output, error) {
+	out, err := r.LocalRunner.Run(ctx, s, values)
+	if err != nil || s.Name() != script.ServerFacts().Name() {
+		return out, err
+	}
+	lines := strings.Split(string(out.Stdout), "\n")
+	for i, line := range lines {
+		words := strings.Split(line, " ")
+		if len(words) == 6 && strings.HasSuffix(words[0], "rights") && words[1] == r.user {
+			words[1], words[4] = "0", "root"
+			lines[i] = strings.Join(words, " ")
+		}
+	}
+	out.Stdout = []byte(strings.Join(lines, "\n"))
+	return out, nil
 }
 
 // BindPort marks a port of the server as used by a program outside the

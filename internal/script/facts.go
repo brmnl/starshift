@@ -7,12 +7,49 @@ import (
 	"strings"
 )
 
+// rightsText is the part of a script that reads the owner, the group and
+// the mode of a path with stat, in the one form that the fixed scripts
+// use (docs/spec/02-servers-and-ssh.md, HST-037; docs/design/assumptions.md,
+// F-971). The script of the facts and the survey share it.
+const rightsText = `
+# rights prints what stat states of the path $1: the numbers of its user
+# and of its group, its mode in octal form, and the names of the user and
+# of the group, each a dash where it is no plain name. With a second
+# argument it follows a symbolic link. It prints the word unread where
+# stat is missing, fails or answers in another form.
+rights() {
+	local line pattern user group
+	if [[ $# -gt 1 ]]; then
+		line=$(stat -L -c '%u %g %a %U %G' -- "$1" 2>/dev/null) || line=''
+	else
+		line=$(stat -c '%u %g %a %U %G' -- "$1" 2>/dev/null) || line=''
+	fi
+	pattern='^([0-9]{1,10}) ([0-9]{1,10}) ([0-7]{1,4}) ([^ ]+) ([^ ]+)$'
+	if [[ ! $line =~ $pattern ]]; then
+		printf 'unread'
+		return 0
+	fi
+	user=${BASH_REMATCH[4]}
+	group=${BASH_REMATCH[5]}
+	case "$user" in
+	*[!A-Za-z0-9._-]*) user='-' ;;
+	esac
+	case "$group" in
+	*[!A-Za-z0-9._-]*) group='-' ;;
+	esac
+	printf '%s %s %s %s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "$user" "$group"
+}
+`
+
 // factsText prints what a server states about itself, for the checks of
 // docs/spec/02-servers-and-ssh.md, HST-032, HST-033 and HST-037, and of
 // docs/spec/05-state-locking-and-recovery.md, STA-002. Values: the state
 // directory and the socket of the engine, each as an absolute path. It
-// changes nothing, takes no lock and starts no program: every fact comes
-// from the shell itself and from files of the kernel.
+// changes nothing and takes no lock. Besides the shell it starts one
+// utility of HST-037, stat, at most three times: for the owner, the group
+// and the mode of the state directory and of its directory of the lock
+// files, and for the group of the socket of the engine (STA-003). Every
+// other fact comes from the shell itself and from files of the kernel.
 //
 // The lines of the script. The first is the result line, and one line
 // for each fact follows it:
@@ -23,17 +60,26 @@ import (
 //	bash MAJOR MINOR          the version of the shell
 //	missing NAME              a utility of HST-037 that the search path does not hold; one line each
 //	socket KIND               socket, other or missing: what the path of the engine socket is
+//	socketrights RIGHTS       the owner, the group and the mode of the socket, where the path is one
 //	ipv6 WORD                 yes or no: whether the kernel provides IPv6
 //	state KIND                directory, link, other or missing: what the state directory is
 //	access WORD               yes or no: whether the account may read, write and search it
 //	setgid WORD               yes or no: whether new files inherit its group
 //	sticky WORD               yes or no: whether it carries the sticky bit
 //	locks WORD                yes or no: whether it holds the directory of the lock files
+//	rights RIGHTS             the owner, the group and the mode of the state directory
+//	lockrights RIGHTS         the same of its directory of the lock files, where it holds one
 //	filesystem TYPE           the type of the file system that holds it, or unknown
 //	host NAME                 the host name of the server
 //	kernel RELEASE            the release of the kernel
 //	end                       the last line: the facts are complete
-const factsText = prelude + `
+//
+// RIGHTS is "UID GID MODE USER GROUP": the numbers of the user and of the
+// group, the mode in octal form as stat prints it, such as 2770, and the
+// names of the user and of the group, each a dash where the server states
+// no plain name. It is the one word "unread" where stat is missing, fails
+// or answers in another form.
+const factsText = prelude + rightsText + `
 # word prints yes when the status $1 is zero, and no otherwise.
 word() {
 	if [[ $1 -eq 0 ]]; then
@@ -95,7 +141,7 @@ main() {
 
 	printf 'starshift facts\n'
 	printf 'bash %s %s\n' "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"
-	for tool in flock env chmod date head mkdir mv rm sha256sum sync tail wc; do
+	for tool in flock env chmod date df head mkdir mv rm sha256sum stat sync tail wc; do
 		if ! type -P -- "$tool" >/dev/null 2>&1; then
 			printf 'missing %s\n' "$tool"
 		fi
@@ -109,6 +155,9 @@ main() {
 		kind=missing
 	fi
 	printf 'socket %s\n' "$kind"
+	if [[ $kind == socket ]]; then
+		printf 'socketrights %s\n' "$(rights "$socket" follow)"
+	fi
 
 	[[ -d /proc/sys/net/ipv6 ]]
 	printf 'ipv6 %s\n' "$(word $?)"
@@ -131,7 +180,12 @@ main() {
 		[[ -k $root ]]
 		printf 'sticky %s\n' "$(word $?)"
 		[[ ! -L $root/locks && -d $root/locks ]]
-		printf 'locks %s\n' "$(word $?)"
+		value=$?
+		printf 'locks %s\n' "$(word $value)"
+		printf 'rights %s\n' "$(rights "$root")"
+		if [[ $value -eq 0 ]]; then
+			printf 'lockrights %s\n' "$(rights "$root/locks")"
+		fi
 		physical=$root
 		if cd -- "$root" 2>/dev/null; then
 			physical=$(pwd -P)
@@ -168,6 +222,46 @@ const (
 	KindMissing   = "missing"
 )
 
+// Rights is the owner, the group and the mode of a path of a server, as
+// the stat of the server states them.
+type Rights struct {
+	// Read states that stat answered. Without it the other fields are
+	// empty: stat is missing, failed or answered in another form.
+	Read bool
+	// UID and GID are the numbers of the user and of the group.
+	UID uint32
+	GID uint32
+	// Mode is the mode in octal form, as stat prints it: "2770" for a
+	// directory that passes its group on, "700" for one without a special
+	// bit.
+	Mode string
+	// User and Group are the names of the user and of the group. Each is
+	// empty where the server states no plain name for the number.
+	User  string
+	Group string
+}
+
+// Owner returns the user for a message: its name with its number, or the
+// number alone.
+func (r Rights) Owner() string { return named(r.User, r.UID) }
+
+// OwningGroup returns the group for a message: its name with its number,
+// or the number alone.
+func (r Rights) OwningGroup() string { return named(r.Group, r.GID) }
+
+// named returns a user or a group for a message.
+func named(name string, id uint32) string {
+	number := strconv.FormatUint(uint64(id), 10)
+	if name == "" || name == unknownName {
+		return "number " + number
+	}
+	return name + " (" + number + ")"
+}
+
+// unknownName is what stat prints in the place of the name of a user or
+// of a group whose number the server has no name for (F-971).
+const unknownName = "UNKNOWN"
+
 // Facts is what a server states about itself.
 type Facts struct {
 	// BashMajor and BashMinor are the version of the shell of the fixed
@@ -178,8 +272,11 @@ type Facts struct {
 	// the account does not hold, in the order of the requirement.
 	MissingTools []string
 	// Socket states what the path of the engine socket is: KindSocket,
-	// KindOther or KindMissing.
-	Socket string
+	// KindOther or KindMissing. SocketRights holds the owner, the group and
+	// the mode of a path that is a socket: its group is the group of the
+	// Docker socket, which the state directory carries (STA-003).
+	Socket       string
+	SocketRights Rights
 	// IPv6 states that the kernel of the server provides IPv6
 	// (docs/spec/11-networking.md, NET-027).
 	IPv6 bool
@@ -197,6 +294,11 @@ type Facts struct {
 	// Locks states that the state directory holds the directory of the
 	// lock files.
 	Locks bool
+	// StateRights holds the owner, the group and the mode of the state
+	// directory, and LockRights those of its directory of the lock files,
+	// where it holds one.
+	StateRights Rights
+	LockRights  Rights
 	// FileSystem is the type of the file system that holds the state
 	// directory, as the mount table of the server names it, or unknown.
 	FileSystem string
@@ -252,6 +354,58 @@ func ReadFacts(ctx context.Context, runner Runner, root, socket string) (Facts, 
 		return Facts{}, failed
 	}
 	return facts, nil
+}
+
+// unreadRights is the word that a script prints for rights that stat did
+// not state.
+const unreadRights = "unread"
+
+// parseRights reads the rights of a path as a script prints them. It
+// reports false for a text that the scripts do not write.
+func parseRights(text string) (Rights, bool) {
+	if text == unreadRights {
+		return Rights{}, true
+	}
+	words := strings.Split(text, " ")
+	if len(words) != 5 {
+		return Rights{}, false
+	}
+	uid, okUser := idOf(words[0])
+	gid, okGroup := idOf(words[1])
+	if !okUser || !okGroup || len(words[2]) < 1 || len(words[2]) > 4 || strings.Trim(words[2], "01234567") != "" || !plainName(words[3]) || !plainName(words[4]) {
+		return Rights{}, false
+	}
+	return Rights{Read: true, UID: uid, GID: gid, Mode: words[2], User: stated(words[3]), Group: stated(words[4])}, true
+}
+
+// plainName reports whether a word is the name of a user or of a group as
+// a script prints it: letters, digits, full stops, underscores and
+// hyphens, which a message can show as they are. A script prints a dash
+// for every other name.
+func plainName(word string) bool {
+	if word == "" {
+		return false
+	}
+	for i := range len(word) {
+		c := word[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// idOf returns the number of a user or of a group that a word states: a
+// decimal number of 32 bits without a leading zero.
+func idOf(word string) (uint32, bool) {
+	if word == "" || (len(word) > 1 && word[0] == '0') {
+		return 0, false
+	}
+	number, err := strconv.ParseUint(word, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(number), true
 }
 
 // parseFacts reads the lines of the facts. It reports false for lines
@@ -310,6 +464,19 @@ func parseFacts(text string) (Facts, bool) {
 				facts.Sticky = yes
 			default:
 				facts.Locks = yes
+			}
+		case "rights", "lockrights", "socketrights":
+			rights, ok := parseRights(value)
+			if !ok {
+				return Facts{}, false
+			}
+			switch name {
+			case "rights":
+				facts.StateRights = rights
+			case "lockrights":
+				facts.LockRights = rights
+			default:
+				facts.SocketRights = rights
 			}
 		case "filesystem":
 			facts.FileSystem = value
