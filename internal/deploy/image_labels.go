@@ -61,15 +61,20 @@ func ReservedLabels(image engine.Image, kind ContainerKind) (replaced, inherited
 }
 
 // RefusedLabels returns the refusal of an image whose reserved labels a
-// container would inherit (SEC-022). A label cannot be removed from a
+// container would inherit (SEC-022). A scope without a service is that of
+// the containers of the ingress. A label cannot be removed from a
 // container, and the absence of a label carries meaning: a container with
 // the label of a run is taken for a task container, and one with the label
 // of the ingress for a container of the ingress.
 func RefusedLabels(scope exit.Scope, reference string, inherited []string) *exit.StructuredError {
+	container := "the container of " + scope.Service
+	if scope.Service == "" {
+		container = "the containers of the ingress"
+	}
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.ImageReservedLabels,
-		Message:  "the image " + reference + " carries reserved labels that do not apply to the container of " + scope.Service + ": " + strings.Join(inherited, ", "),
+		Message:  "the image " + reference + " carries reserved labels that do not apply to " + container + ": " + strings.Join(inherited, ", "),
 		Scope:    scope,
 		Cause:    "a container inherits the labels of its image, and the namespace " + reservedLabels + " states what a container is for starshift",
 		Observed: "this command created no container from the image, and no service was touched",

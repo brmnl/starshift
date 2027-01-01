@@ -292,6 +292,71 @@ func TestDeploy_IngressRefusedInThePreflightPhase(t *testing.T) {
 	})
 }
 
+// An image of the ingress with a reserved label that the containers of the
+// ingress do not set refuses the deployment before a container is created
+// from it on any server. Labels that they replace are a warning, once.
+//
+// Cases SEC-022-5 and SEC-022-6.
+//
+// Spec: SEC-022
+func TestDeploy_LabelsOfTheIngressImage(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		label  string
+		class  exit.Class
+		warned int
+	}{
+		{"inherited", ingress.LabelProject, exit.Refused, 0},
+		{"replaced", ingress.LabelComponent, exit.Success, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newRoutedWorld(t, edgeRepository)
+			for _, name := range w.names {
+				image := w.caddies[name].Image()
+				image.Labels = map[string]string{tt.label: "other"}
+				w.servers[name].Publish(image, edgeRepository+":line-1", edgeFirst)
+			}
+			got := w.attempt(t.Context(), 1, w.one(), plain(), shared)
+			if got.result.Class != tt.class {
+				t.Fatalf("result: got the class %d with %s, want %d", got.result.Class, codes(got.result), tt.class)
+			}
+			_, warnings := texts(got.events)
+			warned := 0
+			for _, text := range warnings {
+				if strings.Contains(text, edgeFirst) && strings.Contains(text, tt.label) {
+					warned++
+				}
+			}
+			if warned != tt.warned {
+				t.Errorf("warnings of the labels: got %d in %q, want %d", warned, warnings, tt.warned)
+			}
+			for _, name := range w.names {
+				listed, err := w.servers[name].ContainerList(t.Context(), nil)
+				if err != nil {
+					t.Fatalf("ContainerList: got %v, want no error", err)
+				}
+				if tt.class == exit.Success {
+					if c := w.seen(name).Container; c == nil || c.Labels[ingress.LabelComponent] != ingress.ComponentIngress {
+						t.Errorf("ingress container of %s: got %+v, want the label of the ingress", name, c)
+					}
+					continue
+				}
+				if len(listed) != 0 {
+					t.Errorf("containers of %s: got %d, want none", name, len(listed))
+				}
+			}
+			for _, reported := range got.result.Errors {
+				if reported.Code != exit.ImageReservedLabels || !strings.Contains(reported.Message, edgeFirst) || !strings.Contains(reported.Message, tt.label) || !strings.Contains(reported.Message, "the containers of the ingress") {
+					t.Errorf("error: got %s with %q, want image.reserved_labels with the image and the label", reported.Code, reported.Message)
+				}
+			}
+		})
+	}
+}
+
 // The signature of an image of the project is verified on the operator
 // machine where that is possible, and the output states the result. An
 // image whose signature is not confirmed is not used.
