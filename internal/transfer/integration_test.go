@@ -138,10 +138,14 @@ func TestIntegrationLocalRegistry(t *testing.T) {
 	}
 }
 
-// statusOf sends one request to the registry and returns the status.
+// statusOf sends one request to the registry and returns the status. It
+// accepts the media types of indexes and manifests, as the product does:
+// the registry answers 404 for an OCI manifest that a request does not
+// accept, and an engine with the containerd image store pushes one.
 func statusOf(ctx context.Context, t *testing.T, registry *LocalRegistry, method, target string, authorised bool) int {
 	t.Helper()
-	status, _, err := registry.request(ctx, method, target, authorised, nil)
+	accept := map[string]string{"Accept": strings.Join([]string{mediaOCIIndex, mediaOCIManifest, mediaDockerList, mediaDockerImage}, ", ")}
+	status, _, err := registry.request(ctx, method, target, authorised, accept)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, target, err)
 	}
