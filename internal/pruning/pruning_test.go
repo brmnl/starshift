@@ -311,6 +311,15 @@ func TestCompute_Gates(t *testing.T) {
 		})
 	}
 
+	// A file whose name is not that of a gate stays, and no answer of the
+	// operator settles it.
+	foreign := nine()
+	foreign.Gates = deploy.Gates{Files: []string{"hooks/notes"}, Read: map[string]state.Gate{}}
+	stays := compute(t, foreign)
+	if got := reason(stays, "hooks/notes"); got != "the name is not that of a gate" || len(stays.Of(KindGate)) != 0 || stays.Kept[len(stays.Kept)-1].Next != nil {
+		t.Errorf("file with another name: got the reason %q among %+v, want it kept without a next command", got, stays.Kept)
+	}
+
 	// A record that stays after all keeps the gate of its release.
 	observed := nine()
 	observed.Gates = deploy.Gates{Files: []string{file(1)}, Read: map[string]state.Gate{file(1): {Subject: release(1)}}}

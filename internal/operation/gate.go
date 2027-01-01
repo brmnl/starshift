@@ -11,12 +11,22 @@ import (
 	"github.com/brmnl/starshift/internal/state"
 )
 
+// whole reports whether a targeted server records every pre-switch entry
+// of a release as completed, whatever its name. Such a record counts on
+// every targeted server.
+func (d *deployment) whole(file string) bool {
+	return slices.ContainsFunc(d.sites, func(s *site) bool { return s.gates.Read[file].Completed })
+}
+
 // outcome returns the recorded end of an entry of a release, as far as
 // the targeted servers state it: state.EntryCompleted where one of them
 // records the entry as completed, which counts on every server, and
 // state.EntryFailed where one of them records that the run of the entry
 // which operation started has failed. Otherwise it is empty.
 func (d *deployment) outcome(file, name, operation string) string {
+	if d.whole(file) {
+		return state.EntryCompleted
+	}
 	end := ""
 	for _, s := range d.sites {
 		for _, entry := range s.gates.Read[file].Entries {
@@ -162,10 +172,14 @@ func (d *deployment) switching(ctx context.Context) bool {
 func (d *deployment) mark(ctx context.Context, file, name, to string, reports bool) bool {
 	ctx = context.WithoutCancel(ctx)
 	now := d.clock.Now()
+	whole := d.whole(file)
 	errs := each(d.sites, func(s *site) error {
 		gate, held := s.gates.Read[file]
+		if gate.Completed {
+			return nil
+		}
 		if !held {
-			gate = state.Gate{Format: state.Format, Subject: d.plan.Decision.Release}
+			gate = state.Gate{Format: state.Format, Subject: d.plan.Decision.Release, Entries: []state.GateEntry{}}
 			if err := s.reached.Directory.MakeDir(ctx, d.namespace.HooksDir()); err != nil {
 				return err
 			}
@@ -181,6 +195,9 @@ func (d *deployment) mark(ctx context.Context, file, name, to string, reports bo
 		gate.Entries = slices.Clone(gate.Entries)
 		index := slices.IndexFunc(gate.Entries, func(other state.GateEntry) bool { return other.Name == name })
 		switch {
+		case whole:
+			// The record for the release as a whole is copied as it is.
+			gate.Completed = true
 		case index < 0:
 			gate.Entries = append(gate.Entries, entry)
 		case gate.Entries[index].State == to && to == state.EntryCompleted:

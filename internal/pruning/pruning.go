@@ -479,6 +479,9 @@ func (c *computing) gates(unreadable string) {
 		started := slices.ContainsFunc(gate.Entries, func(entry state.GateEntry) bool { return entry.State == state.EntryStarted })
 		settle := []string{"starshift recover --hooks completed", "starshift recover --hooks rerun"}
 		switch {
+		case !readable && !slices.Contains(c.observed.Gates.Unreadable, file):
+			object.Detail = "entry of the directory of the gates"
+			c.keep(object, "the name is not that of a gate")
 		case !readable:
 			c.keep(object, "it cannot be read, so the outcome of its entries is not known", settle...)
 		case started:

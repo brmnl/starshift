@@ -408,9 +408,9 @@ STA-015 partial
 STA-016 partial
 STA-020 partial
 STA-021 partial
-STA-022
+STA-022 partial
 STA-023
-STA-024
+STA-024 partial
 STA-025 partial
 STA-026 partial
 STA-027 partial

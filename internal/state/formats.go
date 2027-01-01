@@ -569,6 +569,10 @@ type Gate struct {
 	Subject string      `json:"subject"`
 	Servers []string    `json:"servers"`
 	Entries []GateEntry `json:"entries"`
+	// Completed states that every entry of the subject is completed,
+	// whatever its name: the answer of the operator for a gate that could
+	// not be read and so did not name its entries.
+	Completed bool `json:"completed,omitempty"`
 
 	rest unknown
 }

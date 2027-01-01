@@ -80,7 +80,8 @@ exit class: 1
         "records": [],
         "pre_switch": {
           "record": "none",
-          "entries": []
+          "entries": [],
+          "all_completed": false
         }
       },
       {
@@ -88,7 +89,8 @@ exit class: 1
         "records": [],
         "pre_switch": {
           "record": "none",
-          "entries": []
+          "entries": [],
+          "all_completed": false
         }
       },
       {
@@ -96,7 +98,8 @@ exit class: 1
         "records": [],
         "pre_switch": {
           "record": "none",
-          "entries": []
+          "entries": [],
+          "all_completed": false
         }
       }
     ]

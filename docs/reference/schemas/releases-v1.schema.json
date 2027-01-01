@@ -744,11 +744,15 @@
                       ],
                       "additionalProperties": true
                     }
+                  },
+                  "all_completed": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
                   "record",
-                  "entries"
+                  "entries",
+                  "all_completed"
                 ],
                 "additionalProperties": true
               }

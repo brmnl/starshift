@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/audit"
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
@@ -1005,12 +1006,12 @@ func TestRemove_Interrupted(t *testing.T) {
 	}
 }
 
-// A removal, or a clean-up, that is complete on every targeted server and
-// whose end entry cannot be appended to the audit log of one ends with the
+// A removal, a clean-up, or a recovery of hook entries, that is complete on
+// every targeted server and whose end entry cannot be appended to the audit log of one ends with the
 // exit class 6, and the error says that nothing is to be repeated (case
 // STA-025-11).
 //
-// Spec: STA-025, CLI-029, OPR-035, OPR-036
+// Spec: STA-024, STA-025, CLI-029, OPR-035, OPR-036
 func TestRemoveAndPrune_EndEntryNotAppended(t *testing.T) {
 	t.Parallel()
 	check := func(t *testing.T, result Result, complete string) {
@@ -1047,6 +1048,13 @@ func TestRemoveAndPrune_EndEntryNotAppended(t *testing.T) {
 		w.seedPast(8)
 		result, _ := w.pruneOnce(1, func(request *PruneRequest, _ fleet) { request.Events = broken(w) })
 		check(t, result.Result, "the clean-up is complete on every targeted server")
+	})
+	t.Run("recover", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, migrating())
+		w.putGate(web1, "migrate:started:1")
+		result := w.recover(t.Context(), 2, audit.HooksCompleted, func(request *RecoverRequest) { request.Events = broken(w) })
+		check(t, result.Result, "the outcome of every hook entry is recorded on every targeted server")
 	})
 }
 

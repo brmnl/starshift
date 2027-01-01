@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/audit"
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
@@ -47,6 +48,9 @@ func (w *world) gateIn(ctx context.Context, server, release string) string {
 	gate, err := state.DecodeGate(file, data)
 	if err != nil {
 		w.tb.Fatalf("decode the gate of %s: got %v, want no error", server, err)
+	}
+	if gate.Completed {
+		return "every entry completed"
 	}
 	var entries []string
 	for _, entry := range gate.Entries {
@@ -368,8 +372,7 @@ const atGateStart = 20 // the write of the entry as started
 
 // A first deployment with an entry at pre-switch, interrupted on web2
 // while the gate is written. After a death the operator answers for an
-// entry whose outcome is not known, here with a file, as recover --hooks
-// rerun records it. An entry that a server records as completed never
+// entry whose outcome is not known with recover --hooks rerun. An entry that a server records as completed never
 // runs again (invariant 6 of the design).
 //
 // Spec: HKS-015, STA-002, STA-011, STA-020, STA-021, REL-037
@@ -394,19 +397,17 @@ func TestScenario_PreSwitch(t *testing.T) {
 	}
 }
 
-// answered records an entry whose outcome is not known as failed, as the
-// answer rerun of the operator does, and reports whether a server records
-// the entry as completed.
+// answered gives the answer rerun of the operator where the outcome of an
+// entry is not known, and reports whether a server records the entry as
+// completed.
 func (w *world) answered(ctx context.Context) bool {
 	w.tb.Helper()
 	completed := false
 	for _, name := range w.names {
 		completed = completed || w.gateIn(ctx, name, releaseOne) == "migrate:completed"
 	}
-	for _, name := range w.names {
-		if !completed && w.gateIn(ctx, name, releaseOne) == "migrate:started" {
-			w.putGate(name, "migrate:failed:9")
-		}
+	if result := w.recover(ctx, 9, audit.HooksRerun, nil); result.Class != exit.Success {
+		w.tb.Errorf("recover --hooks rerun: got the class %d with %q, want 0", result.Class, codes(result.Result))
 	}
 	return completed
 }

@@ -92,7 +92,8 @@ exit class: 0
         ],
         "pre_switch": {
           "record": "none",
-          "entries": []
+          "entries": [],
+          "all_completed": false
         }
       }
     ]

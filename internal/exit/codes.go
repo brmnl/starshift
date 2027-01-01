@@ -91,6 +91,7 @@ const (
 	PruneNotBuilt                   Code = "prune.not_built"
 	PublishFailed                   Code = "publish.failed"
 	PublishTagConflict              Code = "publish.tag_conflict"
+	RecoverNotBuilt                 Code = "recover.not_built"
 	ReleaseNotRecorded              Code = "release.not_recorded"
 	RemoveNotBuilt                  Code = "remove.not_built"
 	RemoveStepFailed                Code = "remove.step_failed"
@@ -393,7 +394,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    HookNotRecorded,
 			Classes: []Class{Failed, Partial},
-			Meaning: "The state of a `pre-switch` entry could not be recorded on a targeted server, before the entry started or after it ended. No container of an application service of the new release was started. An entry whose start could not be recorded did not run. The class is 5 when a stateful service was created before, and otherwise 1",
+			Meaning: "The state of a `pre-switch` entry could not be recorded on a targeted server, before the entry started or after it ended. No container of an application service of the new release was started. An entry whose start could not be recorded did not run. The class is 5 when a stateful service was created before, and otherwise 1. `recover --hooks` reports the code with the class 5 for a server on which the answer could not be recorded",
 			Next:    "See what the server holds with `starshift status`, correct the cause and run the command again: it continues the release, and is refused with `hook.outcome_unknown` where the outcome of an entry is then not known",
 		},
 		{
@@ -701,6 +702,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The version tag in the registry names another image than the one that was built and checked. Nothing was pushed, and the tag is unchanged: a version tag is never moved",
 			Next:    "Build a new version: commit a change, or supply another version",
+		},
+		{
+			Code:    RecoverNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line asks `recover` for a part that this version of `starshift` does not hold yet: the report without an option, `--resume`, `--abort` or `--skip-hook`. No server was contacted",
+			Next:    "Look at `starshift status`. Run the interrupted command again, which completes the run, or return to the previous release with `starshift rollback`. The outcome of a hook entry is stated with `starshift recover --hooks completed` or `starshift recover --hooks rerun`",
 		},
 		{
 			Code:    ReleaseNotRecorded,

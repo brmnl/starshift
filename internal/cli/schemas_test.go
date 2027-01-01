@@ -334,6 +334,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandServerCheck:    {"server-check/v1"},
 		commandServerSetup:    {"server-setup/v1"},
 		commandRollback:       {"operation/v1"},
+		commandRecover:        {"operation/v1"},
 		commandRemove:         {"remove/v1"},
 		commandPrune:          {"prune/v1"},
 		commandRun:            {"operation/v1"},

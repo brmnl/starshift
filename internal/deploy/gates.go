@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/state"
@@ -48,7 +50,8 @@ func (s *Server) Gates(ctx context.Context, namespace state.Namespace) (Gates, e
 			return unread(err)
 		case readable:
 			found.Read[file] = gate
-		default:
+		case state.ValidRelease(strings.TrimSuffix(name, ".json")):
+			// A file with another name is the gate of no release.
 			found.Unreadable = append(found.Unreadable, file)
 		}
 		found.Files = append(found.Files, file)
@@ -57,8 +60,8 @@ func (s *Server) Gates(ctx context.Context, namespace state.Namespace) (Gates, e
 }
 
 // gate reads the gate in a file. It reports false for a file that holds
-// none that can be read: one that is too large, is no regular file or
-// cannot be parsed.
+// none that can be read: one that is too large, is no regular file,
+// cannot be parsed or is the gate of another release.
 func (s *Server) gate(ctx context.Context, file string) (state.Gate, bool, error) {
 	data, err := s.Reader.ReadFile(ctx, file)
 	var large *script.TooLargeError
@@ -70,5 +73,8 @@ func (s *Server) gate(ctx context.Context, file string) (state.Gate, bool, error
 		return state.Gate{}, false, err
 	}
 	gate, err := state.DecodeGate(file, data)
-	return gate, err == nil, nil
+	// A gate of another subject than its file names says nothing about
+	// the entries of the release.
+	release := strings.TrimSuffix(path.Base(file), ".json")
+	return gate, err == nil && gate.Subject == release, nil
 }

@@ -371,7 +371,10 @@ type deployment struct {
 	// audit log with a deployment, and none of its phases.
 	remove *RemoveRequest
 	// prune is the run of the command "prune", or nil. It shares the same.
-	prune     *pruner
+	prune *pruner
+	// recovery is the request of the command "recover", or nil. It shares
+	// with a deployment what a removal shares with it.
+	recovery  *RecoverRequest
 	clock     deploy.Clock
 	namespace state.Namespace
 	sites     []*site
@@ -1343,6 +1346,8 @@ func (d *deployment) kind() audit.Kind {
 		return audit.KindRemove
 	case d.prune != nil:
 		return audit.KindPrune
+	case d.recovery != nil:
+		return audit.KindRecover
 	case d.rollback != nil:
 		return audit.KindRollback
 	}
@@ -1549,6 +1554,9 @@ func (d *deployment) entry(release string) audit.Operation {
 		Services:    d.services,
 		Operator:    d.request.Plan.Release.Operator,
 		ToolVersion: d.request.Plan.Release.ToolVersion,
+	}
+	if d.recovery != nil {
+		entry.Hooks = d.recovery.Hooks
 	}
 	if d.task != nil {
 		// The entries of a run name its task, or "-" for an ad hoc
