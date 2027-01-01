@@ -9,4 +9,4 @@ file
   [value.invalid] cfg-038.yaml:46:14: error: ingress.acme.ca_root: the value is not accepted; required is a relative path with / as the separator, without a NUL character and a line break
 environment default
   [key.missing] cfg-038.yaml:34:5: error: services.web.servers: the service web does not say where it runs, and the inventory has more than one server
-  [key.missing] cfg-038.yaml:34:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port
+  [key.missing] cfg-038.yaml:34:5: error: services.web.port: the service web has a route and states no port; a port of a route does not replace the port of the service, which the HTTP probe uses

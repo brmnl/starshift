@@ -394,17 +394,13 @@ func dumpNode(n *Node) string {
 	return "s" + n.Text
 }
 
-// routes checks the routes of a service (ING-020, ING-021, TLS-001,
+// routes checks the routes of a service (SVC-008, ING-020, ING-021, TLS-001,
 // TLS-003, TLS-014, TLS-019, TLS-022). The rules between routes are in
 // hostNames.
 func (s *semantics) routes(svc *serviceView) {
-	needsPort := false
 	for _, read := range svc.routes {
 		r := read.v
 		s.require(r, "hosts")
-		if !r.has(keyPort) && !svc.v.has(keyPort) {
-			needsPort = true
-		}
 		if strip, found := r.child("strip_prefix"); found && r.wordAt("strip_prefix") == wordTrue && !r.has("paths") {
 			s.fault(codeKeyConflict, strip, "strip_prefix is true only together with paths")
 		}
@@ -457,8 +453,8 @@ func (s *semantics) routes(svc *serviceView) {
 		}
 		s.unique(names, "user")
 	}
-	if needsPort {
-		s.missing(svc.v, keyPort, "the service "+svc.name+" has a route, and neither the route nor the service states a port")
+	if len(svc.routes) > 0 && !svc.v.has(keyPort) {
+		s.missing(svc.v, keyPort, "the service "+svc.name+" has a route and states no port; a port of a route does not replace the port of the service, which the HTTP probe uses")
 	}
 }
 

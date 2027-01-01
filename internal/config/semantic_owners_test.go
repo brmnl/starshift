@@ -342,7 +342,19 @@ func TestSemantic_RoutesAndIngress(t *testing.T) {
 			text: service("routes:", "  - hosts: [example.com]"),
 			want: []expected{fault(codeKeyMissing, "services.web.port", 8, "the service web has a route", "a port")},
 		},
-		{name: "port_of_the_route_or_of_the_service", text: service("routes:", "  - {hosts: [example.com], port: 8080}") + "  api: {port: 3000, routes: [{hosts: [api.example.com]}]}\n"},
+		{
+			// The port of the service is needed also where each route
+			// states its own: the HTTP probe uses it (SVC-008).
+			name: "port_of_every_route_and_none_of_the_service",
+			text: service("routes:", "  - {hosts: [example.com], port: 8080}", "  - {hosts: [www.example.com], port: 9090}"),
+			want: []expected{fault(codeKeyMissing, "services.web.port", 8, "the service web has a route", "a port")},
+		},
+		{
+			name: "port_of_every_route_and_of_the_probe_and_none_of_the_service",
+			text: service("routes:", "  - {hosts: [example.com], port: 8080}", "health: {port: 8080}"),
+			want: []expected{fault(codeKeyMissing, "services.web.port", 8, "the service web has a route", "a port")},
+		},
+		{name: "port_of_the_service_and_of_a_route", text: service("port: 8080", "routes:", "  - {hosts: [example.com], port: 9090}") + "  api: {port: 3000, routes: [{hosts: [api.example.com]}]}\n"},
 		{
 			name: "route_without_hosts_and_prefix_that_is_stripped_without_paths",
 			text: service("port: 8080", "routes:", "  - {paths: [/api]}", "  - {hosts: [example.com], strip_prefix: true}"),
