@@ -539,7 +539,7 @@ func TestSignal_LimitOfTheOrderlyStopDuringTheLastHookEntries(t *testing.T) {
 //
 // Spec: HKS-004, HKS-013, HKS-014, HKS-016, CLI-023, CLI-032
 func TestSignal_HookEntriesOfADeployment(t *testing.T) {
-	const entry = `"echo \"$STARSHIFT_HOOK $STARSHIFT_OUTCOME $STARSHIFT_EXIT_CODE $STARSHIFT_FAILED_PHASE $STARSHIFT_VERSION $STARSHIFT_SERVERS $(pwd)\" >>notes"`
+	const entry = `"echo \"$STARSHIFT_HOOK $STARSHIFT_OUTCOME $STARSHIFT_EXIT_CODE $STARSHIFT_FAILED_PHASE $STARSHIFT_VERSION $STARSHIFT_SERVERS $(pwd -P)\" >>notes"`
 	s := newSite(t, map[string]string{"starshift.yaml": oneServerConfiguration + "hooks:\n  pre-deploy: [" + entry + "]\n  on-failure: [" + entry + "]\n  finally: [" + entry + "]\n"},
 		map[string]standInHost{addressWeb1: {Connection: standInConnection{Hang: true}}})
 	// The stand-in of the client is found before every program of the
@@ -553,7 +553,13 @@ func TestSignal_HookEntriesOfADeployment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the notes of the entries: got error %v and the output %q, want none", err, got.stderr)
 	}
-	want := "on-failure interrupted 130 lock 1.4.0 web1 " + s.project + "\nfinally interrupted 130 lock 1.4.0 web1 " + s.project + "\n"
+	// The entries run in the project directory. They print it with every
+	// link resolved: on macOS the temporary directory lies behind one.
+	project, err := filepath.EvalSymlinks(s.project)
+	if err != nil {
+		t.Fatalf("resolve the project directory: got error %v, want none", err)
+	}
+	want := "on-failure interrupted 130 lock 1.4.0 web1 " + project + "\nfinally interrupted 130 lock 1.4.0 web1 " + project + "\n"
 	if string(notes) != want {
 		t.Errorf("entries that ran: got %q, want %q", notes, want)
 	}
