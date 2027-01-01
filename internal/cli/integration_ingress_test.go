@@ -185,7 +185,9 @@ func (p *webProject) configuration(shape webShape) string {
 	var b strings.Builder
 	b.WriteString("version: 1\nproject: shop\nregistry:\n  server: " + p.registry.Address + "\nimage: shop/app\nservers:\n")
 	for index, server := range p.servers {
-		fmt.Fprintf(&b, "  web%d:\n    host: %s\n    user: %s\n    port: %d\n    identity:\n      file: %s\n", index+1, server.Address, server.Account, server.Port, server.IdentityFile)
+		// The test servers run on the architecture of the machine of the
+		// test, and the images of the test are built for it.
+		fmt.Fprintf(&b, "  web%d:\n    host: %s\n    user: %s\n    port: %d\n    platform: linux/%s\n    identity:\n      file: %s\n", index+1, server.Address, server.Account, server.Port, runtime.GOARCH, server.IdentityFile)
 	}
 	b.WriteString("deploy:\n  drain_timeout: 20s\nservices:\n  web:\n    servers: [" + strings.Join(names, ", ") + "]\n    port: 8080\n")
 	if shape.startup != "" {
