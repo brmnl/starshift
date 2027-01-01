@@ -3,12 +3,14 @@ package operation
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/brmnl/starshift/internal/check"
+	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
@@ -17,11 +19,11 @@ import (
 	"github.com/brmnl/starshift/internal/planner"
 )
 
-// Image is the image of one or more application services as a command
+// Image is the image of one or more services as a command
 // names it before a server was asked: by a tag, by a digest or by both
 // (docs/spec/03-build-and-images.md, IMG-005 and IMG-028).
 type Image struct {
-	// Services names the application services that run the image.
+	// Services names the services that run the image.
 	Services []string
 	// Reference is the reference of the image: <repository>:<tag>,
 	// <repository>@sha256:<digest>, or both, in which case the digest
@@ -210,7 +212,10 @@ func repository(reference string) string {
 // and a reference with a digest is used with that digest. It then
 // computes the manifest hash of the release. A reference that cannot be
 // resolved, and an image that does not offer the declared platform of a
-// server that needs it, refuse the operation with exit class 4.
+// server that needs it, refuse the operation with exit class 4. A
+// stateful service that its server holds already is the exception: it
+// keeps the image of its record, so the refusal of its configured image
+// is withheld, and a reference without a digest gives a warning.
 func (d *deployment) resolve(ctx context.Context) bool {
 	if d.resolved || len(d.request.Images) == 0 {
 		return true
@@ -244,14 +249,16 @@ func (d *deployment) resolve(ctx context.Context) bool {
 				d.fail(d.lostBefore(asked.server.Name, err, output.PhaseLock))
 				return false
 			default:
-				ok = false
-				d.fail(d.notResolved(asked.server.Name, image, err))
+				if !d.keeps(ctx, image, images, d.notResolved(asked.server.Name, image, err)) {
+					ok = false
+				}
 				continue
 			}
 		}
 		if _, named := definition.Digest(reference); !named {
-			ok = false
-			d.fail(d.notResolved(asked.server.Name, image, errors.New("the registry named no digest of the form sha256: and 64 hexadecimal characters")))
+			if !d.keeps(ctx, image, images, d.notResolved(asked.server.Name, image, errors.New("the registry named no digest of the form sha256: and 64 hexadecimal characters"))) {
+				ok = false
+			}
 			continue
 		}
 		d.sources[reference] = image.Registry
@@ -264,8 +271,23 @@ func (d *deployment) resolve(ctx context.Context) bool {
 				if len(platforms) == 0 || !slices.Contains(placed.Servers, s.server.Name) || slices.Contains(platforms, s.server.Platform) {
 					continue
 				}
+				refusal := d.platformMissing(s.server.Name, service, reference, platforms)
+				if placed.Stateful {
+					_, holds, err := s.reached.HoldsStateful(ctx, deploy.Target{Namespace: d.namespace, Name: service})
+					switch {
+					case err != nil:
+						ok = false
+						if !d.stopped(ctx) {
+							d.fail(d.notRead(s.server.Name, err))
+						}
+						continue
+					case holds:
+						d.withheld[service] = refusal
+						continue
+					}
+				}
 				ok = false
-				d.fail(d.platformMissing(s.server.Name, service, reference, platforms))
+				d.fail(refusal)
 			}
 		}
 	}
@@ -288,6 +310,70 @@ func (d *deployment) resolve(ctx context.Context) bool {
 	d.request.Plan.Release = release
 	d.resolved = true
 	return true
+}
+
+// keeps reports whether every service of an image that could not be
+// resolved is a stateful service that its server holds already. Each of
+// them keeps the image of its record, which images then names for it, and
+// a warning states that the configured reference was not checked. Any
+// other service needs the image, and the refusal is reported (IMG-029).
+func (d *deployment) keeps(ctx context.Context, image Image, images map[string]definition.Image, refusal *exit.StructuredError) bool {
+	type held struct{ server, service, image string }
+	var kept []held
+	for _, service := range image.Services {
+		placed, _ := d.request.Plan.Inventory.Service(service)
+		if !placed.Stateful {
+			d.fail(refusal)
+			return false
+		}
+		for _, s := range d.sites {
+			if !slices.Contains(placed.Servers, s.server.Name) {
+				continue
+			}
+			recorded, holds, err := s.reached.HoldsStateful(ctx, deploy.Target{Namespace: d.namespace, Name: service})
+			switch {
+			case err != nil:
+				if !d.stopped(ctx) {
+					d.fail(d.notRead(s.server.Name, err))
+				}
+				return false
+			case !holds:
+				d.fail(refusal)
+				return false
+			}
+			kept = append(kept, held{server: s.server.Name, service: service, image: recorded})
+		}
+	}
+	for _, entry := range kept {
+		d.withheld[entry.service], d.unchecked[entry.service] = refusal, true
+		keeps := "the service is left as it is"
+		if entry.image != "" {
+			// Without a readable record the run only lists the service.
+			images[entry.service] = definition.Image{Reference: entry.image}
+			keeps = "the service keeps the image of its record, " + entry.image
+		}
+		d.emit(output.Warned{
+			Place:   output.Place{Phase: d.phase, Server: entry.server, Service: entry.service},
+			Code:    warningImageNotChecked,
+			Message: entry.service + ": image not checked: the reference " + image.Reference + " could not be resolved to a digest; " + keeps,
+		})
+	}
+	return true
+}
+
+// warningImageNotChecked is the code of the warning for a stateful
+// service whose configured image could not be compared with the recorded
+// one (docs/spec/09-stateful-services-and-storage.md, DAT-009).
+const warningImageNotChecked output.WarningCode = "service.image_not_checked"
+
+// notRead returns the error of a server on which a stateful service could
+// not be read before the lock phase.
+func (d *deployment) notRead(server string, err error) *exit.StructuredError {
+	var lost *deploy.UnknownError
+	if errors.As(err, &lost) {
+		return d.lostBefore(server, err, output.PhaseLock)
+	}
+	return d.notObserved(server, err)
 }
 
 // stepResolveImage is the step that asks a registry for the digest of a
@@ -556,6 +642,29 @@ func (d *deployment) created(s *site) []planner.Member {
 	return members
 }
 
+// createdStateful returns the comparisons of the stateful services that
+// the run of a server creates, by the name of the service.
+func (d *deployment) createdStateful(s *site) map[string]deploy.StatefulComparison {
+	created := map[string]deploy.StatefulComparison{}
+	run, runs := d.plan.Run(s.server.Name)
+	if !runs {
+		return created
+	}
+	for _, stateful := range run.Stateful {
+		comparison, compared := s.stateful[stateful.Name]
+		if compared && stateful.Container != nil && creates(comparison.Action) {
+			created[stateful.Name] = comparison
+		}
+	}
+	return created
+}
+
+// creates reports whether the action of a stateful service creates its
+// container.
+func creates(action deploy.Action) bool {
+	return action == deploy.ActionCreate || action == deploy.ActionCreateFromRecord
+}
+
 // images makes sure, in the preflight phase, that every targeted server
 // holds every image from which the operation will create a container
 // there (IMG-042): it looks the image up by its digest, pulls it where
@@ -575,6 +684,18 @@ func (d *deployment) images(ctx context.Context) bool {
 		for _, member := range d.created(s) {
 			if reference := member.Container.Image; !slices.Contains(needed[s], reference) {
 				needed[s] = append(needed[s], reference)
+			}
+		}
+		created := d.createdStateful(s)
+		for _, name := range slices.Sorted(maps.Keys(created)) {
+			reference := created[name].Image
+			if !slices.Contains(needed[s], reference) {
+				needed[s] = append(needed[s], reference)
+			}
+			// The registry of an image that a record names is the one of
+			// its reference (IMG-031).
+			if _, named := d.sources[reference]; !named {
+				d.sources[reference] = config.RegistryOf(reference)
 			}
 		}
 	}
@@ -720,7 +841,8 @@ func deliverable(value engine.Secret) bool {
 // as the one that a failed stop-first replacement returns to, may name
 // only secrets that the configuration gives to the same service on the
 // same server (SCT-026), and so may every definition that a rollback
-// restores; any other name refuses the operation before a secret is
+// restores and that of a stateful service that is created from its
+// record; any other name refuses the operation before a secret is
 // resolved.
 func (d *deployment) secrets(ctx context.Context) bool {
 	if d.stopped(ctx) {
@@ -747,6 +869,21 @@ func (d *deployment) secrets(ctx context.Context) bool {
 				if !slices.Contains(given, name) {
 					granted = false
 					d.fail(d.notGiven(s.server.Name, member.Name, name))
+					continue
+				}
+				s.secrets[name] = true
+				if !slices.Contains(names, name) {
+					names = append(names, name)
+				}
+			}
+		}
+		created := d.createdStateful(s)
+		for _, service := range slices.Sorted(maps.Keys(created)) {
+			given := definition.Given(d.request.Plan.Effective, d.request.Plan.Inventory, service, s.server.Name)
+			for _, name := range created[service].Secrets {
+				if !slices.Contains(given, name) {
+					granted = false
+					d.fail(d.notGiven(s.server.Name, service, name))
 					continue
 				}
 				s.secrets[name] = true
@@ -798,14 +935,14 @@ func (d *deployment) secrets(ctx context.Context) bool {
 	return usable
 }
 
-// notGiven returns the refusal of a secret that a release record names
+// notGiven returns the refusal of a secret that a record names
 // for a service and that the configuration does not give to that service
 // on that server (SCT-026).
 func (d *deployment) notGiven(server, service, name string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.SecretNotGiven,
-		Message:  "the release record of " + server + " names the secret " + name + " for the service " + service + ", and the configuration does not give that secret to the service on that server",
+		Message:  "a record of " + server + " names the secret " + name + " for the service " + service + ", and the configuration does not give that secret to the service on that server",
 		Scope:    exit.Scope{Server: server, Service: service, Operation: d.request.Operation, Phase: string(output.PhasePreflight)},
 		Cause:    "a secret that a record names is delivered only where the configuration on the operator machine gives it to the same service on the same server: a record is data of a server",
 		Observed: "no secret was resolved for the server, and no running service was touched",

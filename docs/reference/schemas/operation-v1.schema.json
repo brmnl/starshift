@@ -374,6 +374,43 @@
               ],
               "additionalProperties": true
             }
+          },
+          "stateful": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "left": {
+                  "type": "boolean"
+                },
+                "not_applied": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "action",
+                "outcome",
+                "left",
+                "not_applied"
+              ],
+              "additionalProperties": true
+            }
           }
         },
         "required": [
@@ -384,7 +421,8 @@
           "before",
           "detail",
           "duration_ms",
-          "services"
+          "services",
+          "stateful"
         ],
         "additionalProperties": true
       }

@@ -187,7 +187,7 @@ func wrongDB(mistake string, wanted rendered.Container) func(ctx context.Context
 			}
 		case wrongOpenUpdate, wrongMark:
 		}
-		definition, err := r.recorded(obs.file, obs.record.Current)
+		definition, err := r.recorded(obs.file, obs.record.Current, StatefulService{})
 		if err != nil {
 			return r.out, err
 		}

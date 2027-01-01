@@ -106,6 +106,26 @@ type ServerEntry struct {
 	Detail     *string        `json:"detail"`
 	DurationMS int64          `json:"duration_ms"`
 	Services   []ServiceEntry `json:"services"`
+	// Stateful holds the stateful services of the server.
+	Stateful []StatefulEntry `json:"stateful"`
+}
+
+// StatefulEntry is a stateful service of a server in the document of an
+// operation.
+type StatefulEntry struct {
+	Name string `json:"name"`
+	// Action is create, create_from_record, stop, none or unknown.
+	Action string `json:"action"`
+	// Outcome is done, stopped, failed, not_started or unknown. It is
+	// null for a service that the operation did not handle or left as it
+	// is.
+	Outcome *string `json:"outcome"`
+	// Left is true for a service that is left as it is after an update
+	// that was interrupted or has failed.
+	Left bool `json:"left"`
+	// NotApplied names what differs between the configuration and the
+	// record of the service and was not applied: definition and image.
+	NotApplied []string `json:"not_applied"`
 }
 
 // ServiceEntry is a service of a server in the document of an operation.
@@ -171,6 +191,16 @@ func NewDocument(toolVersion string, summary output.Summary, result Result) Docu
 			Detail:     output.Optional(server.Detail),
 			DurationMS: spent[server.Name].Duration.Milliseconds(),
 			Services:   []ServiceEntry{},
+			Stateful:   []StatefulEntry{},
+		}
+		for _, stateful := range server.Stateful {
+			entry.Stateful = append(entry.Stateful, StatefulEntry{
+				Name:       stateful.Name,
+				Action:     stateful.Action,
+				Outcome:    output.Optional(string(stateful.Outcome)),
+				Left:       stateful.Left,
+				NotApplied: append([]string{}, stateful.NotApplied...),
+			})
 		}
 		if server.Batch > 0 {
 			entry.Batch = &server.Batch
@@ -235,7 +265,7 @@ func NewTaskDocument(toolVersion string, summary output.Summary, result TaskResu
 		doc.Phases = append(doc.Phases, PhaseEntry{Name: phase.Name, Outcome: phase.State.String(), DurationMS: phase.Duration.Milliseconds()})
 	}
 	for _, run := range result.Runs {
-		server := ServerEntry{Name: run.Server, Outcome: output.ServerFailed, Services: []ServiceEntry{}}
+		server := ServerEntry{Name: run.Server, Outcome: output.ServerFailed, Services: []ServiceEntry{}, Stateful: []StatefulEntry{}}
 		switch {
 		case run.Outcome == audit.Exited && run.ExitStatus != nil && *run.ExitStatus == 0:
 			server.Outcome = output.ServerSucceeded

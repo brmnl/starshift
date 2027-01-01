@@ -185,15 +185,28 @@ func TestDeploy_ImagesOfTheConfiguration(t *testing.T) {
 			unbuilt: []string{"the service web runs the project image shop, which has no registry: the delivery through the local registry"},
 		},
 		{
-			name: "stateful_services_are_no_part_of_the_image_set",
+			name: "stateful_service_with_the_project_image_without_a_registry", text: head + "services:\n  db: {stateful: true}\n",
+			unbuilt: []string{"the stateful service db runs the project image shop, which has no registry: the delivery of that image to a stateful service"},
+		},
+		{
+			name: "stateful_service_on_a_targeted_server",
 			text: head + "services:\n  cache: {image: \"redis:7\"}\n  db: {image: \"postgres:18\", stateful: true}\n",
-			want: []string{"redis:7  cache"},
+			want: []string{"redis:7  cache", "postgres:18  db"},
+		},
+		{
+			name: "stateful_service_with_the_image_of_an_application_service",
+			text: head + "services:\n  cache: {image: \"redis:7\"}\n  queue: {image: \"redis:7\", stateful: true}\n",
+			want: []string{"redis:7  cache,queue"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			effective, inv := load(t, tt.text)
-			found := imagesOf(effective, inv, "9d0e3b7")
+			scope, err := inv.Scope(nil, nil)
+			if err != nil {
+				t.Fatalf("Scope: got error %v, want a scope", err)
+			}
+			found := imagesOf(effective, inv, scope, "9d0e3b7")
 			var got []string
 			for _, image := range found.images {
 				got = append(got, image.Reference+" "+image.Registry+" "+strings.Join(image.Services, ","))
@@ -232,7 +245,7 @@ func TestDeploy_NotBuilt(t *testing.T) {
 		{"dry_run_that_reads_the_servers", deployConfiguration, []string{"deploy", "--version", "1.4.0", "--dry-run"}, exit.Refused, exit.DeployNotBuilt, "the dry run that reads the servers"},
 		{"skipped_hook", deployConfiguration, []string{"deploy", "--version", "1.4.0", "--skip-hook", "pre-deploy"}, exit.Refused, exit.DeployNotBuilt, "--skip-hook: hook entries"},
 		{"update_of_a_stateful_service", stateful, []string{"deploy", "--version", "1.4.0", "--update-stateful", "db"}, exit.Refused, exit.DeployNotBuilt, "--update-stateful: the update of a stateful service"},
-		{"stateful_service", stateful, []string{"deploy", "--version", "1.4.0"}, exit.Refused, exit.DeployNotBuilt, "the stateful service db on web1"},
+		{"build_with_a_stateful_service_on_the_project_image", head + "registry:\n  transfer: {image: \"registry.example.com/registry@sha256:1111111111111111111111111111111111111111111111111111111111111111\"}\nservices:\n  web: {}\n  db: {stateful: true}\n", []string{"deploy"}, exit.Refused, exit.DeployNotBuilt, "the delivery of that image to a stateful service"},
 		{"stateful_service_among_the_selected", stateful, []string{"deploy", "--version", "1.4.0", "--services", "db"}, exit.Usage, exit.UsageInvalidValue, "--services names the stateful service db"},
 		{
 			"project_image_without_a_registry", head + "services:\n  web: {}\n",

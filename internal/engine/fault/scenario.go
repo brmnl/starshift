@@ -80,7 +80,9 @@ type Scenario struct {
 	// REL-037). The failed records are then history: a final state may
 	// hold more of them than the run without an interruption left, and
 	// never fewer. Every other record is compared without its sequence
-	// number, and so is the release that is current.
+	// number and without the actions of its stateful services, which an
+	// interrupted run may have created, and so is the release that is
+	// current.
 	History bool
 	// LateEverywhere lets a request that is carried out late take effect
 	// after each boundary of the next run in turn, with the starting

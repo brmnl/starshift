@@ -114,6 +114,17 @@ type StatefulService struct {
 	// Operator is the identity that the operator machine declares. The
 	// record names it for a definition that the run records.
 	Operator string
+	// Secrets returns the values of the secrets that the definition of
+	// the container names, which is that of the record where the service
+	// has one (docs/spec/12-secrets.md, SCT-026). Nil leaves every secret
+	// unresolved: that serves a comparison, and no container is created
+	// from a definition with an unresolved secret.
+	Secrets rendered.Secrets
+	// Declared returns what an image declares on the server, by its
+	// reference with the digest: the readiness check of a service without
+	// a command check follows from it (docs/spec/08-services.md, SVC-015).
+	// Nil stands for images that declare no health check.
+	Declared func(reference string) rendered.Image
 }
 
 // VolumeUse states what a creation does with one volume of a definition.
@@ -149,6 +160,15 @@ type StatefulComparison struct {
 	// Leftovers is the number of leftovers of the service that the
 	// procedure removes first.
 	Leftovers int
+	// Image is the reference of the image, with its digest, that the
+	// container of the service runs or is created from: that of the
+	// record, and for a first creation that of the configuration. It is
+	// empty where the record is missing beside a container or cannot be
+	// read.
+	Image string
+	// Secrets names, for a creation, the secrets that the definition of
+	// the container names.
+	Secrets []string
 	// Current is the current container of the service, or nil.
 	Current *state.Container
 }
@@ -201,11 +221,7 @@ func (s StatefulService) validate(server *Server) error {
 			return &InputError{Field: field, Problem: "a value for the record is no JSON value"}
 		}
 	}
-	definition, err := DefinitionOf(c)
-	if err != nil {
-		return err
-	}
-	return definition.complete(field)
+	return DefinitionWith(c, nil).complete(field)
 }
 
 // authorised returns the definition of the configuration as a record
@@ -260,6 +276,29 @@ type statefulObservation struct {
 	// others are the containers of the service that are not its current
 	// container. A task container is none.
 	others []engine.ContainerSummary
+}
+
+// HoldsStateful reports whether the server holds a stateful service
+// already: a record of it, or a container without a readable record. An
+// operation that does not update such a service creates nothing from the
+// image of the configuration, so a reference that cannot be resolved does
+// not end the operation (docs/spec/03-build-and-images.md, IMG-029).
+// image is the reference of the image that the record holds, with its
+// digest, or empty without a readable record. It changes nothing and
+// needs no lock.
+func (s *Server) HoldsStateful(ctx context.Context, target Target) (image string, holds bool, err error) {
+	if err := target.validate(); err != nil {
+		return "", false, err
+	}
+	r := &run{server: s, target: target}
+	obs, err := r.observeStateful(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	if obs.record != nil {
+		return obs.record.Current.Image, true, nil
+	}
+	return "", obs.current != nil, nil
 }
 
 // observeStateful lists the containers of the service and reads its
@@ -417,9 +456,10 @@ func differences(service StatefulService, current state.Definition) []string {
 
 // recorded returns what a container is created from, for a definition of
 // the record of the service. The container follows from the record alone
-// (DAT-004): what the image declares is not recorded, so the readiness
-// check is that of an image without a health check.
-func (r *run) recorded(file string, current state.Definition) (Definition, error) {
+// (DAT-004). Two things are not recorded and come from the caller: the
+// values of the secrets that the definition names, and what the image of
+// the recorded digest declares, from which the readiness check follows.
+func (r *run) recorded(file string, current state.Definition, service StatefulService) (Definition, error) {
 	unusable := func(reason string) error {
 		return fmt.Errorf("the record of %s on %s: %w", r.target.Name, r.server.Name,
 			&state.UnreadableError{File: file, Kind: state.KindStateful, Reason: reason})
@@ -442,11 +482,12 @@ func (r *run) recorded(file string, current state.Definition) (Definition, error
 		Definition:  held,
 		Hash:        current.DefinitionHash,
 	}
-	c.Readiness, c.HealthCheck = held.Check(rendered.Image{Reference: current.Image})
-	definition, err := DefinitionOf(c)
-	if err != nil {
-		return Definition{}, err
+	image := rendered.Image{Reference: current.Image}
+	if service.Declared != nil {
+		image = service.Declared(current.Image)
 	}
+	c.Readiness, c.HealthCheck = held.Check(image)
+	definition := DefinitionWith(c, service.Secrets)
 	if err := definition.complete("record"); err != nil {
 		return Definition{}, unusable("its authorised definition is not complete")
 	}
@@ -502,7 +543,7 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 		c.Leftovers = len(obs.others)
 	}
 	if obs.record != nil {
-		c.Differs = differences(service, obs.record.Current)
+		c.Differs, c.Image = differences(service, obs.record.Current), obs.record.Current.Image
 	}
 	if decision.action != ActionCreate && decision.action != ActionCreateFromRecord {
 		return c, nil
@@ -521,10 +562,14 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 		}
 		return err
 	}
+	// A comparison needs no value of a secret: every one that the
+	// definition names is named as unresolved.
+	service.Secrets = nil
 	definition, _, err := r.source(obs, service)
 	if err != nil {
 		return c, refused(err)
 	}
+	c.Image, c.Secrets = definition.Image, definition.Unresolved
 	if err := r.nameFree(ctx); err != nil {
 		return c, refused(err)
 	}
@@ -550,7 +595,7 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 // record and is returned as first.
 func (r *run) source(obs *statefulObservation, service StatefulService) (definition Definition, first *state.Definition, err error) {
 	if obs.record != nil {
-		definition, err = r.recorded(obs.file, obs.record.Current)
+		definition, err = r.recorded(obs.file, obs.record.Current, service)
 		return definition, nil, err
 	}
 	current, err := service.authorised(r.server.Operation, r.server.now())
@@ -560,7 +605,7 @@ func (r *run) source(obs *statefulObservation, service StatefulService) (definit
 	if err := r.fits(current); err != nil {
 		return Definition{}, nil, err
 	}
-	definition, err = r.recorded(obs.file, current)
+	definition, err = r.recorded(obs.file, current, service)
 	return definition, &current, err
 }
 
@@ -956,6 +1001,12 @@ func (s *Server) DeployStateful(ctx context.Context, service StatefulService) (S
 	definition, first, err := r.source(obs, service)
 	if err != nil {
 		return fail(err)
+	}
+	if len(definition.Unresolved) > 0 {
+		// The values are resolved in the preflight phase for what the
+		// comparison found. Without them nothing is created, and no record
+		// is written.
+		return fail(unresolved(definition))
 	}
 	if err := r.nameFree(work); err != nil {
 		return fail(err)

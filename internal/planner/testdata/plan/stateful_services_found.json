@@ -86,7 +86,7 @@
           "reason": "an update of the service was interrupted or has failed; the services that need it are held back; continue it with starshift service update search, or return to the previous definition with starshift service update search --previous",
           "planned": true,
           "left": true,
-          "image": "registry.example.com/library/search@sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "image": "registry.example.com/library/search@sha256:5555555555555555555555555555555555555555555555555555555555555555",
           "definition_hash": "1:549978aac07bef1c5b3159a0048d319dd78217b01b7cc757ae68bf2787f77920",
           "not_applied": [
             "image"
@@ -104,7 +104,7 @@
           "reason": "the service has a record and no container; the configuration is not applied",
           "planned": true,
           "left": false,
-          "image": "registry.example.com/library/db@sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "image": "registry.example.com/library/db@sha256:5555555555555555555555555555555555555555555555555555555555555555",
           "definition_hash": "1:1515e736d63de477fc3caeedc8d5ba2be7f73da27bb4f76499f08326f9babe28",
           "not_applied": [
             "definition",
@@ -132,7 +132,7 @@
           "reason": "its container exists and does not run: it is reported as stopped and is not started",
           "planned": true,
           "left": false,
-          "image": "registry.example.com/library/queue@sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "image": "registry.example.com/library/queue@sha256:5555555555555555555555555555555555555555555555555555555555555555",
           "definition_hash": "1:4ac443ddb2e2944e61c1641b5debc75a7cf550a7f5fc463d1ca9c4804d248e14",
           "not_applied": [
             "image"
@@ -148,7 +148,7 @@
           "reason": "the service is stopped on purpose and its kept container runs; the container is stopped and kept",
           "planned": true,
           "left": false,
-          "image": "registry.example.com/library/cache@sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "image": "registry.example.com/library/cache@sha256:5555555555555555555555555555555555555555555555555555555555555555",
           "definition_hash": "1:d6aa4fdd09c28dcd6ad11503e37616f9cd31ddb0d0295423b0d14df15a0a0678",
           "not_applied": [
             "image"
@@ -214,9 +214,9 @@
       "detail": "a service with routes is planned where it is replaced with overlap and its routes use host names, path prefixes, the TLS modes off and internal and the timeouts towards the service; a service whose routes need more, a stateful service with a route and a stop-first replacement with a route are not planned, and no route is withdrawn"
     },
     {
-      "feature": "secrets delivered as files, and the secrets of a stateful service",
+      "feature": "secrets delivered as files",
       "milestone": "M7",
-      "detail": "a secret in the environment of an application service is named in its definition, and the command resolves and delivers it; a service with the key secrets, and a stateful service that refers to a secret, are not planned"
+      "detail": "a secret in the environment of a service is named in its definition, and the command resolves and delivers it; a service with the key secrets is not planned"
     },
     {
       "feature": "stateful services",

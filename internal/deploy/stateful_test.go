@@ -866,12 +866,11 @@ func TestStatefulService_Validate(t *testing.T) {
 			}
 		})
 	}
-	// A definition whose environment refers to a secret cannot become a
-	// container yet.
+	// A definition whose environment refers to a secret is valid: the
+	// value is no part of the definition.
 	sealed := renderService(t, "secrets:\n  token: {environment: SHOP_TOKEN}\n"+dbConfig+"    environment:\n      POSTGRES_PASSWORD: {secret: token}\n", dbName, dbImage)
-	var unsupported *rendered.UnsupportedError
-	if err := w.database(sealed).validate(server); !errors.As(err, &unsupported) {
-		t.Errorf("validate of a definition with a secret: got %v, want an UnsupportedError", err)
+	if err := w.database(sealed).validate(server); err != nil {
+		t.Errorf("validate of a definition with a secret: got %v, want no error", err)
 	}
 }
 

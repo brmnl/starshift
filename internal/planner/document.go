@@ -135,9 +135,12 @@ type StatefulEntry struct {
 	// that was interrupted or has failed: the services that need it are
 	// held back.
 	Left bool `json:"left"`
-	// Image is the reference of the image of the configuration by its
-	// digest, and DefinitionHash the hash of the configured definition;
-	// each is null for a service that the run does not handle.
+	// Image is the reference of the image, with its digest, that the
+	// container of the service runs or is created from: that of the
+	// record of the service, and for a first creation that of the
+	// configuration. DefinitionHash is the hash of the configured
+	// definition. Each is null for a service that the run does not
+	// handle.
 	Image          *string `json:"image"`
 	DefinitionHash *string `json:"definition_hash"`
 	// NotApplied names what differs between the configuration and the
@@ -367,7 +370,7 @@ func (s Server) document() ServerDocument {
 			Leftovers:  stateful.Leftovers,
 		}
 		if stateful.Container != nil {
-			entry.Image, entry.DefinitionHash = optional(stateful.Container.Image), optional(stateful.Container.Hash)
+			entry.Image, entry.DefinitionHash = optional(stateful.Image), optional(stateful.Container.Hash)
 		}
 		for _, volume := range stateful.Volumes {
 			entry.Volumes = append(entry.Volumes, VolumeEntry(volume))

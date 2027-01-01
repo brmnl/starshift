@@ -293,7 +293,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    DeployNotBuilt,
 			Classes: []Class{Refused},
-			Meaning: "The command line or the configuration asks `deploy` for a part that this version of `starshift` does not hold yet: the build of an image, the delivery of an image without a registry, the verification of a signature, a stateful service, or an option of a later part. No server was contacted, and nothing was changed",
+			Meaning: "The command line or the configuration asks `deploy` for a part that this version of `starshift` does not hold yet: the build of an image, the delivery of an image without a registry, the verification of a signature, the update of a stateful service, or an option of a later part. No server was contacted, and nothing was changed",
 			Next:    "Remove what the message names from the command line or the configuration, or use a later version of `starshift`",
 		},
 		{

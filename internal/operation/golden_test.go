@@ -195,7 +195,10 @@ func TestNewDocument_Conventions(t *testing.T) {
 		Servers: []Server{
 			{Name: web1, Outcome: output.ServerNotStarted, BeforeUnknown: true, CurrentUnknown: true},
 			{Name: web2, Outcome: output.ServerNotStarted},
-			{Name: web3, Outcome: output.ServerSucceeded, Batch: 2, Before: releaseOne, Current: releaseTwo, Services: []Service{{Name: web, Outcome: output.ServiceDone}}},
+			{Name: web3, Outcome: output.ServerSucceeded, Batch: 2, Before: releaseOne, Current: releaseTwo, Services: []Service{{Name: web, Outcome: output.ServiceDone}}, Stateful: []Stateful{
+				{Name: database, Action: "create", Outcome: output.ServiceDone},
+				{Name: "search", Action: "none", Left: true, NotApplied: []string{"image"}},
+			}},
 		},
 	}
 	started := time.Date(2026, time.December, 29, 14, 30, 15, 0, time.UTC)
@@ -227,10 +230,12 @@ func TestNewDocument_Conventions(t *testing.T) {
 		"schema": `"operation/v1"`, "release": "null", "plan": "null", "next": "[]", "warnings": "[]", "errors": "[]", "log_file": "null",
 		"exit_class": "4", "outcome": `"refused"`, "state_after": `"unchanged"`, "duration_ms": "1500", "mixed": "false",
 		"phases": `[{"name":"lock","outcome":"failed","duration_ms":1000}]`,
-		"servers": `[{"name":"web1","batch":null,"outcome":"not_started","release":"unknown","before":"unknown","detail":null,"duration_ms":0,"services":[]},` +
-			`{"name":"web2","batch":null,"outcome":"not_started","release":null,"before":null,"detail":null,"duration_ms":0,"services":[]},` +
+		"servers": `[{"name":"web1","batch":null,"outcome":"not_started","release":"unknown","before":"unknown","detail":null,"duration_ms":0,"services":[],"stateful":[]},` +
+			`{"name":"web2","batch":null,"outcome":"not_started","release":null,"before":null,"detail":null,"duration_ms":0,"services":[],"stateful":[]},` +
 			`{"name":"web3","batch":2,"outcome":"succeeded","release":"` + releaseTwo + `","before":"` + releaseOne + `","detail":null,"duration_ms":2000,` +
-			`"services":[{"name":"web","outcome":"done","duration_ms":1000}]}]`,
+			`"services":[{"name":"web","outcome":"done","duration_ms":1000}],` +
+			`"stateful":[{"name":"db","action":"create","outcome":"done","left":false,"not_applied":[]},` +
+			`{"name":"search","action":"none","outcome":null,"left":true,"not_applied":["image"]}]}]`,
 	} {
 		if got := string(members[name]); got != want {
 			t.Errorf("member %s:\n got %s\nwant %s", name, got, want)

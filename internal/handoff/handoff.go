@@ -164,6 +164,7 @@ func convert(run planner.Run, secrets definition.Secrets) (deploy.Plan, error) {
 				Container: *stateful.Container,
 				Platform:  stateful.Platform,
 				Operator:  run.Operator,
+				Secrets:   secrets,
 			}
 		}
 		plan.Stateful = append(plan.Stateful, entry)
@@ -196,6 +197,7 @@ func ComparedStateful(comparison deploy.StatefulComparison) planner.Compared {
 		State:   string(comparison.State),
 		Left:    comparison.Left,
 		Differs: comparison.Differs,
+		Image:   comparison.Image,
 	}
 	for _, volume := range comparison.Volumes {
 		found.Volumes = append(found.Volumes, planner.Volume(volume))

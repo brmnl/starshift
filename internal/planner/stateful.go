@@ -15,7 +15,7 @@ import (
 func (d *Draft) found(s *site, compared map[string]Compared) error {
 	for i := range s.stateful {
 		entry := &s.stateful[i]
-		entry.Compared, entry.Differs, entry.Volumes, entry.Leftovers = false, nil, nil, 0
+		entry.Compared, entry.Differs, entry.Volumes, entry.Leftovers, entry.Image = false, nil, nil, 0, ""
 		entry.Left = slices.Contains(s.obs.Left, entry.Name)
 		switch {
 		case d.request.Mode == ModeOffline:
@@ -37,7 +37,7 @@ func (d *Draft) found(s *site, compared map[string]Compared) error {
 		entry.Left = entry.Left || observed.Stateful.Left
 		entry.Differs = slices.Clone(observed.Stateful.Differs)
 		entry.Volumes = slices.Clone(observed.Stateful.Volumes)
-		entry.Leftovers = observed.Leftovers
+		entry.Leftovers, entry.Image = observed.Leftovers, observed.Stateful.Image
 		entry.Action, entry.Why, entry.Reason = statefulReason(entry.Name, observed)
 	}
 	return nil
@@ -135,8 +135,8 @@ func (s Stateful) lines() []string {
 		first += "; leftover containers that are removed first: " + strconv.Itoa(s.Leftovers)
 	}
 	lines := []string{first}
-	if s.Action == statefulCreate && s.Container != nil {
-		lines = append(lines, "  image "+s.Container.Image)
+	if s.Image != "" {
+		lines = append(lines, "  image "+s.Image)
 	}
 	if s.Action == statefulCreate || s.Action == statefulFromRecord {
 		for _, volume := range s.Volumes {
