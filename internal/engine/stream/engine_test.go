@@ -1,10 +1,14 @@
 package stream
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -448,6 +452,75 @@ func TestContainerStatPath_Missing(t *testing.T) {
 		}
 		if sent := s.sent(); len(sent) != 2 {
 			t.Errorf("requests: got %q, want the path status and one inspection", sent)
+		}
+	})
+}
+
+// The read of a file takes the description of the path from the header
+// of the answer and the content from the one entry of the archive, at
+// most the limit. A path that is no regular file gives no content, a
+// path that does not exist a ResponseError with the status 404, and a
+// container that does not exist a NotFoundError (F-1202).
+func TestContainerReadFile(t *testing.T) {
+	ctx := context.Background()
+	const get = "GET /containers/" + containerID + "/archive"
+	archive := func(t *testing.T, name string, flag byte, content string) string {
+		t.Helper()
+		var out bytes.Buffer
+		w := tar.NewWriter(&out)
+		if err := w.WriteHeader(&tar.Header{Name: name, Typeflag: flag, Mode: 0o644, Size: int64(len(content))}); err != nil {
+			t.Fatalf("WriteHeader: got %v, want no error", err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatalf("Write: got %v, want no error", err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatalf("Close: got %v, want no error", err)
+		}
+		return out.String()
+	}
+	stat := func(name string, mode fs.FileMode, size int) map[string]string {
+		encoded := fmt.Sprintf(`{"name":%q,"size":%d,"mode":%d,"mtime":"2027-01-01T00:00:00Z","linkTarget":""}`, name, size, uint32(mode))
+		return map[string]string{"X-Docker-Container-Path-Stat": base64.StdEncoding.EncodeToString([]byte(encoded))}
+	}
+	const passwd = "root:x:0:0:root:/root:/bin/sh\napp:x:1000:1000::/home/app:/bin/sh\n" //nolint:gosec // The file is a user database of a test, and holds no credential.
+	t.Run("regular_file", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{get: {status: 200, kind: "application/x-tar", header: stat("passwd", 0o644, len(passwd)), body: archive(t, "passwd", tar.TypeReg, passwd)}})
+		got, content, err := s.engine().ContainerReadFile(ctx, containerID, "/etc/passwd", 1024)
+		if err != nil || string(content) != passwd || got.Name != "passwd" || got.Size != int64(len(passwd)) || !got.Mode.IsRegular() {
+			t.Errorf("ContainerReadFile: got %+v, %q and %v, want the file and its description", got, content, err)
+		}
+		if received := s.last(get); received.query.Get("path") != "/etc/passwd" {
+			t.Errorf("query: got %q, want the path", received.query)
+		}
+	})
+	t.Run("limit", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{get: {status: 200, kind: "application/x-tar", header: stat("passwd", 0o644, len(passwd)), body: archive(t, "passwd", tar.TypeReg, passwd)}})
+		got, content, err := s.engine().ContainerReadFile(ctx, containerID, "/etc/passwd", 10)
+		if err != nil || string(content) != passwd[:10] || got.Size != int64(len(passwd)) {
+			t.Errorf("ContainerReadFile: got %+v, %q and %v, want the first 10 bytes and the size of the whole file", got, content, err)
+		}
+	})
+	t.Run("symbolic_link", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{get: {status: 200, kind: "application/x-tar", header: stat("passwd", fs.ModeSymlink|0o777, 0), body: archive(t, "passwd", tar.TypeSymlink, "")}})
+		got, content, err := s.engine().ContainerReadFile(ctx, containerID, "/etc/passwd", 1024)
+		if err != nil || content != nil || got.Mode&fs.ModeSymlink == 0 {
+			t.Errorf("ContainerReadFile: got %+v, %q and %v, want the description of the link and no content", got, content, err)
+		}
+	})
+	t.Run("path_that_does_not_exist", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{get: {status: 404, body: message("Could not find the file /etc/passwd in container " + containerID)}})
+		_, _, err := s.engine().ContainerReadFile(ctx, containerID, "/etc/passwd", 1024)
+		var response *engine.ResponseError
+		if !errors.As(err, &response) || response.Status != 404 {
+			t.Errorf("ContainerReadFile: got %v, want a ResponseError with the status 404", err)
+		}
+	})
+	t.Run("container_that_does_not_exist", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{get: {status: 404, body: message("No such container: " + containerID)}})
+		_, _, err := s.engine().ContainerReadFile(ctx, containerID, "/etc/passwd", 1024)
+		if !sameError(err, &engine.NotFoundError{Kind: engine.KindContainer, ID: containerID}) {
+			t.Errorf("ContainerReadFile: got %v, want a NotFoundError for the container", err)
 		}
 	})
 }

@@ -356,11 +356,11 @@ SCT-014 partial
 SCT-015 partial
 SCT-016 partial
 SCT-017 partial
-SCT-018
-SCT-019
-SCT-021
+SCT-018 partial
+SCT-019 partial
+SCT-021 partial
 SCT-022 partial
-SCT-023
+SCT-023 partial
 SCT-025
 SCT-026 partial
 SCT-027 partial

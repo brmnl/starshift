@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"slices"
 	"time"
 
@@ -74,6 +75,49 @@ type Definition struct {
 	// docs/spec/09-stateful-services-and-storage.md, DAT-021) and the file
 	// systems in memory (tmpfs, SVC-040), in the order of their targets.
 	Mounts []Mount `json:"mounts"`
+	// SecretFiles holds the secrets that the container receives as files
+	// (secrets, docs/spec/12-secrets.md, SCT-017), in the order of their
+	// target paths. A definition without one has no member of it in the
+	// JSON form and in the canonical form, so that the hash of such a
+	// definition is the one of scheme 1 as it was.
+	SecretFiles []SecretFile `json:"secret_files,omitempty"`
+}
+
+// SecretFile is one secret that a container receives as a file: the name
+// of the secret, the path of the file in the container and its mode
+// (docs/spec/12-secrets.md, SCT-017 and SCT-018). It never holds the
+// value of the secret.
+type SecretFile struct {
+	// Secret is the name of the secret.
+	Secret string `json:"secret"`
+	// Target is the absolute path of the file in the container:
+	// /run/secrets/<name> for a target that is a file name.
+	Target string `json:"target"`
+	// Mode is the mode of the file as the configuration writes it, four
+	// octal digits such as "0400".
+	Mode string `json:"mode"`
+}
+
+// SecretsFolder is the folder of the secret files whose target is a file
+// name (SCT-017).
+const SecretsFolder = "/run/secrets"
+
+// Permissions returns the mode of the file as permission bits. A mode
+// that is not four octal digits gives 0400, the default of SCT-017: the
+// validation of the configuration accepts no other.
+func (f SecretFile) Permissions() fs.FileMode {
+	if len(f.Mode) != 4 || f.Mode[0] != '0' {
+		return 0o400
+	}
+	var mode fs.FileMode
+	for i := 1; i < 4; i++ {
+		c := f.Mode[i]
+		if c < '0' || c > '7' {
+			return 0o400
+		}
+		mode = mode<<3 | fs.FileMode(c-'0')
+	}
+	return mode
 }
 
 // Variable is one environment variable of a definition: a plain value, or
@@ -338,6 +382,16 @@ func (d Definition) normal() Definition {
 	slices.SortStableFunc(n.Mounts, func(a, b Mount) int {
 		return cmp.Or(cmp.Compare(a.Target, b.Target), cmp.Compare(a.Source, b.Source), cmp.Compare(a.Type, b.Type))
 	})
+
+	// A definition without secret files holds none, not an empty list, so
+	// that its JSON form has no member of them.
+	n.SecretFiles = nil
+	if len(d.SecretFiles) > 0 {
+		n.SecretFiles = slices.Clone(d.SecretFiles)
+		slices.SortStableFunc(n.SecretFiles, func(a, b SecretFile) int {
+			return cmp.Or(cmp.Compare(a.Target, b.Target), cmp.Compare(a.Secret, b.Secret), cmp.Compare(a.Mode, b.Mode))
+		})
+	}
 	return n
 }
 

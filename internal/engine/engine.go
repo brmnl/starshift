@@ -170,6 +170,18 @@ type Engine interface {
 	// is a NotFoundError (404, F-745).
 	ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error
 
+	// ContainerReadFile returns the content of a regular file in the file
+	// system of a container, at most limit bytes of it, with the
+	// description of the path (GET /containers/{id}/archive; design, rule
+	// R3, step 3). It works on a container that was created and never
+	// started, as the upload does (F-069, F-1202). A path that is no
+	// regular file, such as a symbolic link or a directory, gives its
+	// description and no content. A file larger than limit gives its first
+	// limit bytes, and Size tells the two apart. A container that does not
+	// exist is a NotFoundError, and a path that does not exist in a
+	// container a ResponseError with the status 404 (F-1202).
+	ContainerReadFile(ctx context.Context, id, path string, limit int64) (PathStat, []byte, error)
+
 	// ExecCreate prepares a process in a container that runs and returns
 	// the identifier of the exec (POST /containers/{id}/exec). A container
 	// that does not exist is a NotFoundError, one that does not run a

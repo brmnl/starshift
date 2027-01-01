@@ -942,7 +942,7 @@ func TestBuild_Unsupported(t *testing.T) {
 		{"an allow-list", header + "services:\n  app:\n    port: 3000\n    routes: [{hosts: [shop.example.com], tls: \"off\", allow_ips: [192.0.2.0/24]}]\n", "routes[0].allow_ips"},
 		{"a limit of the body", header + "services:\n  app:\n    port: 3000\n    routes: [{hosts: [shop.example.com], tls: \"off\", max_body_size: 1MiB}]\n", "routes[0].max_body_size"},
 		{"a stop-first replacement with a route", header + "services:\n  app:\n    port: 3000\n    replacement: stop-first\n    routes: [{hosts: [shop.example.com], tls: \"off\"}]\n", "routes"},
-		{"secrets", header + "secrets:\n  api_key: {environment: KEY}\nservices:\n  app:\n    secrets: [api_key]\n", "secrets"},
+		{"secret files of a read-only root filesystem", header + "secrets:\n  api_key: {environment: KEY}\nservices:\n  app:\n    read_only: true\n    secrets: [api_key]\n", "secrets"},
 		{"files", header + "services:\n  app:\n    files: [{content: hello, target: /etc/motd}]\n", "files"},
 		{"assets", header + "services:\n  app:\n    assets: /app/public/assets\n", "assets"},
 		{"publish", header + "services:\n  app:\n    publish: [{published: 5432, exposure: loopback}]\n", "publish"},
@@ -982,6 +982,67 @@ func TestBuild_SecretReference(t *testing.T) {
 	var refused *UnsupportedError
 	if !errors.As(err, &refused) || refused.Key != "environment.DATABASE_PASSWORD" {
 		t.Errorf("Spec: got error %v, want an *UnsupportedError for environment.DATABASE_PASSWORD", err)
+	}
+}
+
+// The secrets of the list secrets are files of the definition: the name
+// of each secret, its path in the container and its mode, in the order of
+// the paths, and never a value. A name alone lies in /run/secrets with
+// the mode 0400, and so does a target that is a file name. The hash
+// covers them, and a definition without one has the hash that it had
+// before files were part of a definition. A container with secret files
+// gives no create request without their values.
+//
+// Spec: SCT-017, SCT-018, REL-002, SCT-010
+func TestBuild_SecretFiles(t *testing.T) {
+	const declared = header + "secrets:\n  api_key: {environment: KEY}\n  client_bundle: {file: ./bundle.p12, format: binary}\n  signing_key: {environment: SIGNING}\n"
+	text := declared + "services:\n  app:\n    secrets:\n      - api_key\n      - source: client_bundle\n        target: client.p12\n      - source: signing_key\n        target: /etc/myapp/signing.pem\n        mode: \"0440\"\n"
+	c := resolve(t, text).build(t, "app", "app-1")
+	want := []SecretFile{
+		{Secret: "signing_key", Target: "/etc/myapp/signing.pem", Mode: "0440"},
+		{Secret: "api_key", Target: "/run/secrets/api_key", Mode: "0400"},
+		{Secret: "client_bundle", Target: "/run/secrets/client.p12", Mode: "0400"},
+	}
+	if !reflect.DeepEqual(c.Definition.SecretFiles, want) {
+		t.Errorf("secret files of the definition:\n got %+v\nwant %+v", c.Definition.SecretFiles, want)
+	}
+	if got := c.Definition.Secrets(); !slices.Equal(got, []string{"api_key", "client_bundle", "signing_key"}) {
+		t.Errorf("secrets of the definition: got %v, want the three secrets of the files", got)
+	}
+	if got := c.Definition.Variables(); len(got) != 0 {
+		t.Errorf("secrets of the environment: got %v, want none", got)
+	}
+	if got := want[0].Permissions(); got != 0o440 {
+		t.Errorf("permissions of %s: got %o, want 440", want[0].Target, got)
+	}
+	encoded, err := c.Definition.Encode()
+	if err != nil || !strings.Contains(string(encoded), `"secret_files":[{"secret":"signing_key","target":"/etc/myapp/signing.pem","mode":"0440"}`) {
+		t.Errorf("JSON form: got %s with error %v, want the secret files in it", encoded, err)
+	}
+	decoded, err := Decode(encoded)
+	if err != nil || !reflect.DeepEqual(decoded.SecretFiles, want) || decoded.Hash() != c.Hash {
+		t.Errorf("decoded JSON form: got %+v with error %v, want the secret files and the hash again", decoded.SecretFiles, err)
+	}
+	if _, err := c.Spec(); err == nil {
+		t.Errorf("Spec: got no error, want an *UnsupportedError for a container whose files need values")
+	}
+
+	// Without secret files the JSON form and the canonical form have no
+	// member of them, so the hash is that of scheme 1 as it was.
+	plain := resolve(t, declared+"services:\n  app:\n    secrets: []\n").build(t, "app", "app-1")
+	encoded, err = plain.Definition.Encode()
+	if err != nil || strings.Contains(string(encoded)+string(plain.Definition.Canonical()), "secret_files") {
+		t.Errorf("forms of a definition without secret files: got %s, want no member secret_files", encoded)
+	}
+	withFiles := plain.Definition
+	withFiles.SecretFiles = []SecretFile{{Secret: "api_key", Target: "/run/secrets/api_key", Mode: "0400"}}
+	if withFiles.Hash() == plain.Hash {
+		t.Errorf("hash: got the same hash with and without a secret file, want the files covered by the hash")
+	}
+	withMode := withFiles
+	withMode.SecretFiles = []SecretFile{{Secret: "api_key", Target: "/run/secrets/api_key", Mode: "0440"}}
+	if withMode.Hash() == withFiles.Hash() {
+		t.Errorf("hash: got the same hash for two modes of a file, want the mode covered by the hash")
 	}
 }
 

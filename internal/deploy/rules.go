@@ -303,8 +303,8 @@ type created struct {
 	name string
 }
 
-// create creates a container of a definition, starts it once and waits
-// until it is ready (rule R3, steps 1, 2, 4 and 5). keep is the
+// create creates a container of a definition, copies its secret files
+// into it, starts it once and waits until it is ready (rule R3). keep is the
 // identifier of the current container of the service, or empty. When a
 // step fails, the container is cleared, and the returned *failure states
 // what became of it.
@@ -394,6 +394,27 @@ func (r *run) createNamed(ctx context.Context, definition Definition, name, keep
 			return created{}, &failure{kind: failedCreate, text: fmt.Sprintf("the creation of the container %q failed: %v", c.name, err), note: "no container was created"}
 		}
 		break
+	}
+
+	// Step 3. The secret files are copied into the container before its
+	// first start: its process never starts without them (SCT-018). A
+	// destination that the check refuses, or a copy that fails, clears
+	// the container, which was never started (SCT-019).
+	if len(definition.Files) > 0 {
+		if reason := halted(halt); reason != nil {
+			return c, r.discard(ctx, c, &failure{kind: failedHalted, reason: reason, text: reason.Error()})
+		}
+		copied := r.step(stepCopy, 0)
+		err := r.deliver(ctx, c, definition.Files)
+		copied(err)
+		var refused *failure
+		switch {
+		case err == nil:
+		case errors.As(err, &refused):
+			return c, r.discard(ctx, c, refused)
+		default:
+			return c, err
+		}
 	}
 
 	// Step 4. The container is started once, by the identifier of the

@@ -109,8 +109,19 @@ type Image struct {
 	Commands map[string]Process
 	// Paths is the part of the file system of the image that a test
 	// scripts, by absolute path. A directory carries fs.ModeDir. A path
-	// that is missing here is not modelled.
+	// that is missing here is not modelled, unless Complete is set.
 	Paths map[string]engine.PathStat
+	// Complete states that Paths holds the whole file system of the
+	// image: a path that is missing there does not exist, and a request
+	// for it is answered with 404 as the engine answers it (F-782, F-783,
+	// F-1202).
+	Complete bool
+	// Files holds the content of regular files of Paths, by absolute
+	// path. A regular file without an entry here is empty.
+	Files map[string]string
+	// User is the user that the image declares, which a container
+	// created without one runs as and an inspection states (F-1203).
+	User string
 	// StartPeriod states that the health check of the image has a start
 	// period. An image declares a health check when its Process scripts
 	// one.

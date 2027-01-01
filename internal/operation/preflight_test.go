@@ -1,8 +1,12 @@
 package operation
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -637,6 +641,174 @@ func TestDeploy_DeliversSecrets(t *testing.T) {
 			t.Errorf("error: got %+v, want the name of the secret, the suggestion of a file and no value", failure)
 		}
 	})
+}
+
+// A secret in the list secrets of a service reaches its container as a
+// file, copied in before the container starts, and no other container
+// receives it. It is resolved once in the preflight phase, with the
+// secrets of the environment. A value that no environment variable can
+// hold is delivered as a file, and refused where the same secret is also
+// a variable. The release record names the file with its target and its
+// mode, and holds no value.
+//
+// Spec: SCT-010, SCT-011, SCT-013, SCT-016, SCT-017, SCT-018, SCT-023
+func TestDeploy_DeliversSecretFiles(t *testing.T) {
+	t.Parallel()
+	const bundle = "a binary value \x00 of the test \xff with a NUL byte"
+	filed := strings.Replace(shopSecret, "      TOKEN: {secret: token}\n", "      TOKEN: {secret: token}\n    secrets:\n      - unused\n      - source: token\n        target: token.txt\n        mode: \"0440\"\n", 1)
+	w := newWorld(t, filed)
+	held := &vault{values: map[string]string{"token": "a-token-of-the-test", "unused": bundle}}
+	run := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) { request.Secrets = held })
+	if run.result.Class != exit.Success {
+		t.Fatalf("result: got the class %d with %s, want 0", run.result.Class, codes(run.result))
+	}
+	if len(held.asked) != 1 || !slices.Equal(held.asked[0], []string{"token", "unused"}) {
+		t.Errorf("secrets that were resolved: got %v, want both secrets of web, once", held.asked)
+	}
+	for _, name := range []string{web1, web2} {
+		listed, err := w.servers[name].ContainerList(t.Context(), map[string]string{deploy.LabelService: web})
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("container of web on %s: got %d and %v, want one", name, len(listed), err)
+		}
+		uploads := w.servers[name].Uploads(listed[0].ID)
+		if len(uploads) != 1 || uploads[0].Path != "/run" {
+			t.Fatalf("uploads into web on %s: got %+v, want one archive into /run", name, uploads)
+		}
+		files := map[string]string{}
+		r := tar.NewReader(bytes.NewReader(uploads[0].Archive))
+		for {
+			header, err := r.Next()
+			if err != nil {
+				break
+			}
+			content, _ := io.ReadAll(r)
+			files[header.Name] = fmt.Sprintf("%o %s", header.Mode, content)
+		}
+		want := map[string]string{ //nolint:gosec // The values are examples of a test, and no credential.
+			"secrets/":          "550 ",
+			"secrets/unused":    "400 " + bundle,
+			"secrets/token.txt": "440 a-token-of-the-test",
+		}
+		if !maps.Equal(files, want) {
+			t.Errorf("archive of web on %s:\n got %q\nwant %q", name, files, want)
+		}
+	}
+	listed, err := w.servers[web1].ContainerList(t.Context(), map[string]string{deploy.LabelService: worker})
+	if err != nil || len(listed) != 1 || len(w.servers[web1].Uploads(listed[0].ID)) != 0 {
+		t.Errorf("worker on %s: got %d containers and %v, want one without a secret file", web1, len(listed), err)
+	}
+	// The record names the files and holds no value.
+	root := w.servers[web1].Files().Root()
+	named := false
+	walked := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path) //nolint:gosec // a file of the state directory of the test
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(content), "a-token-of-the-test") || strings.Contains(string(content), "binary value") {
+			t.Errorf("file %s of the state directory: got a value of a secret in it, want only names", path)
+		}
+		named = named || (strings.Contains(string(content), "secret_files") && strings.Contains(string(content), "/run/secrets/token.txt"))
+		return nil
+	})
+	if walked != nil || !named {
+		t.Errorf("state directory of %s: got the error %v and the file named in a record: %t, want the record to name it", web1, walked, named)
+	}
+	if text := fmt.Sprintf("%+v %+v", run.events.events, run.result.Errors); strings.Contains(text, "a-token-of-the-test") || strings.Contains(text, "binary value") {
+		t.Errorf("events of the run: got a value of a secret in them, want it nowhere")
+	}
+
+	t.Run("binary_value_in_the_environment", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, filed)
+		run := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) {
+			request.Secrets = &vault{values: map[string]string{"token": bundle, "unused": bundle}}
+		})
+		if run.result.Class != exit.Refused || codes(run.result) != "secret.not_deliverable/4" || !strings.Contains(run.result.Errors[0].Message, "token") {
+			t.Errorf("result: got the class %d with %s, want 4 and secret.not_deliverable for token alone", run.result.Class, codes(run.result))
+		}
+	})
+}
+
+// The definition that a failed stop-first replacement returns to comes
+// from the newest release record of the server, which is data of the
+// server. A secret that it names is delivered only where the
+// configuration gives that secret to the same service on the same server:
+// a deployment whose configuration no longer gives it is refused in the
+// preflight phase with secret.not_given, before any secret is resolved
+// and before a service is touched. Where the configuration still gives
+// it, the deployment proceeds and resolves it once.
+//
+// Spec: SCT-026, SCT-013
+func TestDeploy_SecretOfTheDefinitionToReturnTo(t *testing.T) {
+	t.Parallel()
+	// The worker is replaced stop first and receives the secret token
+	// with the first release.
+	given := strings.Replace(shopSecret, "    command: [bin/worker]\n", "    command: [bin/worker]\n    replacement: stop-first\n    environment:\n      TOKEN: {secret: token}\n", 1)
+	tests := []struct {
+		name string
+		// text is the configuration of the second deployment.
+		text   string
+		class  exit.Class
+		errors string
+		asked  int
+	}{
+		{
+			name:   "no_longer_given_to_the_service",
+			text:   strings.Replace(given, "    environment:\n      TOKEN: {secret: token}\n", "    environment:\n      LEVEL: debug\n", 1),
+			class:  exit.Refused,
+			errors: "secret.not_given/4@web1",
+		},
+		{
+			name:  "still_given_to_the_service",
+			text:  strings.Replace(given, "      TOKEN: {secret: token}\n  worker", "      TOKEN: {secret: token}\n      LEVEL: debug\n  worker", 1),
+			class: exit.Success,
+			asked: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, given)
+			first := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) {
+				request.Secrets = &vault{values: map[string]string{"token": "the-first-value-of-the-secret"}}
+			})
+			if first.result.Class != exit.Success {
+				t.Fatalf("first deployment: got the class %d with %s, want 0", first.result.Class, codes(first.result))
+			}
+			before := map[string]string{}
+			for _, name := range w.names {
+				before[name] = w.identities(name) + " | " + w.records(name)
+			}
+			effective, inv := w.configured(tt.text)
+			held := &vault{values: map[string]string{"token": "the-second-value-of-the-secret"}}
+			second := w.attempt(t.Context(), 2, w.two(), plain(), func(request *Request, _ fleet) {
+				request.Plan.Effective, request.Plan.Inventory = effective, inv
+				request.Secrets = held
+			})
+			if second.result.Class != tt.class || codes(second.result) != tt.errors {
+				t.Fatalf("second deployment: got the class %d with %q, want %d and %q", second.result.Class, codes(second.result), tt.class, tt.errors)
+			}
+			if len(held.asked) != tt.asked {
+				t.Errorf("secrets that were resolved: got %v, want %d requests", held.asked, tt.asked)
+			}
+			if tt.class == exit.Success {
+				return
+			}
+			failure := second.result.Errors[0]
+			if !strings.Contains(failure.Message, "token") || failure.Scope.Service != worker || failure.Scope.Phase != string(output.PhasePreflight) {
+				t.Errorf("error: got %+v, want the secret, the service worker and the preflight phase", failure)
+			}
+			for _, name := range w.names {
+				if got := w.identities(name); got != strings.SplitN(before[name], " | ", 2)[0] {
+					t.Errorf("containers of %s after the refusal: got %q, want them unchanged", name, got)
+				}
+			}
+		})
+	}
 }
 
 // The first deployment creates the default network of the project on

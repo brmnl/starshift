@@ -842,7 +842,7 @@ func (d *RollbackDraft) member(s *site, service string, record state.Release, en
 		none bool
 	}{{"routes", without(entry.Routes)}, {"files", without(entry.Files)}, {"assets", without(entry.Assets)}} {
 		if !part.none {
-			feature, milestone := featureOf(part.key)
+			feature, milestone := featureOf(part.key, "")
 			return Member{}, &Unplanned{Service: service, Key: part.key, Feature: feature, Milestone: milestone}, ""
 		}
 	}
@@ -1234,10 +1234,6 @@ func rollbackUnbuilt() []Unbuilt {
 		{
 			Feature: "routes and the ingress", Milestone: "M6",
 			Detail: "no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked",
-		},
-		{
-			Feature: "secrets delivered as files", Milestone: "M7",
-			Detail: "a secret that a recorded definition names in its environment is delivered with the value that its source returns at the time of the rollback; no definition holds a secret that is delivered as a file yet",
 		},
 		{
 			Feature: "stateful services", Milestone: "Release 1",

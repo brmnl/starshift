@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"os/user"
@@ -13,6 +14,7 @@ import (
 	"github.com/brmnl/starshift/internal/cli"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/secret"
 	"github.com/brmnl/starshift/internal/subprocess"
 	"github.com/brmnl/starshift/internal/version"
 )
@@ -22,6 +24,14 @@ func main() {
 	// program: no program that it starts inherits one (SEC-011). This
 	// comes first, before a file is opened or a program is started.
 	subprocess.MarkInherited()
+
+	// No core file of the process is written, so no secret value that it
+	// holds in memory reaches one (SCT-030). Lowering the limit does not
+	// fail on the supported systems; where it does, nothing runs.
+	if err := secret.DisableCoreDumps(); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "Error: starshift cannot disable core dumps of its own process: %v\n", err)
+		os.Exit(int(exit.Refused))
+	}
 
 	// The interrupt and termination signals reach the program here and
 	// nowhere else. The invocation takes them from the channel: the first

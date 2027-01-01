@@ -48,6 +48,10 @@ func TestUnknownObject(t *testing.T) {
 			_, err := s.ContainerStatPath(ctx, missing, "/run")
 			return err
 		}},
+		{"file_read", engine.KindContainer, func(ctx context.Context, s *Server, _, _ string) error {
+			_, _, err := s.ContainerReadFile(ctx, missing, "/etc/passwd", 1024)
+			return err
+		}},
 		{"upload", engine.KindContainer, func(ctx context.Context, s *Server, _, _ string) error {
 			return s.ContainerUpload(ctx, missing, "/run", bytes.NewReader(nil))
 		}},

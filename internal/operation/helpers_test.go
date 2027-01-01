@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -256,12 +257,15 @@ func newWorldOf(tb testing.TB, text string, built shape) *world {
 			options = built.options(entry.Name)
 		}
 		server := model.New(tb, model.NewClock(), options)
+		// The file system of the images holds /run and nothing else, so a
+		// secret file is delivered into /run/secrets, which is created.
+		image := model.Image{Process: healthy(), StartPeriod: true, Paths: map[string]engine.PathStat{"/run": {Name: "run", Mode: fs.ModeDir | 0o755}}, Complete: true}
 		if built.registry {
-			server.Publish(model.Image{Process: healthy(), StartPeriod: true}, imageOne, taggedOne)
-			server.Publish(model.Image{Process: healthy(), StartPeriod: true}, imageTwo, taggedTwo)
+			server.Publish(image, imageOne, taggedOne)
+			server.Publish(image, imageTwo, taggedTwo)
 		} else {
-			server.AddImage(model.Image{Process: healthy(), StartPeriod: true}, imageOne)
-			server.AddImage(model.Image{Process: healthy(), StartPeriod: true}, imageTwo)
+			server.AddImage(image, imageOne)
+			server.AddImage(image, imageTwo)
 		}
 		// The state directory, with the directory of the lock files and
 		// the file VERSION, which "server setup" creates.

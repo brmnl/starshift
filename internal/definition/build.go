@@ -60,11 +60,29 @@ type Request struct {
 // each with the requirement that owns it.
 func unsupported() [][2]string {
 	return [][2]string{
-		{"secrets", "SCT-017: secrets delivered as files"},
 		{"files", "DAT-031: provisioned files"},
 		{"assets", "SVC-045: the asset volume"},
 		{"publish", "NET-017 and NET-018: published ports and their bindings"},
 	}
+}
+
+// keySecrets is the key of the secret files of a service or a task
+// (docs/spec/12-secrets.md, SCT-017).
+const keySecrets = "secrets"
+
+// taskSecrets returns the key of the secret files with the requirement of
+// the part that is not built yet for a task: a service delivers them, and
+// a task that would receive them is refused.
+func taskSecrets() [2]string {
+	return [2]string{keySecrets, "SCT-017: secrets delivered as files to a task container"}
+}
+
+// readOnlySecrets returns the requirement of the part that is not built
+// yet for the secret files of a service with a read-only root
+// filesystem, which receives them in a volume of its own (SCT-020,
+// Release 1).
+func readOnlySecrets() string {
+	return "SCT-020: secret files of a service with a read-only root filesystem"
 }
 
 // Build returns the complete definition of the container of one service
@@ -142,6 +160,14 @@ func build(request Request, base bool) (Container, error) {
 
 	names := names{project: project, environment: applied.Environment, service: request.Service}
 	d := r.render(service, names, digest, !base && routed(service))
+	if !base && len(d.SecretFiles) > 0 && d.Safety.ReadOnly {
+		return Container{}, &UnsupportedError{Service: request.Service, Key: keySecrets, Requirement: readOnlySecrets()}
+	}
+	// The creation of a stateful service copies no file into its
+	// container yet.
+	if !base && len(d.SecretFiles) > 0 && placed.Stateful {
+		return Container{}, &UnsupportedError{Service: request.Service, Key: keySecrets, Requirement: "SCT-017: the secret files of a stateful service"}
+	}
 	mode := state.ModeStopFirst
 	if !placed.Stateful {
 		switch r.required(service, "replacement") {
@@ -220,7 +246,56 @@ func (r *reader) render(service *config.Node, names names, digest string, routed
 		Logging:     r.logging(service),
 		Networks:    r.networks(service, names, routed),
 		Mounts:      r.mounts(service, names),
+		SecretFiles: r.secretFiles(service),
 	}
+}
+
+// secretFiles reads the secrets that a service receives as files
+// (docs/spec/12-secrets.md, SCT-017): an entry is the name of a secret,
+// which equals a map with only source, or a map with source, target and
+// mode. A target that is a file name lies in /run/secrets, and the mode
+// is "0400" where the entry names none.
+func (r *reader) secretFiles(service *config.Node) []SecretFile {
+	held := child(service, keySecrets)
+	if held == nil {
+		return nil
+	}
+	if held.Kind != config.KindList {
+		r.fail(keySecrets, "is no list")
+		return nil
+	}
+	files := make([]SecretFile, 0, len(held.Items))
+	for index, item := range held.Items {
+		at := keySecrets + "[" + strconv.Itoa(index) + "]"
+		file := SecretFile{Mode: "0400"}
+		switch {
+		case item != nil && item.Kind == config.KindScalar:
+			file.Secret = item.Text
+		case item != nil && item.Kind == config.KindMap:
+			keys := r.below(at)
+			file.Secret = keys.required(item, "source")
+			file.Target = keys.word(item, "target")
+			if mode := keys.word(item, "mode"); mode != "" {
+				file.Mode = mode
+			}
+			r.take(keys)
+		default:
+			r.fail(at, "is neither the name of a secret nor a map")
+			continue
+		}
+		if file.Secret == "" {
+			r.fail(at, "names no secret")
+			continue
+		}
+		switch {
+		case file.Target == "":
+			file.Target = SecretsFolder + "/" + file.Secret
+		case !strings.HasPrefix(file.Target, "/"):
+			file.Target = SecretsFolder + "/" + file.Target
+		}
+		files = append(files, file)
+	}
+	return files
 }
 
 // refused returns the error of a service that uses a key whose part of

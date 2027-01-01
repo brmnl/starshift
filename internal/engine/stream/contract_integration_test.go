@@ -775,6 +775,8 @@ func situations() []situation {
 			_, err = e.ContainerStatPath(w.request(t), missingID, "/usr/bin")
 			want(t, "ContainerStatPath", err, noContainer)
 			want(t, "ContainerUpload", e.ContainerUpload(w.request(t), missingID, "/usr/bin", archive(t, "file")), noContainer)
+			_, _, err = e.ContainerReadFile(w.request(t), missingID, "/usr/bin/sleep", 16)
+			want(t, "ContainerReadFile", err, noContainer)
 			_, err = e.ExecCreate(w.request(t), missingID, engine.ExecSpec{Command: sleeping()})
 			want(t, "ExecCreate", err, noContainer)
 			_, err = e.ContainerInspect(w.request(t), "")
@@ -1229,6 +1231,16 @@ func situations() []situation {
 			stat, err = e.ContainerStatPath(w.request(t), id, "/usr/bin/sleep")
 			if err != nil || stat.Name != "sleep" || !stat.Mode.IsRegular() || stat.LinkTarget != "" {
 				t.Errorf("ContainerStatPath of a file: got %+v and %v, want the regular file sleep", stat, err)
+			}
+			// F-1202: a file and a directory of a container that was never
+			// started.
+			read, content, err := e.ContainerReadFile(w.request(t), id, "/usr/bin/sleep", 16)
+			if err != nil || read.Name != "sleep" || !read.Mode.IsRegular() || int64(len(content)) != min(read.Size, 16) {
+				t.Errorf("ContainerReadFile of a file: got %+v, %d bytes and %v, want the regular file sleep and at most 16 bytes of it", read, len(content), err)
+			}
+			read, content, err = e.ContainerReadFile(w.request(t), id, "/usr/bin", 16)
+			if err != nil || !read.Mode.IsDir() || content != nil {
+				t.Errorf("ContainerReadFile of a directory: got %+v, %d bytes and %v, want the directory and no content", read, len(content), err)
 			}
 			want(t, "ContainerUpload before the first start", e.ContainerUpload(w.request(t), id, "/usr/bin", archive(t, "contract.txt")), ok)
 			want(t, "ContainerUpload into a file", e.ContainerUpload(w.request(t), id, "/usr/bin/sleep", archive(t, "contract.txt")), badRequest)

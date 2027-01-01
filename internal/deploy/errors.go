@@ -19,9 +19,12 @@ const (
 	stepCreate  = "create_container"
 	stepStart   = "start_container"
 	stepReady   = "wait_ready"
-	stepStop    = "stop_container"
-	stepRemove  = "remove_container"
-	stepRecord  = "write_record"
+	// stepCopy copies the secret files into a container that was created
+	// and not started (rule R3, step 3).
+	stepCopy   = "copy_secrets"
+	stepStop   = "stop_container"
+	stepRemove = "remove_container"
+	stepRecord = "write_record"
 )
 
 // UnknownError reports that a procedure stopped before its end and made no
@@ -121,6 +124,9 @@ type failure struct {
 	reason *ending.EndError
 	// finding is the finding of a failedFinding.
 	finding *check.Finding
+	// message replaces the message of the error of a failedCreate, where
+	// it is not empty.
+	message string
 }
 
 // Error returns the text.
@@ -213,10 +219,14 @@ func (r *run) failed(f *failure, class exit.Class, observed string, next []exit.
 			Next:     next,
 		}
 	default:
+		message := "the new container of " + r.target.Name + " could not be created or started"
+		if f.message != "" {
+			message = f.message
+		}
 		return &exit.StructuredError{
 			Class:    class,
 			Code:     exit.RolloutCreateFailed,
-			Message:  "the new container of " + r.target.Name + " could not be created or started",
+			Message:  message,
 			Scope:    r.scope(),
 			Cause:    f.text,
 			Observed: observed,

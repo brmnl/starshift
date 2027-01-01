@@ -180,9 +180,20 @@ func (c Container) Metadata() []engine.Variable {
 	return variables
 }
 
-// Secrets returns the names of the secrets that the environment of the
-// definition refers to, in ascending order and each once.
+// Secrets returns the names of the secrets that the definition refers
+// to, in its environment and as files, in ascending order and each once.
 func (d Definition) Secrets() []string {
+	secrets := d.Variables()
+	for _, file := range d.SecretFiles {
+		secrets = append(secrets, file.Secret)
+	}
+	return set(secrets)
+}
+
+// Variables returns the names of the secrets that the environment of the
+// definition refers to, in ascending order and each once: those whose
+// value must be deliverable as an environment variable (SCT-016).
+func (d Definition) Variables() []string {
 	var secrets []string
 	for _, variable := range d.Environment {
 		if variable.Secret != "" {
@@ -233,6 +244,13 @@ func (c Container) SpecWith(secrets Secrets) (spec engine.ContainerSpec, missing
 func (c Container) spec(secrets Secrets, delivered bool) (engine.ContainerSpec, []string, error) {
 	d := c.Definition.normal()
 	environment := c.Metadata()
+	if !delivered && len(d.SecretFiles) > 0 {
+		return engine.ContainerSpec{}, nil, &UnsupportedError{
+			Service:     c.Service,
+			Key:         "secrets",
+			Requirement: "SCT-018: a secret delivered as a file",
+		}
+	}
 	var missing []string
 	for _, variable := range d.Environment {
 		if variable.Secret == "" {

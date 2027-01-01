@@ -412,7 +412,7 @@ services:
 	if server.Status != StatusNotPlanned {
 		t.Errorf("web1: got the status %s, want %s", server.Status, StatusNotPlanned)
 	}
-	if db := statefulOf(t, plan, "db"); db.Container != nil || db.Compared || db.Why != reasonFeature || !strings.Contains(db.Reason, "secrets delivered as files") {
+	if db := statefulOf(t, plan, "db"); db.Container != nil || db.Compared || db.Why != reasonFeature || !strings.Contains(db.Reason, "secret files of a stateful service") {
 		t.Errorf("db: got %+v, want it not planned because of its secret", db)
 	}
 	if _, runs := plan.Run("web1"); runs {
