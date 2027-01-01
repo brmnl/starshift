@@ -183,7 +183,7 @@ func TestScenario_Prune(t *testing.T) {
 	}
 	result := runRemoval(t, s, part{kinds: []fault.Kind{fault.DeathAfter, fault.Signal, fault.LostAfter}, only: changing})
 	got := boundariesOf(result.Calls, web2)
-	if want := "ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerRemove ImageRemove state-remove state-remove audit-append"; !strings.HasSuffix(got, want) {
+	if want := "ContainerInspect ContainerKill ContainerWait ContainerLogs state-write ContainerRemove ContainerRemove ImageInspect ImageRemove state-remove state-remove audit-append"; !strings.HasSuffix(got, want) {
 		t.Errorf("boundaries of %s in the run without an interruption:\n got %q\nwant it to end with %q", web2, got, want)
 	}
 }

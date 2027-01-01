@@ -107,8 +107,41 @@ func (s *Server) RemoveNetwork(ctx context.Context, network engine.Network) erro
 // reference is gone: an image that the server does not hold counts as
 // deleted, and an image that a container uses stays, which is no error
 // (F-542).
+//
+// The stable tags of a delivered image go with it
+// (docs/spec/03-build-and-images.md, IMG-035 and IMG-043): they are
+// removed before the reference, because the removal of a reference while
+// other references exist deletes only that reference (F-541), and an
+// image under a stable tag alone would be found by no later command. The
+// caller removes only an image that no release record on the server
+// names, so no project needs such a tag any longer.
 func (s *Server) RemoveImage(ctx context.Context, reference string) (bool, error) {
 	ctx = context.WithoutCancel(ctx)
+	if err := s.change(ctx, stepRemoveImage); err != nil {
+		return false, err
+	}
+	image, held, err := s.ImageHeld(ctx, reference)
+	var lost *UnknownError
+	switch {
+	case errors.As(err, &lost):
+		lost.Step = stepRemoveImage
+		return false, lost
+	case err != nil:
+		return false, fmt.Errorf("the image %s was not deleted: %w", reference, err)
+	case !held:
+		return true, nil
+	}
+	for _, tag := range append(stableTags(image), reference) {
+		gone, err := s.removeReference(ctx, tag)
+		if err != nil || !gone {
+			return gone, err
+		}
+	}
+	return true, nil
+}
+
+// removeReference removes one reference of an image without force.
+func (s *Server) removeReference(ctx context.Context, reference string) (bool, error) {
 	if err := s.change(ctx, stepRemoveImage); err != nil {
 		return false, err
 	}

@@ -29,7 +29,7 @@ import (
 // The values of the tests.
 const (
 	testImage     = "registry@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	testOperation = "0123456789abcdef"
+	testOperation = "0123456789abcdef0123456789abcdef"
 	imageID       = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	pushedDigest  = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	otherDigest   = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -72,6 +72,12 @@ type fakeDocker struct {
 	current  string
 	contexts string
 
+	// runtime is the runtime directory of the invocation, and marked
+	// states that it held the marker of the operation when the container
+	// was created.
+	runtime string
+	marked  bool
+
 	calls   []string
 	spec    localdocker.RegistryContainer
 	copies  []copied
@@ -101,6 +107,10 @@ func (d *fakeDocker) ProvideImage(_ context.Context, reference string) error {
 
 func (d *fakeDocker) CreateRegistry(_ context.Context, spec localdocker.RegistryContainer) error {
 	d.spec = spec
+	if d.runtime != "" {
+		_, err := os.Stat(filepath.Join(d.runtime, "transfer-"+spec.Operation))
+		d.marked = err == nil
+	}
 	return d.call("CreateRegistry", spec.Name)
 }
 
@@ -954,6 +964,74 @@ func TestSeal_Failures(t *testing.T) {
 				t.Errorf("Seal: got %v, want the injected error", failure)
 			}
 		})
+	}
+}
+
+// The runtime directory holds the marker of the operation from before the
+// creation of the container until the container was removed, so that the
+// runtime directory of an invocation that was killed names the local
+// registry that it left. A marker that cannot be written creates no
+// container.
+//
+// Spec: IMG-037
+func TestMarker(t *testing.T) {
+	t.Parallel()
+	marker := "transfer-" + testOperation
+	t.Run("lifetime", func(t *testing.T) {
+		t.Parallel()
+		d, r := newDocker(t), newRegistry(t)
+		settings := settingsOf(t, r)
+		d.runtime = settings.Runtime
+		registry, err := Start(t.Context(), d, settings)
+		if err != nil {
+			t.Fatalf("Start: got error %v, want none", err)
+		}
+		if !d.marked {
+			t.Errorf("marker when the container was created: got none, want %s", marker)
+		}
+		info, err := os.Stat(filepath.Join(settings.Runtime, marker))
+		if err != nil || info.Mode().Perm() != 0o600 || info.Size() != 0 {
+			t.Errorf("marker while the registry runs: got %v and %v, want an empty file with the mode 0600", info, err)
+		}
+		d.failOn = "RemoveContainer"
+		if err := registry.Close(t.Context()); !errors.Is(err, errInjected) {
+			t.Fatalf("Close: got %v, want the error of the removal", err)
+		}
+		if _, err := os.Stat(filepath.Join(settings.Runtime, marker)); err != nil {
+			t.Errorf("marker after a removal that failed: got %v, want the marker", err)
+		}
+		d.failOn = ""
+		if err := registry.Close(t.Context()); err != nil {
+			t.Fatalf("second Close: got error %v, want none", err)
+		}
+		wantEmpty(t, settings.Runtime)
+	})
+	t.Run("marker_that_cannot_be_written", func(t *testing.T) {
+		t.Parallel()
+		d, r := newDocker(t), newRegistry(t)
+		settings := settingsOf(t, r)
+		settings.Runtime = filepath.Join(settings.Runtime, "missing")
+		_, err := Start(t.Context(), d, settings)
+		_ = wantError(t, "Start", err)
+		if got := d.count("CreateRegistry"); got != 0 {
+			t.Errorf("CreateRegistry: got %d calls, want none", got)
+		}
+	})
+}
+
+// Leftovers reads the operations of the markers among the entries of a
+// runtime directory, and nothing else.
+//
+// Spec: IMG-037
+func TestLeftovers(t *testing.T) {
+	t.Parallel()
+	other := strings.Repeat("f", 32)
+	entries := []string{"ssh_config", "transfer-" + other, "docker-abc", "transfer-" + testOperation, "transfer-", "transfer-ABCDEF", "transfer-" + testOperation + "0", "c0"}
+	if got, want := Leftovers(entries), []string{testOperation, other}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Leftovers: got %q, want %q", got, want)
+	}
+	if got := Leftovers(nil); len(got) != 0 {
+		t.Errorf("Leftovers without entries: got %q, want none", got)
 	}
 }
 

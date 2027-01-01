@@ -261,9 +261,10 @@ const (
 	// the observation, the record with the wanted state removed, the
 	// retirement of the container, and the deletion of the record.
 	serviceRemoval = "ContainerList state-read state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove state-remove"
-	// restRemoval removes the network, the image, the release record and,
-	// last, the directory of the state with the holder file of the lock.
-	restRemoval = "NetworkRemove ImageRemove state-remove state-rmdir"
+	// restRemoval removes the network, the image after the look-up of its
+	// stable tags, the release record and, last, the directory of the state
+	// with the holder file of the lock.
+	restRemoval = "NetworkRemove ImageInspect ImageRemove state-remove state-rmdir"
 )
 
 // The removal of the project and environment from servers that hold one

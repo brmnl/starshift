@@ -25,6 +25,7 @@ import (
 	"github.com/brmnl/starshift/internal/secret"
 	worktree "github.com/brmnl/starshift/internal/source"
 	"github.com/brmnl/starshift/internal/transfer"
+	"github.com/brmnl/starshift/internal/transport"
 )
 
 // commandBuild is the command that builds and publishes the versioned
@@ -341,6 +342,9 @@ func (p *publisher) prerequisites(ctx context.Context) ([]*exit.StructuredError,
 		// The command build starts no local registry (IMG-039).
 		return missing, nil
 	}
+	// A local registry that a killed invocation left may hold the port:
+	// it is removed before the port is checked (IMG-037).
+	p.removeLeftovers(ctx)
 	if !coversLoopback(info.Engine.InsecureRanges) {
 		need("the registry settings of the Docker Engine of the operator machine do not cover 127.0.0.1",
 			"the local registry is reached without TLS, and the engine lists no range of insecure registries that holds 127.0.0.1", "",
@@ -356,6 +360,44 @@ func (p *publisher) prerequisites(ctx context.Context) ([]*exit.StructuredError,
 		need("the image of the local registry is absent and cannot be pulled", err.Error(), "registry.transfer.image", "make the image "+p.plan.image+" available to the Docker Engine of the operator machine")
 	}
 	return missing, nil
+}
+
+// errTransferLeft keeps a runtime directory that names a local registry
+// for an invocation that uses the local registry.
+var errTransferLeft = errors.New("the directory names a local registry that its invocation left, which an invocation that uses the local registry removes")
+
+// keepTransfers keeps a stale runtime directory that names a local
+// registry: only an invocation that uses the local registry removes the
+// registry, and the directory is the one proof that the invocation which
+// created the registry no longer runs (IMG-037).
+func keepTransfers(entries []string) error {
+	if len(transfer.Leftovers(entries)) > 0 {
+		return errTransferLeft
+	}
+	return nil
+}
+
+// removeLeftovers removes the local registries that killed invocations of
+// the user left on the operator machine, each with the runtime directory
+// that names it (IMG-037). A registry that cannot be removed stays with
+// its directory, and a later invocation tries again; the check of the
+// port reports it while it holds the port. A registry of another user is
+// not found: its runtime directory is private.
+func (p *publisher) removeLeftovers(ctx context.Context) {
+	environment := transport.NewEnvironment(p.a.inv.Getenv)
+	err := transport.RemoveStaleRuntimeDirs(environment, func(entries []string) error {
+		for _, operation := range transfer.Leftovers(entries) {
+			name := transfer.Name(operation)
+			if err := p.docker.RemoveContainer(ctx, name); err != nil {
+				return fmt.Errorf("remove the local registry %s: %w", name, err)
+			}
+			_ = p.a.messages.Notice("Removed the local registry " + name + ", which an earlier invocation left when it was killed.")
+		}
+		return nil
+	})
+	if err != nil {
+		_ = p.a.messages.Debug(fmt.Sprintf("Runtime directories of earlier invocations were not removed: %v.", err))
+	}
 }
 
 // coversLoopback reports whether the ranges of insecure registries of an

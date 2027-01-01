@@ -9,6 +9,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,16 +61,21 @@ func freeLoopbackPort(t *testing.T) int {
 // A deployment that builds, for a project without a registry: the image
 // is built from a snapshot of the commit, pushed to the local registry,
 // and pulled by the server through the forwarding of its SSH connection,
-// by its digest and with the credential of the invocation. Afterwards
-// nothing of the delivery is left: no container of the local registry on
-// the machine, no listener on the server, and no file in the runtime
-// directory.
+// by its digest and with the credential of the invocation, and gives the
+// image the stable tag of its version. Afterwards nothing of the delivery
+// is left: no container of the local registry on the machine, no
+// listener on the server, and no file in the runtime directory. A local
+// registry that a killed invocation left, with its runtime directory,
+// stays through a command that uses no local registry and is removed by
+// the next deployment without a registry, which then proceeds.
+//
+// Cases IMG-035-1, IMG-035-3, IMG-037-1, IMG-037-4, IMG-037-5.
 //
 // The machine of the tests may hold a Buildx that is older than the
 // minimum of IMG-046: the build itself is then made by the test, from the
 // snapshot that starshift prepared, through the frame hook build.
 //
-// Spec: IMG-011, IMG-032, IMG-033, IMG-034, IMG-037, IMG-042, SEC-021, HST-016, REL-011, REL-012
+// Spec: IMG-011, IMG-032, IMG-033, IMG-034, IMG-035, IMG-037, IMG-042, SEC-021, SEC-026, HST-016, REL-011, REL-012
 func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -141,6 +148,24 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 			t.Errorf("tags of the built image: got %s, want 1: the tag of the push is removed, the image stays", tags)
 		}
 	}
+	// The server gave the delivered image the stable tag of its version
+	// (IMG-035).
+	const stable = "starshift.invalid/shelf-default/shelf/app:"
+	delivered := strings.Fields(listed)[0]
+	stableTags := func(reference string) []string {
+		t.Helper()
+		var tags []string
+		for line := range strings.Lines(server.Docker(ctx, t, "image", "inspect", "--format", "{{range .RepoTags}}{{println .}}{{end}}", "--", reference)) {
+			if tag := strings.TrimSpace(line); strings.HasPrefix(tag, "starshift.invalid/") {
+				tags = append(tags, tag)
+			}
+		}
+		return tags
+	}
+	firstTags := stableTags(delivered)
+	if len(firstTags) != 1 || !strings.HasPrefix(firstTags[0], stable) || strings.HasPrefix(firstTags[0], stable+"sha256-") {
+		t.Errorf("stable tags of the delivered image: got %q, want one tag %s<version>", firstTags, stable)
+	}
 
 	refused := func(t *testing.T, in invocation, class exit.Class, code exit.Code) result {
 		t.Helper()
@@ -157,6 +182,68 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		}
 		return got
 	}
+	t.Run("registry_left_by_a_killed_invocation", func(t *testing.T) {
+		// An invocation that was killed left its runtime directory, with
+		// the marker of its operation, and its local registry, which holds
+		// the port (IMG-037). The same commit is built again into another
+		// image (IMG-035).
+		operation := strings.Repeat("e", 32)
+		left := "starshift-transfer-" + operation
+		t.Cleanup(func() { _, _ = dockerList(context.WithoutCancel(ctx), "container", "rm", "--force", "--", left) })
+		dockerOutput(ctx, t, "container", "run", "--detach", "--name", left, "--label", "dev.starshift.operation="+operation,
+			"--publish", "127.0.0.1:"+strconv.Itoa(port)+":5000", "--", testserver.RegistryImage())
+		stale := filepath.Join(s.runtime, "starshift", rand.Text())
+		if err := os.Mkdir(stale, 0o700); err != nil {
+			t.Fatalf("create the runtime directory of the killed invocation: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(stale, "transfer-"+operation), nil, 0o600); err != nil {
+			t.Fatalf("write the marker: %v", err)
+		}
+		// A command that uses no local registry leaves both.
+		if got := s.run(invocation{args: []string{"status"}, clock: true}); got.class != exit.Success { //nolint:contextcheck // An invocation has a context of its own.
+			t.Fatalf("status: got the exit class %d and the code %q, want 0\nstandard error: %s", got.class, codeOf(got.err), got.stderr)
+		}
+		if _, err := os.Stat(stale); err != nil {
+			t.Errorf("runtime directory of the killed invocation after status: got %v, want it kept", err)
+		}
+		if names := testserver.LocalContainers(ctx, t, left); len(names) != 1 {
+			t.Errorf("local registry of the killed invocation after status: got %q, want it kept", names)
+		}
+
+		other := filepath.Join(t.TempDir(), "Dockerfile")
+		if err := os.WriteFile(other, []byte(testserver.RegistryDockerfile(strings.ToLower(rand.Text()))), 0o600); err != nil {
+			t.Fatalf("write the Dockerfile: %v", err)
+		}
+		rebuild := func(ctx context.Context, request buildRequest) (string, error) {
+			return testserver.BuildLocal(ctx, t, request.Context, other, request.Tag), nil
+		}
+		got := s.run(invocation{args: []string{"deploy"}, clock: true, build: rebuild}) //nolint:contextcheck // An invocation has a context of its own.
+		if got.class != exit.Success {
+			t.Fatalf("deploy: got the exit class %d and the code %q, want 0\nstandard error: %s", got.class, codeOf(got.err), got.stderr)
+		}
+		t.Logf("deploy after a killed invocation: exit class %d\nstandard error:\n%s", got.class, got.stderr)
+		if !strings.Contains(got.stderr, "Removed the local registry "+left) {
+			t.Errorf("message: got %q, want the removal of %s", got.stderr, left)
+		}
+		if names := testserver.LocalContainers(ctx, t, "starshift-transfer-"); len(names) != 0 {
+			t.Errorf("local registries after the deployment: got %q, want none", names)
+		}
+		if leftovers := s.leftovers(); len(leftovers) != 0 {
+			t.Errorf("after the run: got %q, want no runtime directory", leftovers)
+		}
+		running := strings.TrimSpace(server.Docker(ctx, t, "container", "ls", "--quiet", "--no-trunc", "--filter", "label=dev.starshift.service=web", "--filter", "status=running"))
+		second := strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", "{{.Config.Image}}", running))
+		_, digest, _ := strings.Cut(second, "@sha256:")
+		if second == delivered || digest == "" {
+			t.Fatalf("image of the container of web: got %q, want another image of the local registry than %s", second, delivered)
+		}
+		if got := stableTags(delivered); !slices.Equal(got, firstTags) {
+			t.Errorf("stable tags of the first image: got %q, want %q", got, firstTags)
+		}
+		if got, want := stableTags(second), stable+"sha256-"+digest; !slices.Equal(got, []string{want}) {
+			t.Errorf("stable tags of the second image of the version: got %q, want %s", got, want)
+		}
+	})
 	t.Run("build_that_fails", func(t *testing.T) {
 		failing := func(context.Context, buildRequest) (string, error) { return "", fmt.Errorf("the stage 2 failed") }
 		refused(t, invocation{args: []string{"deploy"}, build: failing}, exit.Failed, "build.failed")

@@ -12,6 +12,9 @@ import (
 const (
 	webImage   = "registry.example.com/shop/web@sha256:1111111111111111111111111111111111111111111111111111111111111111"
 	otherImage = "registry.example.com/shop/worker@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	// stableTag is the tag that a delivered image gets on a server
+	// (docs/spec/03-build-and-images.md, IMG-035).
+	stableTag = "starshift.invalid/shop-production/web:1.4.0"
 )
 
 // newServer returns a model server with a clock of its own.

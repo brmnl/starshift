@@ -171,6 +171,65 @@ func TestImagePull_Request(t *testing.T) {
 	})
 }
 
+// A tag request names the image by its reference in the path and the
+// repository and the tag of the target as parameters. An image that the
+// server does not hold is answered with 404 (F-1115). A target that is no
+// repository with a tag, or that names a digest, is refused before a
+// stream is opened.
+//
+// Spec: IMG-035
+func TestImageTag_Request(t *testing.T) {
+	ctx := context.Background()
+	const (
+		stable = "starshift.invalid/shop-production/shop:1.4.0"
+		tag    = "POST /images/" + pinnedImage + "/tag"
+	)
+	t.Run("tag", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{tag: {status: 201}})
+		if err := s.engine().ImageTag(ctx, pinnedImage, stable); err != nil {
+			t.Fatalf("ImageTag: got %v, want no error", err)
+		}
+		request := s.last(tag)
+		if repo, version := request.query.Get("repo"), request.query.Get("tag"); repo != "starshift.invalid/shop-production/shop" || version != "1.4.0" {
+			t.Errorf("parameters of the tag: got the repository %q and the tag %q, want %q and %q", repo, version, "starshift.invalid/shop-production/shop", "1.4.0")
+		}
+	})
+	t.Run("image_that_the_server_does_not_hold", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{tag: {status: 404, body: message("No such image: " + pinnedImage)}})
+		err := s.engine().ImageTag(ctx, pinnedImage, stable)
+		if !sameError(err, &engine.NoSuchImageError{Reference: pinnedImage}) {
+			t.Errorf("ImageTag: got %v, want a NoSuchImageError for %s", err, pinnedImage)
+		}
+	})
+	for name, target := range map[string]string{
+		"target_with_a_digest":        "starshift.invalid/shop-production/shop@" + imageDigest,
+		"target_with_capitals":        "starshift.invalid/Shop/shop:1.4.0",
+		"target_that_is_no_reference": "no reference",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStandin(t, nil)
+			err := s.engine().ImageTag(ctx, pinnedImage, target)
+			var response *engine.ResponseError
+			if !errors.As(err, &response) || response.Status != 0 {
+				t.Errorf("ImageTag to %q: got %v, want a ResponseError without a status", target, err)
+			}
+			if sent := s.sent(); len(sent) != 0 {
+				t.Errorf("requests: got %q, want none", sent)
+			}
+		})
+	}
+	t.Run("no_image", func(t *testing.T) {
+		s := newStandin(t, nil)
+		err := s.engine().ImageTag(ctx, "", stable)
+		if !sameError(err, &engine.NoSuchImageError{}) {
+			t.Errorf("ImageTag without an image: got %v, want a NoSuchImageError", err)
+		}
+		if opened, _, _ := s.streams(); opened != 0 {
+			t.Errorf("streams: got %d opened, want none", opened)
+		}
+	})
+}
+
 // A network is a local network of the driver bridge. A subnet is asked
 // for by its size alone, as the unspecified address with the length of
 // the prefix, and the gateway mode as the two options of the driver

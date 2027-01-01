@@ -54,6 +54,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/localdocker"
 	"github.com/brmnl/starshift/internal/secret"
+	"github.com/brmnl/starshift/internal/state"
 )
 
 const (
@@ -65,6 +66,9 @@ const (
 	// containerPrefix begins the name of the container,
 	// starshift-transfer-<operation>.
 	containerPrefix = "starshift-transfer-"
+	// markerPrefix begins the name of the marker of the runtime
+	// directory, transfer-<operation>.
+	markerPrefix = "transfer-"
 	// containerPort is the port on which the registry listens in its
 	// container.
 	containerPort = 5000
@@ -105,6 +109,23 @@ const (
 // operation.
 func Name(operation string) string {
 	return containerPrefix + operation
+}
+
+// Leftovers returns the operations whose local registry the entries of a
+// runtime directory name by their markers (IMG-037). An invocation writes
+// the marker of its operation into its runtime directory before it
+// creates the container and removes it after the container was removed,
+// so the runtime directory of an invocation that was killed names every
+// local registry that it may have left.
+func Leftovers(entries []string) []string {
+	var operations []string
+	for _, entry := range entries {
+		if operation, marked := strings.CutPrefix(entry, markerPrefix); marked && state.ValidOperation(operation) {
+			operations = append(operations, operation)
+		}
+	}
+	slices.Sort(operations)
+	return operations
 }
 
 // Registry returns the registry address of the local registry for a port,
@@ -198,8 +219,10 @@ type LocalRegistry struct {
 	client  *http.Client
 	// sealed states that the registry runs in read-only mode.
 	sealed bool
-	// removed states that the container was removed.
+	// removed states that the container was removed, and marked that the
+	// marker of the operation lies in the runtime directory.
 	removed bool
+	marked  bool
 }
 
 // Start creates the credential of the invocation, starts the local
@@ -229,6 +252,11 @@ func Start(ctx context.Context, docker Docker, settings Settings) (*LocalRegistr
 	}
 	if err := docker.ProvideImage(ctx, settings.Image); err != nil {
 		return nil, &Error{Step: "provide the image " + settings.Image, Err: err}
+	}
+	// The marker comes before the container, so that a later invocation
+	// finds every container that this one may leave (IMG-037).
+	if err := r.mark(); err != nil {
+		return nil, &Error{Step: "mark the runtime directory", Err: err}
 	}
 	if err := docker.CreateRegistry(ctx, localdocker.RegistryContainer{
 		Name:          r.name,
@@ -364,6 +392,13 @@ func (r *LocalRegistry) Close(ctx context.Context) error {
 			r.removed = true
 		}
 	}
+	if r.removed && r.marked {
+		if err := removeFolder(r.settings.Runtime, markerPrefix+r.settings.Operation); err != nil {
+			problems = append(problems, fmt.Errorf("remove the marker of the runtime directory: %w", err))
+		} else {
+			r.marked = false
+		}
+	}
 	if r.folder != "" {
 		if err := removeFolder(r.settings.Runtime, r.folder); err != nil {
 			problems = append(problems, fmt.Errorf("remove the temporary Docker configuration directory: %w", err))
@@ -373,6 +408,28 @@ func (r *LocalRegistry) Close(ctx context.Context) error {
 	}
 	r.client.CloseIdleConnections()
 	return errors.Join(problems...)
+}
+
+// mark creates the marker of the operation in the runtime directory: an
+// empty file with the mode 0600, created exclusively.
+func (r *LocalRegistry) mark() error {
+	if !state.ValidOperation(r.settings.Operation) {
+		return fmt.Errorf("the operation identifier %q is not valid", r.settings.Operation)
+	}
+	root, err := os.OpenRoot(r.settings.Runtime)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }() // The file was closed before.
+	file, err := root.OpenFile(markerPrefix+r.settings.Operation, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	r.marked = true
+	return nil
 }
 
 // newCredential returns a new random credential: 32 bytes of the secure
@@ -521,7 +578,7 @@ func dockerConfig(registry string, credential secret.Value) []byte {
 }
 
 // removeFolder removes a folder of the runtime directory with its
-// content. A folder that does not exist is no error.
+// content, or a file of it. An entry that does not exist is no error.
 func removeFolder(runtime, folder string) error {
 	root, err := os.OpenRoot(runtime)
 	if errors.Is(err, fs.ErrNotExist) {

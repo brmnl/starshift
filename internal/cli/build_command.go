@@ -162,7 +162,9 @@ func runBuild(a *app, cmd *cobra.Command) error {
 		})
 	}
 	environment := transport.NewEnvironment(a.inv.Getenv)
-	if err := transport.RemoveStaleRuntimeDirs(environment); err != nil {
+	// The command build starts no local registry, so a directory that
+	// names one stays (IMG-037, IMG-039).
+	if err := transport.RemoveStaleRuntimeDirs(environment, keepTransfers); err != nil {
 		_ = a.messages.Debug(fmt.Sprintf("Runtime directories of earlier invocations were not removed: %v.", err))
 	}
 	runtime, err := transport.NewRuntimeDir(environment)

@@ -101,6 +101,7 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 			return err
 		},
 		"ImageInspect": func(ctx context.Context) error { _, err := s.ImageInspect(ctx, webImage); return err },
+		"ImageTag":     func(ctx context.Context) error { return s.ImageTag(ctx, webImage, stableTag) },
 		"ImageRemove":  func(ctx context.Context) error { return s.ImageRemove(ctx, otherImage) },
 	}
 }
@@ -312,6 +313,14 @@ func TestNotModelled(t *testing.T) {
 		s := New(t, NewClock(), Options{ClassicImageStore: true})
 		s.AddImage(Image{}, webImage)
 		expect(t, "ImageRemove", s.ImageRemove(ctx, webImage), wantNotModelled)
+		expect(t, "ImageTag", s.ImageTag(ctx, webImage, stableTag), wantNotModelled)
+	})
+	t.Run("tag_that_is_no_repository_with_a_tag", func(t *testing.T) {
+		s := newServer(t)
+		s.AddImage(Image{}, webImage)
+		for _, target := range []string{"starshift.invalid/shop-production/shop", "127.0.0.1:15050/shop", webImage} {
+			expect(t, "ImageTag to "+target, s.ImageTag(ctx, webImage, target), wantNotModelled)
+		}
 	})
 	t.Run("wait_for_a_container_that_restarts", func(t *testing.T) {
 		s := newServer(t)

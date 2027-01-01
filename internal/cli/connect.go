@@ -240,7 +240,9 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 	r.client = client.Version.String()
 	_ = a.messages.Debug(fmt.Sprintf("OpenSSH client: %s, version %s.", client.Path, client.Version))
 
-	if err := transport.RemoveStaleRuntimeDirs(environment); err != nil {
+	// A directory that names a local registry stays for an invocation
+	// that uses the local registry (IMG-037).
+	if err := transport.RemoveStaleRuntimeDirs(environment, keepTransfers); err != nil {
 		// A directory that an earlier invocation left and that cannot be
 		// removed does not stop this one.
 		_ = a.messages.Debug(fmt.Sprintf("Runtime directories of earlier invocations were not removed: %v.", err))

@@ -260,7 +260,15 @@ func (d *RuntimeDir) Remove() error {
 // invocations of the same user left: those whose lock is free, which
 // means that the process that created them no longer exists. Static
 // commands do not call it.
-func RemoveStaleRuntimeDirs(env Environment) error {
+//
+// Before a directory is deleted, and while its lock is held, leftover is
+// called with the names of its entries, so that the caller removes what
+// the killed invocation left outside the directory and the directory
+// names (docs/spec/03-build-and-images.md, IMG-037). When leftover
+// returns an error the directory stays, and a later invocation calls it
+// again; the error is returned. A nil leftover deletes every stale
+// directory.
+func RemoveStaleRuntimeDirs(env Environment, leftover func(entries []string) error) error {
 	location, err := locateRuntime(env)
 	if err != nil {
 		return err
@@ -277,16 +285,17 @@ func RemoveStaleRuntimeDirs(env Environment) error {
 	problems := []error{err, directory.Close()}
 	for _, name := range names {
 		if isRuntimeName(name, location.prefix) {
-			problems = append(problems, removeIfStale(parent, name))
+			problems = append(problems, removeIfStale(parent, name, leftover))
 		}
 	}
 	return errors.Join(append(problems, parent.Close())...)
 }
 
 // removeIfStale deletes one directory of the user when no process holds
-// its lock. The lock is held during the removal, so an invocation that
-// has just created a directory with this name notices the removal.
-func removeIfStale(parent *os.Root, name string) error {
+// its lock, after leftover accepted its entries. The lock is held during
+// the removal, so an invocation that has just created a directory with
+// this name notices the removal.
+func removeIfStale(parent *os.Root, name string, leftover func([]string) error) error {
 	info, err := parent.Lstat(name)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -305,10 +314,26 @@ func removeIfStale(parent *os.Root, name string) error {
 	if err == nil && free {
 		var same bool
 		if same, err = sameDirectory(parent, name, lock); err == nil && same {
-			err = parent.RemoveAll(name)
+			err = leftoverOf(lock, leftover)
+			if err == nil {
+				err = parent.RemoveAll(name)
+			}
 		}
 	}
 	return errors.Join(err, lock.Close())
+}
+
+// leftoverOf calls leftover with the names of the entries of an open
+// directory. A nil leftover accepts every directory.
+func leftoverOf(directory *os.File, leftover func([]string) error) error {
+	if leftover == nil {
+		return nil
+	}
+	names, err := directory.Readdirnames(-1)
+	if err != nil {
+		return err
+	}
+	return leftover(names)
 }
 
 // runtimeLocation is the folder in which runtime directories are created
