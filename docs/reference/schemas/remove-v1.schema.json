@@ -316,6 +316,7 @@
                   "description": "Closed enumeration: no value is added within a major version.",
                   "type": "string",
                   "enum": [
+                    "route",
                     "container",
                     "network",
                     "image",
@@ -366,6 +367,7 @@
                   "description": "Closed enumeration: no value is added within a major version.",
                   "type": "string",
                   "enum": [
+                    "route",
                     "container",
                     "network",
                     "image",
@@ -472,6 +474,7 @@
                       "description": "Closed enumeration: no value is added within a major version.",
                       "type": "string",
                       "enum": [
+                        "route",
                         "container",
                         "network",
                         "image",
@@ -522,6 +525,7 @@
                       "description": "Closed enumeration: no value is added within a major version.",
                       "type": "string",
                       "enum": [
+                        "route",
                         "container",
                         "network",
                         "image",

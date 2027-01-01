@@ -25,8 +25,11 @@ import (
 // enumeration.
 type Kind string
 
-// The kinds of an object.
+// The kinds of an object. KindRoute is the kind of a route of a service:
+// a plan of this version holds none, because the withdrawal of routes is
+// refused before a plan is computed.
 const (
+	KindRoute     Kind = "route"
 	KindContainer Kind = "container"
 	KindNetwork   Kind = "network"
 	KindImage     Kind = "image"
@@ -38,7 +41,7 @@ const (
 
 // Kinds returns every kind of an object.
 func Kinds() []Kind {
-	return []Kind{KindContainer, KindNetwork, KindImage, KindState, KindVolume, KindDirectory, KindService}
+	return []Kind{KindRoute, KindContainer, KindNetwork, KindImage, KindState, KindVolume, KindDirectory, KindService}
 }
 
 // Mark states what the configuration says of a service that the command
