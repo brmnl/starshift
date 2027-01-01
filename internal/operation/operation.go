@@ -191,6 +191,11 @@ type Link struct {
 	// the checks of the server look at. An empty Socket means the socket
 	// of docs/spec/02-servers-and-ssh.md, HST-032.
 	Socket string
+	// Forward adds and cancels the forwarding to the local registry on the
+	// shared connection to the server. Nil is the value of a server that
+	// is reached without one; a delivery through the local registry to it
+	// fails.
+	Forward Forwarder
 
 	// clock is the time of the procedures on the server. Nil means the
 	// clock of the operation. Only the tests of this package set it: a
@@ -250,6 +255,10 @@ type Request struct {
 	// Credentials returns the credentials of a registry that a server is
 	// asked to contact. Nil means that no request carries credentials.
 	Credentials Credentials
+	// Delivery is the local registry that holds the images of Images that
+	// name its registry address, or nil for an operation that delivers no
+	// image through the local registry (IMG-032).
+	Delivery Delivery
 	// Secrets resolves the secrets of the containers that the operation
 	// creates. Nil is the value of a command whose definitions name none.
 	Secrets Secrets

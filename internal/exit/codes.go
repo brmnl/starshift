@@ -12,6 +12,9 @@ type Code string
 const (
 	AuditEndFailed                  Code = "audit.end_failed"
 	AuditStartFailed                Code = "audit.start_failed"
+	BuildFailed                     Code = "build.failed"
+	BuildPrerequisite               Code = "build.prerequisite_missing"
+	BuildSourceRefused              Code = "build.source_refused"
 	ConfigAmbiguous                 Code = "config.ambiguous"
 	ConfigInvalid                   Code = "config.invalid"
 	ConfigNotFound                  Code = "config.not_found"
@@ -36,6 +39,7 @@ const (
 	HookFailed                      Code = "hook.failed"
 	HookOutcomeUnknown              Code = "hook.outcome_unknown"
 	HookTimedOut                    Code = "hook.timed_out"
+	ImageDeliveryRefused            Code = "image.delivery_refused"
 	ImageNotResolved                Code = "image.not_resolved"
 	ImagePlatformMismatch           Code = "image.platform_mismatch"
 	ImagePullFailed                 Code = "image.pull_failed"
@@ -160,6 +164,7 @@ const (
 	TaskStorageMissing              Code = "task.storage_missing"
 	TaskTimedOut                    Code = "task.timed_out"
 	TimeoutInvocation               Code = "timeout.invocation"
+	TransferFailed                  Code = "transfer.failed"
 	TrustCertificateAuthority       Code = "trust.certificate_authority"
 	TrustFile                       Code = "trust.file"
 	TrustFingerprintMismatch        Code = "trust.fingerprint_mismatch"
@@ -212,6 +217,24 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed},
 			Meaning: "The start entry of an operation could not be appended to the audit log of a server. The operation ended before it changed anything",
 			Next:    "Check the server with `starshift server check`, then run the command again",
+		},
+		{
+			Code:    BuildFailed,
+			Classes: []Class{Failed},
+			Meaning: "The build of an image failed. Nothing was published, and no server was changed; the output of the build, which was shown as it was produced, states the cause",
+			Next:    "Correct the cause that the output of the build shows, then run the command again",
+		},
+		{
+			Code:    BuildPrerequisite,
+			Classes: []Class{Refused},
+			Meaning: "A prerequisite of a build or of the local registry is missing on the operator machine: the docker program, a Docker Engine that answers, Buildx of the minimum version, a usable builder, the containerd image store, Git, registry settings that cover 127.0.0.1, a free port for the local registry, or its image. Every missing prerequisite is reported, and nothing was changed",
+			Next:    "Provide what the message names, then run the command again",
+		},
+		{
+			Code:    BuildSourceRefused,
+			Classes: []Class{Refused},
+			Meaning: "The source of a build was refused: the configuration file is not inside a Git work tree, the working tree has uncommitted changes, the build context holds a submodule or lies outside the work tree, or the context or the Dockerfile is missing in the source. Nothing was built",
+			Next:    "Correct what the message names, then run the command again",
 		},
 		{
 			Code:    ConfigAmbiguous,
@@ -356,6 +379,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial, LiveWithFailures},
 			Meaning: "A hook entry did not end within its `timeout`, or within a shorter limit that the message names. The entry and the processes that it started were ended. The class follows the hook point and what the command had changed, as for `hook.failed`",
 			Next:    "Make sure that the entry needs no input and no terminal, or give it a longer `timeout`, then run the command again",
+		},
+		{
+			Code:    ImageDeliveryRefused,
+			Classes: []Class{Refused},
+			Meaning: "A targeted server cannot pull from the local registry: its SSH server refused the forwarding, the port of the forwarding is in use there, the listener of the forwarding is bound to another address than 127.0.0.1, or the registry settings of its Docker Engine do not reach 127.0.0.1 without TLS. The message names the condition; every condition of every server is reported. No service on any server was touched, and the local registry served nothing through a forwarding that was not verified",
+			Next:    "Change the setting that the message names, or configure a registry for the project",
 		},
 		{
 			Code:    ImageNotResolved,
@@ -1100,6 +1129,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial, LiveWithFailures},
 			Meaning: "The limit of `--timeout` for the work of the invocation was reached. The class follows from what was changed before",
 			Next:    "Run the command again with a longer `--timeout`, after `starshift status` where servers were changed",
+		},
+		{
+			Code:    TransferFailed,
+			Classes: []Class{Failed},
+			Meaning: "The local registry on the operator machine could not be started, could not take the pushed image, or could not be switched to read-only mode, or a check of it failed. The local registry was removed, no server was contacted, and the built image stays in the local image store",
+			Next:    "Check that the Docker Engine of the operator machine reaches a port published on 127.0.0.1, then run the command again",
 		},
 		{
 			Code:    TrustCertificateAuthority,

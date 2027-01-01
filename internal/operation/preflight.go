@@ -301,6 +301,10 @@ func (d *deployment) credentials(ctx context.Context, registry string) (engine.R
 	if auth, known := d.auths[registry]; known {
 		return auth, true
 	}
+	if d.request.Delivery != nil && registry == d.request.Delivery.Registry() {
+		d.auths[registry] = d.request.Delivery.Auth()
+		return d.auths[registry], true
+	}
 	if d.request.Credentials == nil || registry == "" {
 		return engine.RegistryAuth{}, true
 	}
@@ -495,8 +499,23 @@ func (d *deployment) answered(ctx context.Context, errs []error, phase output.Ph
 	for index, s := range d.sites {
 		var lost *deploy.UnknownError
 		var reported *exit.StructuredError
+		var joined interface{ Unwrap() []error }
 		switch err := errs[index]; {
 		case err == nil:
+		case errors.As(err, &joined) && !errors.As(err, &lost):
+			// Every condition that a server showed is reported
+			// (IMG-036).
+			for _, part := range joined.Unwrap() {
+				if errors.As(part, &reported) {
+					failure := *reported
+					if failure.Scope.Phase == "" {
+						failure.Scope.Phase = string(phase)
+					}
+					d.fail(&failure)
+				} else if part != nil {
+					d.fail(d.internal(part))
+				}
+			}
 		case errors.As(err, &lost):
 			d.fail(d.lostBefore(s.server.Name, err, phase))
 		case errors.As(err, &reported):
@@ -567,6 +586,12 @@ func (d *deployment) images(ctx context.Context) bool {
 		}
 		return nil
 	})
+	// Every image that the local registry held is on its servers now, or
+	// the preflight phase ends here: the registry is no longer needed
+	// (IMG-037).
+	if d.request.Delivery != nil {
+		d.request.Delivery.Delivered(ctx)
+	}
 	return d.answered(ctx, errs, output.PhasePreflight)
 }
 
@@ -581,6 +606,18 @@ func (d *deployment) hold(ctx context.Context, s *site, reference string) error 
 		var err error
 		if image, held, err = s.reached.ImageHeld(ctx, reference); err != nil {
 			return err
+		}
+	}
+	if !held && d.delivers(reference) {
+		err := d.deliver(ctx, s, reference)
+		if err != nil {
+			return err
+		}
+		if image, held, err = s.reached.ImageHeld(ctx, reference); err != nil {
+			return err
+		}
+		if !held {
+			return d.notHeld(s, reference)
 		}
 	}
 	if !held {
@@ -606,15 +643,7 @@ func (d *deployment) hold(ctx context.Context, s *site, reference string) error 
 			return err
 		}
 		if !held {
-			return &exit.StructuredError{
-				Class:    exit.Refused,
-				Code:     exit.ImagePullFailed,
-				Message:  s.server.Name + " does not hold the image " + reference + " after its pull",
-				Scope:    exit.Scope{Server: s.server.Name, Operation: d.request.Operation},
-				Cause:    "the pull ended without an error, and the reference does not resolve on the server",
-				Observed: "no service was touched on any server",
-				Next:     []exit.Action{{Action: "check the image store of the Docker Engine of the server, then run the command again"}},
-			}
+			return d.notHeld(s, reference)
 		}
 	}
 	if platform := deploy.PlatformOf(image); platform != "" && s.server.Platform != "" && platform != s.server.Platform {
@@ -632,6 +661,20 @@ func (d *deployment) hold(ctx context.Context, s *site, reference string) error 
 	s.images[reference] = image
 	d.mu.Unlock()
 	return nil
+}
+
+// notHeld is the failure of a pull after which the server does not hold
+// the image.
+func (d *deployment) notHeld(s *site, reference string) *exit.StructuredError {
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.ImagePullFailed,
+		Message:  s.server.Name + " does not hold the image " + reference + " after its pull",
+		Scope:    exit.Scope{Server: s.server.Name, Operation: d.request.Operation},
+		Cause:    "the pull ended without an error, and the reference does not resolve on the server",
+		Observed: "no service was touched on any server",
+		Next:     []exit.Action{{Action: "check the image store of the Docker Engine of the server, then run the command again"}},
+	}
 }
 
 // sourceOf returns the registry of an image of the operation, or the

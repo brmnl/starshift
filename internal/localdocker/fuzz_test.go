@@ -3,6 +3,7 @@ package localdocker
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -45,7 +46,7 @@ func FuzzParseInfo(f *testing.F) {
 	f.Fuzz(func(t *testing.T, output string) {
 		info, understood := parseInfo(output)
 		if !understood {
-			if info != (Info{}) {
+			if !reflect.DeepEqual(info, Info{}) {
 				t.Errorf("parseInfo: got %+v for a text that is not understood, want the zero value", info)
 			}
 			return

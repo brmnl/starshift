@@ -80,7 +80,7 @@ func (r *reach) Server(_ context.Context, server inventory.Server) (operations.L
 	if err != nil {
 		return operations.Link{}, fmt.Errorf("prepare the client of the Docker Engine of the server %s: %w", server.Name, err)
 	}
-	link := operations.Link{Engine: docker, Runner: scripts, Account: c.server.User}
+	link := operations.Link{Engine: docker, Runner: scripts, Account: c.server.User, Forward: c.connection}
 	r.links[server.Name] = link
 	r.engines = append(r.engines, docker)
 	return link, nil

@@ -44,6 +44,8 @@ linters:
             - go.yaml.in/yaml/v4$
             # docs/decisions/0003-terminal-library.md
             - golang.org/x/term$
+            # docs/decisions/0025-x-crypto-for-the-credential-of-the-local-registry.md
+            - golang.org/x/crypto/bcrypt$
             # docs/decisions/0022-moby-client-for-the-engine-api.md: the
             # client, and the packages of the types of the API that the
             # requests of internal/engine/stream name.

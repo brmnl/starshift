@@ -1,0 +1,132 @@
+package source
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// repository creates a Git work tree with one commit of the files, with
+// an identity of the test and no configuration of the account.
+func repository(t *testing.T, files map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath(Program); err != nil {
+		t.Skipf("git is not installed: %v", err)
+	}
+	dir := t.TempDir()
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatalf("create the folder of %s: %v", name, err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	for _, arguments := range [][]string{{"init", "--quiet"}, {"add", "--all"}, {"commit", "--quiet", "--no-verify", "--message", "one"}} {
+		cmd := exec.CommandContext(t.Context(), Program, append([]string{"-C", dir}, arguments...)...) //nolint:gosec // constant arguments of the test
+		cmd.Env = append(environ(t), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.invalid")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v: %s", arguments[0], err, output)
+		}
+	}
+	return dir
+}
+
+// environ is the environment of git in the tests: the search path and a
+// home directory of the test.
+func environ(t *testing.T) []string {
+	t.Helper()
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1"}
+}
+
+// getenv reads the environment of the tests.
+func getenv(t *testing.T) func(string) string {
+	t.Helper()
+	home := t.TempDir()
+	return func(name string) string {
+		switch name {
+		case "PATH":
+			return os.Getenv("PATH")
+		case "HOME":
+			return home
+		case "GIT_CONFIG_NOSYSTEM":
+			return "1"
+		}
+		return ""
+	}
+}
+
+// The snapshot holds the files of the commit without the paths that have
+// the attribute export-ignore and without uncommitted changes, and the
+// work tree, the commit and the changes are read.
+//
+// Spec: IMG-010, IMG-011, IMG-012
+func TestSnapshot(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, map[string]string{
+		"Dockerfile":     "FROM scratch\n",
+		"app/main.txt":   "one\n",
+		"secret.txt":     "left out\n",
+		".gitattributes": "secret.txt export-ignore\n",
+	})
+	git, err := Find(getenv(t))
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	top, err := git.WorkTree(t.Context(), filepath.Join(dir, "app"))
+	if resolved, _ := filepath.EvalSymlinks(dir); err != nil || top != resolved {
+		t.Fatalf("WorkTree: got %q and %v, want %q", top, err, resolved)
+	}
+	commit, err := git.Commit(t.Context(), top)
+	if err != nil || len(commit) != 40 {
+		t.Fatalf("Commit: got %q and %v, want 40 hexadecimal characters", commit, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app/main.txt"), []byte("two\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := git.Changes(t.Context(), top)
+	slices.Sort(changes)
+	if err != nil || !slices.Equal(changes, []string{"app/main.txt", "new.txt"}) {
+		t.Errorf("Changes: got %q and %v, want app/main.txt and new.txt", changes, err)
+	}
+	if submodules, err := git.Submodules(t.Context(), top, commit, "."); err != nil || len(submodules) != 0 {
+		t.Errorf("Submodules: got %q and %v, want none", submodules, err)
+	}
+	dest := t.TempDir()
+	if err := git.Snapshot(t.Context(), top, commit, dest); err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(dest, "app/main.txt")) //nolint:gosec // a file of the snapshot of the test
+	if err != nil || string(content) != "one\n" {
+		t.Errorf("file of the snapshot: got %q and %v, want the committed content", content, err)
+	}
+	for _, absent := range []string{"secret.txt", "new.txt"} {
+		if _, err := os.Lstat(filepath.Join(dest, absent)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s in the snapshot: got %v, want none", absent, err)
+		}
+	}
+	if _, err := git.WorkTree(t.Context(), t.TempDir()); !errors.Is(err, ErrNoWorkTree) {
+		t.Errorf("WorkTree outside a work tree: got %v, want %v", err, ErrNoWorkTree)
+	}
+}
+
+func TestListed(t *testing.T) {
+	t.Parallel()
+	paths := make([]string, 25)
+	for i := range paths {
+		paths[i] = string(rune('a' + i))
+	}
+	if shown, more := Listed(paths); len(shown) != 20 || more != 5 {
+		t.Errorf("Listed of 25: got %d and %d, want 20 and 5", len(shown), more)
+	}
+	if shown, more := Listed(paths[:3]); len(shown) != 3 || more != 0 {
+		t.Errorf("Listed of 3: got %d and %d, want 3 and 0", len(shown), more)
+	}
+}

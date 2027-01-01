@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -230,6 +231,28 @@ func (a answer) misunderstood() error {
 	return &QueryError{Query: a.query, Reason: "the output was not understood: it begins with " + shown(a.stdout)}
 }
 
+// invocation is one start of the docker program.
+type invocation struct {
+	// arguments is the argument list, without the program.
+	arguments []string
+	// stdin is the standard input of the program, or nil for none.
+	stdin io.Reader
+	// replaced holds variables in the form "name=value" that take the
+	// place of the variables of the same name in the environment of the
+	// program, or are added to it.
+	replaced []string
+	// timeout is the time limit of the start. Zero means the timeout of
+	// the Client.
+	timeout time.Duration
+	// shown is the command line that an error names, where the arguments
+	// are not to be shown. Empty means the program and the arguments.
+	shown string
+	// output receives the standard output and the standard error as they
+	// are produced, in place of the buffer of the answer; the first line
+	// of the standard error is still kept for a failure.
+	output io.Writer
+}
+
 // query runs the docker program with the arguments and returns what it
 // printed. A program that ends with another exit status than zero is no
 // error: the answer states it.
@@ -240,15 +263,39 @@ func (a answer) misunderstood() error {
 // stop.ErrEnded after the invocation has ended at once, and an error
 // that wraps the cause of ctx when the caller ended the query.
 func (c *Client) query(ctx context.Context, arguments []string) (answer, error) {
-	a := answer{query: Program + " " + strings.Join(arguments, " ")}
-	limited, cancel := context.WithTimeout(ctx, c.timeout)
+	return c.run(ctx, invocation{arguments: arguments})
+}
+
+// run starts the docker program as the invocation states and returns
+// what it printed. Its errors are those of query.
+func (c *Client) run(ctx context.Context, in invocation) (answer, error) {
+	a := answer{query: in.shown}
+	if a.query == "" {
+		a.query = Program + " " + strings.Join(in.arguments, " ")
+	}
+	timeout := in.timeout
+	if timeout <= 0 {
+		timeout = c.timeout
+	}
+	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd, err := c.command(limited, arguments)
+	cmd, err := c.command(limited, in.arguments)
 	if err != nil {
 		return a, err
 	}
+	cmd.Env = replace(cmd.Env, in.replaced)
+	if in.stdin != nil {
+		cmd.Stdin = in.stdin
+	}
 	stdout, stderr := &limitedBuffer{limit: outputLimit}, &limitedBuffer{limit: messageLimit}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	// A program whose output is shown as it is produced, such as a build,
+	// writes its progress to standard error and its failure last: the end
+	// of standard error is kept for the message.
+	tail := &tailBuffer{limit: messageLimit}
+	if in.output != nil {
+		cmd.Stdout, cmd.Stderr = in.output, io.MultiWriter(in.output, tail)
+	}
 	forget, err := stop.Start(limited, func() (*os.Process, error) {
 		if err := cmd.Start(); err != nil {
 			return nil, err
@@ -264,12 +311,15 @@ func (c *Client) query(ctx context.Context, arguments []string) (answer, error) 
 	defer forget()
 	err = cmd.Wait()
 	a.stdout, a.message = stdout.String(), firstLine(stderr.String())
+	if in.output != nil {
+		a.message = failureLine(string(tail.data))
+	}
 	var status *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
 		return a, fmt.Errorf("%s: %w", a.query, context.Cause(ctx))
 	case limited.Err() != nil:
-		return a, &QueryError{Query: a.query, Reason: fmt.Sprintf("no answer within %s", c.timeout)}
+		return a, &QueryError{Query: a.query, Reason: fmt.Sprintf("no answer within %s", timeout)}
 	case stdout.dropped:
 		return a, &QueryError{Query: a.query, Reason: fmt.Sprintf("more than %d bytes of output", outputLimit)}
 	case err == nil:
@@ -280,6 +330,81 @@ func (c *Client) query(ctx context.Context, arguments []string) (answer, error) 
 	default:
 		return a, &QueryError{Query: a.query, Reason: "the program did not run to its end: " + shown(err.Error())}
 	}
+}
+
+// replace returns the environment with the replaced variables in the
+// place of those of the same name, and the others added.
+func replace(environment, replaced []string) []string {
+	if len(replaced) == 0 {
+		return environment
+	}
+	names := map[string]bool{}
+	for _, variable := range replaced {
+		name, _, _ := strings.Cut(variable, "=")
+		names[name] = true
+	}
+	result := make([]string, 0, len(environment)+len(replaced))
+	for _, variable := range environment {
+		if name, _, _ := strings.Cut(variable, "="); !names[name] {
+			result = append(result, variable)
+		}
+	}
+	return append(result, replaced...)
+}
+
+// failure returns the error of an answer of a program that ended with
+// another exit status than zero, with the first line of its standard
+// error.
+func (a answer) failure() error {
+	reason := "the program failed"
+	if a.message != "" {
+		reason += ": " + a.message
+	}
+	return &QueryError{Query: a.query, Reason: reason}
+}
+
+// tailBuffer keeps the last bytes written to it, up to its limit.
+type tailBuffer struct {
+	limit int
+	data  []byte
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.data = append(b.data, p...)
+	if extra := len(b.data) - b.limit; extra > 0 {
+		b.data = append(b.data[:0], b.data[extra:]...)
+	}
+	return len(p), nil
+}
+
+// failureLine returns the line of the end of a standard error that states
+// a failure, in a form that is safe to show: the last line that begins
+// with "ERROR", as Buildx writes its failure (F-1108), or else the last
+// line that is not empty.
+func failureLine(text string) string {
+	var failure, last string
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		last = line
+		if strings.HasPrefix(line, "ERROR") {
+			failure = line
+		}
+	}
+	if failure == "" {
+		failure = last
+	}
+	return shownOrEmpty(failure)
+}
+
+// shownOrEmpty returns shown(text), or the empty text for an empty one.
+func shownOrEmpty(text string) string {
+	if text == "" {
+		return ""
+	}
+	return shown(text)
 }
 
 // limitedBuffer keeps the first bytes written to it, up to its limit, and

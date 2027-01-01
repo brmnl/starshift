@@ -93,6 +93,16 @@ func startSites() []startSite {
 				"internal/subprocess starts the command, in a session of its own and as a child process of the invocation (internal/stop)",
 		},
 		{
+			pkg:      "internal/source",
+			function: "Git.command",
+			program:  fromLookup,
+			lookup:   "lookPath",
+			reason: "the git program on the operator machine, for the version and the snapshot of a build (IMG-010 to IMG-012): the one function of the package that creates a command, " +
+				"with the program that the lookup finds in the absolute entries of PATH (SEC-014) and an argument list in which every value is one argument of its own; " +
+				"the environment holds the search path, the home directory and the variables that select the configuration of Git, optional locks off and no prompt; " +
+				"every start has a deadline and is a child process of the invocation (internal/stop)",
+		},
+		{
 			pkg:      "internal/transport",
 			function: "command",
 			program:  fromParameter,

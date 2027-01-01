@@ -31,6 +31,11 @@ type operating struct {
 	// skipped names the lifecycle phases before the lock phase that the
 	// command does not run and reports as skipped.
 	skipped []output.Phase
+	// publish, when set, runs the phases build, check and publish after
+	// the operation identifier exists and before a server is contacted,
+	// and reports them (docs/spec/04-deployment-and-releases.md,
+	// REL-012).
+	publish func(ctx context.Context, operation string, events operations.Reporter) error
 	// output states that standard output belongs to the command, as that
 	// of "run" belongs to the output of its task: the final summary is
 	// then not written there.
@@ -126,6 +131,13 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 	presentation.Emit(output.PhaseFinished{Phase: output.PhaseValidate, State: output.StateDone})
 	for _, phase := range work.skipped {
 		presentation.Emit(output.PhaseFinished{Phase: phase, State: output.StateSkipped})
+	}
+	if work.publish != nil {
+		if err := work.publish(ctx, operation, presentation); err != nil {
+			_, _ = presentation.Finish(output.Final{Class: exit.ClassOf(err)})
+			closeLogs()
+			return err
+		}
 	}
 
 	contacts, err := r.connect(ctx)
