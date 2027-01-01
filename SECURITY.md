@@ -19,13 +19,15 @@ Include, as far as known:
 
 ## What to expect
 
-| Step | Target |
-|---|---|
-| Acknowledgement of the report | Within 3 working days |
-| Assessment and a plan | Within 14 days |
-| Public disclosure | When a fixed release is available, and no later than 90 days after the report unless agreed otherwise |
+StarShift is an open-source project maintained on a voluntary basis. Reports are handled on a best-effort basis: the maintainers aim to acknowledge a report and to assess it as soon as they can, but no response time, fix or release date is guaranteed.
 
-Fixes are published as a new release together with a security advisory that credits the reporter, unless the reporter prefers not to be named.
+Disclosure is coordinated with the reporter. A vulnerability is made public once a fixed release is available, or earlier or later where the reporter and the maintainers agree on it.
+
+Fixes are published as a new release together with a security advisory. The advisory credits the reporter, unless the reporter prefers not to be named.
+
+## No bug bounty
+
+The project does not run a bug bounty programme and takes part in none. Reports are welcome, but they are not rewarded, financially or otherwise. Submitting a report does not create an obligation or an agreement of any kind.
 
 ## Scope
 

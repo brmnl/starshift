@@ -331,14 +331,14 @@ The project repository shall contain a security policy in a file named `SECURITY
 | Which versions receive security fixes, and the response targets (SEC-029) |
 | How fixes and advisories are published |
 
-### SEC-029 Response targets and supported versions
+### SEC-029 Handling of reports and supported versions
 **Tier:** Core
-The project shall meet the targets of the table. It makes no promise that `starshift` is free of vulnerabilities.
+The project shall handle a report as the table states. It handles reports on a best-effort basis and guarantees no response time, fix or release date. It makes no promise that `starshift` is free of vulnerabilities. It runs no bug bounty programme and takes part in none: a report is not rewarded, and the security policy of the repository says so.
 
-| Subject | Target |
+| Subject | Handling |
 |---|---|
-| Acknowledgement of a report | Within 3 working days |
-| Disclosure | Coordinated with the reporter; no later than 90 days after the report, unless the reporter and the project agree on another date |
+| Acknowledgement and assessment of a report | As soon as the maintainers can, on a best-effort basis |
+| Disclosure | Coordinated with the reporter; once a fixed release is available, or at another date that the reporter and the project agree on |
 | Versions that receive security fixes | The latest minor release; a fix is published as a patch release |
 | Advisory | One for each fixed vulnerability, naming the affected versions, the fixed version, the severity and what users need to do |
 | Vulnerability in a managed component that affects deployments | For the ingress, the project publishes an image with the corrected version ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-044); no release of `starshift` is needed, and the advisory names the precise tag of the image and `starshift ingress upgrade`. For the local registry, a release of `starshift` with a new pin follows, and the advisory names it |
