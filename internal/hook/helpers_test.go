@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -328,17 +329,54 @@ func wantStatus(t *testing.T, got Result, want Status) {
 // gone reports whether a process no longer runs: it does not exist, or
 // it has ended and only waits to be collected by its parent.
 func gone(pid int) bool {
-	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
 		return true
 	}
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return errors.Is(err, os.ErrNotExist)
+	switch {
+	case err == nil:
+	case !errors.Is(err, os.ErrNotExist):
+		return false
+	case procExists():
+		return true
+	default:
+		return endedByPs(pid)
 	}
 	// The state follows the name of the program, which stands in
-	// brackets.
-	_, rest, found := strings.Cut(string(stat), ") ")
-	return found && strings.HasPrefix(rest, "Z")
+	// brackets and may hold a bracket itself.
+	text := string(stat)
+	end := strings.LastIndex(text, ") ")
+	return end >= 0 && strings.HasPrefix(text[end+2:], "Z")
+}
+
+// procExists reports whether the system has the folder /proc.
+func procExists() bool {
+	_, err := os.Stat("/proc/self/stat")
+	return err == nil
+}
+
+// requireProc skips a test that reads the arguments, the state or the
+// open files of a process from /proc, on a system without it, such as
+// macOS. Linux verifies what the test checks.
+func requireProc(t *testing.T) {
+	t.Helper()
+	if !procExists() {
+		t.Skip("the test reads a process from /proc, which this system does not have")
+	}
+}
+
+// endedByPs reports what ps states of the process on a system without
+// /proc, such as macOS: no process with the identifier, or a zombie.
+func endedByPs(pid int) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec // The program is ps, and the one value is a process identifier.
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		// ps ends with a failure when no process has the identifier.
+		return len(bytes.TrimSpace(out)) == 0
+	}
+	return err == nil && bytes.HasPrefix(bytes.TrimSpace(out), []byte("Z"))
 }
 
 // wantGone waits for processes to end and fails the test for one that

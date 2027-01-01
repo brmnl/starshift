@@ -2,6 +2,7 @@ package transport
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -453,14 +454,40 @@ func processEnded(pid int) bool {
 		return true
 	}
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+	switch {
+	case err == nil:
+	case !errors.Is(err, os.ErrNotExist):
+		return false
+	case procExists():
+		return true
+	default:
+		return endedByPs(pid)
 	}
 	// The state follows the name of the program, which stands in
 	// brackets and may hold a bracket itself.
 	text := string(stat)
 	end := strings.LastIndex(text, ") ")
 	return end >= 0 && strings.HasPrefix(text[end+2:], "Z")
+}
+
+// procExists reports whether the system has the folder /proc.
+func procExists() bool {
+	_, err := os.Stat("/proc/self/stat")
+	return err == nil
+}
+
+// endedByPs reports what ps states of the process on a system without
+// /proc, such as macOS: no process with the identifier, or a zombie.
+func endedByPs(pid int) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec // The program is ps, and the one value is a process identifier.
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		// ps ends with a failure when no process has the identifier.
+		return len(bytes.TrimSpace(out)) == 0
+	}
+	return err == nil && bytes.HasPrefix(bytes.TrimSpace(out), []byte("Z"))
 }
 
 // installStandIn places a stand-in for the OpenSSH client in a new
