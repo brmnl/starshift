@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -222,6 +223,7 @@ func logsOf(t *testing.T, s *site) string {
 // in the environment of a container, STA-009 with a lock that another
 // invocation holds, and CLI-023 with the JSON document of the command.
 //
+// Spec: HKS-004, HKS-008, HKS-012, HKS-016, HKS-023
 // Spec: REL-011, REL-012, REL-013, REL-015, REL-016, REL-019, REL-020, REL-021, REL-024, REL-029, REL-030, REL-033, REL-034, REL-035, REL-037, REL-042
 // Spec: IMG-005, IMG-007, IMG-008, IMG-028, IMG-042, NET-001, NET-002, HST-033, HST-034, SCT-013, SCT-016, SCT-027, SCT-028, STA-009, CLI-020, CLI-023, CLI-032, OPR-028
 func TestIntegrationDeploy(t *testing.T) {
@@ -392,6 +394,49 @@ func TestIntegrationDeploy(t *testing.T) {
 		deploy(t, main, exit.Success, "", "--version", "v2")
 	})
 
+	t.Run("hook_entries", func(t *testing.T) {
+		// Every hook point of a deployment of an existing version runs on
+		// this machine. The entry of post-deploy fails: the release stays
+		// live, and the exit class is 6 (cases HKS-004-2, HKS-008-1 and
+		// HKS-012-3).
+		const note = `"echo \"$STARSHIFT_HOOK $STARSHIFT_OUTCOME\" >>notes"`
+		project.rewrite(t, main, deployShape{mode: "hooked", more: "hooks:\n" +
+			"  pre-deploy: [" + note + "]\n  pre-batch: [" + note + "]\n  post-batch: [" + note + "]\n" +
+			"  post-deploy:\n    - " + note + "\n    - {name: notify, run: 'env >environment; echo \"token=$token\"; exit 2', secrets: [token]}\n" +
+			"  on-failure: [" + note + "]\n  finally: [" + note + "]\n"})
+		got := deploy(t, main, exit.LiveWithFailures, exit.HookFailed, "--version", "v2", "--output", "json")
+		checkDocument(t, validators, got)
+		doc := decode(t, got.stdout)
+		var statuses []string
+		entries, _ := doc["hooks"].([]any)
+		for _, entry := range entries {
+			result, _ := entry.(map[string]any)
+			statuses = append(statuses, fmt.Sprint(result["entry"], ":", result["status"]))
+		}
+		if want := []string{"pre-deploy[1]:succeeded", "pre-batch[1]:succeeded", "post-batch[1]:succeeded", "post-deploy[1]:succeeded", "notify:failed", "on-failure[1]:succeeded", "finally[1]:succeeded"}; !slices.Equal(statuses, want) || doc["outcome"] != "live_with_failures" {
+			t.Errorf("document: got the outcome %v and the entries %q, want live_with_failures and %q", doc["outcome"], statuses, want)
+		}
+		notes, err := os.ReadFile(filepath.Join(main.project, "notes"))
+		if want := "pre-deploy \npre-batch \npost-batch \npost-deploy succeeded\non-failure live_with_failures\nfinally live_with_failures\n"; err != nil || string(notes) != want {
+			t.Errorf("entries that ran: got %q and error %v, want %q", notes, err, want)
+		}
+		environment, err := os.ReadFile(filepath.Join(main.project, "environment"))
+		if err != nil || !strings.Contains(string(environment), "token="+deployToken+"\n") || strings.Contains(string(environment), "SHOP_TOKEN=") {
+			t.Errorf("environment of the entry notify: got error %v, want the secret under its name and not the variable of its source", err)
+		}
+		if logs := logsOf(t, main); strings.Contains(logs, deployToken) || !strings.Contains(logs, "token=[redacted]") {
+			t.Errorf("local log files: want the output of the entry without the value of the secret")
+		}
+		listed := main.run(invocation{args: []string{"releases"}, clock: true}) //nolint:contextcheck // An invocation has a context of its own.
+		if release, _ := doc["release"].(string); release == "" || !strings.Contains(listed.stdout, "web1: current release "+release) {
+			t.Errorf("releases: got %q, want the release %q current on web1", listed.stdout, release)
+		}
+		webTwo = containersOf(ctx, t, first, "web")
+		if len(webTwo) != 1 {
+			t.Errorf("containers of web: got %v, want one", webTwo)
+		}
+	})
+
 	t.Run("lock_held_by_another_invocation", func(t *testing.T) {
 		holder := project.site(t, deployShape{mode: "two"})
 		ts := &trustedServer{server: first}
@@ -424,7 +469,7 @@ func TestIntegrationDeploy(t *testing.T) {
 		if err := set.Release(ctx); err != nil {
 			t.Errorf("Release: got error %v, want none", err)
 		}
-		project.rewrite(t, main, deployShape{mode: "two"})
+		project.rewrite(t, main, deployShape{mode: "hooked"})
 	})
 
 	t.Run("signal_during_the_rollout_and_a_run_that_completes", func(t *testing.T) {

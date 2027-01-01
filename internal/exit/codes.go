@@ -643,7 +643,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    PlanNotBuilt,
 			Classes: []Class{Refused},
-			Meaning: "The plan holds something that this version of `starshift` does not carry out yet: a service that uses a feature of a later milestone, the removal of a service, or hook entries. Nothing was changed",
+			Meaning: "The plan holds something that this version of `starshift` does not carry out yet: a service that uses a feature of a later milestone, the removal of a service, or entries of the hook point `pre-switch`. Nothing was changed",
 			Next:    "Remove what the message names from the configuration, or use a later version of `starshift`",
 		},
 		{

@@ -69,5 +69,5 @@
 2026-12-29T10:15:44Z finalise web-2: release_lock: done (0.3s)
 2026-12-29T10:15:44Z finalise web-3: release_lock: done (0.3s)
 2026-12-29T10:15:44Z finalise: hook on-failure notify: started
-2026-12-29T10:15:45Z finalise: hook on-failure notify: done (1.0s, exit code 0)
+2026-12-29T10:15:45Z finalise: hook on-failure notify: succeeded (1.0s, exit code 0)
 2026-12-29T10:15:45Z finalise: done (1.3s)

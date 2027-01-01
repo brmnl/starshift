@@ -1,11 +1,13 @@
 package operation
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/stop"
@@ -80,11 +82,30 @@ type Result struct {
 	// Errors holds every error that the operation reported, in the order
 	// of their report.
 	Errors []*exit.StructuredError
+	// FailedAt is the phase or the hook point at which the operation
+	// failed first, or empty.
+	FailedAt string
+	// Hooks holds the result of every entry of every hook point that the
+	// command reached (docs/spec/13-hooks.md, HKS-016). The entries of
+	// on-failure and finally run after the operation: the command adds
+	// them.
+	Hooks []hook.Result
 }
 
 // Final returns what the command states when it ends its presentation.
 func (r Result) Final() output.Final {
 	return output.Final{Class: r.Class, Outcome: r.Outcome, StateAfter: r.StateAfter, Next: r.Next}
+}
+
+// Ending returns how the operation ended, as the entries of on-failure
+// and finally receive it.
+func (r Result) Ending() Ending {
+	ending := Ending{Outcome: r.Outcome, Class: r.Class}
+	var primary *exit.StructuredError
+	if errors.As(r.Err(), &primary) {
+		ending.FailedAt, ending.Err = r.FailedAt, primary
+	}
+	return ending
 }
 
 // Err returns the error with which the command ends: nil for the exit
@@ -242,6 +263,8 @@ func (d *deployment) result(class exit.Class) Result {
 		StateAfter: stateAfter(d.outcomes(), d.createdAny()),
 		Plan:       d.plan,
 		Errors:     slices.Clone(d.errors),
+		FailedAt:   d.failedAt,
+		Hooks:      d.request.Hooks.Results(),
 	}
 	if d.plan != nil {
 		r.Release = d.plan.Decision.Release

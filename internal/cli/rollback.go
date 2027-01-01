@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/hook"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
@@ -58,10 +59,10 @@ func rollbackCommand() command {
 			"the same server.\n" +
 			"\n" +
 			"This version restores application services without a route. A release\n" +
-			"whose record holds a part which this version does not hold yet, the\n" +
-			"removal of a service that the record does not hold, and a configuration\n" +
-			"with hook entries are refused before a server is changed, and the error\n" +
-			"names the part.",
+			"whose record holds a part which this version does not hold yet, and the\n" +
+			"removal of a service that the record does not hold, are refused before a\n" +
+			"server is changed, and the error names the part. The entries of the\n" +
+			"hook points run as in a deployment, without those of pre-switch.",
 		options: []option{
 			{name: optionDryRun, kind: kindSwitch, def: "off", meaning: "Print the checks and the plan, change nothing"},
 			{name: optionSkipHook, kind: kindList, value: "hook point or entry", def: "none", meaning: "Skip those hook entries; may be repeated"},
@@ -163,9 +164,11 @@ func runRollback(a *app, cmd *cobra.Command) error {
 		// records of that server, and not from the placement that the
 		// configuration states today (REL-038, REL-040).
 		return a.operate(ctx, r, operating{
-			command: commandRollback,
+			command:   commandRollback,
+			hooks:     true,
+			variables: hook.Variables{Services: services},
 			run: func(ctx context.Context, s *session) finished {
-				return a.operated(operations.Rollback(ctx, operations.RollbackRequest{
+				return a.operated(s, operations.Rollback(ctx, operations.RollbackRequest{
 					Operation: s.operation,
 					Plan: planner.RollbackRequest{
 						Effective:        r.effective,
@@ -186,6 +189,7 @@ func runRollback(a *app, cmd *cobra.Command) error {
 					Secrets:     resolved{resolver: s.resolver, messages: a.messages},
 					Engines:     s.engines,
 					Redact:      redactor(s.known),
+					Hooks:       s.hooks,
 				}))
 			},
 		})

@@ -261,7 +261,7 @@ func (d *deployment) resolve(ctx context.Context) bool {
 			}
 			continue
 		}
-		d.sources[reference] = image.Registry
+		d.sources[reference], d.platforms[reference] = image.Registry, platforms
 		for _, service := range image.Services {
 			images[service] = definition.Image{Reference: reference}
 			// The image offers the declared platform of every targeted
@@ -957,6 +957,8 @@ func (d *deployment) secrets(ctx context.Context) bool {
 	if !granted {
 		return false
 	}
+	delivered := slices.Clone(names)
+	names = d.hookSecrets(names)
 	if len(names) == 0 {
 		return true
 	}
@@ -976,8 +978,8 @@ func (d *deployment) secrets(ctx context.Context) bool {
 		}
 		return false
 	}
-	usable := true
-	for _, name := range names {
+	usable := d.hookSecretsUsable()
+	for _, name := range delivered {
 		value, resolved := d.request.Secrets.Value(name)
 		if resolved && value != nil && (!variables[name] || deliverable(value)) {
 			continue

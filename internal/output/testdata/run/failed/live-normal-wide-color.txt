@@ -167,6 +167,6 @@ finalise   ␛[36mrunning␛[0m  0s
 ␛[2A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
 ␛[1A␍␛[Jfinalise   ␛[36mrunning␛[0m  0s
   hook on-failure notify  0s
-␛[2A␍␛[Jfinalise: hook on-failure notify: done (1.0s, exit code 0)
+␛[2A␍␛[Jfinalise: hook on-failure notify: succeeded (1.0s, exit code 0)
 finalise   ␛[36mrunning␛[0m  1s
 ␛[1A␍␛[Jfinalise   ␛[32mdone␛[0m     1.3s

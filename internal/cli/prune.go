@@ -59,7 +59,7 @@ func pruneCommand() command {
 			"what was deleted and what was not. The same command again lists what\n" +
 			"is left.\n" +
 			"\n" +
-			"This version runs no hook entry: --skip-hook, and a configuration with\n" +
+			"The command runs no hook entry yet: --skip-hook, and a configuration with\n" +
 			"on-failure or finally entries without --dry-run, are refused before a\n" +
 			"server is contacted.",
 		options: []option{
@@ -77,7 +77,7 @@ func pruneCommand() command {
 			{class: exit.Failed, when: "A deletion failed, or a server was lost while the command deleted; the summary lists what was deleted and what was not"},
 			{class: exit.Usage, when: "The command line or a selection is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
-			{class: exit.Refused, when: "Refused before any change: a held lock, a freeze, a missing or declined confirmation, a server that cannot be reached or fails a check, or hook entries, which this version does not run yet"},
+			{class: exit.Refused, when: "Refused before any change: a held lock, a freeze, a missing or declined confirmation, a server that cannot be reached or fails a check, or hook entries, which the command does not run yet"},
 		}, signalClasses("the clean-up before its work was complete")...),
 		documents: []output.Declaration{{
 			Schema:      operations.SchemaPrune,
@@ -111,7 +111,7 @@ func runPrune(a *app, cmd *cobra.Command) error {
 	}
 	return a.withServers(cmd.Context(), func(ctx context.Context, r *remote) error {
 		// The command runs the entries of the hook points on-failure and
-		// finally, and no hook entry runs yet. A dry run runs none.
+		// finally, which is not built yet. A dry run runs none.
 		if parts := endEntries(r.effective); len(parts) > 0 && !dryRun {
 			return pruneNotBuilt(parts)
 		}

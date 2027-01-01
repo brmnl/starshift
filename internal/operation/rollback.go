@@ -62,6 +62,9 @@ type RollbackRequest struct {
 	// form of a resolved secret replaced (SCT-028). Nil leaves the text as
 	// it is.
 	Redact func(text string) string
+	// Hooks holds the hook entries of the invocation. Nil means that no
+	// entry runs: a configuration with entries is then refused.
+	Hooks *Hooks
 
 	// take takes the locks. Nil means lock.Take. Only the tests of this
 	// package set it, to reach the locks of a run.
@@ -122,6 +125,7 @@ func Rollback(ctx context.Context, request RollbackRequest) Result {
 		Secrets:     request.Secrets,
 		Engines:     request.Engines,
 		Redact:      request.Redact,
+		Hooks:       request.Hooks,
 		take:        request.take,
 	})
 	d.rollback, d.services = &plan, slices.Clone(plan.Services)

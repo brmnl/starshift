@@ -1242,7 +1242,7 @@ func rollbackUnbuilt() []Unbuilt {
 		},
 		{
 			Feature: "hooks", Milestone: "M9",
-			Detail: "the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for",
+			Detail: "the hook points of a rollback that have entries are listed; a hook entry with an unknown outcome is not looked for",
 		},
 		{
 			Feature: "removal of services that the record does not hold", Milestone: "Release 1",

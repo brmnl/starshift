@@ -259,7 +259,7 @@ func (d *deployment) notBuilt(plan *planner.Plan, parts []string) *exit.Structur
 func (d *deployment) afterNotBuilt() exit.Action {
 	if d.rollback != nil {
 		return exit.Action{
-			Action:  "limit the rollback with --services to services that this version restores, remove the hook entries from the configuration, or use a later version of starshift, then run the rollback again",
+			Action:  "limit the rollback with --services to services that this version restores, or use a later version of starshift, then run the rollback again",
 			Command: d.command(),
 		}
 	}

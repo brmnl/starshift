@@ -17,6 +17,7 @@ import (
 	"github.com/brmnl/starshift/internal/cosign"
 	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/localdocker"
@@ -83,8 +84,13 @@ func deployCommand() command {
 			"connection. A stateful service that its server lacks is created before\n" +
 			"an application service is touched, and an existing one is left as it\n" +
 			"is. A service that needs a part which this version does not hold yet is\n" +
-			"refused before a server is changed, and the error names the part. With\n" +
-			"--dry-run --offline it prints the plan\n" +
+			"refused before a server is changed, and the error names the part.\n" +
+			"\n" +
+			"With --version the entries of the hook points run on this machine;\n" +
+			"entries at pre-switch, and every entry in a deployment that builds, are\n" +
+			"refused in this version.\n" +
+			"\n" +
+			"With --dry-run --offline the command prints the plan\n" +
 			"without contacting a server: the targeted servers, their order and\n" +
 			"batches, the services of each with their rendered definitions, and the\n" +
 			"hook points that would run.",
@@ -456,7 +462,7 @@ func (d *deployRun) run(ctx context.Context) error {
 			return err
 		}
 	}
-	work := operating{command: commandDeploy, skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish}}
+	work := operating{command: commandDeploy, hooks: true, variables: hook.Variables{Version: d.options.version}, skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish}}
 	if p != nil {
 		if err := p.check(ctx); err != nil {
 			return err
@@ -467,6 +473,11 @@ func (d *deployRun) run(ctx context.Context) error {
 	// The command acts on the servers of the scope: those that are
 	// selected and on which a selected service is placed.
 	r.servers = scope.Servers
+	for _, service := range scope.Services {
+		if !service.Stateful {
+			work.variables.Services = append(work.variables.Services, service.Name)
+		}
+	}
 	work.run = func(ctx context.Context, s *session) finished {
 		version, request := d.options.version, operations.Request{}
 		if p != nil {
@@ -476,7 +487,7 @@ func (d *deployRun) run(ctx context.Context) error {
 				request.Delivery = delivery{registry: p.result.registry}
 			}
 		}
-		return a.operated(operations.Deploy(ctx, operations.Request{
+		return a.operated(s, operations.Deploy(ctx, operations.Request{
 			Delivery:  request.Delivery,
 			Operation: s.operation,
 			Plan: planner.Request{
@@ -501,6 +512,7 @@ func (d *deployRun) run(ctx context.Context) error {
 			Secrets:     resolved{resolver: s.resolver, messages: a.messages},
 			Engines:     s.engines,
 			Redact:      redactor(s.known),
+			Hooks:       s.hooks,
 			Ingress:     a.ingressRequest(shared),
 		}))
 	}

@@ -2,6 +2,8 @@ package operation
 
 import (
 	"github.com/brmnl/starshift/internal/audit"
+	"github.com/brmnl/starshift/internal/duration"
+	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
 )
@@ -48,6 +50,9 @@ type Document struct {
 	// image of the invocation (docs/spec/03-build-and-images.md, IMG-022).
 	// It is empty for every other command.
 	Images []ImageEntry `json:"images"`
+	// Hooks holds one entry for each entry of each hook point that the
+	// command reached, in their order (docs/spec/13-hooks.md, HKS-016).
+	Hooks []HookEntry `json:"hooks"`
 }
 
 // ImageEntry is a versioned image in the document of the command
@@ -70,6 +75,51 @@ type ImageEntry struct {
 	// Published that its registry holds it under the version tag.
 	Built     bool `json:"built"`
 	Published bool `json:"published"`
+}
+
+// HookEntry is the result of a hook entry in the document of an
+// operation. A member whose value does not apply is null.
+type HookEntry struct {
+	// HookPoint is the hook point, and Entry the identifier of the entry.
+	HookPoint string `json:"hook_point"`
+	Entry     string `json:"entry"`
+	// In states where the entry runs: local or release.
+	In string `json:"in"`
+	// Status is the status of the entry, and ExitStatus the exit status
+	// with which its command ended.
+	Status     hook.Status `json:"status"`
+	ExitStatus *int        `json:"exit_status"`
+	// Limit names the time limit that ended an entry with the status
+	// timed_out.
+	Limit *string `json:"limit"`
+	// Started is the time at which the entry started, or null for an
+	// entry that did not run, and DurationMS the time until it had ended.
+	Started    *output.Timestamp `json:"started"`
+	DurationMS int64             `json:"duration_ms"`
+}
+
+// hookEntries returns the results of hook entries as a document holds
+// them.
+func hookEntries(results []hook.Result) []HookEntry {
+	entries := []HookEntry{}
+	for _, result := range results {
+		entry := HookEntry{HookPoint: string(result.Point), Entry: result.Entry, In: result.In, Status: result.Status}
+		if result.Exited {
+			entry.ExitStatus = &result.ExitStatus
+		}
+		if result.Status == hook.StatusTimedOut {
+			limit := result.Limit
+			if limit == "" {
+				limit = "the timeout of " + duration.Format(result.Timeout) + " of the entry"
+			}
+			entry.Limit = &limit
+		}
+		if !result.Started.IsZero() {
+			entry.Started, entry.DurationMS = output.OptionalTimestamp(result.Started), result.Duration.Milliseconds()
+		}
+		entries = append(entries, entry)
+	}
+	return entries
 }
 
 // RunEntry is the run of a task on one server in the document of the
@@ -199,6 +249,7 @@ func NewDocument(toolVersion string, summary output.Summary, result Result) Docu
 		Next:       []output.NextAction{},
 		Runs:       []RunEntry{},
 		Images:     []ImageEntry{},
+		Hooks:      hookEntries(result.Hooks),
 	}
 	for _, phase := range summary.Phases {
 		doc.Phases = append(doc.Phases, PhaseEntry{Name: phase.Name, Outcome: phase.State.String(), DurationMS: phase.Duration.Milliseconds()})
@@ -288,6 +339,7 @@ func NewTaskDocument(toolVersion string, summary output.Summary, result TaskResu
 		Next:       []output.NextAction{},
 		Runs:       []RunEntry{},
 		Images:     []ImageEntry{},
+		Hooks:      []HookEntry{},
 	}
 	for _, phase := range summary.Phases {
 		doc.Phases = append(doc.Phases, PhaseEntry{Name: phase.Name, Outcome: phase.State.String(), DurationMS: phase.Duration.Milliseconds()})

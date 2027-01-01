@@ -347,6 +347,12 @@ func (r *Run) hookStarted(e HookStarted, at time.Time) []line {
 	label := hookLabel(e.Point, e.Entry)
 	r.begin(&workItem{kind: workHook, place: e.Place, name: label, started: at, reported: at})
 	text := label + ": started"
+	switch e.In {
+	case HookLocal:
+		text += " on the operator machine"
+	case HookRelease:
+		text += " in a container of the new release"
+	}
 	ev := r.logEvent(at, logHookStarted, levelInfo, e.Place, "", text)
 	ev.Data = logHookData{HookPoint: e.Point, Entry: e.Entry}
 	r.log.add(kindNormal, ev)
@@ -360,12 +366,35 @@ func (r *Run) hookOutput(e HookOutput, at time.Time) []line {
 		ev.Data = logHookData{HookPoint: e.Point, Entry: e.Entry, Line: &text}
 		return ev
 	})
-	label := strings.TrimPrefix(hookLabel(e.Point, e.Entry), "hook ")
-	return []line{{category: ProcessOutput, place: e.Place, after: label + ": " + e.Line}}
+	if i := r.find(workHook, e.Place, hookLabel(e.Point, e.Entry)); i >= 0 {
+		item := r.work[i]
+		item.last = append(item.last, e.Line)
+		if len(item.last) > hookTail {
+			item.last = item.last[1:]
+		}
+	}
+	return []line{{category: ProcessOutput, place: e.Place, after: hookLineOf(e.Point, e.Entry, e.Line)}}
+}
+
+// hookTail is the number of the last lines of a hook entry that are shown
+// when the entry fails and its output was not shown (HKS-022).
+const hookTail = 100
+
+// hookLineOf returns a line of output of a hook entry with the identifier
+// of the entry.
+func hookLineOf(point, entry, line string) string {
+	return strings.TrimPrefix(hookLabel(point, entry), "hook ") + ": " + line
 }
 
 func (r *Run) hookFinished(e HookFinished, at time.Time) []line {
 	label := hookLabel(e.Point, e.Entry)
+	var shown []line
+	if i := r.find(workHook, e.Place, label); i >= 0 && e.State != StateDone && !r.settings.Level.Shows(ProcessOutput) {
+		// The output was left out while the entry ran.
+		for _, text := range r.work[i].last {
+			shown = append(shown, line{category: Errors, place: e.Place, after: hookLineOf(e.Point, e.Entry, text)})
+		}
+	}
 	spent := r.end(workHook, e.Place, label, at)
 	status, word, level := hookEnd(e)
 	text := label + ": " + word + " (" + spanText(spent)
@@ -380,13 +409,13 @@ func (r *Run) hookFinished(e HookFinished, at time.Time) []line {
 	named := string(status)
 	ev.Data = logHookData{HookPoint: e.Point, Entry: e.Entry, Status: &named, ExitCode: code, DurationMS: milliseconds(spent)}
 	r.log.add(kindNormal, ev)
-	return []line{{category: ProgressLines, place: e.Place, after: text}}
+	return append(shown, line{category: ProgressLines, place: e.Place, after: text})
 }
 
 // hookEnd returns the status of a hook entry that has ended, the word
 // that its line shows and the level of its event. An entry that timed out
 // has failed and is shown as timed out. An entry that was cancelled, or
-// that was not started because the invocation had ended, did not fail by
+// that was not started, did not fail by
 // itself: its event is a warning.
 func hookEnd(e HookFinished) (status HookStatus, word, level string) {
 	switch e.Status {
@@ -397,13 +426,13 @@ func hookEnd(e HookFinished) (status HookStatus, word, level string) {
 	case HookNotRun:
 		return e.Status, "not run", levelWarn
 	case HookSucceeded, HookFailed:
-		return e.Status, e.State.word().String(), levelOf(e.State)
+		return e.Status, string(e.Status), levelOf(e.State)
 	}
 	status = HookFailed
 	if e.State == StateDone {
 		status = HookSucceeded
 	}
-	return status, e.State.word().String(), levelOf(e.State)
+	return status, string(status), levelOf(e.State)
 }
 
 func (r *Run) signalReceived(e SignalReceived, at time.Time) []line {

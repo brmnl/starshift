@@ -77,7 +77,7 @@ These entries are real choices and deserve attention first: D-157, D-274 to D-27
 | No. | Difference |
 |---|---|
 | D-241 | REL-042 and REL-013 are worded for a planner that sees more than a server reports |
-| D-242 | Not built, each with the work that brings it: the exemption from the bound of `60s` for a service that is being completed and for the hooks after the operation, and the signal lines in the operation log (the deployment); `recover --abort` and the removal of a service that is no longer declared; the results of stateful services in a record; entries with `in: release`, the gate, `--skip-hook` and the effect of a failed entry on a deployment; the warning of DST-027; the effective account and `ssh.implicit_root` of HST-005; `identity.secret` |
+| D-242 | Not built, each with the work that brings it: the exemption from the bound of `60s` for a service that is being completed, and the signal lines in the operation log (the deployment); `recover --abort` and the removal of a service that is no longer declared; the results of stateful services in a record; entries with `in: release`, the gate and `--skip-hook`; the warning of DST-027; the effective account and `ssh.implicit_root` of HST-005; `identity.secret` |
 | D-243 | Facts to add to `design/assumptions.md` (widens D-199): seven behaviours of `ssh -G` about the lists of known hosts files, observed on OpenSSH 10.2 only. The second half of this entry is done: the invocation names the two system-wide known hosts files, so a test names files of its own, and no test reads below `/etc/ssh` |
 
 ## Differences found in the documents, ninth part
@@ -195,7 +195,6 @@ Proposal 0003 is accepted and carried out in the specification, the cases and th
 | D-318 | SCT-026 | The check that a server receives only the secrets that the configuration gives it is not built for a rollback, `recover`, `service start` and `service restart`. It is planned in `internal/planner` with milestone M7 |
 | D-319 | HST-011 | The generated SSH configuration is named `ssh_config.<server name>`. The control socket has a name that is not derived from the server. This stays as it is |
 | D-320 | SCT-028 | The JSON escapes `\u0008` and `\u000c`, which a Docker built with a Go before 1.22 writes, are not among the known encodings of a secret. They are not covered |
-| D-321 | HKS-022 | `hook.finished` has the status `not_run` only for an entry that could not start because the invocation had ended. An entry that `--skip-hook` skips, or that follows an earlier failure, has no event; its status is in the result (HKS-016) |
 | D-322 | HST-039, HST-044 | The check `ssh.sessions` opens 10 sessions, above the working limit of 8. It requires 8 and warns below 10 |
 | D-323 | F-851 | That the cancellation of a forwarding which does not exist reports success is unverified. It is settled in milestone M10 |
 | D-324 | HST-037 | The version of util-linux from which `flock` has the option `-E` is not confirmed at the source. HST-037 names the option and no version |

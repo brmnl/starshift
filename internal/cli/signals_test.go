@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
 )
@@ -481,5 +485,98 @@ func TestServerTrust_OrderlyStopAfterTheLimitOfTheInvocationThatDoesNotEnd(t *te
 	}
 	if left := s.leftovers(); len(left) != 0 {
 		t.Errorf("after the run: got %q, want no runtime directory", left)
+	}
+}
+
+// The bound of the orderly stop does not count the hook entries that run
+// after the operation: when it passes while they run, the invocation goes
+// on. Before them it ends the invocation at once.
+//
+// Spec: CLI-032, HKS-013
+func TestSignal_LimitOfTheOrderlyStopDuringTheLastHookEntries(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		closing bool
+		want    exit.Class
+	}{
+		{name: "during_the_entries", closing: true, want: exit.Success},
+		{name: "before_the_entries", want: exit.Interrupted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			limit, signals, left := make(chan time.Time), make(chan os.Signal, 1), make(chan struct{})
+			a := &app{inv: Invocation{
+				Stdout: io.Discard, Stderr: io.Discard, Signals: signals,
+				hooks: frameHooks{after: func(time.Duration) <-chan time.Time { return limit }},
+			}}
+			a.guard()
+			defer close(left)
+			err := a.supervise(t.Context(), func(ctx context.Context) error {
+				if !a.ending.enter() {
+					return errors.New("the work could not begin")
+				}
+				signals <- syscall.SIGINT
+				<-ctx.Done()
+				if tt.closing {
+					a.ending.after()
+				}
+				limit <- time.Time{}
+				if !tt.closing {
+					<-left
+				}
+				return nil
+			})
+			if got := exit.ClassOf(err); got != tt.want {
+				t.Errorf("supervise: got the exit class %d and the error %v, want %d", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// A deployment that a signal ends before its operation began runs the
+// entries of on-failure and finally with the outcome interrupted, and the
+// document holds their results. The entries of the other hook points do
+// not run.
+//
+// Spec: HKS-004, HKS-013, HKS-014, HKS-016, CLI-023, CLI-032
+func TestSignal_HookEntriesOfADeployment(t *testing.T) {
+	const entry = `"echo \"$STARSHIFT_HOOK $STARSHIFT_OUTCOME $STARSHIFT_EXIT_CODE $STARSHIFT_FAILED_PHASE $STARSHIFT_VERSION $STARSHIFT_SERVERS $(pwd -P)\" >>notes"`
+	s := newSite(t, map[string]string{"starshift.yaml": oneServerConfiguration + "hooks:\n  pre-deploy: [" + entry + "]\n  on-failure: [" + entry + "]\n  finally: [" + entry + "]\n"},
+		map[string]standInHost{addressWeb1: {Connection: standInConnection{Hang: true}}})
+	// The stand-in of the client is found before every program of the
+	// machine.
+	s.env["PATH"] += string(os.PathListSeparator) + os.Getenv("PATH")
+	got := s.run(invocation{args: []string{"deploy", "--version", "1.4.0", "--yes", "--output", "json"}, env: isolated(), clock: true, signals: &signalPlan{at: whenClientHangs, send: []os.Signal{syscall.SIGINT}}})
+	if got.class != exit.Interrupted {
+		t.Fatalf("deploy: got the exit class %d and %q, want 130", got.class, got.stderr)
+	}
+	notes, err := os.ReadFile(filepath.Join(s.project, "notes"))
+	if err != nil {
+		t.Fatalf("read the notes of the entries: got error %v and the output %q, want none", err, got.stderr)
+	}
+	// The entries run in the project directory. They print it with every
+	// link resolved: on macOS the temporary directory lies behind one.
+	project, err := filepath.EvalSymlinks(s.project)
+	if err != nil {
+		t.Fatalf("resolve the project directory: got error %v, want none", err)
+	}
+	want := "on-failure interrupted 130 lock 1.4.0 web1 " + project + "\nfinally interrupted 130 lock 1.4.0 web1 " + project + "\n"
+	if string(notes) != want {
+		t.Errorf("entries that ran: got %q, want %q", notes, want)
+	}
+	doc := decode(t, got.stdout)
+	entries, _ := doc["hooks"].([]any)
+	if doc["outcome"] != "interrupted" || len(entries) != 2 {
+		t.Fatalf("document: got the outcome %v and the entries %v, want interrupted and two entries", doc["outcome"], entries)
+	}
+	for index, point := range []string{"on-failure", "finally"} {
+		result, _ := entries[index].(map[string]any)
+		if result["hook_point"] != point || result["entry"] != point+"[1]" || result["in"] != "local" || result["status"] != "succeeded" || result["exit_status"] != float64(0) {
+			t.Errorf("entry %d of the document: got %v, want that of %s with the status succeeded", index+1, result, point)
+		}
+	}
+	for _, line := range []string{"hook on-failure[1]: started on the operator machine", "hook finally[1]: succeeded"} {
+		if !strings.Contains(got.stderr, line) {
+			t.Errorf("standard error: got no %q in %q", line, got.stderr)
+		}
 	}
 }
