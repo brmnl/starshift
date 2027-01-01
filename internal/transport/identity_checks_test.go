@@ -453,7 +453,12 @@ func TestCheckIdentity_EffectiveConfigurationNotRead(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			f := newFake(t, behaviour{Effective: test.effective}, Settings{Profile: ProfileOperator}, servers)
-			f.dialer.resolveLimit = 200 * time.Millisecond
+			// Only the case without an answer waits for the limit; the others
+			// get a limit that a loaded machine never reaches.
+			f.dialer.resolveLimit = 30 * time.Second
+			if test.effective.Hang {
+				f.dialer.resolveLimit = 200 * time.Millisecond
+			}
 			connection, err := f.dialer.Connect(context.Background(), Target{Server: "web1"})
 			if connection != nil {
 				f.note(connection)
