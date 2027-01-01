@@ -16,7 +16,7 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
 | Service, task and hook containers | Nothing | Access to the state directory or the Docker socket |
 | State directory | The only memory outside Docker | Content written without the check of [locking.md](locking.md), section 5 |
 
-**Implementation.** `starshift` is written in Go and built with CGO disabled. It connects with the system OpenSSH client (section 2). It speaks the Docker Engine API through the official Go client of the Moby project, over the engine stream of the SSH connection (section 2, item 4). Its command line is built with cobra. It has at most eight direct runtime dependencies.
+**Implementation.** `starshift` is written in Go and built with CGO disabled. It connects with the system OpenSSH client (section 2). It speaks the Docker Engine API through the official Go client of the Moby project, over the engine stream of the SSH connection (section 2, item 4). Its command line is built with cobra. The credential of the local registry reaches the registry as a bcrypt hash made by `golang.org/x/crypto/bcrypt`: the registry accepts bcrypt only (F-1100), the standard library holds none, the module is maintained by the Go team, and the project writes no cryptography of its own ([decision 0025](../decisions/0025-x-crypto-for-the-credential-of-the-local-registry.md)). It has at most eight direct runtime dependencies; with this one it has six.
 
 ## 2. Transport
 

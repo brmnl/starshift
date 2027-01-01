@@ -28,10 +28,16 @@ func networkMembers() map[string][]string {
 
 // networkPlaces returns the packages of the product that may open a
 // connection themselves. SEC-020 allows one purpose: the local registry
-// on loopback addresses. No package opens a connection when this is
-// written: the OpenSSH client and Docker open them.
+// on loopback addresses. Every other connection is opened by the OpenSSH
+// client and by Docker.
 func networkPlaces() []place {
-	return nil
+	return []place{
+		{
+			pkg: "internal/transfer",
+			reason: "SEC-020, row \"To the local registry, on loopback addresses\": the checks of the local registry (IMG-026, IMG-033) send requests to it on 127.0.0.1 of the operator machine; " +
+				"the client uses no proxy and no default client or transport, and its dialler refuses every address other than 127.0.0.1",
+		},
+	}
 }
 
 // networkSpeakers returns the packages of the product that speak a

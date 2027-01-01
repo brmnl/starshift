@@ -7,6 +7,7 @@ require (
 	github.com/moby/moby/client v0.6.4
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v4 v4.0.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/term v0.49.0
 )
 

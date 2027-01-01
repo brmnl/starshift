@@ -138,6 +138,10 @@ type Engine struct {
 	StorageDriver string
 	// Store is the image store of the engine.
 	Store ImageStore
+	// InsecureRanges holds the address ranges that the registry settings
+	// of the engine reach without TLS, as prefixes such as 127.0.0.0/8
+	// (F-951).
+	InsecureRanges []string
 }
 
 // Info is what the docker program states about itself, about its Buildx
@@ -194,7 +198,11 @@ type infoDocument struct {
 	Driver        string
 	DriverStatus  [][]string
 	ServerErrors  []string
-	ClientInfo    *struct {
+	// RegistryConfig holds the registry settings of the engine (F-951).
+	RegistryConfig *struct {
+		InsecureRegistryCIDRs []string
+	}
+	ClientInfo *struct {
 		Version string
 		Plugins []struct {
 			Name    string
@@ -237,6 +245,11 @@ func parseInfo(output string) (Info, bool) {
 		for _, pair := range document.DriverStatus {
 			if len(pair) == 2 && pair[0] == storeKey && pair[1] == storeValue {
 				info.Engine.Store = StoreContainerd
+			}
+		}
+		if document.RegistryConfig != nil {
+			for _, prefix := range document.RegistryConfig.InsecureRegistryCIDRs {
+				info.Engine.InsecureRanges = append(info.Engine.InsecureRanges, word(prefix))
 			}
 		}
 	} else if len(document.ServerErrors) > 0 {

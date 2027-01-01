@@ -194,21 +194,21 @@ IMG-017 partial
 IMG-018 partial
 IMG-019
 IMG-022
-IMG-023
+IMG-023 partial
 IMG-024
 IMG-025
-IMG-026
+IMG-026 partial
 IMG-027
 IMG-028 partial
 IMG-029 partial
 IMG-030
 IMG-031 partial
 IMG-032
-IMG-033
+IMG-033 partial
 IMG-034
 IMG-035
 IMG-036
-IMG-037
+IMG-037 partial
 IMG-038
 IMG-039
 IMG-042 partial
@@ -387,7 +387,7 @@ SEC-017 partial
 SEC-018 partial
 SEC-019
 SEC-020 partial
-SEC-021
+SEC-021 partial
 SEC-022 partial
 SEC-023 partial
 SEC-024
