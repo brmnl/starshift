@@ -168,7 +168,7 @@ A configuration shall be valid when it contains `version`, `project`, at least o
 
 ### CFG-017 Where substitution applies
 **Tier:** Core
-Substitution shall apply once, after step 5 of CFG-029, to every scalar value of the effective configuration of the selected environment, with the exceptions of the table. A value that the selected environment replaces or removes, and a value under another environment, is not substituted: an unset variable referenced only there is no error. The result is not scanned again and is always one scalar: it adds no key, map or list entry, whatever the variable contains, and it is never a null value or a removal, so an empty result is an empty string. It is interpreted by the type of its key (CFG-007); if it does not fit, the error names the variable and the key path and not the value.
+Substitution shall apply once, after step 5 of CFG-029, to every scalar value of the effective configuration of the selected environment, with the exceptions of the table. A value that the selected environment replaces or removes, and a value under another environment, is not substituted: an unset variable referenced only there is no error. The result is not scanned again and is always one scalar: it adds no key, map or list entry, whatever the variable contains, and it is never a null value or a removal, so an empty result is an empty string. It is interpreted by the type of its key (CFG-007); if it does not fit, the error names the variable and the key path and not the value. A value of a variable that is not valid UTF-8 is an error in the same form, because Docker Engine and every record hold text in UTF-8 and would replace its bytes.
 
 | Never substituted | A `${` or `$$` in it |
 |---|---|

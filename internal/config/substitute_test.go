@@ -508,6 +508,34 @@ func TestResolve_SubstitutedValueIsOneScalar(t *testing.T) {
 	}
 }
 
+// A value that is not valid UTF-8 could not reach a container as it is:
+// the requests to Docker Engine and every record hold UTF-8, and its bytes
+// would be replaced by others without a word. Each form of a reference
+// that would use the value is an error, which names the variable and the
+// key and not the value. A reference that does not use the value is none.
+//
+// Spec: CFG-017
+func TestResolve_ValueThatIsNotUTF8(t *testing.T) {
+	set := map[string]string{"NOTE": "caf\xe9"}
+	for _, form := range []string{"${NOTE}", "${NOTE:-text}", "${NOTE-text}", "${NOTE:?message}", "${NOTE?message}", "before ${NOTE} after"} {
+		t.Run(form, func(t *testing.T) {
+			effective, diags := resolveText(t, service("environment:", `  A: "`+form+`"`), set)
+			if effective != nil || len(diags) != 1 || diags[0].Code != codeVariableEncoding || diags[0].Path != "services.web.environment.A" {
+				t.Fatalf("Resolve: got diagnostics %v, want only the error %s of the key", diags, codeVariableEncoding)
+			}
+			if text := diags[0].Message; !strings.Contains(text, "NOTE") || strings.Contains(text, "caf") {
+				t.Errorf("message: got %q, want the name of the variable and not its value", text)
+			}
+		})
+	}
+	t.Run("reference_that_does_not_use_the_value", func(t *testing.T) {
+		effective, diags := resolveText(t, service("environment:", `  A: "$${NOTE} ${OTHER:-text}"`), set)
+		if effective == nil || len(diags) != 0 {
+			t.Errorf("Resolve: got diagnostics %v, want none", diags)
+		}
+	})
+}
+
 // Spec: CFG-017, CFG-031
 func TestResolve_SubstitutedValueHasTheTypeOfItsKey(t *testing.T) {
 	text := service(
