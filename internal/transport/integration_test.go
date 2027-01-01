@@ -100,6 +100,9 @@ type address struct {
 type surroundings struct {
 	settings  Settings
 	addresses []address
+	// servers replaces addresses for entries that hold more than an
+	// address. An entry without an identity file receives the identity.
+	servers []Server
 	// knownHosts is the content of the project file. Without it the file
 	// holds the host key of the test server for each address.
 	knownHosts *string
@@ -110,6 +113,9 @@ type surroundings struct {
 	// identity is the identity file. Without it the key of the account of
 	// the test server is used.
 	identity string
+	// agent is the socket of an SSH agent, as the variable SSH_AUTH_SOCK
+	// of the operator names it.
+	agent string
 }
 
 // newSite creates a dialer for the given addresses. The project file of
@@ -129,6 +135,7 @@ func (w *world) newSite(t *testing.T, settings Settings, addresses []address, kn
 func (w *world) build(t *testing.T, around surroundings) *site {
 	t.Helper()
 	env := clientEnvironment(t)
+	env.AuthSock = around.agent
 	settings, identity := around.settings, around.identity
 	if identity == "" {
 		identity = w.server.IdentityFile
@@ -138,6 +145,12 @@ func (w *world) build(t *testing.T, around surroundings) *site {
 	for _, a := range around.addresses {
 		servers = append(servers, Server{Name: a.name, Host: a.host, User: w.server.Account, Port: a.port, IdentityFile: identity})
 		trusted.WriteString("[" + a.host + "]:" + strconv.Itoa(a.port) + " " + w.server.HostKey + "\n")
+	}
+	for _, server := range around.servers {
+		if server.IdentityFile == "" {
+			server.IdentityFile = identity
+		}
+		servers = append(servers, server)
 	}
 	content := trusted.String()
 	if around.knownHosts != nil {
@@ -483,6 +496,12 @@ func TestIntegration(t *testing.T) {
 		t.Run("identity_files", w.testIdentityFiles)
 		t.Run("identity_effective_configuration", w.testEffectiveConfiguration)
 		t.Run("known_hosts_of_the_configuration", w.testKnownHostsOfTheConfiguration)
+		t.Run("jump_servers", w.testJumpServers)
+		t.Run("jump_server_host_keys", w.testJumpServerHostKeys)
+		t.Run("jump_server_failures", w.testJumpServerFailures)
+		t.Run("jump_server_interrupted", w.testJumpServerInterrupted)
+		t.Run("jump_server_with_one_host", w.testJumpServerWithOneHost)
+		t.Run("jump_server_options", w.testJumpServerOptions)
 	})
 }
 

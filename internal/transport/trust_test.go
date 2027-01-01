@@ -165,7 +165,7 @@ func TestTrust_Arguments(t *testing.T) {
 			default:
 				operator = system
 			}
-			got := trust.arguments(test.profile, operator)
+			got := commandLine(trust.options(test.profile, operator))
 			if !slices.Equal(got, want) {
 				t.Errorf("arguments: got\n%q\nwant\n%q", got, want)
 			}
@@ -262,7 +262,7 @@ func TestNewTrust_Variable(t *testing.T) {
 		// Without a system-wide file the client of the operator profile is
 		// given no global known hosts file.
 		want := []string{"-o", "GlobalKnownHostsFile=none"}
-		if got := trust.arguments(ProfileOperator, nil); !slices.Equal(got, want) {
+		if got := commandLine(trust.options(ProfileOperator, nil)); !slices.Equal(got, want) {
 			t.Errorf("arguments: got %q, want %q", got, want)
 		}
 	})

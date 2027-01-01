@@ -125,7 +125,7 @@ func (t *Trust) files() []string {
 	return files
 }
 
-// arguments returns the options that give a client the trust sources of
+// options returns the options that give a client the trust sources of
 // the profile.
 //
 // The files of starshift are given as global known hosts files, which the
@@ -137,9 +137,9 @@ func (t *Trust) files() []string {
 // starshift in the list: the option on the command line would otherwise
 // replace them. They are the files that operatorGlobal returned for the
 // server, and no file with the isolated profile.
-func (t *Trust) arguments(profile Profile, operator []string) []string {
+func (t *Trust) options(profile Profile, operator []string) []option {
 	files := t.files()
-	var arguments []string
+	var options []option
 	if profile == ProfileOperator {
 		for _, file := range operator {
 			if !slices.Contains(files, file) {
@@ -147,9 +147,9 @@ func (t *Trust) arguments(profile Profile, operator []string) []string {
 			}
 		}
 	} else {
-		arguments = append(arguments, "-o", "UserKnownHostsFile=none")
+		options = append(options, option{name: "UserKnownHostsFile", value: noKnownHosts})
 	}
-	value := "none"
+	value := noKnownHosts
 	if len(files) > 0 {
 		quoted := make([]string, 0, len(files))
 		for _, file := range files {
@@ -159,7 +159,16 @@ func (t *Trust) arguments(profile Profile, operator []string) []string {
 		}
 		value = strings.Join(quoted, " ")
 	}
-	return append(arguments, "-o", "GlobalKnownHostsFile="+value)
+	return append(options, option{name: "GlobalKnownHostsFile", value: value})
+}
+
+// commandLine returns the options as arguments of a command line.
+func commandLine(options []option) []string {
+	arguments := make([]string, 0, 2*len(options))
+	for _, o := range options {
+		arguments = append(arguments, "-o", o.name+"="+o.value)
+	}
+	return arguments
 }
 
 // consulted names the trust sources of the profile, for a message.

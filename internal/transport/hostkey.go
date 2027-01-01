@@ -96,9 +96,11 @@ type HostKeyError struct {
 	// Code is ssh.host_key_unknown, ssh.host_key_changed or
 	// ssh.host_key_revoked.
 	Code exit.Code
-	// Server is the name of the server. It is also the hop: the server is
-	// reached directly.
+	// Server is the name of the server, and Hop the hop that presented the
+	// key: the name of the server for the server itself, and for a jump
+	// server its address and its position on the route.
 	Server string
+	Hop    string
 	// Presented is the key that the server presented. Its fields are empty
 	// when the client did not report the key.
 	Presented PresentedKey
@@ -287,12 +289,12 @@ func loggedPath(path string) string {
 	return strings.ReplaceAll(path, `\\`, `\`)
 }
 
-// place states where the server is, for a message.
-func (r *hostKeyReport) place(server string) string {
-	if r == nil || r.host == "" {
-		return fmt.Sprintf("the server %s, reached directly,", server)
+// place states where the hop is, for a message.
+func (r *hostKeyReport) place(h hop) string {
+	if r == nil {
+		return h.at("", "")
 	}
-	return fmt.Sprintf("the server %s, reached directly at %s port %s,", server, r.host, r.port)
+	return h.at(r.host, r.port)
 }
 
 // key states the presented key, for a message.
@@ -328,40 +330,40 @@ func (r *hostKeyReport) records() string {
 
 // hostKeyForm returns the error of a failure of the host key check with
 // its message, its cause and its next actions.
-func hostKeyForm(code exit.Code, server string, report *hostKeyReport) *exit.StructuredError {
+func hostKeyForm(code exit.Code, h hop, report *hostKeyReport) *exit.StructuredError {
 	switch code {
 	case exit.SSHHostKeyRevoked:
 		return &exit.StructuredError{
 			Code:     exit.SSHHostKeyRevoked,
-			Message:  fmt.Sprintf("the host key of the server %s is revoked", server),
-			Cause:    fmt.Sprintf("%s presented %s, which a trust source marks as revoked", report.place(server), report.key()),
+			Message:  fmt.Sprintf("the host key of the %s is revoked", h.name()),
+			Cause:    fmt.Sprintf("%s presented %s, which a trust source marks as revoked", report.place(h), report.key()),
 			Observed: observedHostKey,
-			Next:     []exit.Action{{Action: "replace the host key of the server, or correct the line that revokes it"}},
+			Next:     []exit.Action{{Action: "replace the host key of the " + h.kind() + ", or correct the line that revokes it"}},
 		}
 	case exit.SSHHostKeyChanged:
 		next := []exit.Action{{
 			Action:  "obtain the fingerprint of the new key through a trusted channel and compare it with the one shown, which is only what the network presented; then record the key in the project file",
-			Command: commandTrust + server + " --replace",
+			Command: commandTrust + h.server.Name + " --replace",
 		}}
 		if report != nil && slices.ContainsFunc(report.recorded, func(key RecordedKey) bool { return key.Source != sourceProject }) {
 			next = append(next, exit.Action{Action: "remove the stale key from every other trust source by hand: starshift changes the project file only"})
 		}
 		return &exit.StructuredError{
 			Code:     exit.SSHHostKeyChanged,
-			Message:  fmt.Sprintf("the host key of the server %s has changed", server),
-			Cause:    fmt.Sprintf("%s presented %s, %s; either the server was replaced or reinstalled, or the connection is intercepted", report.place(server), report.key(), report.records()),
+			Message:  fmt.Sprintf("the host key of the %s has changed", h.name()),
+			Cause:    fmt.Sprintf("%s presented %s, %s; either the %s was replaced or reinstalled, or the connection is intercepted", report.place(h), report.key(), report.records(), h.kind()),
 			Observed: observedHostKey,
 			Next:     next,
 		}
 	default:
 		return &exit.StructuredError{
 			Code:     exit.SSHHostKeyUnknown,
-			Message:  fmt.Sprintf("the host key of the server %s is not known", server),
-			Cause:    fmt.Sprintf("%s presented %s, and %s", report.place(server), report.key(), report.sources()),
+			Message:  fmt.Sprintf("the host key of the %s is not known", h.name()),
+			Cause:    fmt.Sprintf("%s presented %s, and %s", report.place(h), report.key(), report.sources()),
 			Observed: observedHostKey,
 			Next: []exit.Action{{
 				Action:  "obtain the fingerprint of the host key through a trusted channel and compare it with the one shown, which is only what the network presented; then record the key",
-				Command: commandTrust + server,
+				Command: commandTrust + h.server.Name,
 			}},
 		}
 	}
@@ -401,6 +403,11 @@ func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer
 	if !known {
 		return HostKeyOffer{}, errors.New("transport: the server has no section in the generated configuration")
 	}
+	if len(entry.Jump) > 0 {
+		// The client would authenticate to the jump servers without a word
+		// about which of them are trusted.
+		return HostKeyOffer{}, errors.New("transport: the host keys of a server behind jump servers are not read")
+	}
 	if err := d.enter(); err != nil {
 		return HostKeyOffer{}, err
 	}
@@ -409,7 +416,7 @@ func (d *Dialer) FetchHostKeys(ctx context.Context, server string) (HostKeyOffer
 	defer release()
 
 	if d.configuration.settings.Profile == ProfileOperator {
-		if _, err := d.resolved(ctx, entry); err != nil {
+		if _, err := d.resolved(ctx, entry.own()); err != nil {
 			return HostKeyOffer{}, err
 		}
 	}
@@ -511,7 +518,7 @@ func (d *Dialer) fetch(ctx context.Context, server Server, algorithms string) (*
 	if fetched, ok := text.fetchedKey(); ok {
 		return fetched, nil
 	}
-	failed := diagnose(text, d.configuration.settings)
+	failed := diagnose(text, d.configuration.settings, server.own())
 	if failed.code == exit.SSHHostKeyUnknown {
 		// The client reached the check of the host key and did not state
 		// the key in the form that is read here.

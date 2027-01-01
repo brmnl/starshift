@@ -57,7 +57,7 @@ Why: the same private address can exist in two networks that are reached through
 
 ### HST-005 The account and its privileges
 **Tier:** Core
-`starshift` shall work on a server as the account of `user` and shall supply no account by itself. Before it connects, it resolves the effective account of every hop from the generated configuration (`ssh -G`), without a connection; `server check` and the list of servers of a changing command show it (HST-008). The account needs permission to use the Docker socket, which is equivalent to `root` on the server ([16-security.md](16-security.md), SEC-005, SEC-006). `starshift` shall create no account, and no command other than `server setup --apply` uses `sudo`.
+`starshift` shall work on a server as the account of `user` and shall supply no account by itself. Before it connects, it resolves the effective account of every hop from the generated configuration (`ssh -G`), without a connection; `server check` and the list of servers of a changing command show it (HST-008). The effective account is checked for every hop on which the client authenticates: the server itself and each of its jump servers. Reading the host keys of a hop with `server trust` logs in to no account of that hop, so its account is not checked for it. The account needs permission to use the Docker socket, which is equivalent to `root` on the server ([16-security.md](16-security.md), SEC-005, SEC-006). `starshift` shall create no account, and no command other than `server setup --apply` uses `sudo`.
 
 | Situation | Behaviour |
 |---|---|
@@ -131,6 +131,14 @@ Why: a misspelt exclusion would otherwise widen the scope of a command without n
 For each invocation that contacts servers, `starshift` shall write one SSH configuration file for each of these servers into the runtime directory and pass the file of a server with `-F` to every `ssh` process for that server, so that OpenSSH reads no other file by itself. Each part of the table takes precedence over the parts after it, because OpenSSH uses the first value it obtains; identity and certificate files accumulate instead (HST-020). On every `ssh` command line `--` precedes the destination. The runtime directory (mode 0700, file mode 0600) lies under `$XDG_RUNTIME_DIR` when that names a usable directory, otherwise under the directory that `TMPDIR` names when it is an absolute path, otherwise under `/tmp`; it is removed when the invocation ends, also after a failure or a signal, and never holds private key material. `$XDG_RUNTIME_DIR` is usable when it is an absolute path of a directory that the account which runs `starshift` owns and that no other account can enter; what happens to a runtime directory that a killed invocation left behind is in [16-security.md](16-security.md) (SEC-026).
 Why: OpenSSH passes the `-F` file, and no `-o` option, to the processes it starts for jump servers. A section of an OpenSSH configuration is selected by the host name alone, so one file for all servers could not keep two servers at one address apart.
 
+For a server behind jump servers the following holds in addition:
+
+| Subject | Rule |
+|---|---|
+| Path of the file | The client is started in the runtime directory under the plain name `ssh`, and `-F` names the file as `./ssh_config.<server>`: OpenSSH writes both into the command line of the shell that starts the process of a jump server, and the path of the program or of the runtime directory can hold characters with a meaning for a shell. Every other value in that command line is a host, which its grammar limits (HST-002), a port or a name that `starshift` formed |
+| Trust sources | The section of each hop names the trust sources of HST-023 for that hop, because a process of a jump server receives no option of a command line. With the isolated profile, the file names no trust source until they are known, so that a client which reads it earlier accepts no host key |
+| One host at two places of one route | With the isolated profile, a jump server whose host occurs again behind it stands in the file under a generated name, `jump+<position>`, with its address as `HostName`. With the operator profile such a route is refused before anything is contacted: exit class 3, `config.invalid`, naming the two hops. The sections of the SSH configuration of the operator are selected by the host name, so they cannot tell the two hops apart, and a generated name would leave a hop without the settings that the operator wrote for its host |
+
 | Part | Content |
 |---|---|
 | 1 | A `Host *` section with the enforced options of HST-012 |
@@ -159,7 +167,7 @@ The generated file shall set the options below for every hop, and no key, option
 | `RequestTTY` | `no` | No terminal, except for `server shell` and `server exec --tty` | |
 | `EscapeChar` | `none` | The byte stream is passed unchanged | |
 | `ServerAliveInterval`, `ServerAliveCountMax` | `15`, `3` | Keep-alives (HST-038) | |
-| `ConnectTimeout` | `15`, or the value of `--connect-timeout` | Limit for the connection to each hop | |
+| `ConnectTimeout` | `15`, or the value of `--connect-timeout`. For a hop behind jump servers, this value for the hop and for each hop before it, and the limit of the authentication (HST-038) for each hop before it | Limit for the connection to each hop. The clients of all hops start together, and each counts from its start, so the limit of a later hop contains the time of the hops before it. `starshift` keeps the limit of each hop itself (HST-038) | |
 | `ConnectionAttempts` | `1` | Retries follow HST-040 | |
 | `ControlMaster`, `ControlPath`, `ControlPersist` | `no`, `none`, `no` in the generated file. Only the command line of the shared connection names its socket and switches sharing on (HST-017) | Connection sharing uses only sockets in the runtime directory, and a process that the client starts for a jump server shares no connection | |
 | `NoHostAuthenticationForLocalhost` | `no` | The host key of a server on the operator machine or on a loopback address is verified like any other | yes |
@@ -170,6 +178,7 @@ A session is carried by the shared connection of its server (HST-017). The OpenS
 |---|---|---|
 | `UserKnownHostsFile`, `GlobalKnownHostsFile`, `KnownHostsCommand` | `none` | A connection of its own finds no trusted host key and ends at the host key check |
 | `ConnectTimeout` | `1` | A connection of its own has one second |
+| `ProxyJump`, for a server behind jump servers | `none` | A connection of its own authenticates to no jump server |
 | `LogLevel` | `INFO` | The client writes its messages only, into a file of the runtime directory (HST-053) |
 
 ### HST-013 Environment of the client
@@ -183,7 +192,7 @@ The project configuration shall supply only these connection settings: address, 
 
 ### HST-015 Jump servers
 **Tier:** Release 1
-The key `jump` shall name the jump servers through which a server is reached, in the order they are traversed: one string or a list of 1 to 4 strings of the form `[user@]host[:port]`. Every rule of this document for a connection applies to every hop. `starshift` shall run no command on a jump server and forward no agent to one; the session with the server is encrypted end to end between the operator machine and the server. A jump server needs to permit TCP forwarding for the account, and needs neither Docker nor a state directory; one that refuses to relay is reported as `ssh.forwarding_denied`. A version of `starshift` that does not support jump servers refuses a server with `jump` before it contacts anything: exit class 4, `ssh.jump_unsupported`, and the result `not_started` for that server.
+The key `jump` shall name the jump servers through which a server is reached, in the order they are traversed: one string or a list of 1 to 4 strings of the form `[user@]host[:port]`. Every rule of this document for a connection applies to every hop. `starshift` shall run no command on a jump server and forward no agent to one; the session with the server is encrypted end to end between the operator machine and the server. A jump server needs to permit TCP forwarding for the account, and needs neither Docker nor a state directory; one that refuses to relay is reported as `ssh.forwarding_denied`, with the jump server that refused as the hop. When an attempt to connect fails or is given up, `starshift` ends the processes that the client started for the jump servers. On a system other than Linux it cannot find them without starting a further program (SEC-014): there such a process ends by itself, at its own time limit or when the hop closes the connection. A version of `starshift` that does not support jump servers refuses a server with `jump` before it contacts anything: exit class 4, `ssh.jump_unsupported`, and the result `not_started` for that server.
 
 | Part | Rule |
 |---|---|
@@ -291,7 +300,7 @@ The OpenSSH client receives the project file and the content of the variable as 
 
 ### HST-024 Host key records per route
 **Tier:** Release 1
-A hop that is reached directly shall be looked up by its lookup name. A hop behind jump servers shall be looked up, in every trust source, by a route identifier that `starshift` sets as its `HostKeyAlias`; the project file then holds a line `<route identifier> <key type> <key>`. Two servers with the same host and port behind different jump servers (HST-004) therefore have separate records and can be enrolled and used together. For such a hop an entry under its plain address is not consulted, and a host certificate is accepted only when the pattern of the `@cert-authority` line matches the route identifier and the certificate names the route identifier (HST-027). An inventory in which two different routes give the same identifier is invalid (exit class 3).
+A hop that is reached directly shall be looked up by its lookup name. A hop behind jump servers shall be looked up, in every trust source, by a route identifier that `starshift` sets as its `HostKeyAlias`; the project file then holds a line `<route identifier> <key type> <key>`. Two servers with the same host and port behind different jump servers (HST-004) therefore have separate records and can be enrolled and used together. For such a hop an entry under its plain address is not consulted, and a host certificate is accepted only when the pattern of the `@cert-authority` line matches the route identifier and the certificate names the route identifier (HST-027). An inventory in which two different routes give the same identifier is invalid (exit class 3, naming both servers). This holds for every hop behind a jump server, jump servers included, and equally where the identifier of a hop equals the lookup name of a hop that is reached directly.
 
 | Step | Construction of the route identifier |
 |---|---|
@@ -456,7 +465,7 @@ A server shall provide an SSH service that runs commands and permits 8 sessions 
 
 ### HST-038 Deadlines and keep-alives
 **Tier:** Core
-Every request and every script that `starshift` itself sends to a server shall have a deadline; an expired deadline ends the step, and the failure names the server, the step and the deadline. A deadline belongs to its request: the time a hop takes to accept the connection does not count against the time for authenticating on it. Streaming requests, such as pulls, log streams and waits for a container, have the deadlines of their operations. An expired deadline of a changing request does not prove that the request had no effect (HST-041). Work on a server that the limit of `--timeout` ends is reported with `timeout.invocation`, which names the option, its value and the server ([15-cli-and-output.md](15-cli-and-output.md), CLI-009).
+Every request and every script that `starshift` itself sends to a server shall have a deadline; an expired deadline ends the step, and the failure names the server, the step and the deadline. A deadline belongs to its request: the time a hop takes to accept the connection does not count against the time for authenticating on it. Behind jump servers, the limit for the connection to a hop counts from the moment the hop before it was passed, and the limit for the authentication from the moment the hop has sent its SSH identification; the failure names the hop whose limit expired. Streaming requests, such as pulls, log streams and waits for a container, have the deadlines of their operations. An expired deadline of a changing request does not prove that the request had no effect (HST-041). Work on a server that the limit of `--timeout` ends is reported with `timeout.invocation`, which names the option, its value and the server ([15-cli-and-output.md](15-cli-and-output.md), CLI-009).
 
 | Deadline | Default | Changed by |
 |---|---|---|

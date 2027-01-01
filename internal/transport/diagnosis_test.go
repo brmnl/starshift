@@ -186,7 +186,7 @@ func TestDiagnose(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := diagnose(parseClientText([]byte(test.log)), Settings{Profile: ProfileIsolated})
+			got := diagnose(parseClientText([]byte(test.log)), Settings{Profile: ProfileIsolated}, Server{Name: "web1"}.own())
 			if got.code != test.want || got.transient != test.transient {
 				t.Errorf("diagnose: got the code %s and transient %t, want %s and %t", got.code, got.transient, test.want, test.transient)
 			}
@@ -219,7 +219,7 @@ func TestDiagnose_ConnectTimeout(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := diagnose(parseClientText(log), Settings{Profile: ProfileIsolated, ConnectTimeout: test.timeout})
+			got := diagnose(parseClientText(log), Settings{Profile: ProfileIsolated, ConnectTimeout: test.timeout}, Server{Name: "web1"}.own())
 			if got.code != exit.SSHTimeout || !strings.Contains(got.cause, test.want) || !strings.Contains(got.cause, "--connect-timeout") {
 				t.Errorf("diagnose: got the code %s and the cause %q, want %s, %q and the option --connect-timeout", got.code, got.cause, exit.SSHTimeout, test.want)
 			}
@@ -231,6 +231,7 @@ func TestParseClientText(t *testing.T) {
 	log := "debug1: Connecting to web1.example.com [2001:db8::20] port 22.\r\n" +
 		"debug1: connect to address 2001:db8::20 port 22: Connection refused\r\n" +
 		"debug1: Connecting to web1.example.com [203.0.113.10] port 22.\r\n" +
+		"OpenSSH_9.6 is no version line without a library\r\n" +
 		"debug2: fd 3 setting O_NONBLOCK\n" +
 		"debug3: something\r\n" +
 		"\r\n" +
@@ -238,7 +239,7 @@ func TestParseClientText(t *testing.T) {
 		"debug4: neither\r\n" +
 		"Authenticated to web1.example.com ([203.0.113.10]:22) using \"publickey\".\r\n"
 	text := parseClientText([]byte(log))
-	wantMessages := []string{"debug: not a debug line of the client", "debug4: neither", "Authenticated to web1.example.com ([203.0.113.10]:22) using \"publickey\"."}
+	wantMessages := []string{"OpenSSH_9.6 is no version line without a library", "debug: not a debug line of the client", "debug4: neither", "Authenticated to web1.example.com ([203.0.113.10]:22) using \"publickey\"."}
 	if !slices.Equal(text.messages, wantMessages) {
 		t.Errorf("messages: got %q, want %q", text.messages, wantMessages)
 	}

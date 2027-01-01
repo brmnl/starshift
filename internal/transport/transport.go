@@ -86,7 +86,12 @@ type Server struct {
 	// IdentityFile is the path of the private key file of the identity: an
 	// absolute path or one that begins with "~/". It is empty when the
 	// configuration names no identity file. The file is never opened here.
+	// It is offered to the server and to its jump servers.
 	IdentityFile string
+	// Jump holds the jump servers through which the server is reached, in
+	// the order in which they are traversed. It is empty for a server that
+	// is reached directly.
+	Jump []Hop
 }
 
 // validate checks every value of the server against its grammar and
@@ -126,7 +131,7 @@ func (s Server) validate(profile Profile) error {
 			return invalidValue(s.Name, "identity.file", rule)
 		}
 	}
-	return nil
+	return s.validateRoute(profile)
 }
 
 // destination returns the operand that names the server on an ssh command

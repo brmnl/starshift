@@ -175,6 +175,23 @@ func (d *RuntimeDir) WriteFile(name string, content []byte) (string, error) {
 	return filepath.Join(d.path, name), nil
 }
 
+// replaceFile writes the content to a file of the runtime directory that
+// WriteFile created, in one step: a process that opens the file finds the
+// old or the new content.
+func (d *RuntimeDir) replaceFile(name string, content []byte) error {
+	next := name + ".new"
+	if err := d.removeFile(next); err != nil {
+		return runtimeFailure(d.path, err)
+	}
+	if _, err := d.WriteFile(next, content); err != nil {
+		return err
+	}
+	if err := d.root.Rename(next, name); err != nil {
+		return runtimeFailure(d.path, err)
+	}
+	return nil
+}
+
 // createFile creates an empty file with the mode 0600 in the runtime
 // directory and returns it, open for appending. A name that exists is an
 // error. The caller closes the file.

@@ -284,7 +284,7 @@ func (w *world) testEffectiveConfiguration(t *testing.T) {
 
 	// What the client prints for the generated file: the one identity
 	// file, as the file writes it, and nothing beside it.
-	got, err := s.dialer.effective(ctx, server)
+	got, err := s.dialer.effective(ctx, server.own())
 	if err != nil {
 		t.Fatalf("effective configuration: got the error %v, want none", err)
 	}
@@ -325,7 +325,7 @@ func (w *world) testEffectiveConfiguration(t *testing.T) {
 	}
 	generated := s.dialer.file
 	s.dialer.file = file
-	got, err = s.dialer.effective(ctx, server)
+	got, err = s.dialer.effective(ctx, server.own())
 	s.dialer.file = generated
 	if err != nil {
 		t.Fatalf("effective configuration with further entries: got the error %v, want none", err)
@@ -339,7 +339,7 @@ func (w *world) testEffectiveConfiguration(t *testing.T) {
 	if !slices.Equal(added, want) {
 		t.Errorf("added entries: got %+v, want %+v", added, want)
 	}
-	e := identityConflict(server, got, added)
+	e := identityConflict(server.own(), got, added)
 	for _, part := range []string{"the server web1, reached directly at 127.0.0.1 port " + strconv.Itoa(relayed.port()) + ",", `the identity file "~/.ssh/other"`, `the certificate file "~/.ssh/other-cert.pub"`} {
 		if !strings.Contains(e.Cause, part) {
 			t.Errorf("cause of the conflict: got %q, want %q in it", e.Cause, part)

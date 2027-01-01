@@ -398,7 +398,8 @@ func formatKnownHosts(lines []knownHostsLine) []byte {
 
 // validLookupName reports whether s is a name under which OpenSSH looks
 // a host key up, in the forms that starshift records: an address, or
-// "[address]:port" for a port other than 22. An address consists of
+// "[address]:port" for a port other than 22, or the route identifier of a
+// hop behind jump servers. An address consists of
 // letters, digits and the characters '.', '-', '_' and ':'.
 func validLookupName(s string) bool {
 	if inner, ok := strings.CutPrefix(s, "["); ok {
@@ -415,5 +416,24 @@ func validLookupName(s string) bool {
 		}
 		return number >= 1 && number <= maxPort
 	}
-	return validHost(s)
+	return validHost(s) || validRouteIdentifier(s)
+}
+
+// validRouteIdentifier reports whether s has the form of a route
+// identifier, the name of the host key of a hop behind jump servers
+// (HST-024): lower-case letters, digits and the characters '.', '-' and
+// '_', with a separator between two hops.
+func validRouteIdentifier(s string) bool {
+	const separator = "__"
+	// A host and its port for each hop, and the separators between them.
+	const longest = (maxJumps+1)*(maxHostLength+len("_65535")+len(separator)) - len(separator)
+	if !strings.Contains(s, separator) || len(s) > longest {
+		return false
+	}
+	for i := range len(s) {
+		if c := s[i]; !isLower(c) && !isDigit(c) && c != '.' && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
 }

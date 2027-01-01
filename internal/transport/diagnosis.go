@@ -48,6 +48,10 @@ func parseClientText(log []byte) clientText {
 			text.debug = append(text.debug, rest)
 			continue
 		}
+		if versionLine(line) {
+			text.debug = append(text.debug, line)
+			continue
+		}
 		text.messages = append(text.messages, line)
 	}
 	return text
@@ -61,6 +65,15 @@ func debugLine(line string) (string, bool) {
 		return "", false
 	}
 	return rest[3:], true
+}
+
+// versionLine reports whether a line is the one with which a client states
+// its version and that of its cryptographic library. With the option "-v" a
+// client up to 9.6 writes it without the prefix of a debug line, and one
+// from 10.0 on with it (F-2907).
+func versionLine(line string) bool {
+	_, ok := ParseVersion(line)
+	return ok && strings.Contains(line, ", ")
 }
 
 // says reports whether a message holds the text.
@@ -152,6 +165,8 @@ const (
 
 // failure is the reason why no connection to a server was opened.
 type failure struct {
+	// at is the hop that the failure concerns.
+	at   hop
 	code exit.Code
 	// transient marks a failure after which the establishment is tried
 	// again.
@@ -172,7 +187,15 @@ type failure struct {
 // connection. Only a text that identifies its condition without doubt is
 // classified; everything else is the failure ssh.unclassified, which
 // carries the text.
-func diagnose(text clientText, settings Settings) failure {
+func diagnose(text clientText, settings Settings, at hop) failure {
+	failed := diagnoseText(text, settings, at.kind())
+	failed.at = at
+	return failed
+}
+
+// diagnoseText classifies what the client wrote. The kind names the hop in
+// the cause: a server or a jump server.
+func diagnoseText(text clientText, settings Settings, kind string) failure {
 	switch {
 	case text.saysAny(textNoMultiplex, "unix_listener:", "mux listener", "muxserver_listen"):
 		return failure{
@@ -184,40 +207,35 @@ func diagnose(text clientText, settings Settings) failure {
 		return failure{
 			code:   exit.SSHHostKeyRevoked,
 			reason: "revoked host key",
-			cause:  "the server presented a host key that a trust source marks as revoked",
+			cause:  "the " + kind + " presented a host key that a trust source marks as revoked",
 		}
 	case text.saysAny("REMOTE HOST IDENTIFICATION HAS CHANGED", "has changed and you have requested strict checking"):
 		return failure{
 			code:   exit.SSHHostKeyChanged,
 			reason: "changed host key",
-			cause:  "the server presented a host key that differs from every key recorded for it: the server was replaced or reinstalled, or the connection is intercepted",
+			cause:  "the " + kind + " presented a host key that differs from every key recorded for it: the " + kind + " was replaced or reinstalled, or the connection is intercepted",
 		}
 	case text.says("host key is known for") && text.says("you have requested strict checking"), text.keyNotAccepted():
 		return failure{
 			code:   exit.SSHHostKeyUnknown,
 			reason: "unknown host key",
-			cause:  "the server presented a host key that no trust source holds",
+			cause:  "the " + kind + " presented a host key that no trust source holds",
 		}
 	case text.saysAny("Permission denied (", "Too many authentication failures"):
 		return failure{
 			code:   exit.SSHAuthentication,
 			reason: "authentication failed",
-			cause:  "the server accepted none of the identities that the OpenSSH client offered; only public key authentication is used",
+			cause:  "the " + kind + " accepted none of the identities that the OpenSSH client offered; only public key authentication is used",
 		}
 	case text.says("Could not resolve hostname"):
-		return diagnoseName(text)
+		return diagnoseName(text, kind)
 	case text.says("connect to host"):
-		return diagnoseConnect(text, settings)
+		return diagnoseConnect(text, settings, kind)
 	case text.saysAny("timed out during banner exchange", "Connection timed out"),
 		text.says("Connection to ") && text.says(" timed out"):
 		return timedOut(settings)
 	case closedEarly(text):
-		return failure{
-			code:      exit.SSHClosedEarly,
-			transient: true,
-			reason:    "connection closed before the SSH identification exchange completed",
-			cause:     "the other side closed the connection before the SSH identification exchange completed",
-		}
+		return closedBeforeIdentification()
 	default:
 		return unclassified(text)
 	}
@@ -243,26 +261,26 @@ func (t clientText) keyNotAccepted() bool {
 
 // diagnoseName classifies a failure of name resolution by the text of
 // the resolver of the system.
-func diagnoseName(text clientText) failure {
+func diagnoseName(text clientText, kind string) failure {
 	switch {
 	case text.saysAny("Temporary failure in name resolution", ": Try again"):
 		return failure{
 			code:      exit.SSHNameTemporary,
 			transient: true,
 			reason:    "temporary failure of name resolution",
-			cause:     "the resolution of the name of the server failed temporarily",
+			cause:     "the resolution of the name of the " + kind + " failed temporarily",
 		}
 	case text.saysAny("Name or service not known", "nodename nor servname provided, or not known", "No address associated with hostname", "Name does not resolve"):
 		return failure{
 			code:   exit.SSHNameUnresolved,
 			reason: "name does not exist",
-			cause:  "the name of the server does not exist",
+			cause:  "the name of the " + kind + " does not exist",
 		}
 	case text.says("Address family for hostname not supported"):
 		return failure{
 			code:   exit.SSHUnreachable,
 			reason: "address family not available",
-			cause:  "the name of the server has no address of a family that the operator machine can use",
+			cause:  "the name of the " + kind + " has no address of a family that the operator machine can use",
 		}
 	default:
 		return unclassified(text)
@@ -271,19 +289,19 @@ func diagnoseName(text clientText) failure {
 
 // diagnoseConnect classifies the line "connect to host <host> port
 // <port>: <error>", which carries the error text of the system.
-func diagnoseConnect(text clientText, settings Settings) failure {
+func diagnoseConnect(text clientText, settings Settings, kind string) failure {
 	switch {
 	case text.says(": Connection refused"):
 		return failure{
 			code:      exit.SSHRefused,
 			transient: true,
 			reason:    "connection refused",
-			cause:     "the server refused the connection",
+			cause:     "the " + kind + " refused the connection",
 		}
 	case text.saysAny(": Connection timed out", ": Operation timed out"):
 		return timedOut(settings)
 	case text.saysAny(": Network is unreachable", ": No route to host", ": Address family not supported by protocol"):
-		cause := "no route leads to the server, or its address family is not available on the operator machine"
+		cause := "no route leads to the " + kind + ", or its address family is not available on the operator machine"
 		if address, ok := text.address(); ok {
 			cause = fmt.Sprintf("the address %s (%s) cannot be reached from the operator machine: no route leads to it, or its address family is not available", address, family(address))
 		}
@@ -316,6 +334,17 @@ func closedEarly(text clientText) bool {
 		text.reached(debugEstablished) && !text.reached(debugIdentified)
 }
 
+// closedBeforeIdentification is the failure of a connection that the other
+// side closed before the SSH identification exchange completed.
+func closedBeforeIdentification() failure {
+	return failure{
+		code:      exit.SSHClosedEarly,
+		transient: true,
+		reason:    "connection closed before the SSH identification exchange completed",
+		cause:     "the other side closed the connection before the SSH identification exchange completed",
+	}
+}
+
 func unclassified(text clientText) failure {
 	return failure{
 		code:   exit.SSHUnclassified,
@@ -327,11 +356,16 @@ func unclassified(text clientText) failure {
 // structured returns the failure as the error of a server. The count is
 // the number of attempts that were made.
 func (f failure) structured(server string, attempts int) *exit.StructuredError {
-	e := f.form(server)
+	at := f.hopOf(Server{Name: server})
+	e := f.form(at)
 	e.Class = exit.Refused
 	e.Scope = exit.Scope{Server: server}
 	if e.Cause == "" {
 		e.Cause = f.cause
+		if !at.direct() {
+			// The sentence of the cause names the hop (HST-052).
+			e.Cause = "at the " + at.name() + ", " + at.position() + ": " + f.cause
+		}
 	}
 	if e.Observed == "" {
 		e.Observed = notStarted
@@ -340,6 +374,15 @@ func (f failure) structured(server string, attempts int) *exit.StructuredError {
 		e.Observed = fmt.Sprintf("%d attempts were made; %s", attempts, e.Observed)
 	}
 	return e
+}
+
+// hopOf returns the hop that the failure of a server concerns: the server
+// itself where the failure names none.
+func (f failure) hopOf(server Server) hop {
+	if f.at.server.Name == "" {
+		return server.own()
+	}
+	return f.at
 }
 
 // hostKey reports whether the failure is one of the host key check.
@@ -355,7 +398,7 @@ func (f failure) err(server string, attempts int) error {
 	if !f.hostKey() {
 		return e
 	}
-	failed := &HostKeyError{Code: f.code, Server: server, structured: e}
+	failed := &HostKeyError{Code: f.code, Server: server, Hop: f.hopOf(Server{Name: server}).label(), structured: e}
 	if f.report != nil {
 		failed.Presented = f.report.presented
 		failed.Recorded = slices.Clone(f.report.recorded)
@@ -365,70 +408,76 @@ func (f failure) err(server string, attempts int) error {
 
 // form returns the error of the failure with its code, its message and
 // its next action.
-func (f failure) form(server string) *exit.StructuredError {
+func (f failure) form(h hop) *exit.StructuredError {
 	switch f.code {
 	case exit.SSHControlSocket:
 		return &exit.StructuredError{
 			Code:    exit.SSHControlSocket,
-			Message: fmt.Sprintf("the control socket of the connection to the server %s could not be created", server),
+			Message: fmt.Sprintf("the control socket of the connection to the %s could not be created", h.name()),
 			Next:    []exit.Action{{Action: "make sure that XDG_RUNTIME_DIR or the temporary directory of the system can be written to and has free space"}},
 		}
 	case exit.SSHHostKeyRevoked, exit.SSHHostKeyChanged, exit.SSHHostKeyUnknown:
-		return hostKeyForm(f.code, server, f.report)
+		return hostKeyForm(f.code, h, f.report)
 	case exit.SSHIdentityUnusable:
-		return f.identity.form(server)
+		return f.identity.form(h)
 	case exit.SSHAuthentication:
 		return &exit.StructuredError{
 			Code:    exit.SSHAuthentication,
-			Message: fmt.Sprintf("the authentication on the server %s failed", server),
-			Next:    []exit.Action{{Action: "make sure that the account exists on the server and accepts a key that the client can offer"}},
+			Message: fmt.Sprintf("the authentication on the %s failed", h.name()),
+			Next:    []exit.Action{{Action: "make sure that the account exists on the " + h.kind() + " and accepts a key that the client can offer"}},
 		}
 	case exit.SSHNameTemporary:
 		return &exit.StructuredError{
 			Code:    exit.SSHNameTemporary,
-			Message: fmt.Sprintf("the name of the server %s could not be resolved", server),
+			Message: fmt.Sprintf("the name of the %s could not be resolved", h.name()),
 			Next:    []exit.Action{{Action: "check the name resolution of the operator machine, then run the command again"}},
 		}
 	case exit.SSHNameUnresolved:
 		return &exit.StructuredError{
 			Code:    exit.SSHNameUnresolved,
-			Message: fmt.Sprintf("the name of the server %s does not exist", server),
-			Next:    []exit.Action{{Action: fmt.Sprintf("correct servers.%s.host in the configuration", server), Command: commandValidate}},
+			Message: fmt.Sprintf("the name of the %s does not exist", h.name()),
+			Next:    []exit.Action{{Action: fmt.Sprintf("correct %s in the configuration", h.key()), Command: commandValidate}},
 		}
 	case exit.SSHRefused:
 		return &exit.StructuredError{
 			Code:    exit.SSHRefused,
-			Message: fmt.Sprintf("the server %s refused the connection", server),
-			Next:    []exit.Action{{Action: "check that the SSH service of the server runs and that port names its port"}},
+			Message: fmt.Sprintf("the %s refused the connection", h.name()),
+			Next:    []exit.Action{{Action: "check that the SSH service of the " + h.kind() + " runs and that port names its port"}},
 		}
 	case exit.SSHTimeout:
 		return &exit.StructuredError{
 			Code:    exit.SSHTimeout,
-			Message: fmt.Sprintf("the connection to the server %s timed out", server),
-			Next:    []exit.Action{{Action: "check that the server can be reached, or give --connect-timeout a longer duration"}},
+			Message: fmt.Sprintf("the connection to the %s timed out", h.name()),
+			Next:    []exit.Action{{Action: "check that the " + h.kind() + " can be reached, or give --connect-timeout a longer duration"}},
 		}
 	case exit.SSHClosedEarly:
 		return &exit.StructuredError{
 			Code:    exit.SSHClosedEarly,
-			Message: fmt.Sprintf("the connection to the server %s was closed before the SSH identification exchange completed", server),
-			Next:    []exit.Action{{Action: "check the SSH service of the server and its limits for new connections, then run the command again"}},
+			Message: fmt.Sprintf("the connection to the %s was closed before the SSH identification exchange completed", h.name()),
+			Next:    []exit.Action{{Action: "check the SSH service of the " + h.kind() + " and its limits for new connections, then run the command again"}},
+		}
+	case exit.SSHForwardingDenied:
+		return &exit.StructuredError{
+			Code:    exit.SSHForwardingDenied,
+			Message: fmt.Sprintf("the %s refused to relay the connection", h.name()),
+			Next:    []exit.Action{{Action: "permit TCP forwarding for the account on the jump server: AllowTcpForwarding and PermitOpen of its SSH service, and the options of the key in authorized_keys, decide it"}},
 		}
 	case exit.SSHUnreachable:
 		return &exit.StructuredError{
 			Code:    exit.SSHUnreachable,
-			Message: fmt.Sprintf("the server %s cannot be reached", server),
-			Next:    []exit.Action{{Action: "check the network of the operator machine and the address of the server"}},
+			Message: fmt.Sprintf("the %s cannot be reached", h.name()),
+			Next:    []exit.Action{{Action: "check the network of the operator machine and the address of the " + h.kind()}},
 		}
 	case exit.SSHConnectionLost:
 		return &exit.StructuredError{
 			Code:    exit.SSHConnectionLost,
-			Message: fmt.Sprintf("the connection to the server %s ended", server),
+			Message: fmt.Sprintf("the connection to the %s ended", h.name()),
 			Next:    []exit.Action{{Action: "run the command again"}},
 		}
 	default:
 		return &exit.StructuredError{
 			Code:    exit.SSHUnclassified,
-			Message: fmt.Sprintf("the connection to the server %s failed for a reason that is not recognised", server),
+			Message: fmt.Sprintf("the connection to the %s failed for a reason that is not recognised", h.name()),
 			Next:    []exit.Action{{Action: "read the text of the OpenSSH client in the cause, then run the command again"}},
 		}
 	}
