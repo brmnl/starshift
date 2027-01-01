@@ -28,6 +28,9 @@ const (
 	ActionCreate Action = "create"
 	// ActionReplace means that the container of the service was replaced.
 	ActionReplace Action = "replace"
+	// ActionRoutes means that only the routes of the service changed: no
+	// container was replaced (REL-021).
+	ActionRoutes Action = "routes"
 	// ActionRecord means that only the record of a stopped service
 	// changed, with the removal of its kept container where the
 	// definition differs.
@@ -81,6 +84,9 @@ type run struct {
 	// container that failed: its log tail is told to the watcher of the
 	// server, beside being kept.
 	failing bool
+	// probing is the ingress container from which the readiness of a new
+	// container of a service with a route is probed.
+	probing *engine.ContainerSummary
 }
 
 // begin starts a run for a service after the checks of what the caller
@@ -179,6 +185,8 @@ type observation struct {
 	// leftovers are the containers of the service that are not its
 	// current container. A task container is none.
 	leftovers []engine.ContainerSummary
+	// view is what the ingress holds for a service with a route, or nil.
+	view *view
 }
 
 // observe lists the containers of the service and reads its record. A

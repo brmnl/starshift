@@ -54,6 +54,9 @@ func (s *Server) Deploy(ctx context.Context, service Service) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	if service.Definition.routed() {
+		return r.deployRouted(ctx, service)
+	}
 	// What the procedure has begun is completed whatever becomes of ctx.
 	work := context.WithoutCancel(ctx)
 	// Steps 1 and 2: observe and clear.

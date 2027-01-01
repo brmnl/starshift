@@ -169,7 +169,7 @@ func TestDefinitionOf_Spec(t *testing.T) {
 		t.Errorf("label %s: got one on the container of a service, want none", LabelRun)
 	}
 
-	if d.Readiness != (Readiness{Check: CheckHealth, Timeout: 30 * time.Second}) {
+	if !reflect.DeepEqual(d.Readiness, Readiness{Check: CheckHealth, Timeout: 30 * time.Second}) {
 		t.Errorf("readiness: got %+v, want the health check with the timeout 30s", d.Readiness)
 	}
 	shared := map[string]bool{}
@@ -217,7 +217,7 @@ func TestDefinitionOf_Readiness(t *testing.T) {
 			if err != nil {
 				t.Fatalf("DefinitionOf: got error %v, want a definition", err)
 			}
-			if d.Readiness != tt.want {
+			if !reflect.DeepEqual(d.Readiness, tt.want) {
 				t.Errorf("readiness: got %+v, want %+v", d.Readiness, tt.want)
 			}
 		})

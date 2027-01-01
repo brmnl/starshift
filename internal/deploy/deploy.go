@@ -123,6 +123,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/ingress"
 )
 
 // Clock is the time of a procedure. Every deadline and every pause of a
@@ -206,6 +207,11 @@ type Server struct {
 	// (docs/spec/03-build-and-images.md, IMG-031). Nil means that no pull
 	// carries credentials.
 	Auth func(reference string) engine.RegistryAuth
+	// Ingress is the shared ingress of the server, and Wide its
+	// server-wide lock. A procedure needs both for a service with a
+	// route and for no other service.
+	Ingress *ingress.Server
+	Wide    ServerWide
 
 	// random is the source of the suffix of a container name. Nil means
 	// the random source of the system. Only the tests of this package set
