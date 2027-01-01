@@ -96,7 +96,7 @@ func standInShared(directory *os.Root, b standInBehaviour, arguments []string) (
 		return 0, false
 	}
 	destination := arguments[separator+1]
-	host, known := b.Hosts[destination]
+	host := b.Hosts[destination]
 	socket := standInArgumentAfter(arguments, "-S")
 	switch {
 	case slices.Contains(arguments, "-G"):
@@ -106,7 +106,7 @@ func standInShared(directory *os.Root, b standInBehaviour, arguments []string) (
 	case slices.Contains(arguments, "-O"):
 		return standInControl(standInArgumentAfter(arguments, "-O"), socket), true
 	case slices.Contains(arguments, "ControlMaster=yes"):
-		return standInOpen(directory, host, known, destination, arguments, socket), true
+		return standInOpen(directory, b, destination, arguments, socket), true
 	case socket != "" && separator+2 < len(arguments):
 		return standInSession(directory, host, destination, arguments, socket), true
 	default:
@@ -139,12 +139,20 @@ func standInIdentities(host standInHost, destination string, arguments []string)
 
 // standInOpen acts as a client that opens the shared connection to a
 // server and leaves a master in the background.
-func standInOpen(directory *os.Root, host standInHost, known bool, destination string, arguments []string, socket string) int {
+func standInOpen(directory *os.Root, b standInBehaviour, destination string, arguments []string, socket string) int {
+	host, known := b.Hosts[destination]
 	if host.Connection.Hang {
 		hang(directory, destination)
 	}
+	passed, jumpLog := standInJumps(b, arguments)
+	if _, err := fmt.Fprint(os.Stderr, jumpLog); err != nil {
+		panic(err)
+	}
 	text := host.Connection.Log
-	if !known {
+	switch {
+	case !passed:
+		text = standInClosedEcho
+	case !known:
 		text = fmt.Sprintf("ssh: connect to host %s port 22: Connection refused\r\n", destination)
 	}
 	if text != "" {

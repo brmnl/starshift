@@ -127,7 +127,7 @@ func (o *ownRegistries) left(ctx context.Context, t *testing.T) []string {
 // The log file of the deployment holds the output of the build and each
 // command of the local registry (CLI-035).
 //
-// Spec: CLI-035, IMG-011, IMG-032, IMG-033, IMG-034, IMG-035, IMG-037, IMG-042, SEC-021, SEC-026, HST-016, REL-011, REL-012
+// Spec: CLI-035, IMG-011, IMG-032, IMG-033, IMG-034, IMG-035, IMG-037, IMG-042, SEC-021, SEC-026, HST-015, HST-016, REL-011, REL-012
 func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -466,6 +466,46 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		got := refused(t, invocation{args: []string{"deploy"}, build: build}, exit.Refused, "image.delivery_refused")
 		if !strings.Contains(got.stderr, "registry.transfer.port") {
 			t.Errorf("message: got %q, want the key registry.transfer.port", got.stderr)
+		}
+	})
+	// Case HST-015-10: the forwarding to the local registry belongs to the
+	// server behind the jump server. This test makes the deployment because
+	// no other test may hold a local registry while it looks for them.
+	t.Run("behind_a_jump_server", func(t *testing.T) {
+		inner := server.StartSSHService(ctx, t, "127.0.0.2", 2403)
+		innerType, innerKey, _ := strings.Cut(inner.HostKey, " ")
+		innerHostKey, err := transport.ParseHostKey(innerType, innerKey)
+		if err != nil {
+			t.Fatalf("host key of the inner SSH service: got error %v, want a key", err)
+		}
+		sshPort := strconv.Itoa(server.Port)
+		direct := "    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + sshPort + "\n"
+		behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + server.Address + ":" + sshPort + "\n"
+		if strings.Count(configuration, direct) != 1 {
+			t.Fatalf("configuration: got %q, want the test server once", configuration)
+		}
+		s.write(s.project, "starshift.yaml", strings.Replace(configuration, direct, behind, 1))
+		s.write(s.project, ".starshift/known_hosts", knownHostsLine("["+server.Address+"]:"+sshPort, key, "web1")+
+			knownHostsLine(server.Address+"_"+sshPort+"__127.0.0.2_2403", innerHostKey, "web1"))
+		// A new commit makes an image that the server does not hold.
+		s.write(s.project, "Dockerfile", testserver.RegistryDockerfile(strings.ToLower(rand.Text())))
+		commitAll(ctx, t, s.project)
+		image := func() string {
+			return deployedImages(ctx, t, server, "label=dev.starshift.service=web")
+		}
+		before := image()
+		got := refused(t, invocation{args: []string{"deploy"}, build: build}, exit.Success, "")
+		if !strings.Contains(got.stderr, "verify_forwarding") || !strings.Contains(got.stderr, "pull_image") {
+			t.Errorf("progress: got %q, want the forwarding verified and the image pulled", got.stderr)
+		}
+		if after := image(); after == before || !strings.HasPrefix(after, "127.0.0.1:"+strconv.Itoa(port)+"/shelf/app@sha256:") {
+			t.Errorf("image of the one running container of web: got %q after %q, want a new image of the local registry", after, before)
+		}
+		if log := inner.Log(ctx, t); !strings.Contains(log, "Accepted publickey") {
+			t.Errorf("log of the inner SSH service: got %q, want a connection through the jump server", log)
+		}
+		if table := server.Exec(ctx, t, "cat", "/proc/net/tcp"); strings.Contains(table, listening) {
+			t.Errorf("listeners of the server on the port %d after the deployment: got one, want none", port)
 		}
 	})
 }

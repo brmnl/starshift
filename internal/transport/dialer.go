@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/route"
 	"github.com/brmnl/starshift/internal/stop"
 )
 
@@ -134,6 +135,9 @@ type Dialer struct {
 	// establishing holds one entry for each connection that is being
 	// established.
 	establishing chan struct{}
+	// through holds, for each first jump server in use, one entry for each
+	// connection that is being established through it.
+	through map[string]chan struct{}
 
 	// The waits and the limits that tests shorten.
 	authentication time.Duration
@@ -206,6 +210,7 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		trust:          options.Trust,
 		onRetry:        options.OnRetry,
 		establishing:   make(chan struct{}, settings.connectParallel()),
+		through:        map[string]chan struct{}{},
 		authentication: authentication,
 		connectLimit:   time.Duration(settings.connectTimeoutSeconds()) * time.Second,
 		controlLimit:   controlTimeout,
@@ -221,6 +226,55 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		prepared:       map[string]bool{},
 		resolutions:    map[resolutionKey]*resolution{},
 	}, nil
+}
+
+// throughFirst returns the places for the connections that are being
+// established through the first jump server of a server, and nil for a
+// server that is reached directly. Two servers have the same first jump
+// server when its host and its port are equal, as HST-004 compares them.
+func (d *Dialer) throughFirst(server Server) chan struct{} {
+	if len(server.Jump) == 0 {
+		return nil
+	}
+	first := route.Identifier([]route.Hop{{Host: server.Jump[0].Host, Port: server.Jump[0].Port}})
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	places, known := d.through[first]
+	if !known {
+		places = make(chan struct{}, min(maxThroughFirstJump, d.Parallel()))
+		d.through[first] = places
+	}
+	return places
+}
+
+// enterEstablishment waits for the places that an attempt to establish a
+// connection to a server needs (HST-039) and returns the function that
+// gives them up. It reports false when the context ended before. The
+// place for the first jump server is taken first: an attempt that waits
+// for it keeps none of the places for all servers.
+func (d *Dialer) enterEstablishment(ctx context.Context, server Server) (leave func(), entered bool) {
+	through := d.throughFirst(server)
+	if through != nil {
+		select {
+		case through <- struct{}{}:
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
+	select {
+	case d.establishing <- struct{}{}:
+	case <-ctx.Done():
+		if through != nil {
+			<-through
+		}
+		return nil, false
+	}
+	return func() {
+		<-d.establishing
+		if through != nil {
+			<-through
+		}
+	}, true
 }
 
 // Parallel returns the number of connections that the dialer establishes
@@ -434,13 +488,12 @@ func (d *Dialer) enter() error {
 // check is never tried again.
 func (d *Dialer) retry(ctx context.Context, server Server, work func(ctx context.Context) *failure) (int, error) {
 	for attempt := 1; ; attempt++ {
-		select {
-		case d.establishing <- struct{}{}:
-		case <-ctx.Done():
+		leave, entered := d.enterEstablishment(ctx, server)
+		if !entered {
 			return attempt - 1, d.ended(ctx, server.Name)
 		}
 		failed := work(ctx)
-		<-d.establishing
+		leave()
 		if failed == nil {
 			return attempt, nil
 		}

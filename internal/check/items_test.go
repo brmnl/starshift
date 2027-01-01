@@ -104,6 +104,33 @@ func TestItems_Order(t *testing.T) {
 	}
 }
 
+// The items of the connection name every jump server with its account, its
+// host key and the trust source.
+//
+// Spec: HST-044
+// Spec: HST-015
+func TestItems_BehindJumpServers(t *testing.T) {
+	e := examined(t)
+	e.Link.Address = ""
+	e.Link.Jumps = []Jump{
+		{Host: "bastion.example.com", Port: 2200, Account: "ops", KeyType: "ssh-ed25519", KeyFingerprint: "SHA256:one", KeySource: "the project file", KeyLine: 2},
+		{Host: "10.0.0.5"},
+	}
+	observed := map[string]string{}
+	for _, finding := range All(Items(e)) {
+		observed[finding.ID] = finding.Observed
+	}
+	for id, want := range map[string]string{
+		SSHConnection:     "connected through the jump servers bastion.example.com, port 2200 as the account ops, then 10.0.0.5 (the client did not report the account), to the address 192.0.2.11, port 22",
+		SSHHostKey:        "ssh-ed25519 SHA256:abc, trusted by the project file, line 1; the jump server bastion.example.com: ssh-ed25519 SHA256:one, trusted by the project file, line 2; the jump server 10.0.0.5: the client verified the host key and did not report it",
+		SSHAuthentication: "so it did on each jump server of the route",
+	} {
+		if !strings.Contains(observed[id], want) {
+			t.Errorf("item %s: got %q, want it to contain %q", id, observed[id], want)
+		}
+	}
+}
+
 // Each item has the result that the requirement states for what was
 // found.
 //
@@ -272,7 +299,8 @@ func TestUnreached(t *testing.T) {
 	}{
 		{exit.SSHRefused, SSHConnection},
 		{exit.SSHTimeout, SSHConnection},
-		{exit.SSHJumpUnsupported, SSHConnection},
+		{exit.SSHForwardingDenied, SSHConnection},
+		{exit.SSHImplicitRoot, SSHConnection},
 		{exit.SSHHostKeyUnknown, SSHHostKey},
 		{exit.SSHHostKeyChanged, SSHHostKey},
 		{exit.SSHHostKeyRevoked, SSHHostKey},

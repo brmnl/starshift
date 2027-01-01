@@ -76,6 +76,8 @@ type remoteFailure struct {
 	// when it is empty, and recorded the content of the project file.
 	configuration string
 	recorded      string
+	// bastion, when it is not nil, is the jump server of web1.
+	bastion *standInHost
 	// host is what the server web1 does. clientVersion is what the client
 	// reports, and noClient removes the client.
 	host          standInHost
@@ -170,7 +172,7 @@ func remoteFailures(t *testing.T) []failure {
 				t.Cleanup(holdTrustLock(t, s))
 			}},
 		},
-		{name: "server_behind_a_jump_server", args: locks(), ownDocument: true, class: exit.Failed, remote: &remoteFailure{configuration: withJump, host: offered1}, wantCode: "ssh.jump_unsupported"},
+		{name: "jump_server_that_does_not_relay", args: locks(), ownDocument: true, class: exit.Failed, remote: &remoteFailure{configuration: withJump, recorded: knownHostsLine(addressBastion, hostKey(t, 3), ""), bastion: &standInHost{Keys: offered(hostKey(t, 3)), RelayDenied: true}}, wantCode: "ssh.forwarding_denied"},
 		{
 			name: "server_that_refuses_the_connection", args: trust("--accept-new"), ownDocument: true, wantCode: "ssh.refused",
 			remote: said("ssh: connect to host 192.0.2.11 port 22: Connection refused\r\n"),
@@ -542,7 +544,11 @@ func (f failure) enter(t *testing.T) *site {
 	if f.remote.recorded != "" {
 		files[".starshift/known_hosts"] = f.remote.recorded
 	}
-	s := newSite(t, files, map[string]standInHost{addressWeb1: f.remote.host})
+	hosts := map[string]standInHost{addressWeb1: f.remote.host}
+	if f.remote.bastion != nil {
+		hosts[addressBastion] = *f.remote.bastion
+	}
+	s := newSite(t, files, hosts)
 	if f.remote.clientVersion != "" {
 		s.behave(standInBehaviour{Version: f.remote.clientVersion, Hosts: map[string]standInHost{addressWeb1: f.remote.host}})
 	}
@@ -882,10 +888,6 @@ func notYetReachable() map[exit.Code]string {
 		exit.LockFrozen:           "#35",
 		exit.LockHeld:             "#35",
 		exit.LockSessionFailed:    "#35",
-		// internal/transport reports the code for a jump server that does
-		// not relay. A command reaches it when it connects through jump
-		// servers; until then it reports ssh.jump_unsupported.
-		exit.SSHForwardingDenied: "#35",
 		// internal/inventory reports the code for a selection of
 		// services. The first command that acts on services reaches it.
 		exit.ServiceDisabled: "#26",

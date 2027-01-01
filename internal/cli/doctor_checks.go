@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/localdocker"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/route"
 	"github.com/brmnl/starshift/internal/secret"
 	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
@@ -448,36 +449,42 @@ func (d *diagnosis) client(ctx context.Context) ([]finding, error) {
 // lookupName returns the name under which the OpenSSH client looks the
 // host key of a server up: the address, or "[address]:port" for a port
 // other than 22.
-func lookupName(server inventory.Server) string {
+func lookupName(server route.Hop) string {
 	if server.Port == 0 || server.Port == defaultPort {
 		return server.Host
 	}
 	return "[" + server.Host + "]:" + strconv.Itoa(server.Port)
 }
 
+// lookupNames returns the names under which the host keys of the hops of
+// a server are looked up, in the order of its route: that of the first hop
+// is its lookup name, and every later one has a route identifier
+// (docs/spec/02-servers-and-ssh.md, HST-024).
+func lookupNames(server inventory.Server) []string {
+	hops := make([]route.Hop, 0, len(server.Jump)+1)
+	for _, jump := range server.Jump {
+		hops = append(hops, route.Hop{Host: jump.Host, Port: jump.Port})
+	}
+	hops = append(hops, route.Hop{Host: server.Host, Port: server.Port})
+	names := []string{lookupName(hops[0])}
+	for i := range hops[1:] {
+		names = append(names, route.Identifier(hops[:i+2]))
+	}
+	return names
+}
+
 // knownServers reports the servers of the inventory for which the
-// project file holds no host key. The lookup name of a server is the one
-// of its entry in the inventory. A server behind jump servers is looked
-// up by another name, which this version does not form: it is named and
-// not checked.
+// project file holds no host key, for the server itself or for one of its
+// jump servers.
 func (d *diagnosis) knownServers() finding {
 	if skip, without := d.withoutConfiguration(findingKnownServers, expectedKnownServers); without {
 		return skip
 	}
 	f := finding{id: findingKnownServers, result: findingPass, expected: expectedKnownServers}
-	var checked []inventory.Server
-	var names, behindJumps []string
-	for _, server := range d.project.inventory.Servers {
-		if len(server.Jump) > 0 {
-			behindJumps = append(behindJumps, server.Name)
-			continue
-		}
-		checked = append(checked, server)
-		names = append(names, lookupName(server))
-	}
-	notChecked := ""
-	if len(behindJumps) > 0 {
-		notChecked = "; not checked, because this version does not support jump servers: " + strings.Join(behindJumps, ", ")
+	servers := d.project.inventory.Servers
+	var names []string
+	for _, server := range servers {
+		names = append(names, lookupNames(server)...)
 	}
 	project, err := transport.NewProjectTrust(d.project.root)
 	var held []bool
@@ -491,18 +498,25 @@ func (d *diagnosis) knownServers() finding {
 		return f
 	}
 	var unknown, shown []string
-	for i, server := range checked {
-		if !held[i] {
+	for _, server := range servers {
+		var missing []string
+		for range len(server.Jump) + 1 {
+			if !held[0] {
+				missing = append(missing, names[0])
+			}
+			held, names = held[1:], names[1:]
+		}
+		if len(missing) > 0 {
 			unknown = append(unknown, server.Name)
-			shown = append(shown, fmt.Sprintf("%s (%s)", server.Name, names[i]))
+			shown = append(shown, fmt.Sprintf("%s (%s)", server.Name, strings.Join(missing, ", ")))
 		}
 	}
 	if len(unknown) == 0 {
-		f.observed = d.quoted("a host key is recorded for every server that was checked: " + counted(len(checked), "server") + notChecked)
+		f.observed = d.quoted("a host key is recorded for every server that was checked: " + counted(len(servers), "server"))
 		return f
 	}
 	f.result = findingWarn
-	f.observed = d.quoted("no host key is recorded for: " + strings.Join(shown, ", ") + notChecked)
+	f.observed = d.quoted("no host key is recorded for: " + strings.Join(shown, ", "))
 	f.remediation = "compare the fingerprints of the host keys with values obtained through a trusted channel and record the keys with starshift server trust --servers " +
 		strings.Join(unknown, ",")
 	return f

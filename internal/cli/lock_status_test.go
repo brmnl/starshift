@@ -545,20 +545,24 @@ func TestLockStatus_ServersThatAreNotRead(t *testing.T) {
 			wantStderr:    []string{"Error: the connection to the server web1 ended (ssh.connection_lost)\n", "nothing was changed on the server by this invocation"},
 		},
 		{
-			// Jump servers and an identity from a secret are not supported
-			// yet: such a server is not contacted, and the others are read.
-			name: "server_behind_a_jump_server", configuration: withJump,
+			// No trust source holds the key of the jump server, so the
+			// server is not reached. The others are read.
+			name: "server_behind_a_jump_server_without_trust", configuration: withJump,
 			hosts: map[string]standInHost{
-				addressWeb1: {Script: freeLocks()},
+				addressWeb1:    {Script: freeLocks()},
+				addressTools:   {Script: freeLocks()},
+				addressBastion: {Keys: offered(hostKey(t, 3))},
 			},
 			in:            invocation{args: []string{"lock", "status", "--servers", "web1,tools"}},
 			wantClass:     exit.Failed,
-			wantCode:      exit.SSHJumpUnsupported,
-			wantContacted: []string{addressWeb1},
-			wantOutcomes:  []string{"succeeded", "not_started"},
-			wantStdout:    []string{"tools: not started (ssh.jump_unsupported)\nLocks read on 1 of 2 selected servers.\n"},
+			wantCode:      exit.SSHHostKeyUnknown,
+			wantContacted: []string{addressWeb1, addressTools},
+			wantOutcomes:  []string{"succeeded", "failed"},
+			wantStderr:    []string{"the jump server bastion.example.com of the server tools, hop 1 of 2"},
 		},
 		{
+			// An identity from a secret is not supported yet: such a server
+			// is not contacted, and the others are read.
 			name: "server_with_an_identity_from_a_secret", configuration: withSecret,
 			hosts: map[string]standInHost{
 				addressWeb1: {Script: freeLocks()},

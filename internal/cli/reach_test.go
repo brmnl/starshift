@@ -13,7 +13,7 @@ import (
 // its contact is returned as it is, and nothing is sent.
 func TestReach_ServerWithoutAConnection(t *testing.T) {
 	ctx := context.Background()
-	refused := &exit.StructuredError{Class: exit.Refused, Code: exit.SSHJumpUnsupported, Message: "the server web2 is reached through jump servers"}
+	refused := &exit.StructuredError{Class: exit.Refused, Code: exit.SSHRefused, Message: "the server web2 refused the connection"}
 	r := newReach([]*contact{
 		{server: inventory.Server{Name: "web2"}, err: refused},
 		{server: inventory.Server{Name: "web3"}, stopped: true},

@@ -126,6 +126,12 @@ func TestConnect_BehindJumpServers(t *testing.T) {
 				sources{knownHosts: exampleLine(t, "one", 1) + "\n"})
 			connection := f.connect("web1")
 
+			// What the processes of the jump servers reported.
+			want := []PassedHop{{Host: "one", Port: 22, Account: "ops"}, {Host: "two", Port: 22, Account: "ops"}}
+			if got := connection.Jumps(); !slices.Equal(got, want) {
+				t.Errorf("jump servers: got %+v, want %+v", got, want)
+			}
+
 			records := f.opening()
 			if len(records) != 1 {
 				t.Fatalf("starts that open a connection: got %d, want 1", len(records))
@@ -186,12 +192,12 @@ func TestConnect_BehindJumpServers(t *testing.T) {
 					resolved = append(resolved, r.Args[len(r.Args)-1])
 				}
 			}
-			want := []string{"one", "two", "10.0.0.10"}
+			wantResolved := []string{"one", "two", "10.0.0.10"}
 			if profile == ProfileIsolated {
-				want = nil
+				wantResolved = nil
 			}
-			if !slices.Equal(resolved, want) {
-				t.Errorf("hops whose effective configuration was read: got %q, want %q", resolved, want)
+			if !slices.Equal(resolved, wantResolved) {
+				t.Errorf("hops whose effective configuration was read: got %q, want %q", resolved, wantResolved)
 			}
 		})
 	}

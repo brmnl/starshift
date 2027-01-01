@@ -37,10 +37,6 @@ type remote struct {
 	// servers holds the servers that the command acts on, in the order of
 	// the inventory.
 	servers []inventory.Server
-	// unsupported holds, by its name, each selected server that this
-	// version cannot contact, with the error that says why. Such a server
-	// has no section in the generated configuration.
-	unsupported map[string]*exit.StructuredError
 	// profile is the SSH profile in use, and client the version of the
 	// OpenSSH client.
 	profile transport.Profile
@@ -198,27 +194,23 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		effective:   loaded.Effective,
 		inventory:   inv,
 		servers:     servers,
-		unsupported: map[string]*exit.StructuredError{},
 		profile:     settings.Profile,
 		forget:      func() {},
 		sleep:       a.inv.Sleep,
 	}
-	var reached []transport.Server
+	reached := make([]transport.Server, 0, len(servers))
 	for _, server := range servers {
-		if len(server.Jump) > 0 {
-			r.unsupported[server.Name] = jumpUnsupported(server)
-		}
 		jumps := make([]transport.Hop, 0, len(server.Jump))
 		for _, hop := range server.Jump {
 			jumps = append(jumps, transport.Hop{Host: hop.Host, User: hop.User, Port: hop.Port})
 		}
 		reached = append(reached, transport.Server{
-			Jump:         jumps,
 			Name:         server.Name,
 			Host:         server.Host,
 			User:         server.User,
 			Port:         server.Port,
 			IdentityFile: server.Identity.File,
+			Jump:         jumps,
 		})
 	}
 	configuration, err := transport.NewConfiguration(settings, reached)
@@ -359,20 +351,6 @@ func (a *app) connectionSettings(limit timeLimit) (transport.Settings, error) {
 	return settings, nil
 }
 
-// jumpUnsupported returns the error of a server that is reached through
-// jump servers, which this version does not contact.
-func jumpUnsupported(server inventory.Server) *exit.StructuredError {
-	return &exit.StructuredError{
-		Class:    exit.Refused,
-		Code:     exit.SSHJumpUnsupported,
-		Message:  fmt.Sprintf("the server %s is reached through jump servers, which this version of starshift does not support", server.Name),
-		Scope:    exit.Scope{Server: server.Name},
-		Cause:    fmt.Sprintf("the key servers.%s.jump names %s, and this version connects to a server directly only", server.Name, counted(len(server.Jump), "jump server")),
-		Observed: "no connection to the server was attempted, and no server was changed",
-		Next:     []exit.Action{{Action: fmt.Sprintf("leave the server out with --servers all,-%s, or reach it directly", server.Name)}},
-	}
-}
-
 // retryNotes writes one notice for each retry of the establishment of a
 // connection. The dialer reports retries from the goroutines that
 // connect, so the notices are written one at a time.
@@ -428,8 +406,7 @@ const (
 // It is the one way by which a command authenticates to a server:
 //
 //  1. A server that this version cannot authenticate to is refused and is
-//     not contacted: a server behind jump servers, and a server whose
-//     identity is a secret.
+//     not contacted: a server whose identity is a secret.
 //  2. For every other server the checks of its identity that need no
 //     connection are made (transport.Dialer.CheckIdentity). An identity
 //     file that does not exist makes the configuration invalid for the
@@ -452,14 +429,11 @@ func (r *remote) connect(ctx context.Context) ([]*contact, error) {
 	for i, server := range r.servers {
 		c := &contact{server: server}
 		contacts[i] = c
-		switch refusal, unsupported := r.unsupported[server.Name]; {
-		case unsupported:
-			c.err = refusal
-		case server.Identity.Secret != "":
+		if server.Identity.Secret != "" {
 			c.err = secretIdentityUnsupported(server)
-		default:
-			checked = append(checked, c)
+			continue
 		}
+		checked = append(checked, c)
 	}
 
 	problems := make([]error, len(checked))
@@ -483,13 +457,19 @@ func (r *remote) connect(ctx context.Context) ([]*contact, error) {
 
 	// The servers are started in the order of the inventory, as many at
 	// the same time as connections are established at the same time.
+	// A server behind jump servers waits in the dialer, which also limits
+	// the connections through one jump server: it would otherwise keep a
+	// place here while it waits, and servers on other routes would wait
+	// with it.
 	places := make(chan struct{}, r.dialer.Parallel())
 	for _, c := range connecting {
-		taken := false
-		select {
-		case places <- struct{}{}:
-			taken = true
-		case <-ctx.Done():
+		direct, taken := len(c.server.Jump) == 0, false
+		if direct {
+			select {
+			case places <- struct{}{}:
+				taken = true
+			case <-ctx.Done():
+			}
 		}
 		if ctx.Err() != nil {
 			if taken {
@@ -499,7 +479,9 @@ func (r *remote) connect(ctx context.Context) ([]*contact, error) {
 			continue
 		}
 		group.Go(func() {
-			defer func() { <-places }()
+			if taken {
+				defer func() { <-places }()
+			}
 			// With the key identity, no other identity is offered: the
 			// client of such a server does not receive the agent.
 			target := transport.Target{Server: c.server.Name, Agent: c.server.Identity.IsZero()}

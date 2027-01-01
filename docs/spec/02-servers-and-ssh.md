@@ -192,7 +192,7 @@ The project configuration shall supply only these connection settings: address, 
 
 ### HST-015 Jump servers
 **Tier:** Release 1
-The key `jump` shall name the jump servers through which a server is reached, in the order they are traversed: one string or a list of 1 to 4 strings of the form `[user@]host[:port]`. Every rule of this document for a connection applies to every hop. `starshift` shall run no command on a jump server and forward no agent to one; the session with the server is encrypted end to end between the operator machine and the server. A jump server needs to permit TCP forwarding for the account, and needs neither Docker nor a state directory; one that refuses to relay is reported as `ssh.forwarding_denied`, with the jump server that refused as the hop. When an attempt to connect fails or is given up, `starshift` ends the processes that the client started for the jump servers. On a system other than Linux it cannot find them without starting a further program (SEC-014): there such a process ends by itself, at its own time limit or when the hop closes the connection. A version of `starshift` that does not support jump servers refuses a server with `jump` before it contacts anything: exit class 4, `ssh.jump_unsupported`, and the result `not_started` for that server. `server trust` is the exception (HST-029): it records the host keys of every hop of such a server, and no other command connects to it.
+The key `jump` shall name the jump servers through which a server is reached, in the order they are traversed: one string or a list of 1 to 4 strings of the form `[user@]host[:port]`. Every rule of this document for a connection applies to every hop. `starshift` shall run no command on a jump server and forward no agent to one; the session with the server is encrypted end to end between the operator machine and the server. A jump server needs to permit TCP forwarding for the account, and needs neither Docker nor a state directory; one that refuses to relay is reported as `ssh.forwarding_denied`, with the jump server that refused as the hop. When an attempt to connect fails or is given up, `starshift` ends the processes that the client started for the jump servers. On a system other than Linux it cannot find them without starting a further program (SEC-014): there such a process ends by itself, at its own time limit or when the hop closes the connection.
 
 | Part | Rule |
 |---|---|
@@ -489,6 +489,8 @@ Remote work shall be bounded by the limits below. Work that would exceed a limit
 | Sessions open at the same time on one server | 8 | Not adjustable |
 | Connections being established at the same time, over all servers | 8 | `--connect-parallel <n>`, 1 to 64, accepted by every command that contacts servers; another value is a usage error (exit class 2) |
 | Connections being established at the same time through one first jump server | 4, or the value of `--connect-parallel` if lower | With `--connect-parallel` |
+
+Routes have the same first jump server when its host and its port are equal as HST-004 compares them, whatever follows it. A connection that waits for a place of its first jump server takes no place of the limit over all servers. Reading the host keys of a server with jump servers counts under both limits, for every hop of its route (HST-029).
 
 ### HST-040 Retry of connection establishment
 **Tier:** Core

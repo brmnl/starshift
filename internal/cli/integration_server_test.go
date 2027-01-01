@@ -143,7 +143,7 @@ func changedFiles(before, after map[string]string) []string {
 // needed, and server setup provides step 6 for them. A server that
 // permits nine sessions is reported with a warning.
 //
-// Spec: HST-043, HST-044, HST-045, HST-046, HST-047, HST-048, HST-049, HST-034, HST-037, HST-039, STA-002, STA-003, CLI-023
+// Spec: HST-015, HST-024, HST-029, HST-030, HST-043, HST-044, HST-045, HST-046, HST-047, HST-048, HST-049, HST-034, HST-037, HST-039, STA-002, STA-003, CLI-023
 func TestIntegrationServerCheckAndSetup(t *testing.T) {
 	ctx := context.Background()
 	var names []string
@@ -318,6 +318,38 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		}
 		if log := server.Exec(ctx, t, "bash", "-c", `cat -- "$1" 2>/dev/null || :`, "bash", state.Dir+"/"+state.AuditFile); log != "" {
 			t.Errorf("audit log: got %q, want no entry of a command that changed nothing", log)
+		}
+	})
+
+	// Cases HST-029-4, HST-030-3 and HST-044-19: the same server is reached
+	// through its own SSH service as the jump server and through a further
+	// one inside it, which listens on a loopback address alone. The keys of
+	// both hops are recorded, and server check works through the route.
+	t.Run("the_server_behind_a_jump_server", func(t *testing.T) {
+		inner := server.StartSSHService(ctx, t, "127.0.0.2", 2401)
+		innerType, innerKey, _ := strings.Cut(inner.HostKey, " ")
+		key, err := transport.ParseHostKey(innerType, innerKey)
+		if err != nil {
+			t.Fatalf("host key of the inner SSH service: got error %v, want a key", err)
+		}
+		jump := server.Account + "@" + server.Address + ":" + strconv.Itoa(server.Port)
+		configuration := strings.Replace(serverProject(server, "registry.example.com", server.Account),
+			"    host: "+server.Address+"\n    user: "+server.Account+"\n    port: "+strconv.Itoa(server.Port)+"\n",
+			"    host: "+inner.Address+"\n    user: "+server.Account+"\n    port: "+strconv.Itoa(inner.Port)+"\n    jump: "+jump+"\n", 1)
+		behind := newSite(t, map[string]string{"starshift.yaml": configuration}, nil)
+		behind.env["PATH"] = os.Getenv("PATH")
+		behind.env["STARSHIFT_SSH_PROFILE"] = "isolated"
+
+		got := behind.run(invocation{args: []string{"server", "trust", "--fingerprint", hostKeyOf(t, server).Fingerprint() + "," + key.Fingerprint()}, clock: true}) //nolint:contextcheck // An invocation begins with a context of its own.
+		recorded, _ := behind.projectFile()
+		lookup := "[" + server.Address + "]:" + strconv.Itoa(server.Port)
+		identifier := server.Address + "_" + strconv.Itoa(server.Port) + "__127.0.0.2_2401"
+		if want := knownHostsLine(lookup, hostKeyOf(t, server), "web1") + knownHostsLine(identifier, key, "web1"); got.class != exit.Success || recorded != want {
+			t.Fatalf("server trust: got the exit class %d and the project file %q, want 0 and %q\nstandard error: %s", got.class, recorded, want, got.stderr)
+		}
+		got = behind.run(invocation{args: []string{"server", "check"}, clock: true}) //nolint:contextcheck // An invocation begins with a context of its own.
+		if want := "connected through the jump server " + server.Address + ", port " + strconv.Itoa(server.Port) + " as the account " + server.Account; got.class != exit.Success || !strings.Contains(got.stdout, want) {
+			t.Errorf("server check: got the exit class %d and %q, want 0 and %q\nstandard error: %s", got.class, got.stdout, want, got.stderr)
 		}
 	})
 

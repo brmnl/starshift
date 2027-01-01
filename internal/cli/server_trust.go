@@ -427,6 +427,12 @@ type hopTrust struct {
 	err *exit.StructuredError
 }
 
+// waited marks a hop that was not started before the end of the work.
+func (h *hopTrust) waited() {
+	h.stopped = true
+	h.step = fmt.Sprintf("the %s waited for its turn", h.subject())
+}
+
 // offer returns what the server offered, as the transport returned it.
 func (h *hopTrust) offer() transport.HostKeyOffer {
 	return transport.HostKeyOffer{Server: h.server.Name, Hop: h.index, Name: h.name, Keys: h.offered}
@@ -570,30 +576,39 @@ func (t *trusting) fetch(ctx context.Context, routes []*routeTrust, index int) {
 	}
 	_ = t.a.messages.Notice(fmt.Sprintf("Reading the host keys of %s: %s.", what, strings.Join(names, ", ")))
 
+	// As in connect, a server behind jump servers waits in the dialer.
 	places := make(chan struct{}, t.r.dialer.Parallel())
 	var group sync.WaitGroup
 	for _, hop := range due {
 		taken := false
-		select {
-		case places <- struct{}{}:
-			taken = true
-		case <-ctx.Done():
+		if len(hop.server.Jump) == 0 {
+			select {
+			case places <- struct{}{}:
+				taken = true
+			case <-ctx.Done():
+			}
 		}
 		if ctx.Err() != nil {
 			if taken {
 				<-places
 			}
-			hop.stopped = true
-			hop.step = fmt.Sprintf("the %s waited for its turn", hop.subject())
+			hop.waited()
 			continue
 		}
 		hop.started = true
 		group.Go(func() {
-			defer func() { <-places }()
+			if taken {
+				defer func() { <-places }()
+			}
 			// The client authenticates on the hops before this one: with
 			// the identity of the server and, without one, with the agent.
 			target := transport.Target{Server: hop.server.Name, Agent: hop.server.Identity.IsZero()}
 			offer, err := t.r.dialer.FetchHopKeys(ctx, target, hop.index)
+			if err != nil && ctx.Err() != nil && offer.Attempts == 0 {
+				hop.started = false
+				hop.waited()
+				return
+			}
 			if err != nil {
 				t.fail(ctx, hop, err, "the host keys of the %s were being read")
 				return
