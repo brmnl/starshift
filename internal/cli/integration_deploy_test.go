@@ -199,6 +199,19 @@ func containersOf(ctx context.Context, t *testing.T, server *testserver.Server, 
 	return lines
 }
 
+// inNetworkOf runs a command of a test server in the network namespace of
+// a container, with the name servers of the container, and returns its
+// output and whether it succeeded.
+func inNetworkOf(ctx context.Context, t *testing.T, server *testserver.Server, container, command string) (output string, succeeded bool) {
+	t.Helper()
+	process := strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", "{{.State.Pid}}", container))
+	const within = `nsenter --target "$1" --net unshare --mount bash -c '
+mount --bind "/proc/$1/root/etc/resolv.conf" /etc/resolv.conf && eval "$2"' _ "$1" "$2" 2>&1 && echo SUCCEEDED || echo FAILED`
+	output = server.Exec(ctx, t, "bash", "-c", within, "_", process, command)
+	text, succeeded := strings.CutSuffix(strings.TrimSpace(output), "SUCCEEDED")
+	return strings.TrimSpace(text), succeeded
+}
+
 // logsOf returns the content of every local log file of a site.
 func logsOf(t *testing.T, s *site) string {
 	t.Helper()

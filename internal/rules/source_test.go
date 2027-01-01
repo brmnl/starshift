@@ -105,6 +105,10 @@ func testSupport() []place {
 			reason: "the harness that measures the traffic switch in integration tests, with its sample application",
 		},
 		{
+			pkg:    "internal/systrace",
+			reason: "the trace of what a program asks of the kernel, for the tests of the security properties",
+		},
+		{
 			pkg:    "internal/testserver",
 			reason: "the server in a container that integration tests deploy to",
 		},
