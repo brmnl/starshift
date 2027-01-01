@@ -146,6 +146,14 @@ fuzz:
 		done; \
 	done
 
+# Fuzzes the configuration loader for the time that SEC-032 demands before a
+# release: 1 hour of processor time. Four workers that run for 20 minutes use
+# up to 80 minutes of it on a machine with at least four free processors.
+LOADER_FUZZTIME ?= 20m
+.PHONY: fuzz-loader
+fuzz-loader:
+	go test -run '^$$' -fuzz '^FuzzDecode$$' -parallel 4 -fuzztime $(LOADER_FUZZTIME) ./internal/config
+
 # Static check of the workflow files. It uses shellcheck where it is installed.
 .PHONY: workflows
 workflows:

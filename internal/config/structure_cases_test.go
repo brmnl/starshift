@@ -658,7 +658,7 @@ func TestRules(t *testing.T) {
 		{
 			name: "image_reference", rule: images(),
 			accepted: []string{"postgres:17.2", "app", "ghcr.io/owner/app:v1@sha256:" + strings.Repeat("0", 64), "Registry.example.com/app:1", "app@sha512:" + strings.Repeat("f", 128)},
-			rejected: []string{"", "app:", "app:a b", "app@sha256:abc", "app@" + strings.Repeat("0", 64), "https://x/app", "App:1", "a:b:c"},
+			rejected: []string{"", "app:", "app:a b", "app@sha256:abc", "app@sha256:" + strings.Repeat("0", 63), "app@sha512:" + strings.Repeat("0", 64), "app@md5:" + strings.Repeat("0", 32), "app@" + strings.Repeat("0", 64), "https://x/app", "App:1", "a:b:c"},
 		},
 		{
 			name: "image_reference_with_a_digest", rule: pinnedImages(),
