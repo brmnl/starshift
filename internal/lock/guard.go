@@ -470,6 +470,16 @@ func (g *Guard) RemoveFile(ctx context.Context, path string) error {
 	return g.change(ctx, path, func(d script.Directory) error { return d.RemoveFile(ctx, path) })
 }
 
+// RemoveDirectory deletes the directory of the state of the project and
+// environment with everything in it, the holder file of the lock among
+// them, under the rules of WriteFile (docs/design/design.md, section 9.2).
+// It is the last change of the operation in that directory: the check of
+// every file change finds no holder file afterwards, and the end of the
+// session writes none (docs/design/locking.md, section 3).
+func (g *Guard) RemoveDirectory(ctx context.Context, path string) error {
+	return g.change(ctx, path, func(d script.Directory) error { return d.RemoveDirectory(ctx, path) })
+}
+
 // change makes one change of a file through a fixed script.
 func (g *Guard) change(ctx context.Context, path string, change func(script.Directory) error) error {
 	if err := g.Check(ctx); err != nil {

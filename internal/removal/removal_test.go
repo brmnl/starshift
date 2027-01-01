@@ -153,11 +153,21 @@ func TestCompute_ProjectScope(t *testing.T) {
 		"state projects/myapp/production/hooks/" + release + ".json (gate of hook entries)",
 		"state projects/myapp/production/logs/20261229T100000Z-web-aaaaaaaaaaaa.log (web, kept log tail)",
 		"state projects/myapp/production/releases/1-" + release + ".json (release record)",
+		"directory projects/myapp/production (directory of the state of the project and environment, with everything in it, the holder, eviction and freeze files of the lock included)",
 	}
 	if got := lines(server); !slices.Equal(got, want) {
 		t.Errorf("removed:\n got %q\nwant %q", got, want)
 	}
 	kept := keptLines(server)
+	contains(t, "lock files", kept, "directory locks/myapp/production (directory of the lock files, with its two empty lock files): "+ReasonLock)
+	for _, line := range kept {
+		if strings.Contains(line, "projects/myapp/production") {
+			t.Errorf("kept: got %q, want nothing of the directory of the state kept", line)
+		}
+	}
+	if got := server.Directory(); got != "projects/myapp/production" {
+		t.Errorf("directory: got %q, want the directory of the project and environment", got)
+	}
 	contains(t, "managed volume", kept, "volume myapp-production-uploads: volume", "removed by starshift volume remove")
 	contains(t, "external volume", kept, "volume shared-media: external volume")
 	contains(t, "bind mount", kept, "directory /srv/legal: bind-mounted directory")
@@ -186,6 +196,33 @@ func TestCompute_ProjectScope(t *testing.T) {
 	}
 	if got, want := plan.Question(), "Remove this from the project myapp, environment production, on 1 server?"; got != want {
 		t.Errorf("question: got %q, want %q", got, want)
+	}
+}
+
+// The directory of the state of the project and environment is deleted
+// where it exists, also when nothing else of the project and environment
+// is left on the server: a removal that ended part of the way leaves it.
+// Where it does not exist and nothing else is left, the plan deletes
+// nothing.
+//
+// Spec: OPR-030, OPR-035, STA-006
+func TestCompute_DirectoryOfTheState(t *testing.T) {
+	t.Parallel()
+	for _, exists := range []bool{true, false} {
+		plan := Compute(Request{Namespace: namespace(t)}, []Observed{{Server: "web-1", Directory: exists, ImageStore: true}})
+		server := plan.Servers[0]
+		if got := lines(server); exists != slices.Equal(got, []string{"directory projects/myapp/production (directory of the state of the project and environment, with everything in it, the holder, eviction and freeze files of the lock included)"}) {
+			t.Errorf("removed with a directory that exists (%t): got %q", exists, got)
+		}
+		if plan.Empty() == exists {
+			t.Errorf("empty with a directory that exists (%t): got %t, want %t", exists, plan.Empty(), !exists)
+		}
+	}
+	// The stateful service keeps the directory, whether it exists or not.
+	db := deploy.Surveyed{Name: "db", Stateful: true, File: "projects/myapp/production/stateful/db.json", Definition: &state.Stateful{Service: "db"}}
+	plan := Compute(Request{Namespace: namespace(t)}, []Observed{{Server: "web-1", Directory: true, Survey: deploy.Survey{Services: []deploy.Surveyed{db}}}})
+	if server := plan.Servers[0]; server.Directory() != "" || !plan.Empty() {
+		t.Errorf("plan with a stateful service: got the directory %q and the removed objects %q, want nothing deleted", server.Directory(), lines(server))
 	}
 }
 

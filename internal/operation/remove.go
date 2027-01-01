@@ -128,7 +128,8 @@ type removing struct {
 //     the command with nothing changed (OPR-032).
 //   - It processes the servers one after another: each service by the
 //     procedure of its removal, the task containers, and in the project
-//     scope the networks, the images and the state, the state last. A
+//     scope the networks, the images and the state, the state last and
+//     its directory, with the holder file of the lock, at the very end. A
 //     step that fails stops the command, and the next server is not
 //     started (OPR-035).
 //   - It appends the end entry to the audit log of every server whose log
@@ -382,6 +383,14 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 	}
 	if r.scoped {
 		return found, nil
+	}
+	// The directory of the state of the project and environment is
+	// deleted last, where it exists (STA-006).
+	switch _, err := server.Reader.ReadDir(ctx, d.namespace.Dir()); {
+	case err == nil:
+		found.observed.Directory = true
+	case !errors.Is(err, fs.ErrNotExist):
+		return found, err
 	}
 	if found.site, err = server.Sited(ctx, d.namespace); err != nil {
 		return found, err
@@ -801,6 +810,22 @@ func (r *removing) removeOn(ctx context.Context, s *site, planned removal.Server
 			return ended(r.failed(name, "", err))
 		}
 		deleted(func(o removal.Object) bool { return o.Kind == removal.KindState && o.Name == file })
+	}
+	// The directory of the state goes last, with the holder file of the
+	// lock: no file of the project and environment is changed after it,
+	// and the release of the lock writes no holder file (STA-006).
+	if directory := planned.Directory(); directory != "" {
+		if halted() {
+			return false
+		}
+		d.emit(output.StepStarted{Place: place, Step: stepRemoveState})
+		err := s.reached.RemoveStateDirectory(ctx, d.namespace)
+		d.emit(output.StepFinished{Place: place, Step: stepRemoveState, State: stateOf(err)})
+		touch(changedBy(err))
+		if err != nil {
+			return ended(r.failed(name, "", err))
+		}
+		deleted(func(o removal.Object) bool { return o.Kind == removal.KindDirectory && o.Name == directory })
 	}
 	detail := ""
 	if planned.Present {

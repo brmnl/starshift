@@ -247,11 +247,12 @@ func (w *world) heldForRemoval() {
 const (
 	// removalObserve is the observation for a plan in the project scope:
 	// the survey with the records of the two services, the release
-	// records, the gates, the volumes, the generations of the ingress
-	// configuration, the networks and every container of the server.
+	// records, the gates, the volumes, the directory of the state, the
+	// generations of the ingress configuration, the networks and every
+	// container of the server.
 	// removalBefore precedes the lock: the checks of the server and the
 	// observation for the plan that is shown.
-	removalObserve = "ContainerList state-list state-read state-read state-list state-list state-list state-read state-list VolumeList state-list NetworkList ContainerList"
+	removalObserve = "ContainerList state-list state-read state-read state-list state-list state-list state-read state-list VolumeList state-list state-list NetworkList ContainerList"
 	removalBefore  = "Info server-facts state-read " + removalObserve
 	// removalEntry is the start entry of the audit log, in the lock
 	// phase, and the end entry, in the finalise phase.
@@ -260,16 +261,19 @@ const (
 	// the observation, the record with the wanted state removed, the
 	// retirement of the container, and the deletion of the record.
 	serviceRemoval = "ContainerList state-read state-write ContainerInspect ContainerUpdate ContainerKill ContainerWait ContainerRemove state-remove"
-	// restRemoval removes the network, the image, and the release record.
-	restRemoval = "NetworkRemove ImageRemove state-remove"
+	// restRemoval removes the network, the image, the release record and,
+	// last, the directory of the state with the holder file of the lock.
+	restRemoval = "NetworkRemove ImageRemove state-remove state-rmdir"
 )
 
 // The removal of the project and environment from servers that hold one
 // release, interrupted on web1, the first server: after the write that
-// records a service as removed, after the removal of its container, and
-// after the removal of the network. At each the process dies, and a
-// signal arrives. With the flag -full every kind of interruption is
-// applied at every boundary of every server.
+// records a service as removed, after the removal of its container, after
+// the removal of the network, before and after the deletion of the
+// directory of the state. At each the process dies, and a signal arrives;
+// the lock is lost before the deletion of the directory. With the flag
+// -full every kind of interruption is applied at every boundary of every
+// server.
 //
 // Spec: OPR-030, OPR-035, STA-006, STA-011, STA-012, STA-020, STA-021, STA-025, CLI-032
 func TestScenario_RemoveProject(t *testing.T) {
@@ -277,7 +281,11 @@ func TestScenario_RemoveProject(t *testing.T) {
 	s := removalScenario(func(w *world) { w.seed(0, w.one()) }, nil)
 	before := len(strings.Fields(removalBefore + " " + removalEntry + " " + removalObserve))
 	record, gone, network := before+3, before+8, before+2*len(strings.Fields(serviceRemoval))+1
-	result := runRemoval(t, s, part{kinds: []fault.Kind{fault.DeathAfter, fault.Signal}, only: on(web1, record, gone, network)})
+	directory := network + 3
+	result := runRemoval(t, s,
+		part{kinds: []fault.Kind{fault.DeathAfter, fault.Signal}, only: on(web1, record, gone, network, directory)},
+		part{kinds: []fault.Kind{fault.DeathBefore, fault.LockLost, fault.LostAfter}, only: on(web1, directory)},
+	)
 	steps := removalBefore + " " + removalEntry + " " + removalObserve + " " + serviceRemoval + " " + serviceRemoval + " " + restRemoval + " " + removalEntry
 	for _, name := range []string{web1, web2, web3} {
 		if got := boundariesOf(result.Calls, name); got != steps {

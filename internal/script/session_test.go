@@ -3,6 +3,7 @@ package script
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path"
 	"strings"
@@ -666,6 +667,80 @@ func TestSession_CheckOfEveryFileChange(t *testing.T) {
 	if err := f.dir.RemoveFile(within(t), path); !errors.As(err, &lost) || lost.Reason != LostHolder {
 		t.Errorf("RemoveFile after the release: got %v, want a LockLostError with the reason %q", err, LostHolder)
 	}
+}
+
+// A removal deletes the directory of the project and environment, with
+// the holder file, while its session holds the lock. The end of the
+// session then writes no holder file and creates no directory, whether it
+// is a release or the end of the input; the lock is free and its files
+// stay. The next session creates the directory and writes its holder
+// file, with the same lock files.
+//
+// Spec: STA-006, STA-011
+func TestSession_EndAfterTheRemovalOfTheDirectory(t *testing.T) {
+	tests := []struct {
+		name   string
+		end    func(ctx context.Context, s *Session) error
+		reason string
+	}{
+		{name: "release", end: func(ctx context.Context, s *Session) error { return s.Release(ctx) }},
+		{name: "end_of_the_input", end: func(ctx context.Context, s *Session) error { return s.Close(ctx) }, reason: EndInput},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := bareFixture(t)
+			s := f.acquire(f.request(operation))
+			inodes := map[string]uint64{}
+			for _, file := range []string{f.lock.File, f.lock.StepFile} {
+				inodes[file] = inodeOf(t, f, file)
+			}
+			if err := f.dir.RemoveDirectory(within(t), f.namespace.Dir()); err != nil {
+				t.Fatalf("RemoveDirectory: got %v, want no error", err)
+			}
+			err := tt.end(within(t), s)
+			if tt.reason == "" && err != nil {
+				t.Errorf("Release: got %v, want no error", err)
+			}
+			if tt.reason != "" {
+				wantEnded(t, err, tt.reason, false)
+			}
+			if !f.free(f.lock.File) {
+				t.Errorf("got a held kernel lock after the end, want it free")
+			}
+			after := f.snapshot()
+			want := map[string]string{"locks": "directory", "locks/shop": "directory", f.namespace.LockDir(): "directory", f.lock.File: "file:", f.lock.StepFile: "file:", "projects": "directory", "projects/shop": "directory"}
+			if !maps.Equal(after, want) {
+				t.Errorf("state directory after the end: got %v, want %v", after, want)
+			}
+
+			next := f.acquire(f.request(otherOperation))
+			f.wantHolder(f.lock, holderOf(otherOperation))
+			for file, inode := range inodes {
+				if got := inodeOf(t, f, file); got != inode {
+					t.Errorf("inode of %s: got %d, want %d, the same file", file, got, inode)
+				}
+			}
+			if err := next.Release(within(t)); err != nil {
+				t.Errorf("Release of the next session: got %v, want no error", err)
+			}
+			f.wantHolder(f.lock, "")
+		})
+	}
+}
+
+// inodeOf returns the inode number of a file of the fixture.
+func inodeOf(t *testing.T, f *fixture, path string) uint64 {
+	t.Helper()
+	info, err := f.files.Lstat(path)
+	if err != nil {
+		t.Fatalf("inspect %s: got %v, want no error", path, err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		t.Fatalf("inspect %s: got no inode number, want one", path)
+	}
+	return stat.Ino
 }
 
 // An eviction file that names the operation ends the session at its next

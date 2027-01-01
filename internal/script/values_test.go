@@ -293,11 +293,15 @@ func (f *fixture) send(s Script, path string, values []string, content string) e
 }
 
 // targetOf returns the path that the tests of the values change with a
-// script: the file "freeze", or a new directory for the script that
-// creates one.
+// script: the file "freeze", a new directory for the script that creates
+// one, or the directory of the project and environment of the lock for the
+// script that deletes it.
 func targetOf(s Script) string {
-	if s.name == makeDirScript().name {
+	switch s.name {
+	case makeDirScript().name:
 		return "created"
+	case removeDirScript().name:
+		return "projects/shop/production"
 	}
 	return "freeze"
 }
@@ -421,7 +425,10 @@ func TestScripts_RefuseValuesOutsideTheirForm(t *testing.T) {
 		{name: "path_through_a_file", position: path, value: "VERSION/file", reason: RefusedDirectory, named: "VERSION"},
 		{name: "path_in_a_missing_directory", position: path, value: "projects/real/missing/file", reason: RefusedDirectory, named: "projects/real/missing", only: "not-mkdir"},
 		{name: "target_is_a_symbolic_link", position: path, value: "projects/file-link", reason: RefusedFile, named: "projects/file-link", only: "not-mkdir"},
-		{name: "target_is_a_directory", position: path, value: "projects/real", reason: RefusedFile, named: "projects/real", only: "not-mkdir"},
+		{name: "target_is_a_directory", position: path, value: "projects/real", reason: RefusedFile, named: "projects/real", only: "file"},
+		{name: "directory_of_another_lock", position: path, value: "projects/shop/staging", reason: RefusedPath, named: "projects/shop/staging", only: removeDirScript().name},
+		{name: "directory_of_a_project", position: path, value: "projects/real", reason: RefusedPath, named: "projects/real", only: removeDirScript().name},
+		{name: "directory_below_the_directory", position: path, value: "projects/shop/production/services", reason: RefusedPath, named: "projects/shop/production/services", only: removeDirScript().name},
 		{name: "directory_is_a_symbolic_link", position: path, value: "projects/link", reason: RefusedDirectory, named: "projects/link", only: makeDirScript().name},
 		{name: "directory_is_a_file", position: path, value: "projects/real/file", reason: RefusedDirectory, named: "projects/real/file", only: makeDirScript().name},
 
@@ -459,7 +466,11 @@ func TestScripts_RefuseValuesOutsideTheirForm(t *testing.T) {
 	}
 	for _, tt := range tests {
 		for _, s := range changeScripts() {
-			if tt.only == "not-mkdir" && s.name == makeDirScript().name || tt.only != "" && tt.only != "not-mkdir" && tt.only != s.name {
+			file := s.name == writeScript().name || s.name == removeScript().name
+			switch {
+			case tt.only == "not-mkdir" && s.name == makeDirScript().name, tt.only == "file" && !file:
+				continue
+			case tt.only != "" && tt.only != "not-mkdir" && tt.only != "file" && tt.only != s.name:
 				continue
 			}
 			isWrite := s.name == writeScript().name

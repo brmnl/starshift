@@ -72,8 +72,9 @@ func removeCommand() command {
 			"project and environment without its labels is listed as not managed by\n" +
 			"starshift and stays. An image that a container of any project uses\n" +
 			"stays, and no image is deleted on a server without the containerd image\n" +
-			"store. The empty directories of the state and the files of the lock\n" +
-			"stay as well.\n" +
+			"store. The directory of the state of the project and environment is\n" +
+			"deleted last, with the files of its lock; the two empty lock files\n" +
+			"stay, and no command deletes them.\n" +
 			"\n" +
 			"This version removes application services without a route. The removal\n" +
 			"of a stateful service with --stateful, a service whose release record\n" +

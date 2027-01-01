@@ -99,6 +99,14 @@ func (c covered) RemoveFile(ctx context.Context, path string) error {
 	return d.RemoveFile(ctx, path)
 }
 
+func (c covered) RemoveDirectory(ctx context.Context, path string) error {
+	d, err := c.under(path)
+	if err != nil {
+		return err
+	}
+	return d.RemoveDirectory(ctx, path)
+}
+
 // withIngress gives a server of a test the shared ingress and the
 // server-wide lock of its run.
 func (w *world) withIngress(s *Server, run int) *Server {

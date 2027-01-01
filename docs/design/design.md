@@ -81,7 +81,7 @@ How `starshift` changes a server. Locks: [locking.md](locking.md). Ingress: [ing
 
 A server stores nothing else outside Docker. There is no record of steps.
 
-`server setup` creates the state directory, `locks/` and `VERSION`, and nothing below `projects/`: it prepares a server and does not know which projects will come. The directories of a project and environment are created by the first operation that needs them. The lock session creates `locks/<project>/<environment>/` and the directory of its holder file ([locking.md](locking.md), section 3). The first run of a release on the server creates `logs/`, `services/` and `releases/` under its lock, in this order, before it writes its release record, so that a run that finds `releases/` finds the other two. Every other directory is created before the first file in it is written. A directory that exists is left as it is.
+`server setup` creates the state directory, `locks/` and `VERSION`, and nothing below `projects/`: it prepares a server and does not know which projects will come. The directories of a project and environment are created by the first operation that needs them. The lock session creates `locks/<project>/<environment>/` and the directory of its holder file when it takes the lock ([locking.md](locking.md), section 3), also after a `remove` deleted that directory (section 9.2). The first run of a release on the server creates `logs/`, `services/` and `releases/` under its lock, in this order, before it writes its release record, so that a run that finds `releases/` finds the other two. Every other directory is created before the first file in it is written. A directory that exists is left as it is.
 
 ### 3.2 Durable change
 
@@ -96,7 +96,7 @@ The files of the table are the exceptions: each is changed without that check, b
 | File | Changed by |
 |---|---|
 | Lock files | The lock session, which creates them empty. They are never written, renamed or removed ([locking.md](locking.md), section 2) |
-| Holder file of a lock | The lock session, under the exclusive step lock. The check reads this file, so its writer cannot pass the check ([locking.md](locking.md), section 3) |
+| Holder file of a lock | The lock session, under the exclusive step lock. The check reads this file, so its writer cannot pass the check ([locking.md](locking.md), section 3). `remove` deletes it with the directory of the project and environment, after the check (section 9.2) |
 | `VERSION` | `server setup`, which holds no lock of a project and environment (section 9.5) |
 | Eviction files | `lock evict`, which acts while another operation holds the lock ([locking.md](locking.md), section 8) |
 | Audit log | Every command that writes an entry: one line is appended and flushed under the audit lock only (section 3.3) |
@@ -446,9 +446,17 @@ An interrupted run may have run its task once; `run --status`, `--wait` and `--c
 ### 9.2 `remove`
 
 1. The removal of section 5.6 for every service in scope, a kept container included, with one activation for all routes. Task containers of the scope are cleared.
-2. Project scope, when no record of a stateful service remains: the ingress container is detached under the server-wide lock and the networks are removed ([ingress.md](ingress.md), section 7.5); images that only records of this project and environment name are deleted (7.2, rule 5); the directory of the project and environment is deleted and its parent flushed.
+2. Project scope, when no record of a stateful service remains: the ingress container is detached under the server-wide lock and the networks are removed ([ingress.md](ingress.md), section 7.5); images that only records of this project and environment name are deleted (7.2, rule 5); the files of the state are deleted one by one, the release records last; and last of all, while the lock is still held, one fixed script deletes `projects/<project>/<environment>/` with everything in it, the holder, eviction and freeze files included, and flushes `projects/<project>/`.
+3. The fixed script makes the check of [locking.md](locking.md), section 5, first, and keeps the shared step lock until it ends, so no session acquires the lock during the deletion. It accepts only a path of the form `projects/<project>/<environment>` whose `holder` is the holder file of the lock it checks, and refuses a symbolic link or a file in its place. It deletes `releases/` first and then the directory, with `rm -r -f`, which removes a symbolic link in the tree and never follows it (F-1300); a directory that is missing counts as deleted, and the flush is made in either case. A deletion that fails is a failed step of the removal (OPR-035): the directory keeps its name until its last entry is gone, so the next `remove` observes it and deletes it.
+4. The release of the lock after the deletion writes no holder file: the end of the session writes the holder file only where its directory exists and never creates that directory ([locking.md](locking.md), section 3). The next session that takes the lock creates the directory and writes its holder file. What stays is `locks/<project>/<environment>/` with its two lock files, which no command deletes, and `projects/<project>/`, which the other environments of the project share and no lock protects.
 
-A stateful service is removed only when the command names it. A removal of the project and environment without that leaves the stateful services, their records and the directory in place, and says so. No volume is deleted. `remove` is refused while a gate of the project and environment holds an entry with unknown outcome (7.3, rule 5). An interrupted `remove` is run again and observes what is left.
+A stateful service is removed only when the command names it. A removal of the project and environment without that leaves the stateful services, their records and the directory in place, and says so. No volume is deleted. `remove` is refused while a gate of the project and environment holds an entry with unknown outcome (7.3, rule 5). An interrupted `remove` is run again and observes what is left: the plan deletes the directory of the project and environment wherever it exists, and wherever the plan deletes anything else, because the lock session creates it.
+
+| `remove` died | Left on the server | The next command |
+|---|---|---|
+| Before the deletion of the directory | The directory, with the files that the removal had not deleted and the holder file, which the end of the session wrote empty | `remove` lists what is left and the directory, and deletes them |
+| During the deletion, in the fixed script | The shared step lock holds every acquisition back until the script has ended. The directory with what `rm` had not deleted yet, or nothing | `remove` deletes the directory where it is left; where it is gone, it finds nothing to remove |
+| After the deletion, before the release | No directory. The session ends at the end of its input or after its lifetime and writes no holder file; a session killed on the server leaves none either | `remove` finds nothing to remove and takes no lock. Any other command takes the lock as on a server where the project and environment never were: the session creates the directory and writes its holder file |
 
 ### 9.3 `prune`
 

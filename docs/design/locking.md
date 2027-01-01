@@ -18,7 +18,7 @@ The locks of `starshift` on a server. The state directory and the procedures are
 
 1. Lock files are empty and are created when first needed: a lock session creates the directory of its lock below `locks/`, its lock file and its step lock, and the script that appends to the audit log creates `locks/audit.lock`. A file is created by opening it for appending, so that two sessions that create it at the same moment get the same file. `locks/` itself is created by `server setup` only: without it a session creates nothing and refuses, because the state directory was not set up. A script that only reads creates no lock file; a lock whose file does not exist is free. Nothing below `locks/` is ever deleted, renamed or replaced, so every operation locks the same file.
 2. A lock is an exclusive `flock` on the open lock file; only one process can hold it (F-403). It ends when every descriptor of that open file is closed (F-404): at the end of its session or at a restart of the server.
-3. The utilities are `flock(1)` with `-n`, `-s`, `-w` and `-E` (F-406), part of `util-linux` (F-407); `mkdir`, `chmod`, `mv`, `rm` and `sync` of the core utilities, with which a session creates the directory of its lock and writes the holder file (HST-037); and Bash 4.0 or later, whose `read -t` returns after its timeout on a pipe or socket (F-705); the `read` of `dash` and of POSIX `sh` has no timeout (F-411, F-706).
+3. The utilities are `flock(1)` with `-n`, `-s`, `-w` and `-E` (F-406), part of `util-linux` (F-407); `mkdir`, `chmod`, `mv`, `rm` and `sync` of the core utilities, with which a session creates the directory of its lock and writes the holder file, and `rm -r -f`, with which `remove` deletes the directory of a project and environment (F-1300, HST-037); and Bash 4.0 or later, whose `read -t` returns after its timeout on a pipe or socket (F-705); the `read` of `dash` and of POSIX `sh` has no timeout (F-411, F-706).
 4. A state directory on a network file system is refused: locks are emulated differently there (F-404).
 
 ## 3. The lock session
@@ -45,7 +45,7 @@ With `wait` above zero, steps 1 to 6 are repeated every second while step 2 find
 
 **Heartbeat.** `starshift` sends a line every `10s`. The session answers each one and looks for the eviction file (section 8).
 
-**End.** On a release, when `lifetime` passes without a heartbeat, at the end of its input and on an eviction, the session takes the step lock exclusively, waiting at most `5s`, writes the holder file empty and closes its descriptors. Without the step lock it closes them and writes nothing: the holder file is then stale.
+**End.** On a release, when `lifetime` passes without a heartbeat, at the end of its input and on an eviction, the session takes the step lock exclusively, waiting at most `5s`, writes the holder file empty and closes its descriptors. Without the step lock it closes them and writes nothing: the holder file is then stale. The end writes the holder file only where its directory exists, and creates no directory: after a `remove` of the project and environment deleted `projects/<project>/<environment>/` with the holder file ([design.md](design.md), section 9.2), the end writes nothing, and the lock is `free` with no holder file. The next acquisition creates the directory and writes the holder file in step 4. A failed acquisition that gives the lock up writes the holder file empty in the same way, without creating a directory.
 
 **A session that is cut off.** What remains depends on where the session is ended. When `starshift` is killed, ends the session by force, or loses its connection, the SSH server sends the shell of the session no signal: the shell reads the end of its input (F-051) and ends in the orderly way above, so the holder file is empty. A connection that stops passing data without being closed ends the session the same way when `lifetime` has passed. The holder file is stale only when the shell itself is killed on the server, by a signal there or by a restart of the server, and when the orderly end does not obtain the step lock.
 
@@ -174,7 +174,7 @@ The evicted operation is `lost` on that server. Eviction changes no container, r
 
 | File | Effect when unreadable | Repair |
 |---|---|---|
-| `holder`, `server.holder` | None on the lock: the kernel lock decides. A file change of the holder is refused, and the operation is `lost`. | Written new by the next acquisition |
+| `holder`, `server.holder` | None on the lock: the kernel lock decides. A file change of the holder is refused, and the operation is `lost`. A missing holder file is read as empty. | Written new by the next acquisition |
 | `freeze` | Counts as set | `lock unfreeze` |
 | `evict`, `server.evict` | Ignored by the session | Removed by the next `lock evict` |
 
@@ -184,7 +184,7 @@ The evicted operation is `lost` on that server. Eviction changes no container, r
 2. Whether a lock is held is determined by the kernel lock, never by a holder file or a time.
 3. A lock is released only by the end of its session; each session holds one lock.
 4. A lock is acquired only under its exclusive step lock; a protected file is changed only under the shared step lock, after both tests of section 5.
-5. The holder file is written only under the exclusive step lock: by the lock session and its child, and in step 5 of the eviction.
+5. The holder file is written only under the exclusive step lock: by the lock session and its child, and in step 5 of the eviction. It is deleted only by `remove`, with the directory of the project and environment, under the shared step lock after both tests of section 5.
 6. The server-wide lock is never taken before the lock, and a project operation does not hold it while it waits for readiness, a drain or a person.
 7. No lock is passed to another invocation.
 8. The audit lock is held in exclusive mode for one append, and in shared mode by a reader while it opens the two files; never while another lock is requested.
