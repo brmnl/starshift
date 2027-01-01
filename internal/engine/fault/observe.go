@@ -82,16 +82,24 @@ type record struct {
 	// release is the release that the record of an application service
 	// states.
 	release string
+	// routed states that the site record of the live ingress generation
+	// has an entry with an upstream for the service, and pointed is then
+	// the identifier of the container that carries the upstream alias of
+	// its pointer file, or empty.
+	routed  bool
+	pointed string
 }
 
 // current returns the identifier of the current container of the service
-// (design, section 4.2), or the empty string when it has none.
-//
-// Milestone M6 adds the first rule of that section here: where the site
-// record of the live ingress generation has an entry for the service, the
-// container that the entry names as its upstream is the current one, and
-// the record of the service does not count.
+// (design, section 4.2), or the empty string when it has none. Where the
+// site record of the live ingress generation has an entry with an
+// upstream for the service, the container that carries the upstream alias
+// of the pointer file is the current one, and the container that the
+// record of the service names does not count.
 func (r record) current() string {
+	if r.routed {
+		return r.pointed
+	}
 	return r.container
 }
 
@@ -154,6 +162,11 @@ func observe(ctx context.Context, eng engine.Engine, files Files) (observation, 
 	if err != nil {
 		return observation{}, err
 	}
+	current, err := routed(ctx, files, containers)
+	if err != nil {
+		return observation{}, fmt.Errorf("read the ingress configuration: %w", err)
+	}
+	mark(o.records, current)
 	return o, nil
 }
 
