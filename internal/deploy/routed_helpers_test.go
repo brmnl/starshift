@@ -144,7 +144,21 @@ func newRoutedWorld(tb testing.TB) *world {
 	if err := s.Wide.ReleaseServerWide(ctx); err != nil {
 		tb.Fatalf("ReleaseServerWide: got %v, want no error", err)
 	}
+	w.unlock()
 	return w
+}
+
+// unlock releases the lock of the run that built the starting state, so
+// that the run of a scenario takes the lock itself.
+func (w *world) unlock() {
+	w.tb.Helper()
+	if w.hold == nil {
+		return
+	}
+	if err := w.hold.Release(); err != nil {
+		w.tb.Fatalf("release the lock of the starting state: got %v, want no error", err)
+	}
+	w.hold = nil
 }
 
 // routedDefinition returns the definition of the service with one route
@@ -196,6 +210,7 @@ func servingRouted(w *world) {
 	}
 	// The container has served for a while.
 	w.clock.Advance(time.Minute)
+	w.unlock()
 }
 
 // pointer returns the upstream alias that the pointer file of the
@@ -223,7 +238,7 @@ func (w *world) live() state.Generation {
 // ingress returns the ingress of the server for a read of a test.
 func (w *world) ingress() *ingress.Server {
 	return &ingress.Server{
-		Name: serverName, Engine: w.server, Lock: held{hold: w.hold}, Reader: script.Reader{Runner: w.server.Runner(), Root: w.server.Files().Root()},
+		Name: serverName, Engine: w.server, Reader: script.Reader{Runner: w.server.Runner(), Root: w.server.Files().Root()},
 		Clock: w.clock, Operation: operationOf(0), Root: w.server.Files().Root(),
 	}
 }
