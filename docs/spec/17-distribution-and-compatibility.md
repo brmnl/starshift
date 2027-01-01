@@ -28,7 +28,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 | `starshift-<version>-1.x86_64.rpm`, `starshift-<version>-1.aarch64.rpm` | RPM packages (DST-042) |
 | One `<artefact>.spdx.json` per archive and package | Software bill of materials (DST-005) |
 | Build provenance per archive and package | Attestation (DST-006) |
-| The schema of each supported configuration format version | JSON Schema (DST-036) |
+| `config-v<n>.schema.json` for each configuration format version that was ever published | JSON Schema (DST-036) |
 | `<kind>-v<major>.schema.json` for each kind and major version of the JSON documents that the release writes | JSON Schema ([15-cli-and-output.md](15-cli-and-output.md), CLI-024) |
 
 ### DST-003 Checksums
@@ -412,7 +412,7 @@ The documentation shall contain a quick start that leads from a fresh Tier 1 ser
 
 ### DST-036 Reference generated from the source of validation
 **Tier:** Release 1
-The reference of the configuration format, which lists every key with its type, default, allowed values and meaning, and a JSON Schema of each supported configuration format version shall be generated from the definitions that `starshift` uses to validate a configuration; the reference of commands and options from the definitions that produce the help output. The schema is published as a release asset; its content and authority are stated in [01-configuration.md](01-configuration.md) (CFG-046). The release pipeline shall fail when the published reference or schema differs from what the definitions of that version generate. It shall check every configuration example in the documentation with `starshift config validate`.
+The reference of the configuration format, which lists every key with its type, default, allowed values and meaning, and a JSON Schema of each supported configuration format version shall be generated from the definitions that `starshift` uses to validate a configuration; the reference of commands and options from the definitions that produce the help output. The schema is published as a release asset; every release carries the schema of each format version that was ever published, and the schema of a version that the release no longer reads is carried unchanged. Its content, address and authority are stated in [01-configuration.md](01-configuration.md) (CFG-046). The release pipeline shall fail when the published reference or schema differs from what the definitions of that version generate. It shall check every configuration example in the documentation with `starshift config validate`.
 
 ### DST-037 Guides for common cases
 **Tier:** Release 1

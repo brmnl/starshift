@@ -444,6 +444,14 @@ func failures() []failure {
 			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.not_found",
 		},
 		{
+			name: "file_to_create_that_exists", args: []string{"init", "--project", "app"},
+			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.exists",
+		},
+		{
+			name: "file_to_create_in_a_directory_that_does_not_exist", args: []string{"init", "--project", "app", "--config", "missing/app.yaml"},
+			files: map[string]string{}, wantCode: "config.write_failed",
+		},
+		{
 			name: "directory_as_the_configuration_file", args: []string{"config", "validate", "--config", "."},
 			files: map[string]string{"starshift.yaml": validConfiguration}, wantCode: "config.unreadable",
 		},

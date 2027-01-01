@@ -451,6 +451,7 @@ func TestStaticCommands_ReachNoCodeThatStartsProgramsOrOpensConnections(t *testi
 func staticCommandFiles() map[string]string {
 	return map[string]string{
 		commandVersion:        "version.go",
+		commandInit:           "init.go",
 		commandConfigValidate: "config_validate.go",
 		commandConfigShow:     "config_show.go",
 		commandConfigRender:   "config_render.go",

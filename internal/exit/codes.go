@@ -18,10 +18,12 @@ const (
 	BuildSourceRefused              Code = "build.source_refused"
 	BuildVersionPublished           Code = "build.version_published"
 	ConfigAmbiguous                 Code = "config.ambiguous"
+	ConfigExists                    Code = "config.exists"
 	ConfigInvalid                   Code = "config.invalid"
 	ConfigNotFound                  Code = "config.not_found"
 	ConfigUnreadable                Code = "config.unreadable"
 	ConfigUnsupportedVersion        Code = "config.unsupported_version"
+	ConfigWriteFailed               Code = "config.write_failed"
 	ConfirmationDeclined            Code = "confirmation.declined"
 	ConfirmationRequired            Code = "confirmation.required"
 	ContainerNotRemoved             Code = "container.not_removed"
@@ -266,6 +268,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Remove all but one of the files that the message names, or name one with `--config`",
 		},
 		{
+			Code:    ConfigExists,
+			Classes: []Class{Refused},
+			Meaning: "`init` found a configuration file where it would create one. An existing file is never overwritten, and nothing was written",
+			Next:    "Use the file that the message names, or remove it and run `init` again",
+		},
+		{
 			Code:    ConfigInvalid,
 			Classes: []Class{InvalidConfiguration},
 			Meaning: "The configuration is not valid: the static validation found an error, or a command found that a value of the configuration cannot be used, such as an identity file that does not exist",
@@ -288,6 +296,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{InvalidConfiguration},
 			Meaning: "The format version of the configuration is newer than the versions that this version of `starshift` reads",
 			Next:    "Use a version of `starshift` that reads the format version",
+		},
+		{
+			Code:    ConfigWriteFailed,
+			Classes: []Class{Failed},
+			Meaning: "`init` could not write the configuration file. No part of it was left",
+			Next:    "Correct what the cause names, such as the permissions of the directory, then run the command again",
 		},
 		{
 			Code:    ConfirmationDeclined,

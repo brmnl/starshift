@@ -21,7 +21,10 @@ type standing struct {
 	complete bool
 	// observed states what was done.
 	observed string
-	scope    exit.Scope
+	// next states what follows for a command that is not to be repeated
+	// and changes no server. Without it the command is to be run again.
+	next  []exit.Action
+	scope exit.Scope
 }
 
 // stands notes what the command has done, before it writes its result.
@@ -44,6 +47,9 @@ func (a *app) unwritten(cause error) *exit.StructuredError {
 		Cause:    cause.Error(),
 		Observed: s.observed + "; what standard output holds is not complete",
 		Next:     []exit.Action{{Action: "correct the cause, for example a full disk, then run the command again"}},
+	}
+	if s.next != nil {
+		e.Next = s.next
 	}
 	if s.complete {
 		e.Class = exit.LiveWithFailures
