@@ -44,10 +44,11 @@ registry_digest() {
   printf 'sha256:%s\n' "$(sha256sum <"$1" | cut -d ' ' -f 1)"
 }
 
-# registry_revision TOKEN FILE prints the label of the revision of the image
-# whose index registry_get wrote into FILE, as the image of its first Linux
-# platform states it.
-registry_revision() {
+# registry_version TOKEN FILE prints the version label of the image whose
+# index registry_get wrote into FILE, as the image of its first Linux
+# platform states it: the Caddy version and the version of the switch
+# module.
+registry_version() {
   local token=$1 manifest config
   manifest=$(jq -r '[.manifests[] | select(.platform.os == "linux")][0].digest' "$2")
   registry_get "$token" "$manifest" "$2.manifest" >/dev/null
@@ -55,7 +56,7 @@ registry_revision() {
   printf 'header = "Authorization: Bearer %s"\n' "$token" |
     curl --config - --fail --silent --show-error --location --max-time 60 --proto '=https' \
       "$registry/v2/$NAME/blobs/$config" |
-    jq -r '.config.Labels["org.opencontainers.image.revision"] // ""'
+    jq -r '.config.Labels["org.opencontainers.image.version"] // ""'
 }
 
 # registry_tags TOKEN prints every tag of NAME, one on each line, and
@@ -83,9 +84,8 @@ registry_tags() {
 }
 
 # layout_manifest ARCHIVE PLATFORM prints the digest of the image manifest of
-# PLATFORM, such as linux/amd64, in the OCI archive of a candidate. The
-# archive holds one image index for the platform, with the image manifest
-# and the manifest of its attestations.
+# PLATFORM, such as linux/amd64, in the OCI archive that build.sh wrote. The
+# archive names one image index, with one image manifest for each platform.
 layout_manifest() {
   local index os=${2%/*} arch=${2#*/}
   index=$(tar -xOf "$1" index.json | jq -r '.manifests[0].digest')

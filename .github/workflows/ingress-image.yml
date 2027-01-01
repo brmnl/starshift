@@ -1,11 +1,13 @@
 # The image pipeline of the ingress (DST-043, DST-044; docs/design/
-# ingress.md, section 7.6). It builds the image of the folder caddy for
-# linux/amd64 and linux/arm64, tests the image that it then publishes, and
-# publishes it to the container registry of GitHub under its precise tag. It
-# signs the digest with Sigstore keyless signing under the identity of this
-# workflow on the main branch, attests the provenance, and moves the tag of
-# the line. The bill of materials is made by the build and stored in the
-# image index. A run publishes what is missing: a run that finds the image
+# ingress.md, section 7.6). On the main branch it builds the image of the
+# folder caddy again, for linux/amd64 and linux/arm64, reproducibly from its
+# four inputs, and confirms that its digests equal those of the image that
+# the gates G1 to G8 passed on the pull request of the content. It runs the
+# tests of DST-044 against that image, publishes exactly those bytes to the
+# container registry of GitHub under the precise tag, signs the digest with
+# Sigstore keyless signing under the identity of this workflow on the main
+# branch, attests the provenance and the bill of materials, and moves the tag
+# of the line. A run publishes what is missing: a run that finds the image
 # of the content published builds nothing, completes what an earlier run
 # left undone, and moves the tag of the line where the list of withdrawn
 # images asks for it. Once a day it also runs the vulnerability check
@@ -14,10 +16,10 @@
 # It runs for a change of the folder caddy on the main branch, once a day,
 # on request on the main branch, and for a tag caddy/v<version> of the switch
 # module. A run of a tag publishes and signs nothing: it checks the tag and
-# starts a run on the main branch. No pull request starts it; the job
-# "ingress image" of ci.yml builds and tests the image of a pull request and
-# publishes nothing. On a failure nothing is published, no tag is created or
-# moved, and the job "report" records the failure in an issue.
+# starts a run on the main branch. No pull request starts it; the gates G4 to
+# G8 of ci.yml build and test the image of a pull request and publish
+# nothing. On a failure nothing is published, no tag is created or moved,
+# and the job "report" records the failure in an issue.
 #
 # Nothing is published before the settings of the repository that
 # docs/plans/0001-first-release.md lists for the image pipeline are made:
@@ -27,11 +29,10 @@
 # its first job.
 #
 # From outside the runners the jobs reach GitHub, the container registry of
-# GitHub, Docker Hub for the base images, the official image of Caddy and
-# the scanner of the bill of materials, the proxy and the checksum database
-# of Go, and, in the job "publish", the signing and transparency services of
-# Sigstore. The only credential is the token of the run. No job uses a
-# cache.
+# GitHub, Docker Hub for the base images and the official image of Caddy,
+# the proxy and the checksum database of Go, and, in the job "publish", the
+# signing and transparency services of Sigstore. The only credential is the
+# token of the run. No job uses a cache.
 name: ingress-image
 
 on:
@@ -58,8 +59,6 @@ defaults:
     shell: bash
 
 env:
-  # The scanner that makes the bill of materials, as the build runs it.
-  SBOM_SCANNER: docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
   # The name of the candidate on the runners.
   CANDIDATE: starshift-ingress:candidate
 
@@ -180,6 +179,7 @@ jobs:
           NAME: ${{ steps.plan.outputs.name }}
           TAG: ${{ steps.plan.outputs.tag }}
           REVISION: ${{ steps.plan.outputs.revision }}
+          VERSION: ${{ steps.plan.outputs.caddy }}-${{ steps.plan.outputs.module }}
           MODULE_TAG: ${{ steps.plan.outputs.module-tag }}
           MODULE_TAG_STATE: ${{ steps.plan.outputs.module-tag-state }}
           REGISTRY_USER: ${{ github.actor }}
@@ -208,11 +208,11 @@ jobs:
               echo "state=build" >>"$GITHUB_OUTPUT"
               ;;
             200)
-              # A precise tag is never moved. It names the image of this
-              # content only when it carries the revision of the content.
-              published=$(registry_revision "$token" "$RUNNER_TEMP/index.json")
-              if [ "$published" != "$REVISION" ]; then
-                echo "::error::The precise tag $TAG names an image of the revision $published, not of $REVISION. A precise tag is never moved; the content needs a later commit."
+              # A precise tag is never moved. The image that it names states
+              # the Caddy version and the version of the module of the tag.
+              published=$(registry_version "$token" "$RUNNER_TEMP/index.json")
+              if [ "$published" != "$VERSION" ]; then
+                echo "::error::The precise tag $TAG names an image of the version $published, not $VERSION. A precise tag is never moved; the content needs a later commit."
                 exit 1
               fi
               echo "The image $TAG of the revision $REVISION is published: nothing is built."
@@ -224,57 +224,98 @@ jobs:
               ;;
           esac
 
-  # The candidate for each architecture, built on the runner of the
-  # architecture, as an OCI archive: the test jobs load the archive, and the
-  # job "publish" pushes the same archive, so the published image is the
-  # tested one. The runners of Ubuntu 26.04 use the containerd image store,
-  # which exports and loads the archive with its digests (F-809, F-1251).
+  # The image, built again on the main branch as the gate G7 of ci.yml built
+  # it for the pull request: reproducibly from its four inputs, both
+  # platforms on one runner, as one OCI archive (DST-043). The test jobs load
+  # the archive, and the job "publish" pushes the same archive unchanged.
+  # The runners of Ubuntu 26.04 use the containerd image store, which exports
+  # and loads the archive with its digests (F-809, F-1251).
   build:
-    name: build (${{ matrix.arch }})
+    name: build
     needs: plan
     if: needs.plan.outputs.state == 'build'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-26.04
-          - arch: arm64
-            runner: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Versions of Docker on the runner
         run: |
           docker version
           docker buildx version
           docker info --format 'storage driver {{.Driver}} {{json .DriverStatus}}'
-      - name: Build the candidate
-        env:
-          ARCH: ${{ matrix.arch }}
-          TAG: ${{ needs.plan.outputs.tag }}
-          REVISION: ${{ needs.plan.outputs.revision }}
-          CREATED: ${{ needs.plan.outputs.created }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/candidate"
-          docker buildx build --progress plain --platform "linux/$ARCH" \
-            --provenance=false --sbom="generator=$SBOM_SCANNER" \
-            --build-arg "VERSION=$TAG" --build-arg "REVISION=$REVISION" --build-arg "CREATED=$CREATED" \
-            --metadata-file "$RUNNER_TEMP/metadata.json" \
-            --output "type=oci,dest=$RUNNER_TEMP/candidate/image.tar,name=$CANDIDATE" \
-            caddy
-          jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json" | tee "$RUNNER_TEMP/candidate/digest"
+      - name: Build the image for both platforms
+        run: .github/ingress-image/build.sh "$RUNNER_TEMP/candidate"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-${{ matrix.arch }}
-          path: ${{ runner.temp }}/candidate
+          name: candidate
+          path: |
+            ${{ runner.temp }}/candidate/image.tar
+            ${{ runner.temp }}/candidate/digests
           if-no-files-found: error
           retention-days: 7
+
+  # The image of the main branch is the image that the gates G1 to G8 passed
+  # on the pull request of the content: its digests equal those that the job
+  # "G7 identical build" of ci.yml kept for the head of that pull request,
+  # whose tree of caddy/ is the tree of the content. Otherwise nothing is
+  # published.
+  tested:
+    name: the tested image
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To find the run of ci.yml of the pull request and its artifact.
+      actions: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REVISION: ${{ needs.plan.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/candidate
+      - name: The digests equal those of the tested pull request
+        run: |
+          pr=$(gh api "repos/$GH_REPO/commits/$REVISION/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
+          if [ -z "$pr" ]; then
+            echo "::error::The commit $REVISION came to the main branch through no merged pull request, so no gate tested its image."
+            exit 1
+          fi
+          head=$(gh api "repos/$GH_REPO/pulls/$pr" --jq .head.sha)
+          run=$(gh run list --workflow ci.yml --commit "$head" --event pull_request --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then
+            echo "::error::No successful run of ci.yml exists for the head $head of the pull request #$pr."
+            exit 1
+          fi
+          gh run download "$run" --name ingress-tested --dir "$RUNNER_TEMP/tested"
+          tree=$(git rev-parse "$REVISION:caddy")
+          if [ "$(cat "$RUNNER_TEMP/tested/tree")" != "$tree" ]; then
+            echo "::error::The pull request #$pr tested the tree $(cat "$RUNNER_TEMP/tested/tree") of caddy/; the content of the main branch is $tree."
+            exit 1
+          fi
+          if ! diff "$RUNNER_TEMP/tested/digests" "$RUNNER_TEMP/candidate/digests"; then
+            echo "::error::The image of the main branch differs from the image that the gates tested on the pull request #$pr."
+            exit 1
+          fi
+          echo "The image of the main branch is the image that the gates tested on #$pr (run $run):" | tee -a "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" <"$RUNNER_TEMP/candidate/digests"
 
   # The tests of DST-044 on each architecture, except the acceptance test
   # of the traffic switch, which has a job of its own.
@@ -308,14 +349,14 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate-${{ matrix.arch }}
+          name: candidate
           path: ${{ runner.temp }}/candidate
       - name: Load the candidate
-        run: .github/ingress-image/load-candidate.sh "$RUNNER_TEMP/candidate" "$ARCH" "$CANDIDATE"
+        run: |
+          sed -n 's/^index //p' "$RUNNER_TEMP/candidate/digests" >"$RUNNER_TEMP/candidate/digest"
+          .github/ingress-image/load-candidate.sh "$RUNNER_TEMP/candidate" "$ARCH" "$CANDIDATE"
       - name: Tests of the switch module, with the race detector
         run: go -C caddy test -race -count=1 ./...
-      - name: The modules of the program against the official image
-        run: .github/ingress-image/compare-modules.sh "$CANDIDATE" "$ARCH" "$CADDY"
       - name: The size against the official image
         run: .github/ingress-image/compare-size.sh "$RUNNER_TEMP/candidate/image.tar" "$ARCH" "$CADDY"
       - name: Checks of the image
@@ -372,12 +413,14 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate-${{ matrix.arch }}
+          name: candidate
           path: ${{ runner.temp }}/candidate
       - name: Load the candidate
         env:
           ARCH: ${{ matrix.arch }}
-        run: .github/ingress-image/load-candidate.sh "$RUNNER_TEMP/candidate" "$ARCH" "$CANDIDATE"
+        run: |
+          sed -n 's/^index //p' "$RUNNER_TEMP/candidate/digests" >"$RUNNER_TEMP/candidate/digest"
+          .github/ingress-image/load-candidate.sh "$RUNNER_TEMP/candidate" "$ARCH" "$CANDIDATE"
       - name: Traffic switch, full form
         env:
           STARSHIFT_SWITCHTEST_FORM: full
@@ -386,19 +429,19 @@ jobs:
           STARSHIFT_SWITCHTEST_IMAGE: ${{ env.CANDIDATE }}
         run: go test -tags integration -count=1 -timeout 140m -run '^TestTrafficSwitch$' -v ./internal/ingress/switchtest
 
-  # Publishes what is missing, after every test passed on the candidate: the
-  # image under its precise tag, the signature, the provenance, and the tag
-  # of the line. Each part is looked for first, so a run after a failure
-  # completes what the earlier run left undone and repeats nothing that
-  # exists. This is the one job of the pipeline that can write to the
-  # registry and sign.
+  # Publishes what is missing, after the tested image was confirmed and every
+  # test passed: exactly the bytes of the archive under the precise tag, the
+  # signature, the provenance, the bill of materials, and the tag of the
+  # line. Each part is looked for first, so a run after a failure completes
+  # what the earlier run left undone and repeats nothing that exists. This
+  # is the one job of the pipeline that can write to the registry and sign.
   publish:
     name: publish
-    needs: [plan, build, test, acceptance]
+    needs: [plan, build, tested, test, acceptance]
     if: >-
       always() && needs.plan.result == 'success' &&
       (needs.plan.outputs.state == 'published' ||
-      (needs.plan.outputs.state == 'build' && needs.build.result == 'success' &&
+      (needs.plan.outputs.state == 'build' && needs.build.result == 'success' && needs.tested.result == 'success' &&
       needs.test.result == 'success' && needs.acceptance.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -406,16 +449,16 @@ jobs:
       contents: read
       # To push the image and the tags.
       packages: write
-      # To sign the digest and the provenance with the identity of the run.
+      # To sign the digest, the provenance and the bill of materials with the
+      # identity of the run.
       id-token: write
-      # To store the provenance.
+      # To store the provenance and the bill of materials.
       attestations: write
     env:
       IMAGE: ${{ needs.plan.outputs.image }}
       NAME: ${{ needs.plan.outputs.name }}
       TAG: ${{ needs.plan.outputs.tag }}
       LINE: ${{ needs.plan.outputs.line }}
-      REVISION: ${{ needs.plan.outputs.revision }}
       STATE: ${{ needs.plan.outputs.state }}
       REGISTRY_USER: ${{ github.actor }}
       ISSUER: https://token.actions.githubusercontent.com
@@ -438,16 +481,16 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.plan.outputs.state == 'build'
         with:
-          pattern: candidate-*
-          path: ${{ runner.temp }}/candidates
+          name: candidate
+          path: ${{ runner.temp }}/candidate
       - name: Push the image under its precise tag
         if: needs.plan.outputs.state == 'build'
         env:
           REGISTRY_PASSWORD: ${{ github.token }}
         run: |
           . .github/ingress-image/registry.sh
-          # The precise tag is still free: a precise tag is never moved.
-          # A refused token means a package that does not exist yet.
+          # The precise tag is still free: a precise tag is never moved. A
+          # refused token means a package that does not exist yet.
           status=404
           if token=$(registry_token); then
             status=$(registry_get "$token" "$TAG" "$RUNNER_TEMP/existing.json")
@@ -456,16 +499,11 @@ jobs:
             echo "::error::The question for the precise tag $TAG was answered with the status $status before the push; the push needs 404."
             exit 1
           fi
-          sources=()
-          for arch in amd64 arm64; do
-            layout="$RUNNER_TEMP/layout-$arch"
-            mkdir -p "$layout"
-            tar -xf "$RUNNER_TEMP/candidates/candidate-$arch/image.tar" -C "$layout"
-            sources+=("oci-layout://$layout@$(cat "$RUNNER_TEMP/candidates/candidate-$arch/digest")")
-          done
-          # One image index of both tested images, from the archives
-          # (F-218, F-219).
-          docker buildx imagetools create --tag "$IMAGE:$TAG" "${sources[@]}"
+          mkdir -p "$RUNNER_TEMP/layout"
+          tar -xf "$RUNNER_TEMP/candidate/image.tar" -C "$RUNNER_TEMP/layout"
+          index=$(sed -n 's/^index //p' "$RUNNER_TEMP/candidate/digests")
+          # The image index of the archive, copied unchanged (F-218, F-225).
+          docker buildx imagetools create --tag "$IMAGE:$TAG" "oci-layout://$RUNNER_TEMP/layout@$index"
       - name: The published image
         id: digest
         env:
@@ -480,20 +518,11 @@ jobs:
           fi
           digest=$(registry_digest "$RUNNER_TEMP/index.json")
           if [ "$STATE" = build ]; then
-            # The published index names the image manifests that the tests
-            # ran against, one for each architecture (DST-044-3).
-            for arch in amd64 arm64; do
-              tested=$(layout_manifest "$RUNNER_TEMP/candidates/candidate-$arch/image.tar" "linux/$arch")
-              published=$(jq -r --arg arch "$arch" '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest] | join(" ")' "$RUNNER_TEMP/index.json")
-              if [ "$published" != "$tested" ]; then
-                echo "::error::The image index $digest names $published for linux/$arch; the tests ran against $tested."
-                exit 1
-              fi
-            done
-          else
-            published=$(registry_revision "$token" "$RUNNER_TEMP/index.json")
-            if [ "$published" != "$REVISION" ]; then
-              echo "::error::The precise tag $TAG names an image of the revision $published, not of $REVISION."
+            # Exactly the tested bytes: the digest of the image index of the
+            # archive (DST-044-3).
+            tested=$(sed -n 's/^index //p' "$RUNNER_TEMP/candidate/digests")
+            if [ "$digest" != "$tested" ]; then
+              echo "::error::The precise tag $TAG names $digest; the tested image index is $tested."
               exit 1
             fi
           fi
@@ -514,35 +543,63 @@ jobs:
             verify
             echo "The digest $DIGEST is signed now."
           fi
-      - name: Is the provenance attested
-        id: provenance
+      - name: Are the provenance and the bill of materials attested
+        id: attested
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ingress-image.yml" --source-ref refs/heads/main >/dev/null 2>&1; then
-            echo "The provenance of $DIGEST is attested."
-            echo "found=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "found=false" >>"$GITHUB_OUTPUT"
-          fi
+          check() {
+            gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" --predicate-type "$1" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ingress-image.yml" --source-ref refs/heads/main >/dev/null 2>&1
+          }
+          if check https://slsa.dev/provenance/v1; then provenance=true; else provenance=false; fi
+          if check https://spdx.dev/Document/v2.3; then sbom=true; else sbom=false; fi
+          echo "Provenance attested: $provenance; bill of materials attested: $sbom."
+          echo "provenance=$provenance" >>"$GITHUB_OUTPUT"
+          echo "sbom=$sbom" >>"$GITHUB_OUTPUT"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: steps.provenance.outputs.found != 'true'
+        if: steps.attested.outputs.provenance != 'true'
         with:
           subject-name: ${{ needs.plan.outputs.image }}
           subject-digest: ${{ steps.digest.outputs.digest }}
           push-to-registry: true
           # Storage records exist for repositories of an organisation only.
           create-storage-record: false
-      - name: The provenance is attested
-        if: steps.provenance.outputs.found != 'true'
+      - name: The bill of materials
+        if: steps.attested.outputs.sbom != 'true'
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          # The program of the published image, and the base image that the
+          # build file names.
+          docker pull --quiet --platform linux/amd64 "$IMAGE@$DIGEST"
+          container=$(docker create --platform linux/amd64 "$IMAGE@$DIGEST")
+          docker cp "$container:/usr/bin/caddy" "$RUNNER_TEMP/caddy"
+          docker rm "$container"
+          base=$(sed -n 's/^FROM \([^[:space:]-][^[:space:]]*\)$/\1/p' caddy/Dockerfile)
+          created=$(go run ./internal/tools/imagepipeline inputs | sed -n 's/^created=//p')
+          go run ./internal/tools/imagepipeline sbom -program "$RUNNER_TEMP/caddy" -image "$IMAGE" -digest "$DIGEST" \
+            -base "$base" -created "$created" >"$RUNNER_TEMP/sbom.spdx.json"
+          jq -r '"\(.packages | length) packages in the bill of materials of \(.name)."' "$RUNNER_TEMP/sbom.spdx.json"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.attested.outputs.sbom != 'true'
+        with:
+          subject-name: ${{ needs.plan.outputs.image }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: The provenance and the bill of materials are attested
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ingress-image.yml" --source-ref refs/heads/main
+          for type in https://slsa.dev/provenance/v1 https://spdx.dev/Document/v2.3; do
+            gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" --predicate-type "$type" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ingress-image.yml" --source-ref refs/heads/main >/dev/null
+            echo "$type is attested for $DIGEST."
+          done
       - name: The image is readable without an account
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
@@ -604,6 +661,8 @@ jobs:
     permissions:
       contents: read
       packages: read
+      # To read the provenance of the image.
+      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -615,6 +674,7 @@ jobs:
           cache: false
       - name: Vulnerability check of the image of the line
         env:
+          GH_TOKEN: ${{ github.token }}
           NAME: ${{ needs.plan.outputs.name }}
           LINE: ${{ needs.plan.outputs.line }}
           REGISTRY_USER: ${{ github.actor }}
@@ -631,8 +691,12 @@ jobs:
             echo "::error::The registry answered the question for line-$LINE with the status $status."
             exit 1
           fi
-          revision=$(registry_revision "$token" "$RUNNER_TEMP/line.json")
-          echo "The tag line-$LINE names $(registry_digest "$RUNNER_TEMP/line.json"), built from the revision $revision."
+          digest=$(registry_digest "$RUNNER_TEMP/line.json")
+          # The commit that the provenance of the image names.
+          revision=$(gh attestation verify "oci://ghcr.io/$NAME@$digest" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ingress-image.yml" --source-ref refs/heads/main \
+            --format json --jq '.[0].verificationResult.statement.predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit')
+          echo "The tag line-$LINE names $digest, built from the commit $revision."
           git worktree add --detach "$RUNNER_TEMP/line" "$revision"
           go run ./internal/tools/vulncheck -module "$RUNNER_TEMP/line/caddy" -accepted "$RUNNER_TEMP/line/caddy/vulnerabilities-accepted.txt"
 

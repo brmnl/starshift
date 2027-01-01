@@ -7,6 +7,10 @@
 //	imagepipeline tag -tag caddy/v<version> [-repo DIR] [-main REF]
 //	imagepipeline line -line <n> -withdrawn FILE < tags
 //	imagepipeline pins -base REV -head REV [-repo DIR]
+//	imagepipeline age -base REV -head REV [-repo DIR] [-proxy URL]
+//	imagepipeline inputs [-repo DIR] [-proxy URL]
+//	imagepipeline compare-programs -ours FILE -official FILE
+//	imagepipeline sbom -program FILE -image NAME -digest D -base REF -created TIME
 //
 // "plan" states the image of the commit HEAD: the Caddy version, the
 // version and the line of the switch module, the commit that last changed
@@ -22,10 +26,21 @@
 // precise tag that the tag of the line names: the newest image of the line
 // whose precise tag the list of withdrawn images does not name.
 //
-// "pins" checks that a change, from the commit where REV-base and REV-head
-// meet to REV-head, changes only pinned versions below caddy/: the
-// requirements of the module file, the checksums, and the base images of the
-// build file.
+// "pins" is gate G2: a change, from the commit where REV-base and REV-head
+// meet to REV-head, changes only the versions of modules that the module
+// file and go.sum list already, and the tags and digests of the lines FROM
+// of the build file. "age" is gate G3: a new Caddy version was released at
+// least 72 hours ago, as the module proxy states it.
+//
+// "inputs" prints the values of a build that follow from the inputs in the
+// working tree: the version label, and the release time of the Caddy version
+// as SOURCE_DATE_EPOCH and as the time label.
+//
+// "compare-programs" is gate G5: the program of the image holds the modules
+// of the official program of the same Caddy version, each with the same
+// version and checksum, and the switch module as the one addition.
+//
+// "sbom" writes the bill of materials of an image in the format SPDX.
 package main
 
 import (
@@ -128,6 +143,29 @@ func main() {
 		head := flags.String("head", "", "the head of the change")
 		parse(flags)
 		err = runPins(ctx, os.Stdout, *repo, *base, *head)
+	case "age":
+		base := flags.String("base", "", "the base of the change")
+		head := flags.String("head", "", "the head of the change")
+		proxy := flags.String("proxy", goProxy, "the module proxy")
+		parse(flags)
+		err = runAge(ctx, os.Stdout, *repo, *base, *head, *proxy, time.Now())
+	case "inputs":
+		proxy := flags.String("proxy", goProxy, "the module proxy")
+		parse(flags)
+		err = runInputs(ctx, os.Stdout, *repo, *proxy)
+	case "compare-programs":
+		ours := flags.String("ours", "", "the program of the image")
+		official := flags.String("official", "", "the official program")
+		parse(flags)
+		err = runComparePrograms(os.Stdout, *ours, *official)
+	case "sbom":
+		program := flags.String("program", "", "the program of the image")
+		image := flags.String("image", "", "the name of the image")
+		digest := flags.String("digest", "", "the digest of the image index")
+		base := flags.String("base", "", "the base image by digest")
+		created := flags.String("created", "", "the time label of the image")
+		parse(flags)
+		err = runSBOM(os.Stdout, *program, *image, *digest, *base, *created)
 	default:
 		usage()
 	}
@@ -303,36 +341,6 @@ func runLine(in io.Reader, out io.Writer, line int, withdrawnFile string) error 
 	return err
 }
 
-func runPins(ctx context.Context, out io.Writer, repo, base, head string) error {
-	if base == "" || head == "" {
-		return errors.New("-base and -head are needed")
-	}
-	for _, argument := range []string{repo, base, head} {
-		if err := refuseOption(argument); err != nil {
-			return err
-		}
-	}
-	start, err := git(ctx, repo, "merge-base", base, head)
-	if err != nil {
-		return err
-	}
-	from := strings.TrimSpace(string(start))
-	names, err := git(ctx, repo, "diff", "--no-color", "--no-renames", "--name-status", from, head)
-	if err != nil {
-		return err
-	}
-	diff, err := git(ctx, repo, "diff", "--no-color", "--no-renames", "--no-ext-diff", "--unified=0", from, head)
-	if err != nil {
-		return err
-	}
-	problems := checkPins(string(names), string(diff))
-	if len(problems) > 0 {
-		return fmt.Errorf("the change does more than raise pinned versions below caddy/:\n  %s", strings.Join(problems, "\n  "))
-	}
-	_, err = fmt.Fprintln(out, "The change raises pinned versions below caddy/ only.")
-	return err
-}
-
 // caddyVersion returns the version of Caddy that a module file requires,
 // without its "v".
 func caddyVersion(content []byte) (string, error) {
@@ -470,80 +478,6 @@ func lineTarget(tags []string, line int, withdrawn map[string]bool) (string, err
 		return strings.Compare(a.tag, b.tag)
 	})
 	return newest.tag, nil
-}
-
-// pinCheck returns the check of a changed line of a file whose pinned
-// versions a change may raise, and nil for any other file.
-func pinCheck(file string) func(string) bool {
-	switch file {
-	case "caddy/go.mod":
-		return isRequirement
-	case "caddy/go.sum":
-		return isChecksum
-	case "caddy/Dockerfile":
-		return isBaseImage
-	default:
-		return nil
-	}
-}
-
-var (
-	requirement = regexp.MustCompile(`^(?:require\s+)?([^\s()]+)\s+v[0-9][^\s]*(?:\s+//\s+indirect)?$`)
-	checksum    = regexp.MustCompile(`^[^\s]+\s+v[0-9][^\s]*\s+h1:[A-Za-z0-9+/]+=*$`)
-	baseImage   = regexp.MustCompile(`^FROM\s+\S`)
-)
-
-// isRequirement reports whether a line of a module file is a requirement. The
-// words of the other directives begin no requirement.
-func isRequirement(line string) bool {
-	match := requirement.FindStringSubmatch(line)
-	directives := []string{"module", "go", "toolchain", "godebug", "require", "replace", "exclude", "retract", "tool", "ignore"}
-	return match != nil && !slices.Contains(directives, match[1])
-}
-
-func isChecksum(line string) bool { return checksum.MatchString(line) }
-
-func isBaseImage(line string) bool { return baseImage.MatchString(line) }
-
-// checkPins returns what a change does beyond raising pinned versions. names
-// is the output of "git diff --name-status", diff that of "git diff
-// --unified=0" for the same commits.
-func checkPins(names, diff string) []string {
-	var problems []string
-	changed := 0
-	for line := range strings.Lines(names) {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		changed++
-		if len(fields) != 2 || fields[0] != "M" || pinCheck(fields[1]) == nil {
-			problems = append(problems, "the file "+strings.Join(fields[1:], " ")+" is changed ("+fields[0]+"), which holds no pinned version that the change may raise")
-		}
-	}
-	if changed == 0 {
-		problems = append(problems, "the change changes no file")
-	}
-	file := ""
-	for line := range strings.Lines(diff) {
-		line = strings.TrimRight(line, "\n")
-		switch {
-		case strings.HasPrefix(line, "diff --git "):
-			file = ""
-		case strings.HasPrefix(line, "+++ "):
-			file = strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/")
-		case strings.HasPrefix(line, "--- "), strings.HasPrefix(line, "@@"):
-		case strings.HasPrefix(line, "+"), strings.HasPrefix(line, "-"):
-			check := pinCheck(file)
-			if check == nil {
-				continue // Named above.
-			}
-			if text := strings.TrimSpace(line[1:]); !check(text) {
-				problems = append(problems, fmt.Sprintf("%s: the line %q is no pinned version", file, text))
-			}
-		}
-	}
-	return problems
 }
 
 // resolveTag returns the commit that a tag names, and whether it exists.

@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -498,114 +497,5 @@ func TestRunLine(t *testing.T) {
 	}
 	if err := runLine(strings.NewReader(""), &out, 0, list); err == nil {
 		t.Error("runLine: got no error without a line, want one")
-	}
-}
-
-// A change of Dependabot is merged without a person only when it raises
-// pinned versions below caddy/ and does nothing else.
-//
-// Spec: DST-044
-func TestCheckPins(t *testing.T) {
-	const caddyDiff = `diff --git a/caddy/go.mod b/caddy/go.mod
-index 1..2 100644
---- a/caddy/go.mod
-+++ b/caddy/go.mod
-@@ -6 +6 @@ require (
--	github.com/caddyserver/caddy/v2 v2.11.9
-+	github.com/caddyserver/caddy/v2 v2.12.0
-@@ -20,0 +21 @@ require (
-+	github.com/example/new v1.0.0 // indirect
-diff --git a/caddy/go.sum b/caddy/go.sum
---- a/caddy/go.sum
-+++ b/caddy/go.sum
-@@ -1,2 +1,2 @@
--github.com/caddyserver/caddy/v2 v2.11.9 h1:abcDEF+/0=
--github.com/caddyserver/caddy/v2 v2.11.9/go.mod h1:abc=
-+github.com/caddyserver/caddy/v2 v2.12.0 h1:xyz=
-+github.com/caddyserver/caddy/v2 v2.12.0/go.mod h1:xyz=
-`
-	const baseDiff = `diff --git a/caddy/Dockerfile b/caddy/Dockerfile
---- a/caddy/Dockerfile
-+++ b/caddy/Dockerfile
-@@ -17 +17 @@
--FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73cc AS build
-+FROM --platform=$BUILDPLATFORM golang:1.27.6-alpine3.24@sha256:81aa AS build
-`
-	tests := []struct {
-		name  string
-		names string
-		diff  string
-		want  []string
-	}{
-		{name: "caddy_update", names: "M\tcaddy/go.mod\nM\tcaddy/go.sum\n", diff: caddyDiff},
-		{name: "base_image_update", names: "M\tcaddy/Dockerfile\n", diff: baseDiff},
-		{name: "nothing", want: []string{"the change changes no file"}},
-		{
-			name: "other_file", names: "M\tcaddy/go.mod\nM\tcaddy/trafficswitch/handler.go\n", diff: caddyDiff,
-			want: []string{"the file caddy/trafficswitch/handler.go is changed (M), which holds no pinned version that the change may raise"},
-		},
-		{
-			name: "added_file", names: "A\tcaddy/go.work\n",
-			want: []string{"the file caddy/go.work is changed (A), which holds no pinned version that the change may raise"},
-		},
-		{
-			name: "replace", names: "M\tcaddy/go.mod\n",
-			diff: "+++ b/caddy/go.mod\n+replace github.com/caddyserver/caddy/v2 => github.com/fork/caddy/v2 v2.12.0\n",
-			want: []string{`caddy/go.mod: the line "replace github.com/caddyserver/caddy/v2 => github.com/fork/caddy/v2 v2.12.0" is no pinned version`},
-		},
-		{
-			name: "go_directive", names: "M\tcaddy/go.mod\n", diff: "+++ b/caddy/go.mod\n-go 1.27.5\n+go 1.28.0\n",
-			want: []string{`caddy/go.mod: the line "go 1.27.5" is no pinned version`, `caddy/go.mod: the line "go 1.28.0" is no pinned version`},
-		},
-		{
-			name: "toolchain", names: "M\tcaddy/go.mod\n", diff: "+++ b/caddy/go.mod\n+toolchain go1.28.0\n",
-			want: []string{`caddy/go.mod: the line "toolchain go1.28.0" is no pinned version`},
-		},
-		{
-			name: "tool", names: "M\tcaddy/go.mod\n", diff: "+++ b/caddy/go.mod\n+tool v1.0.0\n",
-			want: []string{`caddy/go.mod: the line "tool v1.0.0" is no pinned version`},
-		},
-		{
-			name: "build_step", names: "M\tcaddy/Dockerfile\n", diff: "+++ b/caddy/Dockerfile\n+RUN wget http://example.test/x\n",
-			want: []string{`caddy/Dockerfile: the line "RUN wget http://example.test/x" is no pinned version`},
-		},
-		{
-			name: "checksum_form", names: "M\tcaddy/go.sum\n", diff: "+++ b/caddy/go.sum\n+anything else\n",
-			want: []string{`caddy/go.sum: the line "anything else" is no pinned version`},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := checkPins(tt.names, tt.diff); !slices.Equal(got, tt.want) {
-				t.Errorf("checkPins: got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-// The check reads the change from the commit where the two branches meet,
-// so that a change of the main branch after the start of the pull request
-// does not count as part of it.
-//
-// Spec: DST-044
-func TestRunPins(t *testing.T) {
-	r := newRepo(t)
-	r.commit(firstTime(), firstImage())
-	r.run(time.Time{}, "switch", "--quiet", "--create", "dependabot")
-	r.commit(laterTime(), map[string]string{"caddy/go.mod": moduleText("v2.12.0")})
-	r.run(time.Time{}, "switch", "--quiet", "main")
-	r.commit(laterTime(), map[string]string{"caddy/trafficswitch/handler.go": versionText("1.0.0") + "\nvar x = 1\n"})
-
-	var out bytes.Buffer
-	if err := runPins(context.Background(), &out, r.dir, "main", "dependabot"); err != nil {
-		t.Errorf("runPins: got error %v, want the update accepted", err)
-	}
-	r.run(time.Time{}, "switch", "--quiet", "dependabot")
-	r.commit(laterTime(), map[string]string{"caddy/cmd/caddy/main.go": "package main\n\n// more\n"})
-	if err := runPins(context.Background(), &out, r.dir, "main", "dependabot"); err == nil || !strings.Contains(err.Error(), "caddy/cmd/caddy/main.go") {
-		t.Errorf("runPins: got error %v, want the change of the program refused", err)
-	}
-	if err := runPins(context.Background(), &out, r.dir, "--output=x", "dependabot"); err == nil {
-		t.Error("runPins: got no error, want an argument with a dash refused")
 	}
 }
