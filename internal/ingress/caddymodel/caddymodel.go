@@ -402,6 +402,8 @@ func (c *Caddy) exec(command []string, _ []byte) model.ExecResult {
 			c.reloads++
 		}
 		return model.ExecResult{After: 100 * time.Millisecond}
+	case len(command) >= 2 && command[0] == "caddy" && command[1] == "version":
+		return model.ExecResult{Stdout: []byte("v" + c.Version + " h1:model\n"), After: 50 * time.Millisecond}
 	case len(command) >= 2 && command[0] == "wget":
 		return c.wget(command)
 	}

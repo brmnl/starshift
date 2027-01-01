@@ -872,8 +872,29 @@ func notYetReachable() map[exit.Code]string {
 		exit.ImagePullFailed:        "#98",
 		exit.NetGatewayMode:         "#98",
 		exit.NetworkCreateFailed:    "#98",
-		exit.SecretNotGiven:         "#98",
-		exit.StateOtherEngine:       "#98",
+		// The codes of the shared ingress, which the same tests report:
+		// those of internal/ingress, internal/deploy and
+		// internal/operation against the model server, and the
+		// integration tests of the ingress.
+		exit.IngAdminExposed:              "#98",
+		exit.IngHostConflict:              "#98",
+		exit.IngImageIncompatible:         "#98",
+		exit.IngImageSignatureInvalid:     "#98",
+		exit.IngImageUnresolved:           "#98",
+		exit.IngKernelSettingMissing:      "#98",
+		exit.IngModuleIncompatible:        "#98",
+		exit.IngModuleMissing:             "#98",
+		exit.IngNotRunning:                "#98",
+		exit.IngPointerUnreadable:         "#98",
+		exit.IngVersionBelowMinimum:       "#98",
+		exit.IngressChangeFailed:          "#98",
+		exit.IngressChangeRejected:        "#98",
+		exit.IngressCreateFailed:          "#98",
+		exit.IngressSwitchUnconfirmed:     "#98",
+		exit.NetBindingMismatch:           "#98",
+		exit.NetIngressNetworkNotInternal: "#98",
+		exit.SecretNotGiven:               "#98",
+		exit.StateOtherEngine:             "#98",
 	}
 }
 

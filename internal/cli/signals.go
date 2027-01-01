@@ -42,6 +42,11 @@ type frameHooks struct {
 	// --timeout ends, as stop.WithTimeout does, and the function that
 	// releases it.
 	timeLimit func(ctx context.Context, limit time.Duration, text string) (context.Context, context.CancelFunc)
+	// ingressRepository is the repository from which an ingress is
+	// created where the configuration fixes no image. Empty means the
+	// repository of the image of the project. A test names a registry of
+	// its own here, because a test contacts no public registry.
+	ingressRepository string
 }
 
 // ending is the state of the end of one invocation. The frame, which

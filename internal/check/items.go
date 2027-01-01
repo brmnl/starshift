@@ -42,6 +42,9 @@ const (
 	HeadingDocker     = "Docker"
 	HeadingState      = "State"
 	HeadingNetwork    = "Network"
+	// HeadingIngress is the heading of the findings of the shared ingress
+	// (docs/spec/06-ingress.md, ING-048).
+	HeadingIngress = "Ingress"
 )
 
 // The numbers of sessions of the item ssh.sessions: a server permits the

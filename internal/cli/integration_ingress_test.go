@@ -1,0 +1,674 @@
+//go:build integration
+
+package cli
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/testserver"
+	"github.com/brmnl/starshift/internal/transport"
+)
+
+// envIngressImage names the image of the ingress on the machine of the
+// test, as "make ingress-image" builds it. Without the variable the
+// integration test of the ingress is skipped: the essential integration
+// run builds no image of the ingress. "make integration-ingress" builds
+// the image and sets the variable.
+const envIngressImage = "STARSHIFT_INGRESS_IMAGE"
+
+// officialCaddy is the official image of the Caddy version of the
+// ingress image: an image of Caddy without the switch module.
+const officialCaddy = "caddy:2.11.9"
+
+// The host names of the two applications of the test, and the header
+// with which an application names the version of its release.
+const (
+	webHost       = "shop.test"
+	streamHost    = "stream.shop.test"
+	releaseHeader = "X-Switchtest-Release"
+)
+
+// webProject is the fixture of the integration test of the ingress: two
+// test servers, a registry with the image of the ingress under the tag of
+// its line, and two versions of an application that answers HTTP
+// requests and holds event streams open.
+type webProject struct {
+	registry *testserver.Registry
+	servers  []*testserver.Server
+	known    string
+	// addresses holds the address of each server at which the ports that
+	// its ingress publishes are reached from the machine of the test.
+	addresses []string
+	// ingressDigest is the digest of the image of the ingress, and
+	// plainDigest that of the official image of Caddy.
+	ingressDigest string
+	plainDigest   string
+	// built names the images that the fixture built on the machine.
+	built []string
+}
+
+// hostDocker runs the docker program of the machine of the test. A test
+// fixture is the one place outside internal/localdocker that starts it.
+func hostDocker(ctx context.Context, t *testing.T, limit time.Duration, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The arguments are constants, names that the test generates and paths of its temporary directories.
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "DOCKER_HOST=" + os.Getenv("DOCKER_HOST")}
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args[:min(len(args), 3)], " "), err, output)
+	}
+	return string(output)
+}
+
+// startWebShop starts the fixture. image is the image of the ingress on
+// the machine.
+func startWebShop(ctx context.Context, t *testing.T, image string) *webProject {
+	t.Helper()
+	project := &webProject{}
+	// Registered first, and so run last: nothing of the fixture is left.
+	t.Cleanup(func() { //nolint:contextcheck // The check runs when the test has ended, with a time limit of its own.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		for _, name := range project.built {
+			if _, err := dockerList(ctx, "image", "rm", "--", name); err != nil {
+				t.Errorf("remove the image %s of the test: %v", name, err)
+			}
+		}
+		var names []string
+		for _, server := range project.servers {
+			names = append(names, server.Name())
+		}
+		if project.registry != nil {
+			names = append(names, project.registry.Name())
+		}
+		for _, name := range names {
+			filter := "name=^" + name + "$"
+			for kind, arguments := range map[string][]string{
+				"container": {"container", "ls", "--all", "--filter", filter, "--format", "{{.Names}}"},
+				"network":   {"network", "ls", "--filter", filter, "--format", "{{.Name}}"},
+				"volume":    {"volume", "ls", "--filter", filter, "--format", "{{.Name}}"},
+				"image":     {"image", "ls", "--filter", "reference=" + name, "--format", "{{.Repository}}"},
+			} {
+				found, err := dockerList(ctx, arguments...)
+				if err != nil || found != "" {
+					t.Errorf("%s of %s after the test: got %q and error %v, want none left", kind, name, found, err)
+				}
+			}
+		}
+		if !t.Failed() {
+			t.Logf("no container, network, volume or image of %s is left", strings.Join(names, ", "))
+		}
+	})
+	first := testserver.Start(ctx, t, testserver.EngineMinimum)
+	project.servers = append(project.servers, first)
+	second := testserver.Start(ctx, t, testserver.EngineNewest)
+	project.servers = append(project.servers, second)
+	project.registry = testserver.StartRegistry(ctx, t, first, second)
+	for index, server := range project.servers {
+		keyType, encoded, _ := strings.Cut(server.HostKey, " ")
+		key, err := transport.ParseHostKey(keyType, encoded)
+		if err != nil {
+			t.Fatalf("host key of the test server: got error %v, want a key", err)
+		}
+		project.known += knownHostsLine("["+server.Address+"]:"+strconv.Itoa(server.Port), key, "web"+strconv.Itoa(index+1))
+		project.addresses = append(project.addresses, server.NetworkAddress(ctx, t))
+		server.SetUp(ctx, t)
+	}
+
+	// The image of the ingress, under the tag of its line.
+	project.ingressDigest = project.registry.PublishLocal(ctx, t, image, "starshift-ingress", "line-1")
+
+	// The application of the harness of the traffic switch, as an image
+	// without anything else, in versions that differ in a label.
+	dir := t.TempDir()
+	build := exec.CommandContext(ctx, "go", "build", "-tags", "integration", "-trimpath", "-o", filepath.Join(dir, "app"), "github.com/brmnl/starshift/internal/ingress/switchtest/app")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the application of the test: %v\n%s", err, output)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\nCOPY app /app\nENTRYPOINT [\"/app\"]\n"), 0o600); err != nil {
+		t.Fatalf("write the build file of the application: %v", err)
+	}
+	for _, version := range []string{"v1", "v2", "v3", "stream"} {
+		name := project.registry.Name() + "-app:" + version
+		hostDocker(ctx, t, 5*time.Minute, "build", "--quiet", "--label", "build="+version, "--tag", name, "--", dir)
+		project.built = append(project.built, name)
+		project.registry.PublishLocal(ctx, t, name, "shop/app", version)
+	}
+	return project
+}
+
+// webShape is what a test changes of the configuration of the project.
+type webShape struct {
+	// servers are the servers of web, by their names. Empty means web1.
+	servers []string
+	// startup is the time for which a new container of web is not ready.
+	startup string
+	// note is the value of a variable of web. Another value gives web
+	// another definition.
+	note string
+	// more holds further top-level keys of the configuration.
+	more string
+}
+
+// configuration returns the configuration of the project: web runs the
+// project image with one route, and stream runs an image that the
+// configuration names by its tag, with a route of its own, so that a
+// deployment of another version replaces web alone.
+func (p *webProject) configuration(shape webShape) string {
+	names := shape.servers
+	if len(names) == 0 {
+		names = []string{"web1"}
+	}
+	var b strings.Builder
+	b.WriteString("version: 1\nproject: shop\nregistry:\n  server: " + p.registry.Address + "\nimage: shop/app\nservers:\n")
+	for index, server := range p.servers {
+		fmt.Fprintf(&b, "  web%d:\n    host: %s\n    user: %s\n    port: %d\n    identity:\n      file: %s\n", index+1, server.Address, server.Account, server.Port, server.IdentityFile)
+	}
+	b.WriteString("deploy:\n  drain_timeout: 20s\nservices:\n  web:\n    servers: [" + strings.Join(names, ", ") + "]\n    port: 8080\n")
+	if shape.startup != "" {
+		b.WriteString("    command: [\"-startup\", " + shape.startup + "]\n")
+	}
+	if shape.note != "" {
+		b.WriteString("    environment:\n      NOTE: " + shape.note + "\n")
+	}
+	b.WriteString("    stop_timeout: 2s\n    health:\n      path: /ready\n      readiness_timeout: 20s\n")
+	b.WriteString("    routes:\n      - hosts: [" + webHost + "]\n        tls: \"off\"\n")
+	b.WriteString("  stream:\n    image: " + p.registry.Address + "/shop/app:stream\n    servers: [" + strings.Join(names, ", ") + "]\n    port: 8080\n")
+	b.WriteString("    stop_timeout: 2s\n    health:\n      path: /ready\n")
+	b.WriteString("    routes:\n      - hosts: [" + streamHost + "]\n        tls: \"off\"\n")
+	b.WriteString(shape.more)
+	return b.String()
+}
+
+// site returns a project folder with the configuration and the known
+// hosts file of the project.
+func (p *webProject) site(t *testing.T, shape webShape) *site {
+	t.Helper()
+	s := newSite(t, map[string]string{"starshift.yaml": p.configuration(shape), ".starshift/known_hosts": p.known}, nil)
+	s.env["PATH"] = os.Getenv("PATH")
+	s.env["STARSHIFT_SSH_PROFILE"] = "isolated"
+	return s
+}
+
+// request sends one request to the ingress of a server, for a host name,
+// on a new connection, and returns the status and the version that the
+// application named.
+func (p *webProject) request(ctx context.Context, client *http.Client, server int, host, path string) (status int, release string, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(p.addresses[server], "80")+path, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	request.Host = host
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return response.StatusCode, "", err
+	}
+	if sum := response.Header.Get("X-Switchtest-Checksum"); response.StatusCode == http.StatusOK && sum != "" {
+		digest := sha256.Sum256(body)
+		if hex.EncodeToString(digest[:]) != sum {
+			return response.StatusCode, "", fmt.Errorf("the body has not the checksum that the application named")
+		}
+	}
+	return response.StatusCode, response.Header.Get(releaseHeader), nil
+}
+
+// load sends a steady stream of requests to web through the ingress of
+// the first server until it is stopped: one every 20 ms, half of them on
+// a new connection each and half on connections that are kept open. It
+// counts the requests, and records every request that did not get a
+// complete response with status 200.
+type load struct {
+	sent     atomic.Int64
+	mu       sync.Mutex
+	failures []string
+	releases map[string]int
+	stop     context.CancelFunc
+	done     sync.WaitGroup
+}
+
+func (p *webProject) startLoad(ctx context.Context) *load {
+	ctx, stop := context.WithCancel(ctx)
+	l := &load{stop: stop, releases: map[string]int{}}
+	kept := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 8}}
+	fresh := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	l.done.Go(func() {
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		var requests sync.WaitGroup
+		defer requests.Wait()
+		for number := 0; ; number++ {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			client := kept
+			if number%2 == 0 {
+				client = fresh
+			}
+			requests.Go(func() {
+				// A request that was sent is completed after the load
+				// was stopped.
+				status, release, err := p.request(context.WithoutCancel(ctx), client, 0, webHost, "/")
+				l.sent.Add(1)
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				if err != nil || status != http.StatusOK {
+					l.failures = append(l.failures, fmt.Sprintf("request %d: status %d, error %v", number, status, err))
+					return
+				}
+				l.releases[release]++
+			})
+		}
+	})
+	return l
+}
+
+// end stops the load and returns its result.
+func (l *load) end() (sent int64, failures []string, releases map[string]int) {
+	l.stop()
+	l.done.Wait()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sent.Load(), l.failures, l.releases
+}
+
+// eventStream is one server-sent event stream through the ingress.
+type eventStream struct {
+	cancel context.CancelFunc
+	// events counts the events that arrived, and closed is closed when
+	// the stream has ended, with err as its end.
+	events atomic.Int64
+	closed chan struct{}
+	err    error
+}
+
+// openStream opens an event stream of an application through the ingress
+// of the first server and waits for its first event.
+func (p *webProject) openStream(ctx context.Context, t *testing.T, host string) *eventStream {
+	t.Helper()
+	ctx, cancel := context.WithCancel(ctx)
+	s := &eventStream{cancel: cancel, closed: make(chan struct{})}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(p.addresses[0], "80")+"/events", nil)
+	if err != nil {
+		t.Fatalf("event stream: %v", err)
+	}
+	request.Host = host
+	response, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(request)
+	if err != nil {
+		t.Fatalf("open the event stream of %s: got %v, want a response", host, err)
+	}
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("event stream of %s: got the status %d, want 200", host, response.StatusCode)
+	}
+	first := make(chan struct{})
+	go func() {
+		defer close(s.closed)
+		defer func() { _ = response.Body.Close() }()
+		reader := bufio.NewReader(response.Body)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				s.err = err
+				return
+			}
+			if strings.HasPrefix(line, "data:") || strings.HasPrefix(line, "event:") || strings.HasPrefix(line, ":") {
+				if s.events.Add(1) == 1 {
+					close(first)
+				}
+			}
+		}
+	}()
+	select {
+	case <-first:
+	case <-s.closed:
+		t.Fatalf("event stream of %s: got its end before its first event: %v", host, s.err)
+	case <-time.After(30 * time.Second):
+		t.Fatalf("event stream of %s: got no event within 30s", host)
+	}
+	return s
+}
+
+// open reports whether the stream is still open.
+func (s *eventStream) open() bool {
+	select {
+	case <-s.closed:
+		return false
+	default:
+		return true
+	}
+}
+
+// pointerOf returns the upstream alias that the pointer file of a
+// service holds on a server.
+func pointerOf(ctx context.Context, t *testing.T, server *testserver.Server, service string) string {
+	t.Helper()
+	return strings.TrimSpace(server.Exec(ctx, t, "cat", "/var/lib/starshift/ingress/upstreams/shop-default/"+service))
+}
+
+// recordedImage returns the image that the settings of the live
+// generation of the ingress of a server record.
+func recordedImage(ctx context.Context, t *testing.T, server *testserver.Server) string {
+	t.Helper()
+	first, _, _ := strings.Cut(server.Exec(ctx, t, "head", "-n", "1", "/var/lib/starshift/ingress/live.caddy"), ";")
+	generation := strings.TrimPrefix(first, "# starshift generation ")
+	var settings struct {
+		Image string `json:"image"`
+	}
+	if err := json.Unmarshal([]byte(server.Exec(ctx, t, "cat", "/var/lib/starshift/ingress/gen/"+generation+"/settings.json")), &settings); err != nil {
+		t.Fatalf("settings of the generation %s: %v", generation, err)
+	}
+	return settings.Image
+}
+
+// TestIntegrationIngress deploys a web application through the shared
+// ingress of real test servers, with the image of the ingress that is
+// built from the folder caddy: the first deployment creates the ingress
+// from the image that the tag of the line names in the registry of the
+// test, and a redeployment is a traffic switch under load.
+//
+// Spec: ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021
+func TestIntegrationIngress(t *testing.T) {
+	image := os.Getenv(envIngressImage)
+	if image == "" {
+		t.Skipf("%s is not set: the test needs the image of the ingress, which \"make integration-ingress\" builds", envIngressImage)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Minute)
+	defer cancel()
+	packageDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("working directory: %v", err)
+	}
+	project := startWebShop(ctx, t, image)
+	first, second := project.servers[0], project.servers[1]
+	repository := project.registry.Address + "/starshift-ingress"
+	recorded := repository + "@" + project.ingressDigest
+	main := project.site(t, webShape{})
+	client := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+
+	deploy := func(t *testing.T, s *site, wantClass exit.Class, wantCode exit.Code, in invocation) result {
+		t.Helper()
+		in.ingressRepository = repository
+		in.clock = true
+		got := s.run(in)
+		if got.class != wantClass {
+			t.Fatalf("%v: got exit class %d, want %d\nstdout:\n%s\nstderr:\n%s", in.args, got.class, wantClass, got.stdout, got.stderr)
+		}
+		if wantCode != "" && !strings.Contains(got.stderr, "("+string(wantCode)+")") {
+			t.Fatalf("%v: got the standard error %q, want the code %s", in.args, got.stderr, wantCode)
+		}
+		return got
+	}
+
+	// A first deployment of a web service: the ingress is created from
+	// the image that the tag of the line names, its digest is recorded,
+	// and requests through the ingress reach the application. Cases
+	// ING-012-1, ING-002-1 and ING-030-5.
+	t.Run("first_deployment_of_a_web_service", func(t *testing.T) {
+		got := deploy(t, main, exit.Success, "", invocation{args: []string{"deploy", "--version", "v1", "--yes", "-v"}})
+		if want := "the ingress of web1 is created from the image " + recorded + "; its signature was not verified: the image is not an image of the project"; !strings.Contains(got.stderr, want) {
+			t.Errorf("standard error:\n%s\nwant %q", got.stderr, want)
+		}
+		if got := recordedImage(ctx, t, first); got != recorded {
+			t.Errorf("recorded image: got %q, want the digest that the tag of the line named, %q", got, recorded)
+		}
+		status, release, err := project.request(ctx, client, 0, webHost, "/")
+		if err != nil || status != http.StatusOK || release != "v1" {
+			t.Errorf("request for %s: got the status %d, the release %q and the error %v, want 200 from the version v1", webHost, status, release, err)
+		}
+		// A request for a host name that no route names never reaches a
+		// service (ING-026).
+		if status, release, err := project.request(ctx, client, 0, "unknown.test", "/"); err != nil || status != http.StatusMisdirectedRequest || release != "" {
+			t.Errorf("request for an unknown host name: got the status %d, the release %q and the error %v, want 421 from the ingress", status, release, err)
+		}
+		// The ingress container, as the engine of the server reports it.
+		inspected := first.Docker(ctx, t, "container", "inspect", "--format",
+			"{{.Config.Image}}|{{.Config.User}}|{{.HostConfig.ReadonlyRootfs}}|{{.HostConfig.CapDrop}}|{{.HostConfig.RestartPolicy.Name}}|{{index .HostConfig.Sysctls \"net.ipv4.tcp_migrate_req\"}}|{{index .Config.Labels \"dev.starshift.component\"}}|{{json .Config.Cmd}}", "starshift-ingress")
+		if want := recorded + "|10001:10001|true|[ALL]|unless-stopped|1|ingress|[\"caddy\",\"run\",\"--config\",\"/etc/caddy/live.caddy\",\"--adapter\",\"caddyfile\"]"; strings.TrimSpace(inspected) != want {
+			t.Errorf("ingress container:\n got %s\nwant %s", strings.TrimSpace(inspected), want)
+		}
+		// The container of web carries its upstream alias on the ingress
+		// network, which the pointer file holds (NET-012).
+		alias := pointerOf(ctx, t, first, "web")
+		aliases := first.Docker(ctx, t, "container", "ls", "--filter", "label=dev.starshift.service=web", "--format", "{{.Names}}")
+		if !strings.HasPrefix(alias, "web-") || strings.TrimSpace(aliases) != "shop-default-"+alias {
+			t.Errorf("pointer file of web: got %q, and the container of web is %q, want the upstream alias of that container", alias, strings.TrimSpace(aliases))
+		}
+	})
+
+	// A redeployment under a steady stream of requests, with an event
+	// stream of a second application that stays open: no request fails,
+	// the stream is not closed, and nothing is reloaded. Cases ING-030-1,
+	// ING-030-2, ING-034-1 and ING-036-1 in small.
+	t.Run("redeployment_under_load", func(t *testing.T) {
+		events := project.openStream(ctx, t, streamHost)
+		defer events.cancel()
+		before := pointerOf(ctx, t, first, "web")
+		generation := first.Exec(ctx, t, "head", "-n", "1", "/var/lib/starshift/ingress/live.caddy")
+		requests := project.startLoad(ctx)
+		// The load runs for a moment before the deployment begins.
+		time.Sleep(2 * time.Second)
+		deploy(t, main, exit.Success, "", invocation{args: []string{"deploy", "--version", "v2", "--yes"}})
+		time.Sleep(2 * time.Second)
+		sent, failures, releases := requests.end()
+		if len(failures) != 0 {
+			t.Errorf("requests during the redeployment: got %d failed of %d, want none failed: %v", len(failures), sent, failures[:min(len(failures), 5)])
+		}
+		if releases["v1"] == 0 || releases["v2"] == 0 || sent < 100 {
+			t.Errorf("requests during the redeployment: got %d requests with the versions %v, want requests that both versions answered", sent, releases)
+		}
+		t.Logf("requests during the redeployment: %d sent, none failed, answered by %v", sent, releases)
+		if !events.open() || events.events.Load() == 0 {
+			t.Errorf("event stream of the second application: got it closed with %v after %d events, want it open", events.err, events.events.Load())
+		}
+		if after := pointerOf(ctx, t, first, "web"); after == before {
+			t.Errorf("pointer file of web: got %q before and after, want the upstream alias of the new container", after)
+		}
+		if got := first.Exec(ctx, t, "head", "-n", "1", "/var/lib/starshift/ingress/live.caddy"); got != generation {
+			t.Errorf("live generation: got %q, want %q: a traffic switch writes no generation", got, generation)
+		}
+		if status, release, err := project.request(ctx, client, 0, webHost, "/"); err != nil || status != http.StatusOK || release != "v2" {
+			t.Errorf("request after the redeployment: got the status %d, the release %q and the error %v, want 200 from the version v2", status, release, err)
+		}
+		if got := containersOf(ctx, t, first, "web"); len(got) != 1 {
+			t.Errorf("containers of web: got %v, want the new container alone", got)
+		}
+	})
+
+	// A new container that never becomes ready leaves the traffic on the
+	// former one. Case ING-033-1.
+	t.Run("new_container_that_never_becomes_ready", func(t *testing.T) {
+		slow := project.site(t, webShape{startup: "10m"})
+		before := pointerOf(ctx, t, first, "web")
+		requests := project.startLoad(ctx)
+		got := deploy(t, slow, exit.Failed, exit.RolloutNotReady, invocation{args: []string{"deploy", "--version", "v3", "--yes"}})
+		sent, failures, releases := requests.end()
+		if !strings.Contains(got.stderr, "the last result of the probe") {
+			t.Errorf("standard error:\n%s\nwant the last result of the probe", got.stderr)
+		}
+		if len(failures) != 0 || releases["v3"] != 0 || releases["v2"] == 0 {
+			t.Errorf("requests during the failed deployment: got %d failed of %d and the versions %v, want none failed and only the version v2", len(failures), sent, releases)
+		}
+		if after := pointerOf(ctx, t, first, "web"); after != before {
+			t.Errorf("pointer file of web: got %q, want the former container %q", after, before)
+		}
+		if got := containersOf(ctx, t, first, "web"); len(got) != 1 {
+			t.Errorf("containers of web: got %v, want the former container alone", got)
+		}
+	})
+
+	// A signal after the pointer file was replaced: the service is past
+	// the point at which its current container changed, so the run
+	// completes it, and the next run finds nothing to do. An event
+	// stream on the former container keeps the drain open, so that the
+	// signal arrives while the run still works on the service. Cases
+	// REL-033-2 and ING-032-3.
+	t.Run("signal_after_the_pointer_file_was_replaced", func(t *testing.T) {
+		held := project.openStream(ctx, t, webHost)
+		before := pointerOf(ctx, t, first, "web")
+		requests := project.startLoad(ctx)
+		ready := make(chan struct{})
+		watched := make(chan struct{})
+		go func() {
+			defer close(watched)
+			defer close(ready)
+			// The event that is meant is the replacement of the pointer
+			// file. The bound only guards against a hang.
+			deadline := time.Now().Add(3 * time.Minute)
+			for time.Now().Before(deadline) {
+				out, err := exec.CommandContext(ctx, "docker", "container", "exec", "--", first.Name(), "cat", "/var/lib/starshift/ingress/upstreams/shop-default/web").Output() //nolint:gosec // The arguments are constants and the name of the test server.
+				if err == nil && strings.TrimSpace(string(out)) != before {
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}()
+		got := deploy(t, main, exit.Interrupted, exit.InterruptedSignal, invocation{
+			args:    []string{"deploy", "--version", "v3", "--yes"},
+			signals: &signalPlan{at: whenReady, send: []os.Signal{syscall.SIGINT}, ready: ready},
+		})
+		<-watched
+		if !strings.Contains(got.stderr, "SIGINT received: stopping in an orderly way") {
+			t.Errorf("standard error:\n%s\nwant the line of the signal", got.stderr)
+		}
+		after := pointerOf(ctx, t, first, "web")
+		if after == before {
+			t.Fatalf("pointer file of web: got %q, want the new container", after)
+		}
+		// The run that completes: nothing is left to do for web.
+		deploy(t, main, exit.Success, "", invocation{args: []string{"deploy", "--version", "v3", "--yes"}})
+		sent, failures, _ := requests.end()
+		if len(failures) != 0 {
+			t.Errorf("requests around the signal: got %d failed of %d, want none failed: %v", len(failures), sent, failures[:min(len(failures), 5)])
+		}
+		held.cancel()
+		if got := pointerOf(ctx, t, first, "web"); got != after {
+			t.Errorf("pointer file of web after the second run: got %q, want %q", got, after)
+		}
+		if got := containersOf(ctx, t, first, "web"); len(got) != 1 {
+			t.Errorf("containers of web: got %v, want the new container alone: the former one was drained and retired", got)
+		}
+		if status, release, err := project.request(ctx, client, 0, webHost, "/"); err != nil || status != http.StatusOK || release != "v3" {
+			t.Errorf("request after the runs: got the status %d, the release %q and the error %v, want 200 from the version v3", status, release, err)
+		}
+	})
+
+	// An existing ingress keeps its image when the tag of the line names a
+	// newer one, and the final report shows the notice. Cases ING-002-7
+	// and ING-002-8.
+	t.Run("existing_ingress_keeps_its_image", func(t *testing.T) {
+		newer := project.registry.Name() + "-ingress:newer"
+		hostDocker(ctx, t, 20*time.Minute, "build", "--quiet", "--label", "test=newer", "--tag", newer, "--", filepath.Join(packageDir, "..", "..", "caddy"))
+		project.built = append(project.built, newer)
+		moved := project.registry.PublishLocal(ctx, t, newer, "starshift-ingress", "line-1")
+		if moved == project.ingressDigest {
+			t.Fatalf("digest of the newer image: got the one of the first image, want another")
+		}
+		changed := project.site(t, webShape{note: "changed"})
+		got := deploy(t, changed, exit.Success, "", invocation{args: []string{"deploy", "--version", "v3", "--yes"}})
+		for _, want := range []string{"ing.image_update_available", moved, project.ingressDigest, "starshift ingress upgrade"} {
+			if !strings.Contains(got.stderr+got.stdout, want) {
+				t.Errorf("final report:\n%s%s\nwant %q in it", got.stdout, got.stderr, want)
+			}
+		}
+		if got := recordedImage(ctx, t, first); got != recorded {
+			t.Errorf("recorded image: got %q, want %q: a deployment never replaces the image of the ingress", got, recorded)
+		}
+		if image := strings.TrimSpace(first.Docker(ctx, t, "container", "inspect", "--format", "{{.Config.Image}}", "starshift-ingress")); image != recorded {
+			t.Errorf("image of the ingress container: got %q, want %q", image, recorded)
+		}
+	})
+
+	// An image without the switch module is refused before anything is
+	// created. Cases ING-002-2 and ING-003-3.
+	t.Run("image_without_the_switch_module", func(t *testing.T) {
+		hostDocker(ctx, t, 10*time.Minute, "pull", "--quiet", officialCaddy)
+		project.plainDigest = project.registry.PublishLocal(ctx, t, officialCaddy, "plain-caddy", "2.11.9")
+		plain := project.site(t, webShape{servers: []string{"web2"}, more: "ingress:\n  image: " + project.registry.Address + "/plain-caddy@" + project.plainDigest + "\n"})
+		got := deploy(t, plain, exit.Refused, exit.IngModuleMissing, invocation{args: []string{"deploy", "--version", "v1", "--yes"}})
+		if !strings.Contains(got.stderr, "holds no switch module") {
+			t.Errorf("standard error:\n%s\nwant the finding of an image without the switch module", got.stderr)
+		}
+		if containers := strings.TrimSpace(second.Docker(ctx, t, "container", "ls", "--all", "--format", "{{.Names}}")); containers != "" {
+			t.Errorf("containers of web2: got %q, want none: nothing was created", containers)
+		}
+		if listed := strings.TrimSpace(second.Exec(ctx, t, "ls", "/var/lib/starshift")); strings.Contains(listed, "ingress") {
+			t.Errorf("state directory of web2: got %q, want no configuration of an ingress", listed)
+		}
+	})
+
+	// The main case with the built binary as a process: a first
+	// deployment of the web service to a server without an ingress, whose
+	// image the configuration fixes by its digest.
+	t.Run("binary_as_a_process", func(t *testing.T) {
+		dir := t.TempDir()
+		binary := filepath.Join(dir, "starshift")
+		build := exec.CommandContext(ctx, "go", "build", "-o", binary, "github.com/brmnl/starshift/cmd/starshift")
+		build.Dir = packageDir
+		build.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("go build: %v\n%s", err, out)
+		}
+		folders := map[string]string{}
+		for _, name := range []string{"home", "run", "state", "project/.starshift"} {
+			folders[name] = filepath.Join(dir, name)
+			if err := os.MkdirAll(folders[name], 0o700); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+		}
+		fixed := project.configuration(webShape{servers: []string{"web2"}, more: "ingress:\n  image: " + recorded + "\n"})
+		for name, content := range map[string]string{"starshift.yaml": fixed, ".starshift/known_hosts": project.known} {
+			if err := os.WriteFile(filepath.Join(dir, "project", name), []byte(content), 0o600); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+		}
+		runCtx, cancelRun := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancelRun()
+		cmd := exec.CommandContext(runCtx, binary, "deploy", "--version", "v1", "--ssh-profile", "isolated", "--yes")
+		cmd.Dir = filepath.Join(dir, "project")
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + folders["home"], "XDG_RUNTIME_DIR=" + folders["run"], "XDG_STATE_HOME=" + folders["state"]}
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("starshift deploy as a process: got %v, want the exit status 0\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
+		}
+		if got := recordedImage(ctx, t, second); got != recorded {
+			t.Errorf("recorded image of web2: got %q, want the fixed image %q", got, recorded)
+		}
+		status, release, err := project.request(ctx, client, 1, webHost, "/")
+		if err != nil || status != http.StatusOK || release != "v1" {
+			t.Errorf("request for %s through the ingress of web2: got the status %d, the release %q and the error %v, want 200 from the version v1", webHost, status, release, err)
+		}
+		if leftover := strings.TrimSpace(second.Docker(ctx, t, "container", "ls", "--all", "--filter", "name=starshift-ingress-helper", "--format", "{{.Names}}")); leftover != "" {
+			t.Errorf("helper container of web2: got %q, want none left", leftover)
+		}
+	})
+}

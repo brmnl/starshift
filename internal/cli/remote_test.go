@@ -750,6 +750,11 @@ type invocation struct {
 	// shell is the path of the shell that doctor looks at. Without it the
 	// path is the one that the requirements name.
 	shell string
+	// ingressRepository is the repository from which an ingress is
+	// created where the configuration fixes no image: a registry of the
+	// test. Without it the repository is that of the image of the
+	// project.
+	ingressRepository string
 }
 
 // run runs one invocation on the site, with a fixed clock and build. The
@@ -841,8 +846,9 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			Platform: "linux/arm64",
 		},
 		hooks: frameHooks{
-			noted: func() { noted <- struct{}{} },
-			ended: func() { close(ended) },
+			noted:             func() { noted <- struct{}{} },
+			ended:             func() { close(ended) },
+			ingressRepository: in.ingressRepository,
 		},
 		queryLimit: in.queryLimit,
 		setupLimit: in.setupLimit,

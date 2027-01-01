@@ -9,11 +9,15 @@ import (
 
 	checks "github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/config"
+	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/stream"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/inventory"
 	runner "github.com/brmnl/starshift/internal/remote"
+	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -36,6 +40,9 @@ type examination struct {
 	groups []checks.Group
 	// cut states that the end of the work ended a session of the server.
 	cut bool
+	// ingress holds the findings of the shared ingress of the server
+	// (ING-048), which stand under a heading of their own.
+	ingress []checks.Finding
 }
 
 // findings returns the items of the server in their order.
@@ -133,6 +140,9 @@ func (r *remote) examine(ctx context.Context, contacts []*contact) ([]*examinati
 	for _, x := range examinations {
 		if x.done {
 			x.groups = checks.Items(x.examined)
+			if len(x.ingress) > 0 {
+				x.groups = append(x.groups, checks.Group{Heading: checks.HeadingIngress, Findings: x.ingress})
+			}
 		}
 	}
 	return examinations, notes, nil
@@ -177,6 +187,45 @@ func (r *remote) examineOne(ctx context.Context, x *examination, registries []st
 		return
 	}
 	x.examined, x.done = examined, true
+	if docker != nil && examined.Asked && examined.Refused == nil {
+		x.ingress = ingressFindings(ctx, c.server.Name, docker, scripts, examined.Info.Kernel)
+	}
+}
+
+// ingressFindings returns the findings of the shared ingress of one
+// server, as "server check" shows them under their own heading
+// (docs/spec/06-ingress.md, ING-002, ING-008 and ING-048): a kernel
+// without the setting that the ingress container needs, an ingress that
+// is installed and does not run, a running ingress whose image holds no
+// switch module of a supported line or a version of Caddy below the
+// minimum, and the notice of a newer image of the line. It changes
+// nothing and takes no lock. What cannot be read gives no finding here:
+// the items of the server state an engine or a state directory that does
+// not answer.
+func ingressFindings(ctx context.Context, server string, docker engine.Engine, scripts script.Runner, kernel string) []checks.Finding {
+	shared := &ingress.Server{
+		Name: server, Engine: docker, Reader: script.Reader{Runner: scripts, Root: state.Dir},
+		Clock: deploy.SystemClock{}, Root: state.Dir,
+	}
+	findings := shared.Kernel(kernel)
+	observed, err := shared.Observe(ctx)
+	if err != nil {
+		return findings
+	}
+	switch observed.State {
+	case ingress.NotRunning:
+		findings = append(findings, shared.NotRunning(observed.Problem).Finding)
+	case ingress.Running:
+		if _, found, err := shared.Inspect(ctx, observed.Container.ID); err == nil {
+			findings = append(findings, found...)
+		}
+	}
+	if observed.Settings != nil && ctx.Err() == nil {
+		if notice := shared.Notice(ctx, *observed.Settings); notice != nil {
+			findings = append(findings, *notice)
+		}
+	}
+	return findings
 }
 
 // identify compares the engine identities of the servers whose engines

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/inventory"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
@@ -394,6 +396,17 @@ func (d *deployRun) run(ctx context.Context) error {
 	images := imagesOf(r.effective, r.inventory, d.options.version)
 	parts = append(parts, images.unbuilt...)
 	parts = append(parts, unbuiltParts(r.effective, scope)...)
+	// The settings of the shared ingress concern a deployment whose
+	// configuration has a service with a route (ING-001).
+	shared, unapplied, err := ingress.ConfigOf(r.effective.Document)
+	if err != nil {
+		return fmt.Errorf("read the settings of the shared ingress: %w", err)
+	}
+	if routesDeclared(r.effective) {
+		for _, key := range unapplied {
+			parts = append(parts, "the key "+key)
+		}
+	}
 	if len(parts) > 0 {
 		return notBuilt(parts)
 	}
@@ -433,9 +446,44 @@ func (d *deployRun) run(ctx context.Context) error {
 				Secrets:     resolved{resolver: s.resolver, messages: a.messages},
 				Engines:     s.engines,
 				Redact:      redactor(s.known),
+				Ingress: operations.Ingress{
+					Config:     shared,
+					Repository: a.inv.hooks.ingressRepository,
+					Cosign:     programOnPath(a.inv.Getenv("PATH"), "cosign"),
+				},
 			}))
 		},
 	})
+}
+
+// routesDeclared reports whether the configuration of the environment
+// declares a service with a route.
+func routesDeclared(effective *config.Effective) bool {
+	services := valueAt(effective.Document, "services")
+	if services == nil {
+		return false
+	}
+	for _, entry := range services.Entries {
+		if routes := valueAt(entry.Value, "routes"); routes != nil && len(routes.Items) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// programOnPath returns the path of a program that the search path of the
+// invocation holds, or an empty text. It starts nothing.
+func programOnPath(search, name string) string {
+	for _, dir := range filepath.SplitList(search) {
+		if dir == "" {
+			continue
+		}
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return candidate
+		}
+	}
+	return ""
 }
 
 // renders checks that the definition of every enabled application service

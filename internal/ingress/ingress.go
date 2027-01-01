@@ -61,6 +61,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/ingress/line"
 )
 
 // The line of the switch module that this build writes its configuration
@@ -68,15 +69,15 @@ import (
 // Caddy (docs/spec/06-ingress.md, ING-002). A build holds no version and
 // no digest of an image.
 const (
-	Line         = 1
-	MinimumCaddy = "2.11.9"
+	Line         = line.Current
+	MinimumCaddy = line.MinimumCaddy
 	// Repository is the repository of the image of the project
 	// (docs/spec/17-distribution-and-compatibility.md, DST-043).
-	Repository = "ghcr.io/brmnl/starshift-ingress"
+	Repository = line.Repository
 )
 
 // Lines returns the lines that this build supports, in ascending order.
-func Lines() []int { return []int{Line} }
+func Lines() []int { return line.Supported() }
 
 // The names and labels of the shared ingress objects
 // (docs/spec/00-overview.md, section 4.4; ING-001, ING-006).
