@@ -453,6 +453,8 @@ func localCommands() map[string]string {
 		commandDoctor: "it reads the version of the OpenSSH client and asks the docker program of the operator machine with queries that only read, " +
 			"which starts the two programs, and contacts no server without --remote (OPR-023); " +
 			"its own tests show every start of the two programs and that it starts nothing else",
+		commandBuild: "it builds and publishes the versioned images with the docker program and Buildx of the operator machine and Git, " +
+			"and contacts no server (IMG-022); the registry is contacted by the docker program",
 	}
 }
 

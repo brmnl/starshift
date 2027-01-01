@@ -44,6 +44,32 @@ type Document struct {
 	// server (docs/spec/10-tasks-and-commands.md, TSK-010). It is empty
 	// for every other command.
 	Runs []RunEntry `json:"runs"`
+	// Images holds, for the command "build", one entry for each versioned
+	// image of the invocation (docs/spec/03-build-and-images.md, IMG-022).
+	// It is empty for every other command.
+	Images []ImageEntry `json:"images"`
+}
+
+// ImageEntry is a versioned image in the document of the command
+// "build". A member whose value does not apply is null.
+type ImageEntry struct {
+	// Repository is the repository of the image.
+	Repository string `json:"repository"`
+	// ImageID is the image ID in the local image store, or null for an
+	// image that was not built in this invocation.
+	ImageID *string `json:"image_id"`
+	// Reference is <repository>@sha256:<release digest>, or null for an
+	// image that is not published.
+	Reference *string `json:"reference"`
+	// MediaType is the media type of the published top-level descriptor,
+	// or null for an image that is not published.
+	MediaType *string `json:"media_type"`
+	// Platforms are the platforms of the image.
+	Platforms []string `json:"platforms"`
+	// Built states that the image was built in this invocation, and
+	// Published that its registry holds it under the version tag.
+	Built     bool `json:"built"`
+	Published bool `json:"published"`
 }
 
 // RunEntry is the run of a task on one server in the document of the
@@ -172,6 +198,7 @@ func NewDocument(toolVersion string, summary output.Summary, result Result) Docu
 		Mixed:      result.Mixed,
 		Next:       []output.NextAction{},
 		Runs:       []RunEntry{},
+		Images:     []ImageEntry{},
 	}
 	for _, phase := range summary.Phases {
 		doc.Phases = append(doc.Phases, PhaseEntry{Name: phase.Name, Outcome: phase.State.String(), DurationMS: phase.Duration.Milliseconds()})
@@ -260,6 +287,7 @@ func NewTaskDocument(toolVersion string, summary output.Summary, result TaskResu
 		Servers:    []ServerEntry{},
 		Next:       []output.NextAction{},
 		Runs:       []RunEntry{},
+		Images:     []ImageEntry{},
 	}
 	for _, phase := range summary.Phases {
 		doc.Phases = append(doc.Phases, PhaseEntry{Name: phase.Name, Outcome: phase.State.String(), DurationMS: phase.Duration.Milliseconds()})

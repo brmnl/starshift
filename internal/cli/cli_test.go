@@ -894,6 +894,15 @@ func TestGlobalOptionTable(t *testing.T) {
 						}
 						continue
 					}
+					if applies && cmd.name == commandBuild && opt.name != optionHelp {
+						// The command line is accepted, and the build checks
+						// its prerequisites: the environment of the test holds
+						// no docker program.
+						if got.class != exit.Refused {
+							t.Errorf("exit class: got %d, want 4, the end of a build that finds no docker program", got.class)
+						}
+						continue
+					}
 					if applies && cmd.name == commandDoctor && opt.name != optionHelp {
 						// The command line is accepted, and the checks run:
 						// the environment of the test holds no client, which

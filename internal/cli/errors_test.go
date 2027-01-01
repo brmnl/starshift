@@ -389,6 +389,7 @@ func failures() []failure {
 			name: "deploy_that_builds_without_docker", args: []string{"deploy"}, wantCode: "build.prerequisite_missing",
 			remote: &remoteFailure{configuration: strings.Replace(oneServerConfiguration, "image: registry.example.com/myapp/web", "image: myapp/web", 1) + "registry:\n  transfer:\n    image: registry@sha256:" + strings.Repeat("a", 64) + "\n"},
 		},
+		{name: "build_with_a_skipped_hook", args: []string{"build", "--skip-hook", "pre-build"}, wantCode: "build.not_built", remote: &remoteFailure{configuration: oneServerConfiguration}},
 		{name: "deploy_with_a_dry_run_that_reads_servers", args: []string{"deploy", "--version", "1.4.0", "--dry-run"}, wantCode: "deploy.not_built"},
 		{name: "server_setup_with_a_skipped_hook", args: []string{"server", "setup", "--apply", "--skip-hook", "finally"}, wantCode: "setup.not_built"},
 		{name: "run_detached", args: []string{"run", "migrate", "--detach"}, wantCode: "run.not_built"},
@@ -799,6 +800,7 @@ func TestEveryErrorIsComplete(t *testing.T) {
 func reportedWithAnEngine() map[exit.Code]string {
 	const statusAndLogs = "TestIntegrationStatusLogsAndRemove"
 	const withoutRegistry = "TestIntegrationDeployWithoutRegistry"
+	const withRegistry = "TestIntegrationDeployWithRegistry"
 	return map[exit.Code]string{
 		exit.StatusProblems:     statusAndLogs,
 		exit.LogsNoContainer:    statusAndLogs,
@@ -811,6 +813,11 @@ func reportedWithAnEngine() map[exit.Code]string {
 		exit.BuildSourceRefused:   withoutRegistry,
 		exit.TransferFailed:       withoutRegistry,
 		exit.ImageDeliveryRefused: withoutRegistry,
+		// A run that publishes to a registry reports these codes once the
+		// docker program of the operator machine answers.
+		exit.BuildVersionPublished: withRegistry,
+		exit.PublishFailed:         withRegistry,
+		exit.PublishTagConflict:    withRegistry,
 	}
 }
 

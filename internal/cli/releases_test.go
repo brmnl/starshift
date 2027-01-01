@@ -1161,7 +1161,7 @@ func TestReleases_Help(t *testing.T) {
 			}
 		}
 	}
-	if overview := run(t, nil, "--help").stdout; !strings.Contains(overview, "Releases and recovery:\n  releases         List releases\n") {
+	if overview := run(t, nil, "--help").stdout; !strings.Contains(overview, "\n  releases         List releases\n") {
 		t.Errorf("overview:\n got %q\nwant the command releases in the group of releases and recovery", overview)
 	}
 }

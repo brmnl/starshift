@@ -321,6 +321,7 @@ func TestDocuments_Declaration(t *testing.T) {
 	wantByCommand := map[string][]output.Schema{
 		commandConfigShow:     {"config-show/v1"},
 		commandConfigValidate: {"config-validate/v1"},
+		commandBuild:          {"operation/v1"},
 		commandDeploy:         {"operation/v1"},
 		commandDoctor:         {"doctor/v1"},
 		commandLockStatus:     {"lock-status/v1"},

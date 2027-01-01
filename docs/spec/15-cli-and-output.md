@@ -285,6 +285,7 @@ With `--output json`, a command shall write one JSON object to standard output w
 | `next` | List of `{action, command}` | The commands that settle a mixed state, with the server names filled in (REL-035); empty otherwise. `command` is a string or `null` |
 | `plan` | Object or `null` | The plan, for commands and options that produce one |
 | `runs` | List of `{run, server, task, service, image, outcome, exit_status, oom_killed, started, finished}` | For `run`, one entry per selected server ([10-tasks-and-commands.md](10-tasks-and-commands.md), TSK-010); empty for every other command |
+| `images` | List of `{repository, image_id, reference, media_type, platforms, built, published}` | For `build`, one entry per versioned image of the invocation ([03-build-and-images.md](03-build-and-images.md), IMG-022); a member that does not apply is null; empty for every other command |
 
 | Convention for all documents | Rule |
 |---|---|

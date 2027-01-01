@@ -13,8 +13,10 @@ const (
 	AuditEndFailed                  Code = "audit.end_failed"
 	AuditStartFailed                Code = "audit.start_failed"
 	BuildFailed                     Code = "build.failed"
+	BuildNotBuilt                   Code = "build.not_built"
 	BuildPrerequisite               Code = "build.prerequisite_missing"
 	BuildSourceRefused              Code = "build.source_refused"
+	BuildVersionPublished           Code = "build.version_published"
 	ConfigAmbiguous                 Code = "config.ambiguous"
 	ConfigInvalid                   Code = "config.invalid"
 	ConfigNotFound                  Code = "config.not_found"
@@ -82,6 +84,8 @@ const (
 	PlanNotConfirmed                Code = "plan.not_confirmed"
 	PlanNotObserved                 Code = "plan.not_observed"
 	PlatformTools                   Code = "platform.tools"
+	PublishFailed                   Code = "publish.failed"
+	PublishTagConflict              Code = "publish.tag_conflict"
 	ReleaseNotRecorded              Code = "release.not_recorded"
 	RemoveNotBuilt                  Code = "remove.not_built"
 	RemoveStepFailed                Code = "remove.step_failed"
@@ -225,6 +229,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Correct the cause that the output of the build shows, then run the command again",
 		},
 		{
+			Code:    BuildNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The build needs what this version of `starshift` does not carry out yet: build secrets, further build settings of Release 1, hook entries at the hook points of a build, or a service with an image of its own. Nothing was built",
+			Next:    "Remove what the message names from the configuration, or use a later version of `starshift`",
+		},
+		{
 			Code:    BuildPrerequisite,
 			Classes: []Class{Refused},
 			Meaning: "A prerequisite of a build or of the local registry is missing on the operator machine: the docker program, a Docker Engine that answers, Buildx of the minimum version, a usable builder, the containerd image store, Git, registry settings that cover 127.0.0.1, a free port for the local registry, or its image. Every missing prerequisite is reported, and nothing was changed",
@@ -235,6 +245,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The source of a build was refused: the configuration file is not inside a Git work tree, the working tree has uncommitted changes, the build context holds a submodule or lies outside the work tree, or the context or the Dockerfile is missing in the source. Nothing was built",
 			Next:    "Correct what the message names, then run the command again",
+		},
+		{
+			Code:    BuildVersionPublished,
+			Classes: []Class{Refused},
+			Meaning: "The version is already published in the registry of the image, and `--no-cache` or `--pull` asks for a new build of it. A published version is never replaced. Nothing was built",
+			Next:    "Build a new version: commit a change, or supply another version",
 		},
 		{
 			Code:    ConfigAmbiguous,
@@ -317,7 +333,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    DockerInsecureRegistry,
 			Classes: []Class{Refused},
-			Meaning: "The Docker Engine of a server lists a registry of the configuration as insecure. No request for that registry was sent to that engine, and nothing was changed on any server",
+			Meaning: "The Docker Engine of a server, or of the operator machine for a run that publishes to a registry, lists a registry of the configuration as insecure. No request for that registry was sent to that engine, and nothing was changed on any server",
 			Next:    "Remove the entry from `insecure-registries` in the settings of the Docker daemon of the server, or use another registry",
 		},
 		{
@@ -637,6 +653,18 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A server does not provide what the fixed scripts need: Bash 4.0 or later, `flock` and the named utilities, `stat` and `df` among them. Nothing was changed on any server",
 			Next:    "Install the programs that the message names on the server",
+		},
+		{
+			Code:    PublishFailed,
+			Classes: []Class{Failed},
+			Meaning: "The publication of a built image to its registry failed: the version tag could not be looked up, the push failed, the registry could not be reached or rejected the credentials, or the check after the push found that the registry does not hold the pushed image under the version tag. No server was contacted, and the built image stays in the local image store",
+			Next:    "Correct what the message names, then run the command again; a publication that was interrupted is completed by the next run",
+		},
+		{
+			Code:    PublishTagConflict,
+			Classes: []Class{Refused},
+			Meaning: "The version tag in the registry names another image than the one that was built and checked. Nothing was pushed, and the tag is unchanged: a version tag is never moved",
+			Next:    "Build a new version: commit a change, or supply another version",
 		},
 		{
 			Code:    ReleaseNotRecorded,

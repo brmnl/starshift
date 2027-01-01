@@ -432,5 +432,6 @@
     ],
     "rollback": null
   },
-  "runs": []
+  "runs": [],
+  "images": []
 }
