@@ -682,6 +682,9 @@ type Image struct {
 	// Volumes are the paths that the image declares as volumes. A path
 	// that no mount covers gets an anonymous volume (F-128).
 	Volumes []string
+	// Labels are the labels of the image. A container inherits each of
+	// them that its creation does not set itself.
+	Labels map[string]string
 	// OS and Architecture are the platform of the image as the server
 	// holds it, for example "linux" and "amd64".
 	OS           string

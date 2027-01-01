@@ -527,6 +527,9 @@ func (t *tasking) start(ctx context.Context) {
 	for index, s := range d.sites {
 		d.emit(output.StepFinished{Place: place(s), Step: stepStartTask, State: stateOf(errs[index])})
 		t.note(index, t.started[index])
+		if labels := t.started[index].ImageLabels; len(labels) > 0 {
+			d.emit(replacedLabels(place(s), t.started[index].Image, labels))
+		}
 		if errs[index] == nil {
 			continue
 		}

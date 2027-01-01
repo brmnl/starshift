@@ -337,6 +337,16 @@ func matches(labels, wanted map[string]string) bool {
 	return true
 }
 
+// mergedLabels returns the labels of a container: those of its image, each
+// replaced by a label of the same name that its specification sets.
+func mergedLabels(image, spec map[string]string) map[string]string {
+	merged := copyLabels(image)
+	for key, value := range spec {
+		merged[key] = value
+	}
+	return merged
+}
+
 // copyLabels returns a copy of labels that the caller may keep.
 func copyLabels(labels map[string]string) map[string]string {
 	copied := make(map[string]string, len(labels))

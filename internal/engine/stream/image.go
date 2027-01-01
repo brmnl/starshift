@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/moby/moby/client"
@@ -161,6 +162,7 @@ func (e *Engine) ImageInspect(ctx context.Context, reference string) (engine.Ima
 			inspected.Volumes = append(inspected.Volumes, path)
 		}
 		slices.Sort(inspected.Volumes)
+		inspected.Labels = maps.Clone(result.Config.Labels)
 		// A health check whose test is NONE switches the check off
 		// (F-954).
 		if check := result.Config.Healthcheck; check != nil && len(check.Test) > 0 && check.Test[0] != healthNone {

@@ -713,7 +713,56 @@ func (d *deployment) images(ctx context.Context) bool {
 	if d.request.Delivery != nil {
 		d.request.Delivery.Delivered(ctx)
 	}
-	return d.answered(ctx, errs, output.PhasePreflight)
+	return d.answered(ctx, errs, output.PhasePreflight) && d.labels()
+}
+
+// labels checks the labels of every image from which the operation will
+// create a container, on every targeted server and before a container is
+// created on any (docs/spec/16-security.md, SEC-022). An image with a
+// reserved label that the container would inherit is refused; one whose
+// reserved labels are all replaced is a warning, once for the image.
+func (d *deployment) labels() bool {
+	usable := true
+	warned := map[string]bool{}
+	check := func(s *site, service, reference string, kind deploy.ContainerKind) {
+		d.mu.Lock()
+		image := s.images[reference]
+		d.mu.Unlock()
+		replaced, inherited := deploy.ReservedLabels(image, kind)
+		if len(inherited) > 0 {
+			usable = false
+			d.fail(deploy.RefusedLabels(exit.Scope{Server: s.server.Name, Service: service, Operation: d.request.Operation, Phase: string(output.PhasePreflight)}, reference, inherited))
+			return
+		}
+		if len(replaced) > 0 && !warned[reference] {
+			warned[reference] = true
+			d.emit(replacedLabels(output.Place{Phase: output.PhasePreflight}, reference, replaced))
+		}
+	}
+	for _, s := range d.sites {
+		created := d.createdStateful(s)
+		for _, name := range slices.Sorted(maps.Keys(created)) {
+			check(s, name, created[name].Image, deploy.StatefulContainer)
+		}
+		for _, member := range d.created(s) {
+			check(s, member.Name, member.Container.Image, deploy.ApplicationContainer)
+		}
+	}
+	return usable
+}
+
+// warningImageLabels is the code of the warning that an image carries
+// labels of the reserved namespace, which its container replaces
+// (SEC-022).
+const warningImageLabels output.WarningCode = "image.labels_replaced"
+
+// replacedLabels returns that warning.
+func replacedLabels(place output.Place, reference string, replaced []string) output.Warned {
+	return output.Warned{
+		Place:   place,
+		Code:    warningImageLabels,
+		Message: "the image " + reference + " carries the reserved labels " + strings.Join(replaced, ", ") + "; starshift replaces their values on the container",
+	}
 }
 
 // hold makes sure that one server holds one image.

@@ -100,6 +100,7 @@ User-visible changes of `starshift`, newest first. The format follows [Keep a Ch
 - `deploy` and `rollback` create the missing managed volumes of application services in the prepare phase, with the labels of the project and environment. Before, Docker Engine created them without labels. Such a volume of an earlier development version is now refused with `name.collision`: declare it with `external: true` and its full name to keep using it. The error code `volume.create_failed` is new.
 - An error of a command that could not reach the Docker Engine of a server names the reason where it is known, such as the status of the relay command and what it wrote: `env: 'docker': No such file or directory`. Before, the cause was `broken pipe` when the relay ended before the request was written.
 - On macOS, two invocations that record host keys or engine identities in the same project at the same moment no longer fail with `trust.file` because the lock file `.starshift/trust.lock` was "not found" while the other invocation created it: the open is made again, up to five times.
+- The labels of an image are checked before a container is created from it, by `deploy`, `rollback` and `run`. An image with a label of the namespace `dev.starshift.` that does not apply to the container is refused with the code `image.reserved_labels`; before, a service from such an image was taken for a task or for a part of the ingress, and its container was not replaced by later deployments. An image whose reserved labels are all replaced causes a warning.
 
 ### Security
 

@@ -45,6 +45,7 @@ const (
 	ImageNotResolved                Code = "image.not_resolved"
 	ImagePlatformMismatch           Code = "image.platform_mismatch"
 	ImagePullFailed                 Code = "image.pull_failed"
+	ImageReservedLabels             Code = "image.reserved_labels"
 	IngAdminExposed                 Code = "ing.admin_exposed"
 	IngHostConflict                 Code = "ing.host_conflict"
 	IngImageIncompatible            Code = "ing.image_incompatible"
@@ -422,6 +423,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A targeted server does not hold an image of the release and could not pull it by its digest. No service on any server was touched; layers that were downloaded stay, and a repeated run continues from them",
 			Next:    "Make the image available in its registry and check that the server reaches the registry, then run the command again",
+		},
+		{
+			Code:    ImageReservedLabels,
+			Classes: []Class{Refused},
+			Meaning: "An image carries a label of the namespace `dev.starshift.` that does not apply to the container that was to be created from it. A container inherits the labels of its image, and these labels state what a container is for `starshift`. No container was created from the image",
+			Next:    "Build the image without labels of the namespace `dev.starshift.`, also in its base image, then run the command again",
 		},
 		{
 			Code:    IngAdminExposed,
