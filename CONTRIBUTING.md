@@ -164,7 +164,7 @@ The tools run at pinned versions. `make tools` provides `golangci-lint` as the r
 
 `make integration-ingress` builds the image of the ingress as `make ingress-image` does and runs the integration test of the ingress of `starshift` against it (`TestIntegrationIngress` in `internal/cli`): it deploys a web application through the ingress to two test servers, redeploys it under a steady stream of requests, and covers the cases that need the image. The test pushes the image to the registry of the test under the tag of its line. It runs only when `STARSHIFT_INGRESS_IMAGE` names the image, so `make integration-essential` skips it. It takes about 4 minutes after the image is built, and it pulls the official image of Caddy once, as an image without the switch module.
 
-`make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time.
+`make workflows` checks the workflow files, and `make fuzz` runs every fuzz test for a short time. `make fuzz-loader` fuzzes the configuration loader for the time that SEC-032 demands before a release.
 
 ## Writing
 

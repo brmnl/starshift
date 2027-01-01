@@ -87,6 +87,7 @@ User-visible changes of `starshift`, newest first. The format follows [Keep a Ch
 - The help of `releases` states that the releases are listed by the time of their newest record, and that the state `mixed` includes an environment in which only some servers have a current release.
 - When a signal or the limit of `--timeout` ends `releases` or `lock status` after the connections were opened and before a server was read, the cause of the error names that moment: the connection to the server was open and the read of the server had not begun. Before, the sentence ended after "while".
 - A deployment refuses a server whose engine does not name itself as Docker Engine, with the code `docker.mode`: another engine with a compatible interface is not supported. Before, only rootless mode was refused under this code.
+- `config validate` refuses an image reference with a digest that Docker does not accept: the digest is `sha256`, `sha384` or `sha512` with all of its digits. A digest that was too short used to pass and failed on the server.
 
 ### Security
 

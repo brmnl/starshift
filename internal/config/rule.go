@@ -299,12 +299,13 @@ func isRepositoryComponent(text string) bool {
 	return true
 }
 
-// isDigest reports whether text is a digest: the name of an algorithm,
-// ":" and at least 32 hexadecimal digits.
+// isDigest reports whether text is a digest as Docker takes it: the name
+// of one of its three algorithms, ":" and the hexadecimal digits of that
+// algorithm in lower case.
 func isDigest(text string) bool {
-	algorithm, hex, found := strings.Cut(text, ":")
-	return found && isIdentifier(algorithm, 32, isLowerCase, func(c byte) bool { return isLowerCase(c) || isDecimalDigit(c) }) &&
-		within(hex, 32, 128) && each(hex, func(c byte) bool { return isDecimalDigit(c) || (c >= 'a' && c <= 'f') })
+	algorithm, hex, _ := strings.Cut(text, ":")
+	digits := map[string]int{"sha256": 64, "sha384": 96, "sha512": 128}[algorithm]
+	return digits > 0 && len(hex) == digits && each(hex, func(c byte) bool { return isDecimalDigit(c) || (c >= 'a' && c <= 'f') })
 }
 
 // isServerPath reports whether text is a path on a server or inside a

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brmnl/starshift/internal/version"
 )
@@ -768,7 +769,8 @@ func wellFormed(t *testing.T, diags Diagnostics) {
 // validation runs on every input: on the file as a whole, and on the
 // effective configuration of each environment after the substitution. A
 // configuration that is returned has a valid structure, and no diagnostic
-// holds the value of a variable.
+// holds the value of a variable. No input takes longer than a limit that is
+// far above the time of any valid file: one that is reached is a hang.
 //
 // Spec: SEC-032
 func FuzzDecode(f *testing.F) {
@@ -827,7 +829,14 @@ func FuzzDecode(f *testing.F) {
 	}
 	// The value that every variable has. No diagnostic may hold it.
 	const variableValue = "a: [b]\n- value of "
+	const limit = 30 * time.Second
 	f.Fuzz(func(t *testing.T, data []byte) {
+		start := time.Now()
+		defer func() {
+			if passed := time.Since(start); passed > limit {
+				t.Errorf("loading of %d bytes: took %v, want at most %v", len(data), passed, limit)
+			}
+		}()
 		cfg, err := decode(Source{Name: testFile}, data, "1.4.0")
 		if err != nil {
 			var invalid *InvalidError
