@@ -368,6 +368,13 @@ func (a *app) withTimeLimit(ctx context.Context, limit timeLimit) (context.Conte
 	return stop.WithTimeout(ctx, limit.duration, limit.text)
 }
 
+// What the one error of the end states where the step in progress is not
+// known.
+const (
+	stepAtWork       = "the command was at work"
+	observedCutShort = "the command ended before its work was complete"
+)
+
 // stopped returns the error of work that did not complete. When a signal
 // or the limit of --timeout ended the context of the work, and err is not
 // a structured error, which states its condition already, the result is

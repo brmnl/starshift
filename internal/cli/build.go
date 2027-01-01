@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/localdocker"
 	operations "github.com/brmnl/starshift/internal/operation"
@@ -152,13 +153,6 @@ func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, option
 	for _, key := range []string{"secrets", "ssh", "cache_from", "cache_to"} {
 		if filled(valueAt(build, key)) {
 			plan.unbuilt = append(plan.unbuilt, "the key build."+key)
-		}
-	}
-	if hooks := valueAt(document, "hooks"); hooks != nil && hooks.Kind == config.KindMap {
-		for _, entry := range hooks.Entries {
-			if filled(entry.Value) {
-				plan.unbuilt = append(plan.unbuilt, "the hook entries of "+entry.Key+" in a deployment that builds")
-			}
 		}
 	}
 	return plan
@@ -571,13 +565,24 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 	return id, nil
 }
 
-// publish builds, checks and publishes the project image, and returns it
-// with its version. The phases build, check and publish are reported.
-func (p *publisher) publish(ctx context.Context, operation string, resolver *secret.Resolver, events operations.Reporter) error {
+// publish checks the prerequisites, and then builds, checks and publishes
+// the project image, and returns it with its version. The phases build,
+// check and publish are reported. The entries of pre-build run once the
+// version is known not to be published, and those of post-build on the
+// image in the local image store, before anything is pushed (IMG-022,
+// IMG-024).
+func (p *publisher) publish(ctx context.Context, s *session) error {
+	operation, resolver, events := s.operation, s.resolver, s.presentation
+	s.at = string(output.PhaseValidate)
+	if err := p.check(ctx); err != nil {
+		return err
+	}
+	s.at = string(output.PhaseBuild)
 	runtime := p.r.runtimeDir
 	events.Emit(output.PhaseStarted{Phase: output.PhaseBuild})
 	src, err := p.prepare(ctx, runtime)
 	p.version = src.version
+	s.hooks.Building(src.version, src.dir)
 	if err == nil && p.plan.registry != "" {
 		err = p.lookup(ctx, runtime, resolver)
 	}
@@ -594,25 +599,43 @@ func (p *publisher) publish(ctx context.Context, operation string, resolver *sec
 		events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateSkipped})
 		events.Emit(output.Notice{Text: "The version " + src.version + " of " + p.plan.repository + " is already published as " + p.result.published.Reference + "; it is not built again."})
 		p.result.images = []operations.Image{{Services: p.plan.services, Reference: p.result.published.Reference, Registry: p.plan.registry}}
+		s.hooks.Built(p.result.published.Reference, p.result.published.Digest, p.platforms())
 		return nil
 	}
-	id, err := p.build(ctx, src, runtime)
+	if err = p.before(ctx, s); err == nil {
+		p.result.imageID, err = p.build(ctx, src, runtime)
+	}
 	if err != nil {
 		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateFailed})
 		return err
 	}
-	p.result.imageID = id
+	id := p.result.imageID
+	s.hooks.Built(id, "", p.platforms())
 	events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateDone})
-	// No post-build entry is declared: hook entries in a run that builds
-	// are refused before (HKS-004).
-	events.Emit(output.PhaseFinished{Phase: output.PhaseCheck, State: output.StateSkipped})
+	if s.hooks.Declared(hook.PostBuild) {
+		events.Emit(output.PhaseStarted{Phase: output.PhaseCheck})
+		s.at = string(hook.PostBuild)
+		if err := s.hooks.RunBuild(ctx, hook.PostBuild, output.PhaseCheck); err != nil {
+			events.Emit(output.PhaseFinished{Phase: output.PhaseCheck, State: output.StateFailed})
+			return err
+		}
+		events.Emit(output.PhaseFinished{Phase: output.PhaseCheck, State: output.StateDone})
+	} else {
+		events.Emit(output.PhaseFinished{Phase: output.PhaseCheck, State: output.StateSkipped})
+	}
+	s.at = string(output.PhasePublish)
 	events.Emit(output.PhaseStarted{Phase: output.PhasePublish})
 	if p.plan.registry != "" {
-		err = p.push(ctx, id)
+		if err = p.push(ctx, id); err == nil {
+			s.hooks.Built(p.result.published.Reference, p.result.published.Digest, p.platforms())
+		}
 	} else if p.command != commandBuild {
 		var pushed transfer.Pushed
 		pushed, err = p.deliver(ctx, operation, runtime, id, src.version)
 		p.result.images = []operations.Image{{Services: p.plan.services, Reference: pushed.Reference, Registry: transfer.Registry(p.plan.port)}}
+		if err == nil {
+			s.hooks.Built(pushed.Reference, pushed.Digest, p.platforms())
+		}
 	}
 	if err != nil {
 		events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateFailed})
@@ -625,6 +648,33 @@ func (p *publisher) publish(ctx context.Context, operation string, resolver *sec
 	}
 	events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateDone})
 	return nil
+}
+
+// before resolves the secrets of the entries of pre-build and post-build
+// and runs those of pre-build.
+func (p *publisher) before(ctx context.Context, s *session) error {
+	if failures := s.hooks.ResolveBuild(ctx); len(failures) > 0 {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		_ = p.a.report(failures)
+		return &reportedError{err: failures[0]}
+	}
+	s.at = string(hook.PreBuild)
+	if err := s.hooks.RunBuild(ctx, hook.PreBuild, output.PhaseBuild); err != nil {
+		return err
+	}
+	s.at = string(output.PhaseBuild)
+	return nil
+}
+
+// platforms returns the platforms of the project image: those that its
+// registry names, and otherwise those of the build.
+func (p *publisher) platforms() []string {
+	if named := p.result.published.Platforms; len(named) > 0 {
+		return named
+	}
+	return p.plan.platforms
 }
 
 // lookup resolves the credentials of the registry, prepares the

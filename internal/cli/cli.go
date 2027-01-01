@@ -203,7 +203,7 @@ func (a *app) run(ctx context.Context) error {
 		}
 		// An error of work that a signal or the limit of --timeout ended
 		// is reported as that end, wherever the command met it.
-		return a.fail(stopped(ctx, err, "", "the command was at work", "the command ended before its work was complete"))
+		return a.fail(cutShort(ctx, err))
 	}
 	return nil
 }

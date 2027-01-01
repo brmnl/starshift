@@ -86,9 +86,8 @@ func deployCommand() command {
 			"is. A service that needs a part which this version does not hold yet is\n" +
 			"refused before a server is changed, and the error names the part.\n" +
 			"\n" +
-			"With --version the entries of the hook points run on this machine;\n" +
-			"entries at pre-switch, and every entry in a deployment that builds, are\n" +
-			"refused in this version.\n" +
+			"The entries of the hook points run on this machine; entries at\n" +
+			"pre-switch are refused in this version.\n" +
 			"\n" +
 			"With --dry-run --offline the command prints the plan\n" +
 			"without contacting a server: the targeted servers, their order and\n" +
@@ -418,6 +417,11 @@ func (d *deployRun) run(ctx context.Context) error {
 		// it through the local registry (IMG-022, IMG-032).
 		plan := readBuildPlan(r.effective, r.inventory, d.options)
 		parts = append(parts, plan.unbuilt...)
+		if filled(valueAt(r.effective.Document, "hooks", string(hook.PreSwitch))) {
+			// The operation refuses these entries, which would be after the
+			// publication.
+			parts = append(parts, "the hook entries of "+string(hook.PreSwitch)+" in a deployment that builds")
+		}
 		for _, part := range images.unbuilt {
 			if !strings.Contains(part, "the delivery through the local registry") {
 				parts = append(parts, part)
@@ -464,9 +468,6 @@ func (d *deployRun) run(ctx context.Context) error {
 	}
 	work := operating{command: commandDeploy, hooks: true, variables: hook.Variables{Version: d.options.version}, skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish}}
 	if p != nil {
-		if err := p.check(ctx); err != nil {
-			return err
-		}
 		work.skipped = nil
 		work.publish = p.publish
 	}

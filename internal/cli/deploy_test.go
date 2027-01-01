@@ -1,15 +1,12 @@
 package cli
 
 import (
-	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
-	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/inventory"
 )
 
@@ -218,35 +215,6 @@ func TestDeploy_ImagesOfTheConfiguration(t *testing.T) {
 				t.Errorf("images: got %q and not built %q, want %q and %q", got, found.unbuilt, tt.want, tt.unbuilt)
 			}
 		})
-	}
-}
-
-// A run that builds runs no hook entry in this version, so a declared
-// entry at any hook point refuses it, by deploy and by build, before
-// anything is built: no image is published that post-build did not check,
-// and no failure passes without the entries of on-failure and finally.
-//
-// Spec: HKS-004, IMG-024
-func TestBuild_RefusedWithHookEntries(t *testing.T) {
-	for _, point := range hook.Points() {
-		for _, name := range []string{"deploy", "build"} {
-			t.Run(name+"/"+string(point), func(t *testing.T) {
-				text := deployConfiguration + "registry:\n  server: registry.example.com\nhooks:\n  " + string(point) + ": [{run: \"true\"}]\n"
-				s := newSite(t, map[string]string{"starshift.yaml": text}, map[string]standInHost{addressWeb1: {}, addressWeb2: {}})
-				built := false
-				got := s.run(invocation{args: []string{name}, env: isolated(), build: func(context.Context, buildRequest) (string, error) {
-					built = true
-					return "", errors.New("no build is expected")
-				}})
-				if got.class != exit.Refused || !strings.Contains(got.stderr, "the hook entries of "+string(point)+" in a deployment that builds") {
-					t.Errorf("%s with an entry at %s: got the class %d and\n%s\nwant 4 and the hook point named", name, point, got.class, got.stderr)
-				}
-				if built || len(s.contacted()) != 0 {
-					t.Errorf("%s with an entry at %s: got a build (%t) or the servers %v contacted, want neither", name, point, built, s.contacted())
-				}
-				s.noStandInLeft()
-			})
-		}
 	}
 }
 
