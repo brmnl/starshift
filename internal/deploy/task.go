@@ -336,6 +336,8 @@ type TaskRun struct {
 	// already; Followed states that the followed log ran to its end.
 	Output   []byte
 	Followed bool
+	// Cut is the error that ended the followed log before its end, or nil.
+	Cut error
 	// KeptLog is the file of the kept log tail of a container that was
 	// stopped, as a path relative to the state directory, or empty.
 	KeptLog string

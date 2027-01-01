@@ -86,6 +86,12 @@ type TaskRequest struct {
 	// Output returns the streams that take the output of the task on a
 	// server while it runs (TSK-010). Nil shows no output.
 	Output func(server string) engine.Streams
+	// Written is called once for each server whose run was waited for, when
+	// the wait has ended. It writes what the streams of the server still
+	// hold back, and returns the first error by which a part of the output
+	// could not be written on the operator machine, or nil. A nil Written
+	// means that the streams lose nothing.
+	Written func(server string) error
 
 	// take takes the locks. Nil means lock.Take. Only the tests of this
 	// package set it, to reach the locks of a run.
@@ -643,7 +649,7 @@ func (t *tasking) await(ctx context.Context) {
 			waited = append(waited, s)
 		}
 	}
-	runs := make([]deploy.TaskRun, len(d.sites))
+	runs, lost := make([]deploy.TaskRun, len(d.sites)), make([][]lostPart, len(d.sites))
 	errs := each(waited, func(s *site) error {
 		index := slices.Index(d.sites, s)
 		root := s.link.Root
@@ -656,6 +662,11 @@ func (t *tasking) await(ctx context.Context) {
 		}
 		run, err := s.reached.AwaitTask(ctx, t.started[index], wait)
 		runs[index] = run
+		written := func() error { return nil }
+		if t.request.Written != nil {
+			written = func() error { return t.request.Written(s.server.Name) }
+		}
+		lost[index] = lostOutput(written, run.Outcome, run.Cut)
 		return err
 	})
 	for at, s := range waited {
@@ -663,6 +674,10 @@ func (t *tasking) await(ctx context.Context) {
 		t.note(index, runs[index])
 		if errs[at] != nil {
 			t.failed(index, s, errs[at])
+		}
+		d.warnOfOutput(output.Place{Server: s.server.Name, Service: t.place.Service}, lost[index])
+		if run := t.runs[index]; len(lost[index]) > 0 && run.succeeded() {
+			t.failedBeside(run, outputCut(t.scope(run), run.named(), lost[index]))
 		}
 		if cleanup := runs[index].Cleanup; cleanup != nil {
 			d.emit(output.Warned{
@@ -687,7 +702,9 @@ func (t *tasking) end(ctx context.Context) TaskResult {
 		// The run ended under its lock, before a container was started.
 		t.release(ctx)
 	}
-	result := t.result(ctx)
+	// The entries name the error of a run that was refused, which the result
+	// states where a signal ended the work.
+	t.result(ctx)
 	now := d.clock.Now()
 	var audited []*site
 	for _, s := range d.sites {
@@ -717,9 +734,35 @@ func (t *tasking) end(ctx context.Context) TaskResult {
 				Code:    warningEndEntry,
 				Message: "the end entry could not be appended to the audit log of " + audited[at].server.Name + ": " + err.Error(),
 			})
+			if run := t.runs[slices.Index(d.sites, audited[at])]; run.succeeded() && failsWithoutEnd(err, exit.Success) {
+				t.failedBeside(run, endMissing(t.scope(run), run.named(), err))
+			}
 		}
 	}
-	return result
+	return t.result(ctx)
+}
+
+// succeeded reports whether the command of the run ended with the status
+// 0. A failure of starshift beside it then gives the exit class (TSK-012).
+func (r *TaskRun) succeeded() bool {
+	return r.Outcome == audit.Exited && r.ExitStatus != nil && *r.ExitStatus == 0
+}
+
+// named names the run in a message.
+func (r *TaskRun) named() string { return "the run " + r.Run + " on " + r.Server }
+
+// scope returns the scope of an error of the run of a server.
+func (t *tasking) scope(run *TaskRun) exit.Scope {
+	return exit.Scope{Server: run.Server, Service: t.place.Service, Operation: t.d.request.Operation}
+}
+
+// failedBeside reports a failure of starshift beside a command that ended
+// with the status 0. The run keeps the first one.
+func (t *tasking) failedBeside(run *TaskRun, failure *exit.StructuredError) {
+	if run.Err == nil {
+		run.Err = failure
+	}
+	t.d.fail(failure)
 }
 
 // classOf returns the exit class of the run of one server on its own: the
@@ -727,10 +770,10 @@ func (t *tasking) end(ctx context.Context) TaskResult {
 // class of its outcome (TSK-012).
 func (t *tasking) classOf(run *TaskRun) exit.Class {
 	switch {
-	case run.Outcome == audit.Exited && run.ExitStatus != nil:
-		return exit.Class(*run.ExitStatus)
 	case run.Err != nil:
 		return run.Err.Class
+	case run.Outcome == audit.Exited && run.ExitStatus != nil:
+		return exit.Class(*run.ExitStatus)
 	case run.Outcome == audit.Cancelled:
 		if t.d.halt != nil && t.d.halt.Signal != 0 {
 			return t.d.halt.Signal.Class()
@@ -762,7 +805,7 @@ func (t *tasking) result(ctx context.Context) TaskResult {
 			unknown = true
 		case run.Outcome == audit.Cancelled:
 			cancelled = true
-		case run.Outcome == audit.Exited && run.ExitStatus != nil && *run.ExitStatus == 0:
+		case run.succeeded() && run.Err == nil:
 			exited++
 		case run.Outcome == audit.Exited, run.Outcome == audit.TimedOut, run.Outcome == audit.FailedToStart:
 			failed = true
@@ -784,7 +827,7 @@ func (t *tasking) result(ctx context.Context) TaskResult {
 			d.fail(t.interrupted(signal))
 			result.Errors = d.errors
 		}
-	case len(t.runs) == 1 && t.runs[0].Outcome == audit.Exited && t.runs[0].ExitStatus != nil:
+	case len(t.runs) == 1 && t.runs[0].Outcome == audit.Exited && t.runs[0].ExitStatus != nil && t.runs[0].Err == nil:
 		// One run that was waited for: the exit status of its command,
 		// unchanged.
 		result.Class, result.Outcome = exit.Class(*t.runs[0].ExitStatus), output.OutcomeExited

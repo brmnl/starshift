@@ -14,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brmnl/starshift/internal/audit"
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/deploy"
@@ -24,6 +23,7 @@ import (
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/state"
+	"github.com/brmnl/starshift/internal/stop"
 )
 
 // commandRun is the command that runs a task or an ad hoc command in a
@@ -285,9 +285,11 @@ func runRun(a *app, cmd *cobra.Command) error {
 				request.Credentials = credentialsOf(r.effective, s.resolver)
 				request.Secrets = resolved{resolver: s.resolver, messages: a.messages}
 				request.Engines = s.engines
-				request.Output = shown.of
+				request.Output, request.Written = shown.of, shown.finish
+				// The task is followed to its end also when nobody takes its
+				// output any more.
+				defer stop.KeepPipes()()
 				result := operations.Task(ctx, request)
-				shown.end()
 				return a.ran(result)
 			},
 		})
@@ -300,15 +302,13 @@ func runRun(a *app, cmd *cobra.Command) error {
 // the error that carries the exit class (TSK-012).
 func (a *app) ran(result operations.TaskResult) finished {
 	done := finished{
-		final: output.Final{Class: result.Class, Outcome: result.Outcome, StateAfter: output.AfterUnchanged},
+		standing: ranStanding(result.Class, result.Outcome),
+		final:    output.Final{Class: result.Class, Outcome: result.Outcome, StateAfter: output.AfterUnchanged},
 		document: func(summary output.Summary) any {
 			return operations.NewTaskDocument(a.inv.Build.Version, summary, result)
 		},
 	}
 	for _, run := range result.Runs {
-		if run.Outcome == audit.Exited && !run.Followed {
-			done.notices = append(done.notices, "the output of the task on "+run.Server+" was not followed to its end: the log of its container cannot be read, or its stream ended early")
-		}
 		done.notices = append(done.notices, run.Line())
 	}
 	switch {
@@ -488,14 +488,14 @@ type taskOutput struct {
 	prefixed bool
 	redact   func(text string) string
 	lines    []*lineWriter
-	// lost is the first error by which a part of the output could not be
-	// written.
-	lost error
+	// lost is the first error by which a part of the output of each server
+	// could not be written.
+	lost map[string]error
 }
 
 // taskOutput returns the writer of the output of the tasks of a run.
 func (a *app) taskOutput(prefixed bool, redact func(text string) string) *taskOutput {
-	shown := &taskOutput{stdout: a.inv.Stdout, stderr: a.inv.Stderr, prefixed: prefixed, redact: redact}
+	shown := &taskOutput{stdout: a.inv.Stdout, stderr: a.inv.Stderr, prefixed: prefixed, redact: redact, lost: map[string]error{}}
 	if a.form == outputJSON {
 		// Standard output holds the result document alone.
 		shown.stdout = a.inv.Stderr
@@ -511,29 +511,27 @@ func (o *taskOutput) of(server string) engine.Streams {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	stdout := &lineWriter{shown: o, to: o.stdout, prefix: prefix}
-	stderr := &lineWriter{shown: o, to: o.stderr, prefix: prefix}
+	stdout := &lineWriter{shown: o, server: server, to: o.stdout, prefix: prefix}
+	stderr := &lineWriter{shown: o, server: server, to: o.stderr, prefix: prefix}
 	o.lines = append(o.lines, stdout, stderr)
 	return engine.Streams{Stdout: stdout, Stderr: stderr}
 }
 
-// end writes what is left of a last line that has no line ending.
-func (o *taskOutput) end() {
+// finish writes what is left of a last line of a server that has no line
+// ending, and returns the first error by which a part of the output of the
+// server could not be written, or nil.
+func (o *taskOutput) finish(server string) error {
 	o.mu.Lock()
 	lines := slices.Clone(o.lines)
 	o.mu.Unlock()
 	for _, line := range lines {
-		line.flush()
+		if line.server == server {
+			line.flush()
+		}
 	}
-}
-
-// finish writes what is left, as end does, and returns the first error by
-// which a part of the output could not be written, or nil.
-func (o *taskOutput) finish() error {
-	o.end()
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.lost
+	return o.lost[server]
 }
 
 // maxOutputLine is the longest beginning of a line of the output of a
@@ -544,6 +542,7 @@ const maxOutputLine = 64 * 1024
 // lineWriter writes one output stream of one task line by line.
 type lineWriter struct {
 	shown  *taskOutput
+	server string
 	to     io.Writer
 	prefix string
 	// held holds the beginning of a line whose ending has not arrived. One
@@ -582,7 +581,7 @@ func (l *lineWriter) line(text []byte) {
 	shown := l.prefix + l.shown.redact(string(text))
 	l.shown.mu.Lock()
 	defer l.shown.mu.Unlock()
-	if _, err := io.WriteString(l.to, shown); err != nil && l.shown.lost == nil {
-		l.shown.lost = err
+	if _, err := io.WriteString(l.to, shown); err != nil && l.shown.lost[l.server] == nil {
+		l.shown.lost[l.server] = err
 	}
 }

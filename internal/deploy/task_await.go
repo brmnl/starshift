@@ -179,7 +179,8 @@ func (s *Server) AwaitTask(ctx context.Context, task TaskRun, wait TaskWait) (Ta
 	// because a stream of the caller takes nothing, shows no output and
 	// changes nothing of the wait.
 	if wait.Output.Stdout != nil || wait.Output.Stderr != nil {
-		out.Followed = s.Engine.ContainerFollow(waitCtx, out.ID, wait.Output) == nil
+		out.Cut = s.Engine.ContainerFollow(waitCtx, out.ID, wait.Output)
+		out.Followed = out.Cut == nil
 	}
 	code, err := s.Engine.ContainerWait(waitCtx, out.ID)
 	cancel()

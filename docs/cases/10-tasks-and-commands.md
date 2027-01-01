@@ -65,6 +65,10 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-012-2 | TSK-012 | `run migrate` with a migration that succeeds: the exit status is 0. |
 | TSK-012-3 | TSK-012 | `run web -- sh -c 'exit 5'` with JSON output: `outcome` is `exited` and `exit_status` is 5. |
 | TSK-012-4 | TSK-012 | A run whose connection is lost and not restored, with JSON output: exit class 5, `outcome` is `unknown`, and `exit_status` is `null`. |
+| TSK-012-5 | TSK-012 | `run web -- sh -c 'echo lost'` with a standard output on a full disk: the task runs to its end, and the exit class is 1. A warning and the error `exec.output_incomplete` state the reason, and the error says that the command completed with status 0. With JSON output the entry of `runs` has the outcome `exited` and `exit_status` 0. |
+| TSK-012-6 | TSK-012 | The same for a command that exits with status 3: the exit status is 3, the warning is shown, and no error is reported. |
+| TSK-012-7 | TSK-012 | The connection is lost before the `end` entry of a command that exited with status 0 is appended: exit class 1 with `audit.command_end_failed`, whose next action does not ask to run the command again. |
+| TSK-012-8 | TSK-012 | A run on `app1` and `app2` whose commands exit with status 0, and the followed log of `app1` ends early: exit class 1, the error names `app1`, and the outcome of `app2` is `succeeded`. |
 | TSK-013-1 | TSK-013 | `run web -- sleep 600` receives SIGINT: the container is stopped and removed, the final line says `cancelled`, and the exit status is 130. |
 | TSK-013-2 | TSK-013 | The same run with a lost connection receives SIGINT: the final line says `outcome unknown` and names `run --status <id>`. |
 | TSK-014-1 | TSK-014 | `run -it console` on a terminal: the operator can type into the console of the application, and the local terminal is in its normal state after the console exits. |

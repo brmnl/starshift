@@ -246,7 +246,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    AuditCommandEndFailed,
 			Classes: []Class{Failed},
-			Meaning: "The end entry of a command of `exec` could not be appended to the audit log of the server. The command itself completed and ended with the status 0, and the audit log holds its start entry without its end. A command that ended with another status keeps it, and a warning says the same",
+			Meaning: "The end entry of a command of `exec` or `run` could not be appended to the audit log of the server. The command itself completed and ended with the status 0, and the audit log holds its start entry without its end. A command that ended with another status keeps it, and a warning says the same",
 			Next:    "Do not run the command again: its work is done. Check the state directory of the server with `starshift server check`",
 		},
 		{
@@ -450,7 +450,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    ExecOutputIncomplete,
 			Classes: []Class{Failed},
-			Meaning: "A part of the output of the command of `exec` is missing: it could not be written on the operator machine, for example because the disk is full, or its stream from the server ended early. The command itself completed and ended with the status 0. Its `exit_status` is in the result. A command that ended with another status keeps it, and a warning says the same",
+			Meaning: "A part of the output of the command of `exec` or `run` is missing: it could not be written on the operator machine, for example because the disk is full, or it was not received from the server to its end, because its stream ended early or the logging driver of the service cannot be read. The command itself completed and ended with the status 0. Its `exit_status` is in the result. A command that ended with another status keeps it, and a warning says the same",
 			Next:    "Do not use the output as if it were whole. Find out whether the work of the command may be done twice before it is run again",
 		},
 		{

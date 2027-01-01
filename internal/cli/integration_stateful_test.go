@@ -193,7 +193,8 @@ func TestIntegrationStatefulService(t *testing.T) {
 	// keeps its volume, which the next deployment mounts again (cases
 	// DAT-039-1, DAT-039-2 and DAT-039-4). The entry of finally runs after
 	// each and receives the services whose objects the command deleted
-	// (case HKS-007-8 as far as remove concerns it).
+	// (case HKS-007-8 as far as remove concerns it). The second one also
+	// deletes the log tail of the task of web that failed in lostOutput.
 	shape.more = project.statefulService("17", "one") + hookNotes
 	project.rewrite(t, s, shape)
 	for _, step := range []struct {
@@ -202,7 +203,7 @@ func TestIntegrationStatefulService(t *testing.T) {
 		notes string
 	}{
 		{[]string{"remove", "--servers", "web1", "--yes"}, "shop-default-db", "finally remove succeeded 0 [] [] [web,worker] web1\n"},
-		{[]string{"remove", "--servers", "web1", "--stateful", "db", "--yes"}, "", "finally remove succeeded 0 [] [] [db] web1\n"},
+		{[]string{"remove", "--servers", "web1", "--stateful", "db", "--yes"}, "", "finally remove succeeded 0 [] [] [db,web] web1\n"},
 	} {
 		if got := s.run(invocation{args: step.args, clock: true}); got.class != exit.Success || !strings.Contains(got.stdout, "volume shop-default-pgdata: volume; removed by starshift volume remove") {
 			t.Fatalf("%s: got the class %d, want 0 and the volume listed as kept\nstandard output: %s\nstandard error: %s", strings.Join(step.args, " "), got.class, got.stdout, got.stderr)
@@ -261,12 +262,12 @@ type deviceFull struct{ *os.File }
 
 func (deviceFull) String() string { return "" }
 
-// lostOutputOfExec sends the output of a command to a full device: the
-// command runs to its end, the exit class is 1 where it ended with the
+// lostOutput sends the output of a command of exec and of run to a full
+// device: the command runs to its end, the exit class is 1 where it ended with the
 // status 0, and another exit status stays as it is.
 //
-// Cases TSK-021-7 and TSK-021-8.
-func lostOutputOfExec(t *testing.T, s *site) {
+// Cases TSK-012-5, TSK-012-6, TSK-021-7 and TSK-021-8.
+func lostOutput(t *testing.T, s *site) {
 	t.Helper()
 	file, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -277,10 +278,12 @@ func lostOutputOfExec(t *testing.T, s *site) {
 		t.Fatalf("open /dev/full: got %v, want no error", err)
 	}
 	defer func() { _ = file.Close() }()
-	for class, script := range map[exit.Class]string{exit.Failed: "echo lost; echo went-on >&2", 7: "echo lost; echo went-on >&2; exit 7"} {
-		got := s.runTo(invocation{args: []string{"exec", "web", "--", "/usr/bin/sh", "-c", script}, clock: true}, deviceFull{file})
-		if got.class != class || !strings.Contains(got.stderr, "went-on") || !strings.Contains(got.stderr, "no space left on device") || strings.Contains(got.stderr, "itself completed") != (class == exit.Failed) {
-			t.Errorf("exec %q with a full disk: got the class %d and %q, want %d, the whole run of the command and the reason", script, got.class, got.stderr, class)
+	for _, command := range []string{"exec", "run"} {
+		for class, script := range map[exit.Class]string{exit.Failed: "echo lost; echo went-on >&2", 7: "echo lost; echo went-on >&2; exit 7"} {
+			got := s.runTo(invocation{args: []string{command, "web", "--", "/usr/bin/sh", "-c", script}, clock: true}, deviceFull{file})
+			if got.class != class || !strings.Contains(got.stderr, "went-on") || !strings.Contains(got.stderr, "no space left on device") || strings.Contains(got.stderr, "itself completed") != (class == exit.Failed) {
+				t.Errorf("%s %q with a full disk: got the class %d and %q, want %d, the whole run of the command and the reason", command, script, got.class, got.stderr, class)
+			}
 		}
 	}
 }
@@ -342,7 +345,7 @@ func commandsInContainers(t *testing.T, s *site, validators map[string]*jsonsche
 		t.Errorf("exec with an input that is cut off: got the class %d, %q and %q with the error %v, want 1, the warning exec.input_incomplete in both, its error, and the exit status 0 of the command", cut.class, cut.stdout, cut.stderr, err)
 	}
 	checkDocument(t, validators, cut)
-	lostOutputOfExec(t, s)
+	lostOutput(t, s)
 	if got := s.run(invocation{args: []string{"logs", "--services", "web", "--servers", "web1"}, clock: true}); got.class != exit.Success || strings.Contains(got.stdout, "-of-exec") {
 		t.Errorf("logs after exec: got the class %d and %q, want 0 and nothing of the commands\nstandard error: %s", got.class, got.stdout, got.stderr)
 	}

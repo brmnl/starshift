@@ -151,7 +151,7 @@ While it waits, `run` shall show the output of the task as it is produced: stand
 | `failed_to_start` | The error (TSK-009) | The container could not be created or started |
 | `unknown` | `outcome unknown` | The outcome could not be read (TSK-018) |
 
-With JSON output, the output of the task goes to standard error and standard output holds only the result document ([15-cli-and-output.md](15-cli-and-output.md), CLI-023). Its member `runs` has one entry per server with `run`, `server`, `task`, `service`, `image`, `outcome`, `exit_status`, `oom_killed`, `started` and `finished`, with the values of TSK-016; a member whose value does not apply is `null`, never absent: `task` for an ad hoc command, `exit_status` unless the outcome is `exited`, `finished` while the task runs, and `outcome` for a run that was refused before a container was created. The document is of the kind `operation` ([15-cli-and-output.md](15-cli-and-output.md), CLI-024): a run changes no release and no service, so `release`, `version` and `plan` are `null`, `state_after` is `unchanged`, and `servers` holds one entry per selected server with the outcome `succeeded` where the command exited with the status 0, `not_started` where the run was refused before a container was created, `unknown` where the outcome is unknown, and `failed` otherwise.
+With JSON output, the output of the task goes to standard error and standard output holds only the result document ([15-cli-and-output.md](15-cli-and-output.md), CLI-023). Its member `runs` has one entry per server with `run`, `server`, `task`, `service`, `image`, `outcome`, `exit_status`, `oom_killed`, `started` and `finished`, with the values of TSK-016; a member whose value does not apply is `null`, never absent: `task` for an ad hoc command, `exit_status` unless the outcome is `exited`, `finished` while the task runs, and `outcome` for a run that was refused before a container was created. The document is of the kind `operation` ([15-cli-and-output.md](15-cli-and-output.md), CLI-024): a run changes no release and no service, so `release`, `version` and `plan` are `null`, `state_after` is `unchanged`, and `servers` holds one entry per selected server with the outcome `succeeded` where the command exited with the status 0 and nothing that TSK-012 names was missing, `not_started` where the run was refused before a container was created, `unknown` where the outcome is unknown, and `failed` otherwise.
 
 ### TSK-011 Time limit of a run
 **Tier:** Core
@@ -171,12 +171,15 @@ When a task that is waited for on one server ends, `run` shall end with the exit
 | Refused before a container was created | Exit class 4 |
 | The outcome is unknown (TSK-018) | Exit class 5 |
 | `starshift` was interrupted by a signal (TSK-013) | 130 or 143 |
+| The command exited with status 0, and a part of its output is missing or the `end` entry of the audit log could not be appended | Exit class 1 |
 | Several servers: every command exited with 0 | 0 |
-| Several servers: a command exited with another status or timed out | Exit class 1 |
+| Several servers: a command exited with another status or timed out, or a part of its output or its `end` entry is missing | Exit class 1 |
 | Several servers: an outcome is unknown | Exit class 5 |
 | `--detach`: the container was started on every selected server | 0 |
 
 Where several of these rows apply to a run on several servers, an unknown outcome gives exit class 5, otherwise an interruption by a signal gives 130 or 143, otherwise the exit class is 1. A run that was refused before a container was created on any server ends with exit class 4.
+
+When a part of the output is missing, as TSK-021 defines it for `exec`, or the `end` entry of the audit log could not be appended ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025), a warning says so, whatever the exit status is. A log that the server cannot give, because the logging driver of the service cannot be read, counts as an output that is missing. A command that exited with status 0 then gives exit class 1 with one error for each of the two, which names the server and states that the command itself completed; its entry of `runs` keeps the outcome `exited` with `exit_status` 0. `starshift` waits for the end of the task all the same.
 
 ### TSK-013 Cancellation by a signal
 **Tier:** Core
@@ -194,7 +197,7 @@ On SIGINT or SIGTERM while it waits for a task without a terminal, `run` shall c
 
 ### TSK-015 Detached runs
 **Tier:** Release 1
-With `--detach`, `run` shall start the task, print the run identifier as one line on standard output and the server and container name on standard error, and return with exit class 0 when the container was started. The container is that of any other run. The start says nothing about the result: a step that depends on it shall use `run --wait <id>`, and no time limit applies while no `starshift` process waits. `--detach` with `--interactive`, `--tty` or `--raw` is a usage error (exit class 2).
+With `--detach`, `run` shall start the task, print the run identifier as one line on standard output and the server and container name on standard error, and return with exit class 0 when the container was started. The container is that of any other run. The start says nothing about the result: a step that depends on it shall use `run --wait <id>`, and no time limit applies while no `starshift` process waits. `--detach` with `--interactive`, `--tty` or `--raw` is a usage error (exit class 2). Such a run shows no output of the task, so the rule of TSK-012 on missing output does not apply to it; it applies to `run --wait <id>`.
 
 ### TSK-016 Earlier runs
 **Tier:** Release 1
@@ -204,7 +207,7 @@ With `--detach`, `run` shall start the task, print the run identifier as one lin
 |---|---|---|
 | `--list` | Lists the task containers of the project and environment on every reachable server: run identifier, task, base service, server, state, exit status, start and finish time, release | 0; 5 when a server could not be reached |
 | `--status <id>` | The same for one run, with the image digest and whether the container was killed for lack of memory | 0 when the state was read on every server of the run; 5 when the container was not found or a server could not be reached |
-| `--logs <id>` | Prints the log of the run; with `--follow` until the task exits. For a container in the state `created` it prints nothing and ends, also with `--follow` | 0; 1 when the container was not found or a server could not be reached |
+| `--logs <id>` | Prints the log of the run; with `--follow` until the task exits. For a container in the state `created` it prints nothing and ends, also with `--follow` | 0; 1 when the container was not found, a server could not be reached or a part of the log is missing, as in TSK-012 |
 | `--wait <id>` | Follows the output from now on and waits for the exit; `--timeout` sets a time limit that counts from now. A container in the state `created` is neither started nor waited for: the command is refused, and the message names `--cancel` and `--remove` | As TSK-012; 4 for the state `created` |
 | `--cancel <id>` | Stops a running task and removes its container, as in TSK-013. A task that has exited is reported with its status, and its container is kept. A container in the state `created` is removed without being started; the report says that it was removed in that state and does not say that the command never ran, because a start request that was still pending may have taken effect before the removal | 0 when the container is confirmed as removed or had exited; 5 otherwise |
 | `--remove <id>` | Removes the container of a finished run or one in the state `created`, without starting it; a running task is refused | 0; 4 when the task is running |

@@ -132,6 +132,10 @@ func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
 			"exec", "exec", func(a *app) finished { return a.executed(operations.ExecResult{Outcome: output.OutcomeExited}) },
 			exit.Failed, exit.OutputNotWritten, "the command itself completed and exited with status 0", true,
 		},
+		{
+			"run", "run", func(a *app) finished { return a.ran(operations.TaskResult{Outcome: output.OutcomeSucceeded}) },
+			exit.Failed, exit.OutputNotWritten, "the command itself completed and exited with status 0", true,
+		},
 		// The status of the command is no error and has no code of its own.
 		{
 			"exec_and_another_status", "exec", func(a *app) finished {
