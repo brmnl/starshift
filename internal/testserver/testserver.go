@@ -54,6 +54,7 @@ const (
 	authorizedKeyVariable = "TESTSERVER_AUTHORIZED_KEY"
 	rootLoginVariable     = "TESTSERVER_ROOT_LOGIN"
 	rootRuleVariable      = "TESTSERVER_ROOT_RULE"
+	daemonVariable        = "TESTSERVER_DAEMON_SETTINGS"
 	sshGreeting           = "SSH-2.0-"
 
 	// The values of rootRuleVariable, as the entry point of the image
@@ -273,6 +274,9 @@ type settings struct {
 	// dataMegabytes is the size of the file system in memory that holds
 	// the data directory of the engine, or zero for a volume.
 	dataMegabytes int
+	// daemon is the content of the settings file of the engine, or empty
+	// for an engine with its default settings.
+	daemon string
 	// distribution is the distribution of the userspace.
 	distribution Distribution
 	// network holds the address families of the network of the server.
@@ -296,6 +300,13 @@ func RootWithoutPassword() Option {
 // with the answer of an account whose password is needed.
 func RootWithPassword() Option {
 	return func(s *settings) { s.rootRule = ruleWithPassword }
+}
+
+// DaemonSettings starts the engine of the server with the given content of
+// its settings file, /etc/docker/daemon.json, for the settings that an
+// engine reads only when it starts.
+func DaemonSettings(content string) Option {
+	return func(s *settings) { s.daemon = content }
 }
 
 // DataDirectory holds the data directory of the engine of the server on a
@@ -431,6 +442,9 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 	}
 	if asked.rootRule != "" {
 		run = append(run, "--env", rootRuleVariable+"="+asked.rootRule)
+	}
+	if asked.daemon != "" {
+		run = append(run, "--env", daemonVariable+"="+asked.daemon)
 	}
 	if _, err := Create(ctx, t, commandTimeout, "run", append(run, "--", name)...); err != nil {
 		t.Fatalf("testserver: start the container: %v", err)

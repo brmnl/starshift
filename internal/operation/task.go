@@ -3,9 +3,11 @@ package operation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/brmnl/starshift/internal/audit"
@@ -339,6 +341,9 @@ func (t *tasking) prepare(ctx context.Context) bool {
 			})
 		}
 	}
+	if !t.readable(rendered) {
+		return d.ends(false)
+	}
 	// The credentials of a registry that a server may have to contact for
 	// a pull, and the secrets of the containers, are resolved before the
 	// first change (SCT-013).
@@ -359,6 +364,7 @@ func (t *tasking) prepare(ctx context.Context) bool {
 			return d.ends(false)
 		}
 		task.AllowConcurrent = t.request.AllowConcurrent
+		task.CachedLog = deploy.ReadingOf(task.Spec.Logging.Driver, s.observed.Info.LoggingDriver) == deploy.LogCached
 		t.tasks[index] = task
 	}
 	return d.ends(!d.stopped(ctx))
@@ -368,6 +374,31 @@ func (t *tasking) prepare(ctx context.Context) bool {
 // definition of the configuration, which differs from the deployed one
 // (TSK-009).
 const warningLocalDefinition output.WarningCode = "task.local_definition"
+
+// readable refuses a run whose output cannot be read on a selected server,
+// before a container is created on any (TSK-010). The error names every
+// such server. Only the driver "none" is known here: whether the engine
+// caches the log of a driver that cannot be read itself is read from the
+// new container (F-2006).
+func (t *tasking) readable(tasks []definition.Task) bool {
+	d := t.d
+	var servers []string
+	for index, s := range d.sites {
+		driver := tasks[index].Definition.Logging.Driver
+		if driver == definition.DriverEngineDefault {
+			driver = ""
+		}
+		if deploy.ReadingOf(driver, s.observed.Info.LoggingDriver) == deploy.LogNever {
+			servers = append(servers, s.server.Name)
+		}
+	}
+	if len(servers) == 0 {
+		return true
+	}
+	scope := exit.Scope{Service: t.place.Service, Operation: d.request.Operation, Phase: string(output.PhasePreflight)}
+	d.fail(deploy.UnreadableLog(scope, servers))
+	return false
+}
 
 // resolve resolves the secrets of the task containers, once, and checks
 // that each value can reach a container through its environment.
@@ -513,9 +544,24 @@ func (t *tasking) start(ctx context.Context) {
 	for _, s := range d.sites {
 		d.emit(output.StepStarted{Place: place(s), Step: stepStartTask})
 	}
+	var readings *agreement
+	if slices.ContainsFunc(t.tasks, func(task deploy.Task) bool { return task.CachedLog }) {
+		readings = newAgreement(len(d.sites))
+	}
 	errs := each(d.sites, func(s *site) error {
 		index := slices.Index(d.sites, s)
-		started, err := s.reached.StartTask(ctx, t.tasks[index])
+		task := t.tasks[index]
+		if readings != nil {
+			// A server whose run ends before its container was read keeps
+			// no other one waiting.
+			state := readings.server(s.server.Name)
+			defer state(deploy.LogKept)
+			task.Agree = func(cache deploy.LogCache) deploy.LogRefusal {
+				state(cache)
+				return readings.wait()
+			}
+		}
+		started, err := s.reached.StartTask(ctx, task)
 		t.started[index] = started
 		if err == nil {
 			// The lock is checked once more before it is released: a lock
@@ -544,6 +590,52 @@ func (t *tasking) start(ctx context.Context) {
 		t.failed(index, s, errs[index])
 	}
 	d.ends(done)
+}
+
+// agreement holds the start of every container of a run back until the log
+// of each was read: none is started where one cannot be read (TSK-010).
+type agreement struct {
+	mu      sync.Mutex
+	open    int
+	refusal deploy.LogRefusal
+	all     chan struct{}
+}
+
+func newAgreement(servers int) *agreement {
+	return &agreement{open: servers, all: make(chan struct{})}
+}
+
+// server returns the function that notes the answer of a server. Only its
+// first call counts.
+func (a *agreement) server(name string) func(deploy.LogCache) {
+	stated := false
+	return func(cache deploy.LogCache) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if stated {
+			return
+		}
+		stated = true
+		switch cache {
+		case deploy.LogKept:
+		case deploy.LogNotKept:
+			a.refusal.NotKept = append(a.refusal.NotKept, name)
+		case deploy.LogCacheUnknown:
+			a.refusal.Unknown = append(a.refusal.Unknown, name)
+		}
+		if a.open--; a.open == 0 {
+			slices.Sort(a.refusal.NotKept)
+			slices.Sort(a.refusal.Unknown)
+			close(a.all)
+		}
+	}
+}
+
+// wait returns the servers that refuse the run, when every server has
+// answered.
+func (a *agreement) wait() deploy.LogRefusal {
+	<-a.all
+	return a.refusal
 }
 
 // note takes the values of a run of a server into its entry of the
@@ -660,12 +752,13 @@ func (t *tasking) await(ctx context.Context) {
 		if t.request.Output != nil {
 			wait.Output = t.request.Output(s.server.Name)
 		}
-		run, err := s.reached.AwaitTask(ctx, t.started[index], wait)
-		runs[index] = run
 		written := func() error { return nil }
 		if t.request.Written != nil {
-			written = func() error { return t.request.Written(s.server.Name) }
+			written = sync.OnceValue(func() error { return t.request.Written(s.server.Name) })
 		}
+		wait.Written = written
+		run, err := s.reached.AwaitTask(ctx, t.started[index], wait)
+		runs[index] = run
 		lost[index] = lostOutput(written, run.Outcome, run.Cut)
 		return err
 	})
@@ -677,7 +770,7 @@ func (t *tasking) await(ctx context.Context) {
 		}
 		d.warnOfOutput(output.Place{Server: s.server.Name, Service: t.place.Service}, lost[index])
 		if run := t.runs[index]; len(lost[index]) > 0 && run.succeeded() {
-			t.failedBeside(run, outputCut(t.scope(run), run.named(), lost[index]))
+			t.failedBeside(run, t.keptOutput(run, outputCut(t.scope(run), run.named(), lost[index])))
 		}
 		if cleanup := runs[index].Cleanup; cleanup != nil {
 			d.emit(output.Warned{
@@ -687,6 +780,14 @@ func (t *tasking) await(ctx context.Context) {
 			})
 		}
 	}
+}
+
+// keptOutput names the container that holds the output of a run of which a
+// part is missing, and the command that reads it on the server.
+func (t *tasking) keptOutput(run *TaskRun, failure *exit.StructuredError) *exit.StructuredError {
+	failure.Observed += fmt.Sprintf("; the container %q is kept on %s, and its log holds what its logging driver kept of the output", run.Container, run.Server)
+	failure.Next = append([]exit.Action{{Action: "read the output on the server " + run.Server, Command: "docker container logs " + run.Container}}, failure.Next...)
+	return failure
 }
 
 // warningTaskKept is the code of the warning that the container of a run

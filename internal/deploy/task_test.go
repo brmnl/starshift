@@ -521,10 +521,18 @@ func TestTask_LostConnection(t *testing.T) {
 		if err := exitedWith(0, true)(w.run(2, invocation{command: succeeds, limit: taskLimit})); err != nil {
 			t.Errorf("new run of the task: got %v", err)
 		}
-		if c := w.inspect(left); c.State != engine.StateCreated || !c.StartedAt.IsZero() {
-			t.Errorf("container of the interrupted run: got the state %q, want created and never started", c.State)
+		// The new run removed the one of the interrupted run without a start.
+		if removed := w.taskContainers(); len(removed) != 0 {
+			t.Errorf("task containers after the new run: got %v, want none", removed)
 		}
-		// It is removed without a start.
+		// A cancellation removes such a container without a start as well.
+		left, err = w.server.ContainerCreate(t.Context(), w.taskOf(base, succeeds, 1).spec(operationOf(1)))
+		if err != nil {
+			t.Fatalf("ContainerCreate: got %v, want no error", err)
+		}
+		if found, err = later.FindTask(t.Context(), w.namespace, runOf(1)); err != nil || found.ID != left {
+			t.Fatalf("FindTask: got %+v with the error %v, want the container in the state created", found, err)
+		}
 		cancelled, err := later.CancelTask(t.Context(), found, tailStore{w: w})
 		if err != nil || !cancelled.Removed || cancelled.Outcome != "" || len(w.taskContainers()) != 0 {
 			t.Errorf("CancelTask of a container in the state created: got %+v with the error %v, want it removed without an outcome", cancelled, err)
@@ -975,8 +983,9 @@ func (w *world) finishedTasks(count int, volume string) []string {
 
 // Task containers are removed in a bounded way: the 20 that finished
 // most recently are kept, older ones are removed at the start of a run, a
-// container that runs or was never started is not removed, and a removal
-// takes the anonymous volumes of the container and no other volume.
+// container that runs is not removed, one that an interrupted run created
+// and never started is, and a removal takes the anonymous volumes of the
+// container and no other volume.
 //
 // Spec: TSK-017, DAT-029
 func TestStartTask_Retention(t *testing.T) {
@@ -997,17 +1006,18 @@ func TestStartTask_Retention(t *testing.T) {
 		if err := w.server.ContainerStart(t.Context(), runningID); err != nil {
 			t.Fatalf("ContainerStart: got %v, want no error", err)
 		}
-		createdID, err := w.server.ContainerCreate(t.Context(), created.spec(operationOf(0)))
-		if err != nil {
+		left := created.spec(operationOf(0))
+		if _, err := w.server.ContainerCreate(t.Context(), left); err != nil {
 			t.Fatalf("ContainerCreate: got %v, want no error", err)
 		}
-		return w, w.finishedTasks(25, uploads), runningID, createdID
+		return w, w.finishedTasks(25, uploads), runningID, left.Name
 	}
-	check := func(t *testing.T, w *world, names []string, retention TaskRetention, runningID, createdID string, anonymousBefore int) {
+	check := func(t *testing.T, w *world, names []string, retention TaskRetention, runningID, createdName string, anonymousBefore int) {
 		t.Helper()
 		// Case 3: the 5 oldest are removed, and 20 remain.
-		if !slices.Equal(retention.Removed, names[:5]) || len(retention.Failed) != 0 {
-			t.Errorf("removed containers: got %q and the failed %q, want the 5 oldest, %q", retention.Removed, retention.Failed, names[:5])
+		// Case 7: the container that was never started is removed first.
+		if removed := append([]string{createdName}, names[:5]...); !slices.Equal(retention.Removed, removed) || len(retention.Failed) != 0 {
+			t.Errorf("removed containers: got %q and the failed %q, want the one that was never started and the 5 oldest, %q", retention.Removed, retention.Failed, removed)
 		}
 		var left []string
 		for _, c := range w.taskContainers() {
@@ -1021,8 +1031,8 @@ func TestStartTask_Retention(t *testing.T) {
 		if !slices.Equal(left, want) {
 			t.Errorf("finished task containers that remain: got %d, %q, want the 20 newest, %q", len(left), left, want)
 		}
-		if w.inspect(runningID).State != engine.StateRunning || w.inspect(createdID).State != engine.StateCreated {
-			t.Errorf("containers that have not finished: got the states %q and %q, want running and created", w.inspect(runningID).State, w.inspect(createdID).State)
+		if got := w.inspect(runningID).State; got != engine.StateRunning {
+			t.Errorf("container that runs: got the state %q, want running", got)
 		}
 		// Case 4: the managed volume that a removed container mounted is
 		// unchanged, and the anonymous volumes of the removed containers
@@ -1030,12 +1040,12 @@ func TestStartTask_Retention(t *testing.T) {
 		if _, err := w.server.VolumeInspect(t.Context(), uploads); err != nil {
 			t.Errorf("volume %s after the removal of a container that mounted it: got %v, want the volume", uploads, err)
 		}
-		if got := anonymousBefore - w.anonymousVolumes(); got != 5 {
-			t.Errorf("anonymous volumes removed: got %d, want the 5 of the removed containers", got)
+		if got := anonymousBefore - w.anonymousVolumes(); got != 6 {
+			t.Errorf("anonymous volumes removed: got %d, want the 6 of the removed containers", got)
 		}
 	}
 	t.Run("at_the_start_of_a_run", func(t *testing.T) {
-		w, names, runningID, createdID := setup(t)
+		w, names, runningID, createdName := setup(t)
 		anonymous := w.anonymousVolumes()
 		base, err := w.unlockedServer(1).TaskBase(t.Context(), TaskBaseRequest{Target: w.target()})
 		if err != nil {
@@ -1046,16 +1056,16 @@ func TestStartTask_Retention(t *testing.T) {
 			t.Fatalf("StartTask: got %v, want no error", err)
 		}
 		// The container of the new run has an anonymous volume of its own.
-		check(t, w, names, started.Retention, runningID, createdID, anonymous+1)
+		check(t, w, names, started.Retention, runningID, createdName, anonymous+1)
 	})
 	t.Run("in_the_finalise_phase_of_a_deployment", func(t *testing.T) {
-		w, names, runningID, createdID := setup(t)
+		w, names, runningID, createdName := setup(t)
 		anonymous := w.anonymousVolumes()
 		retention, err := w.direct(1).RetainTasks(t.Context(), w.namespace)
 		if err != nil {
 			t.Fatalf("RetainTasks: got %v, want no error", err)
 		}
-		check(t, w, names, retention, runningID, createdID, anonymous)
+		check(t, w, names, retention, runningID, createdName, anonymous)
 		// A second retention finds nothing to remove.
 		again, err := w.direct(2).RetainTasks(t.Context(), w.namespace)
 		if err != nil || len(again.Removed) != 0 {

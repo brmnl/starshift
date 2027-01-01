@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,6 +116,17 @@ type Task struct {
 	// AllowConcurrent starts a named task although an earlier run of it
 	// runs on the server (TSK-019).
 	AllowConcurrent bool
+	// CachedLog states that the logging driver of the container can be read
+	// only through the cache of the engine. Whether the engine keeps one is
+	// stated by nothing but a container (F-2006, F-2007), so StartTask reads
+	// it from the new container before its start (TSK-010).
+	CachedLog bool
+	// Agree is called once between the creation of the container and its
+	// start, with what the container states of its log. It returns when the
+	// container of every server of the run was read, or will not exist. No
+	// container is started where that of any server has no log that can be
+	// read. Nil means that the log can be read on every server.
+	Agree func(LogCache) LogRefusal
 }
 
 // TaskOf returns what the procedures create the container of a run from,
@@ -497,6 +509,12 @@ func (s *Server) StartTask(ctx context.Context, task Task) (TaskRun, error) {
 		break
 	}
 
+	if task.Agree != nil {
+		if err := r.agreed(ctx, task, &out); err != nil {
+			return out, err
+		}
+	}
+
 	// The start, once, by the identifier of the create answer. A
 	// container that is not started any more, because the work has ended,
 	// is removed: the forced removal is the barrier of rule R2.
@@ -539,6 +557,139 @@ func (s *Server) StartTask(ctx context.Context, task Task) (TaskRun, error) {
 		out.State, out.Removed = TaskNotFound, true
 	}
 	return out, r.failedToStart(task, fmt.Sprintf("the start of the container %q failed: %v", out.Name, err), note)
+}
+
+// LogCache is what a container states of the cache of its log.
+type LogCache int
+
+// The three answers.
+const (
+	// LogKept is a log that can be read.
+	LogKept LogCache = iota
+	// LogNotKept is a log that cannot be read: the settings of the engine
+	// switch its cache off.
+	LogNotKept
+	// LogCacheUnknown is a container that could not be read.
+	LogCacheUnknown
+)
+
+// LogRefusal holds the servers because of which a run starts no container.
+type LogRefusal struct {
+	// NotKept holds the servers whose engine keeps no cache.
+	NotKept []string
+	// Unknown holds the servers whose container could not be read.
+	Unknown []string
+}
+
+// agreed reads whether the log of the new container can be read, and
+// refuses the run where that of any server of the run cannot, or is not
+// known to: its container is then removed without a start.
+func (r *run) agreed(ctx context.Context, task Task, out *TaskRun) error {
+	cache := LogKept
+	var unread error
+	if task.CachedLog {
+		c, err := r.inspect(ctx, out.ID)
+		// A value that is no boolean is refused by the engine at its start.
+		off, _ := strconv.ParseBool(c.Logging.Options["cache-disabled"])
+		switch {
+		case err != nil:
+			cache, unread = LogCacheUnknown, err
+		case off:
+			cache = LogNotKept
+		}
+	}
+	refusal := task.Agree(cache)
+	if len(refusal.NotKept) == 0 && len(refusal.Unknown) == 0 {
+		return nil
+	}
+	note := "the container on " + r.server.Name + " was created and removed without a start"
+	if _, err := r.clear(ctx, subject{id: out.ID, name: out.Name}); err != nil {
+		note = fmt.Sprintf("the container %q on %s was created and not started, and its removal was not confirmed: %v", out.Name, r.server.Name, err)
+	} else {
+		out.State, out.Removed = TaskNotFound, true
+	}
+	if unread != nil {
+		note += fmt.Sprintf("; its logging settings could not be read: %v", unread)
+	}
+	return unreadableCache(r.scope(), refusal, note)
+}
+
+// LogReading is how the log of a container with a logging driver is read.
+type LogReading int
+
+// The three ways (F-132, F-674).
+const (
+	// LogDirect is a driver that reads its own log.
+	LogDirect LogReading = iota
+	// LogCached is a driver whose log is read through the cache of the
+	// engine, where the engine keeps one.
+	LogCached
+	// LogNever is the driver "none", which keeps no log.
+	LogNever
+)
+
+// ReadingOf returns how the log of a container is read: with the driver of
+// its service, or with the default driver of the engine where the service
+// names none.
+func ReadingOf(service, standard string) LogReading {
+	driver := service
+	if driver == "" {
+		driver = standard
+	}
+	switch driver {
+	case "local", "json-file", "journald":
+		return LogDirect
+	case "none":
+		return LogNever
+	}
+	return LogCached
+}
+
+// UnreadableLog returns the refusal of a run on servers whose engine has
+// the default driver "none", which keeps no log that could be shown
+// (TSK-010).
+func UnreadableLog(scope exit.Scope, servers []string) *exit.StructuredError {
+	names := strings.Join(servers, ", ")
+	return logRefused(scope, servers,
+		"the service uses the default logging driver of the Docker Engine, which is none there and keeps no log",
+		"no container was created",
+		"or set the default logging driver of the Docker Engine (log-driver in /etc/docker/daemon.json) on "+names+" to one of them, and restart the engine")
+}
+
+// unreadableCache returns the refusal of a run on servers whose default
+// driver could be read only through the cache of the engine.
+func unreadableCache(scope exit.Scope, refusal LogRefusal, observed string) *exit.StructuredError {
+	const driver = "the service uses the default logging driver of the Docker Engine, whose log can be read only through the cache of the engine"
+	var causes []string
+	if len(refusal.NotKept) > 0 {
+		causes = append(causes, "the settings of the engine switch that cache off (cache-disabled=true) on "+strings.Join(refusal.NotKept, ", "))
+	}
+	if len(refusal.Unknown) > 0 {
+		causes = append(causes, "whether the cache is on could not be read on "+strings.Join(refusal.Unknown, ", "))
+	}
+	change := "or repeat the command when the Docker Engine answers"
+	if len(refusal.NotKept) > 0 {
+		change = "or remove cache-disabled from log-opts in /etc/docker/daemon.json on " + strings.Join(refusal.NotKept, ", ") + ", and restart the engine"
+	}
+	return logRefused(scope, slices.Concat(refusal.NotKept, refusal.Unknown), driver+"; "+strings.Join(causes, "; "), observed, change)
+}
+
+func logRefused(scope exit.Scope, servers []string, cause, observed, change string) *exit.StructuredError {
+	if scope.Server == "" && len(servers) == 1 {
+		scope.Server = servers[0]
+	}
+	return &exit.StructuredError{
+		Class:    exit.Refused,
+		Code:     exit.TaskOutputUnreadable,
+		Message:  "the output of a task of " + scope.Service + " cannot be read on " + strings.Join(servers, ", "),
+		Scope:    scope,
+		Cause:    cause,
+		Observed: observed + "; no task was started",
+		Next: []exit.Action{
+			{Action: "set logging.driver of the service " + scope.Service + " to local, json-file or journald"},
+			{Action: change},
+		},
+	}
 }
 
 // taskImage makes sure that the server holds the image of a task and that
@@ -790,8 +941,9 @@ func (r *run) storage(ctx context.Context, task Task, guarded []engine.Mount, li
 	}
 }
 
-// retainTasks removes the task containers that have exited beyond the
-// newest ones, without force, which the Engine refuses for a container
+// retainTasks removes the task containers that were created and never
+// started, which an interrupted run leaves, and those that have exited
+// beyond the newest ones, the latter without force, which the Engine refuses for a container
 // that runs (design, section 9.1, step 1; F-656). A removal takes the
 // anonymous volumes of the container with it and no other volume
 // (F-654). tasks holds the task containers of the project and
@@ -811,8 +963,26 @@ func (r *run) retainTasks(ctx context.Context, tasks []engine.ContainerSummary) 
 	}
 	var exited []finished
 	for _, c := range tasks {
-		if c.State == engine.StateExited {
+		switch c.State {
+		case engine.StateExited:
 			exited = append(exited, finished{name: c.Name, id: c.ID})
+		case engine.StateCreated:
+			// An earlier run ended between the creation and the start, which
+			// both happen under the lock that this run holds now. Nothing
+			// starts such a container any more. The forced removal is the
+			// barrier against a start that is still pending (rule R2).
+			if err := r.allowed(ctx, stepRetain); err != nil {
+				return done, err
+			}
+			var lost *UnknownError
+			switch err := r.remove(ctx, subject{id: c.ID, name: c.Name}); {
+			case err == nil:
+				done.Removed = append(done.Removed, c.Name)
+			case errors.As(err, &lost):
+				return done, err
+			default:
+				done.Failed = append(done.Failed, c.Name)
+			}
 		}
 	}
 	if len(exited) <= keptTasks {

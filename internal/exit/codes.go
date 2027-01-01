@@ -185,6 +185,7 @@ const (
 	TaskImageUnknown                Code = "task.image_unknown"
 	TaskMountInUse                  Code = "task.mount_in_use"
 	TaskOutcomeUnknown              Code = "task.outcome_unknown"
+	TaskOutputUnreadable            Code = "task.output_unreadable"
 	TaskStorageMissing              Code = "task.storage_missing"
 	TaskTimedOut                    Code = "task.timed_out"
 	TimeoutInvocation               Code = "timeout.invocation"
@@ -450,7 +451,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    ExecOutputIncomplete,
 			Classes: []Class{Failed},
-			Meaning: "A part of the output of the command of `exec` or `run` is missing: it could not be written on the operator machine, for example because the disk is full, or it was not received from the server to its end, because its stream ended early or the logging driver of the service cannot be read. The command itself completed and ended with the status 0. Its `exit_status` is in the result. A command that ended with another status keeps it, and a warning says the same",
+			Meaning: "A part of the output of the command of `exec` or `run` is missing: it could not be written on the operator machine, for example because the disk is full, or it was not received from the server to its end, because its stream ended early. The container of a run is then kept, and the error names it. The command itself completed and ended with the status 0. Its `exit_status` is in the result. A command that ended with another status keeps it, and a warning says the same",
 			Next:    "Do not use the output as if it were whole. Find out whether the work of the command may be done twice before it is run again",
 		},
 		{
@@ -1292,6 +1293,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Partial},
 			Meaning: "The outcome of a run of a task could not be read: the connection or the lock was lost, the stop of its container was not confirmed, or its container was not found or was never started. The task may have run once and may still run. Nothing starts it again",
 			Next:    "Read the state of the run with `starshift run --status <id>`, wait for it with `starshift run --wait <id>` or end it with `starshift run --cancel <id>`, before the task is run again",
+		},
+		{
+			Code:    TaskOutputUnreadable,
+			Classes: []Class{Refused},
+			Meaning: "The output of a task cannot be read on a selected server: its service uses the default logging driver of the Docker Engine, and that driver keeps no log that the engine can read, or the settings of the engine switch off the cache through which it would be read. No task was started on any server",
+			Next:    "Set `logging.driver` of the service to `local`, `json-file` or `journald`, or change on the server the default logging driver of the Docker Engine or its option `cache-disabled`",
 		},
 		{
 			Code:    TaskStorageMissing,

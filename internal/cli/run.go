@@ -84,8 +84,11 @@ func runCommand() command {
 			"standard error on standard error, with the values of secrets replaced,\n" +
 			"and ends with the exit status of the command: the final line on\n" +
 			"standard error states the run identifier, the server and the outcome.\n" +
+			"A run whose output could not be read on a server, because of the\n" +
+			"logging driver there, is refused before its task starts.\n" +
 			"A container is removed after the exit status 0, unless --keep is\n" +
-			"given, and kept after every other one. At the time limit and on the\n" +
+			"given or a part of the output is missing, and kept after every other\n" +
+			"one. At the time limit and on the\n" +
 			"first interrupt or termination signal the task is stopped, its\n" +
 			"container removed and the last lines of its log kept. Stopping a task\n" +
 			"part-way can leave its work half done: a task that changes data should\n" +

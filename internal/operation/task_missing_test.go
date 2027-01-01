@@ -30,9 +30,9 @@ func (e shortLog) ContainerFollow(ctx context.Context, id string, streams engine
 // says that the command itself completed. Another status stays as it is,
 // with a warning. On several servers the run of each is judged on its own.
 //
-// Cases TSK-012-5 to TSK-012-8.
+// Cases TSK-012-5 to TSK-012-8 and TSK-017-6.
 //
-// Spec: TSK-007, TSK-010, TSK-012, TSK-030, CLI-028, CLI-030, STA-025
+// Spec: TSK-007, TSK-010, TSK-012, TSK-017, TSK-030, CLI-028, CLI-030, STA-025
 func TestTask_WhatIsMissingAfterTheCommand(t *testing.T) {
 	t.Parallel()
 	full := errors.New("write /dev/stdout: no space left on device")
@@ -104,7 +104,16 @@ func TestTask_WhatIsMissingAfterTheCommand(t *testing.T) {
 			if strings.Join(warned, " ") != tt.warned {
 				t.Errorf("warnings: got %q, want %q", warned, tt.warned)
 			}
+			// The container of a run whose output was lost stays, and the
+			// error names it with the command that reads its log.
+			kept := strings.Contains(tt.codes, "exec.output_incomplete")
+			if left := w.taskContainers(); (len(left) == 1) != (kept || tt.class == 3) {
+				t.Errorf("task containers on web1: got %v, want one after a lost output and after another status", left)
+			}
 			for _, failure := range got.result.Errors {
+				if name := got.result.Runs[0].Container; failure.Code == exit.ExecOutputIncomplete && (failure.Next[0].Command != "docker container logs "+name || !strings.Contains(failure.Observed, name)) {
+					t.Errorf("error about the output: got %q and %+v, want the container %s named and the command that reads its log", failure.Observed, failure.Next, name)
+				}
 				if !strings.Contains(failure.Observed, "completed and exited with status 0") {
 					t.Errorf("error %s: got the observation %q, want that the command completed with the status 0", failure.Code, failure.Observed)
 				}

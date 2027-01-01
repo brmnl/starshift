@@ -56,7 +56,14 @@ if [[ -n "$root_rule" ]]; then
   printf '%s\n' "$root_rule" > /etc/sudoers.d/deploy
 fi
 visudo --check >&2 || fail 'visudo does not accept the configuration of sudo'
-unset TESTSERVER_AUTHORIZED_KEY TESTSERVER_ROOT_LOGIN TESTSERVER_ROOT_RULE root_rule
+
+# With TESTSERVER_DAEMON_SETTINGS set, its value is the settings file of
+# Docker Engine at the first start of the container.
+if [[ -n "${TESTSERVER_DAEMON_SETTINGS:-}" && ! -e /etc/docker/daemon.json ]]; then
+  mkdir -p /etc/docker
+  printf '%s\n' "$TESTSERVER_DAEMON_SETTINGS" > /etc/docker/daemon.json
+fi
+unset TESTSERVER_AUTHORIZED_KEY TESTSERVER_ROOT_LOGIN TESTSERVER_ROOT_RULE TESTSERVER_DAEMON_SETTINGS root_rule
 
 # The host key belongs to the container, not to the image: it is generated
 # at the first start and kept when the container is restarted.

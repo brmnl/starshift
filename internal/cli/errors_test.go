@@ -933,6 +933,7 @@ func notYetReachable() map[exit.Code]string {
 		exit.TaskImageUnavailable: "#106",
 		exit.TaskImageUnknown:     "#106",
 		exit.TaskMountInUse:       "#106",
+		exit.TaskOutputUnreadable: "#106",
 		exit.TaskOutcomeUnknown:   "#106",
 		exit.TaskStorageMissing:   "#106",
 		exit.TaskTimedOut:         "#106",

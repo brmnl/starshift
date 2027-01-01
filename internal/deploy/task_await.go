@@ -35,6 +35,13 @@ type TaskWait struct {
 	Limit time.Duration
 	// Keep keeps the container after the exit status 0 (TSK-017).
 	Keep bool
+	// Written is called once when the command has ended by itself, before
+	// its container is removed. It returns the error by which a part of the
+	// output could not be written on the operator machine, or nil. A
+	// container with a lost part of its output is kept, so that the output
+	// can still be read on the server (TSK-017). Nil means that nothing is
+	// lost there.
+	Written func() error
 	// Tails stores the log tail of a container that is stopped. Nil keeps
 	// no tail, as for a run whose output is not to be stored (TSK-011).
 	Tails TailStore
@@ -126,7 +133,8 @@ func (r *run) observeOwn(ctx context.Context, out *TaskRun) (engine.Container, e
 //
 //   - A container that has exited gives its exit status, also where it
 //     had exited before the wait began. After the status 0 it is removed,
-//     unless Keep is set; otherwise it is kept (TSK-012, TSK-017).
+//     unless Keep is set or a part of its output was lost; otherwise it
+//     is kept (TSK-012, TSK-017).
 //   - At the time limit the container receives its stop signal, is killed
 //     by its forced removal where it has not exited after its stop
 //     timeout, and is removed; the last lines of its log are kept before
@@ -279,7 +287,11 @@ func (r *run) taskExited(ctx context.Context, out *TaskRun, code int, wait TaskW
 		out.Cleanup = err
 		return
 	}
-	if code != 0 || wait.Keep {
+	lost := out.Cut != nil
+	if wait.Written != nil && wait.Written() != nil {
+		lost = true
+	}
+	if code != 0 || wait.Keep || lost {
 		return
 	}
 	out.Cleanup = r.removeKept(ctx, subject{id: out.ID, name: out.Name})
