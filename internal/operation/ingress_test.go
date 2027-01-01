@@ -144,7 +144,7 @@ func TestDeploy_ServiceWithARoute(t *testing.T) {
 		t.Errorf("phases: got %q, want %q", got, want)
 	}
 	notices, warnings := texts(first.events)
-	if joined := strings.Join(notices, "\n"); !strings.Contains(joined, "the ingress of web1, web2 is created from the image "+edgeFirst+"; its signature was not verified: the image is not an image of the project") {
+	if joined := strings.Join(notices, "\n"); !strings.Contains(joined, "the ingress of web1, web2 is created from the image "+edgeFirst+"; its signature was not verified: cosign was not found on this machine") {
 		t.Errorf("notices: got %q, want the image of the ingress with the statement on its signature", joined)
 	}
 	if len(warnings) != 0 {
@@ -306,9 +306,10 @@ func TestDeploy_SignatureOfTheIngressImage(t *testing.T) {
 		{"cosign does not confirm the signature", func(r *Request) {
 			r.Ingress.Verify = func(context.Context, string) error { return errors.New("no matching signatures") }
 		}, exit.Refused, exit.IngImageSignatureInvalid, ""},
-		{"cosign is installed and cannot be run by this version", func(r *Request) {
+		{"cosign confirms the signature and is named", func(r *Request) {
 			r.Ingress.Cosign = "/usr/local/bin/cosign"
-		}, exit.Refused, exit.PlanNotBuilt, ""},
+			r.Ingress.Verify = func(context.Context, string) error { return nil }
+		}, exit.Success, "", "its signature was verified by /usr/local/bin/cosign"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -342,7 +343,7 @@ func TestDeploy_SignatureOfTheIngressImage(t *testing.T) {
 			} else if w.seen(web1).Settings.Image != want {
 				t.Errorf("recorded image: got %q, want %q", w.seen(web1).Settings.Image, want)
 			}
-			if tt.code == exit.IngImageSignatureInvalid || tt.notice == "its signature was verified" {
+			if tt.code == exit.IngImageSignatureInvalid || strings.HasPrefix(tt.notice, "its signature was verified") {
 				if verified != want {
 					t.Errorf("verified reference: got %q, want the reference with the digest, %q", verified, want)
 				}
