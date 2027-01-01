@@ -424,7 +424,7 @@ func TestCheckIdentity_Conflict(t *testing.T) {
 			if !slices.Equal(got[0].Args, want) {
 				t.Errorf("arguments: got %q, want %q", got[0].Args, want)
 			}
-			if got[0].Dir != f.runtime.Path() {
+			if !recordedIn(t, got[0].Dir, f.runtime.Path()) {
 				t.Errorf("working directory of the client: got %s, want the runtime directory %s", got[0].Dir, f.runtime.Path())
 			}
 			// The agent of the operator and the terminal are not passed.

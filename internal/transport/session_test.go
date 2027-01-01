@@ -125,7 +125,7 @@ func TestStart_Arguments(t *testing.T) {
 					t.Errorf("argument %q: got a part of the value, want the value on standard input only", argument)
 				}
 			}
-			if socket := argumentAfter(got.Args, "-S"); socket != connection.name || got.Dir != f.runtime.Path() {
+			if socket := argumentAfter(got.Args, "-S"); socket != connection.name || !recordedIn(t, got.Dir, f.runtime.Path()) {
 				t.Errorf("control socket of the session: got %q in %s, want %q in the runtime directory", socket, got.Dir, connection.name)
 			}
 			if found := forwardings(got.Args); len(found) != 0 {

@@ -485,6 +485,25 @@ func newSite(t *testing.T, files map[string]string, hosts map[string]standInHost
 	return s
 }
 
+// below reports whether a working directory that a stand-in recorded lies
+// below the folder. The stand-in records the directory with every link
+// resolved, and on macOS the temporary folders of a test lie below a link
+// (/var names /private/var; docs/design/assumptions.md, F-1251), so the
+// folder is compared in both forms.
+func below(t *testing.T, dir, folder string) bool {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		t.Fatalf("resolve the folder %s: got error %v, want none", folder, err)
+	}
+	for _, form := range []string{folder, resolved} {
+		if strings.HasPrefix(dir, form+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
 // systemKnownHosts returns the system-wide known hosts files of the site:
 // two files of its own folder, named as OpenSSH names those of a machine.
 func (s *site) systemKnownHosts() []string {

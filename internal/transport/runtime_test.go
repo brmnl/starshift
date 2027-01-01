@@ -38,6 +38,20 @@ func privateDir(t *testing.T) string {
 	return directory
 }
 
+// recordedIn reports whether a working directory that a stand-in
+// recorded is the directory. The stand-in records the directory with
+// every link resolved, and on macOS the temporary folders of a test lie
+// below a link (/var names /private/var; docs/design/assumptions.md,
+// F-1251).
+func recordedIn(t *testing.T, recorded, directory string) bool {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		t.Fatalf("resolving %s: %v", directory, err)
+	}
+	return recorded == directory || recorded == resolved
+}
+
 // mode returns the permission bits of a file, without following a link.
 func mode(t *testing.T, path string) fs.FileMode {
 	t.Helper()
