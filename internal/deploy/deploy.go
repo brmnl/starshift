@@ -89,6 +89,14 @@
 // CancelTask and RemoveTask act on an earlier run by its run identifier.
 // The file task.go states the order.
 //
+// # The removal of what was deployed
+//
+// The command "remove" removes each service in its scope with Remove and
+// then, by the steps of the file removal.go, the task containers, the
+// networks, the images and the files of the state directory (design,
+// section 9.2). Survey is its observation, and that of the commands that
+// only show what a server holds.
+//
 // # Not in this package yet
 //
 // The procedure for a service with a route (design, section 5.1), the

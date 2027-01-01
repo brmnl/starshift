@@ -817,6 +817,12 @@ func notYetReachable() map[exit.Code]string {
 		exit.ServerUnreachable:     "#98",
 		exit.StateRecordMissing:    "#98",
 		exit.StateRecordUnreadable: "#98",
+		// internal/operation reports these codes for the run of a removal
+		// on a server whose engine answers. The command remove reaches
+		// them.
+		exit.HookOutcomeUnknown: "#98",
+		exit.RemoveNotBuilt:     "#98",
+		exit.RemoveStepFailed:   "#98",
 		// internal/planner reports these codes for the plan of a
 		// rollback: the target that cannot be resolved, and the checks
 		// that precede every change. The command rollback reaches them.

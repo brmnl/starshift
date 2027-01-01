@@ -131,7 +131,7 @@ HKS-011 partial
 HKS-012 partial
 HKS-013 partial
 HKS-014 partial
-HKS-015
+HKS-015 partial
 HKS-016 partial
 HKS-022 partial
 HKS-023 partial
@@ -305,15 +305,15 @@ OPR-024 partial
 OPR-027 partial
 OPR-028 partial
 OPR-029 partial
-OPR-030
-OPR-031
-OPR-032
-OPR-033
-OPR-034
-OPR-035
+OPR-030 partial
+OPR-031 partial
+OPR-032 partial
+OPR-033 partial
+OPR-034 partial
+OPR-035 partial
 OPR-036
 OPR-037
-OPR-039
+OPR-039 partial
 REL-001 partial
 REL-002 partial
 REL-003 partial
@@ -396,7 +396,7 @@ SEC-019
 SEC-020 partial
 SEC-021
 SEC-022 partial
-SEC-023
+SEC-023 partial
 SEC-024
 SEC-025 partial
 SEC-026 partial
@@ -411,7 +411,7 @@ STA-002 partial
 STA-003 partial
 STA-004 partial
 STA-005 partial
-STA-006
+STA-006 partial
 STA-007 partial
 STA-008 partial
 STA-009 partial
