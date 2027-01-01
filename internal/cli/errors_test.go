@@ -793,7 +793,7 @@ func TestEveryErrorIsComplete(t *testing.T) {
 // no failure in this file and no entry in the list of codes that no
 // command reaches yet.
 func reportedWithAnEngine() map[exit.Code]string {
-	const statusAndLogs = "TestIntegrationStatusAndLogs"
+	const statusAndLogs = "TestIntegrationStatusLogsAndRemove"
 	return map[exit.Code]string{
 		exit.StatusProblems:     statusAndLogs,
 		exit.LogsNoContainer:    statusAndLogs,

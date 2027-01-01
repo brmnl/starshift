@@ -21,7 +21,7 @@ import (
 // The tests of this file derive the status from observations that they
 // state themselves, and run the command with the stand-in for the client,
 // whose servers hold no Docker Engine. The command against servers with
-// an engine is the subject of TestIntegrationStatusAndLogs.
+// an engine is the subject of TestIntegrationStatusLogsAndRemove.
 
 // The image of the containers of the tests, and the time of the
 // observations.

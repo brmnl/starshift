@@ -17,7 +17,7 @@ import (
 // Docker Engine: its command line, the choice of the containers from a
 // survey, the handling of the lines, and the kept log tails, which are
 // read from the state directory. The command against servers with an
-// engine is the subject of TestIntegrationStatusAndLogs.
+// engine is the subject of TestIntegrationStatusLogsAndRemove.
 
 // Spec: OPR-016, OPR-017, OPR-019, OPR-022, CLI-003, CLI-008
 func TestLogs_UsageErrors(t *testing.T) {

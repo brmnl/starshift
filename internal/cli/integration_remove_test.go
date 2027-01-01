@@ -37,8 +37,8 @@ func shopObjects(ctx context.Context, t *testing.T, server *testserver.Server) s
 	return strings.Join(parts, " ")
 }
 
-// The command remove against two test servers and a registry with TLS:
-// the plan of a dry run as text and as a document, the refusal without a
+// removeAll runs the command remove against two test servers and a
+// registry with TLS: the plan of a dry run as text and as a document, the refusal without a
 // confirmation, the service scope, the project scope on both servers
 // with the built binary as a process, a second run that finds nothing,
 // and a deployment to the servers afterwards.
@@ -48,16 +48,13 @@ func shopObjects(ctx context.Context, t *testing.T, server *testserver.Server) s
 // test servers without routes show them.
 //
 // Spec: OPR-030, OPR-031, OPR-032, OPR-033, OPR-034, OPR-035, OPR-039, STA-006, STA-025, DAT-039, CLI-014, CLI-023
-func TestIntegrationRemove(t *testing.T) {
+//
+// TestIntegrationStatusLogsAndRemove runs it on its test servers after
+// the cases of status and logs, which leave a deployment there; every
+// expectation below is relative to what the servers hold when it begins.
+func removeAll(t *testing.T, project *deployProject, packageDir string) {
 	ctx := context.Background()
-	packageDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("read the current working directory: got error %v, want none", err)
-	}
-	project := startShop(ctx, t)
 	first, second := project.servers[0], project.servers[1]
-	first.SetUp(ctx, t)
-	second.SetUp(ctx, t)
 	shape := deployShape{names: []string{"web1", "web2"}}
 	validators := schemaValidators(t)
 	main := project.site(t, shape)
@@ -78,7 +75,9 @@ func TestIntegrationRemove(t *testing.T) {
 		}
 		return got
 	}
-	invoke(t, exit.Success, "", "deploy", "--version", "v1")
+	// The servers hold the deployment that the cases of status and logs
+	// made: web on both servers and worker on the first, with one release
+	// record. The check below states it before anything is removed.
 
 	// What does not belong to the scope of a removal, on the first server:
 	// a container with the naming scheme and without the labels, which

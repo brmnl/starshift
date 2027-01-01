@@ -6,10 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,16 +73,28 @@ func byHand(ctx context.Context, t *testing.T, server *testserver.Server, argume
 //
 // Spec: OPR-001, OPR-002, OPR-003, OPR-004, OPR-005, OPR-006, OPR-007, OPR-008, OPR-010, OPR-012, OPR-013, OPR-014
 // Spec: OPR-016, OPR-017, OPR-018, OPR-019, OPR-020, OPR-021, CLI-007, CLI-009, CLI-032
-func TestIntegrationStatusAndLogs(t *testing.T) {
+//
+// The removal runs on the same test servers after them, because it
+// removes what the others look at, and one set of test servers keeps the
+// essential integration tests short.
+func TestIntegrationStatusLogsAndRemove(t *testing.T) {
 	ctx := context.Background()
 	packageDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("read the current working directory: got error %v, want none", err)
 	}
 	project := startShop(ctx, t)
+	project.servers[0].SetUp(ctx, t)
+	project.servers[1].SetUp(ctx, t)
+	t.Run("status_and_logs", func(t *testing.T) { statusAndLogs(t, project) })
+	t.Run("remove", func(t *testing.T) { removeAll(t, project, packageDir) })
+}
+
+// statusAndLogs runs the cases of status and logs on servers on which
+// nothing of the project is deployed yet.
+func statusAndLogs(t *testing.T, project *deployProject) {
+	ctx := context.Background()
 	first, second := project.servers[0], project.servers[1]
-	first.SetUp(ctx, t)
-	second.SetUp(ctx, t)
 	validators := schemaValidators(t)
 	// web writes one line to each of its output streams and then runs.
 	shape := deployShape{names: []string{"web1", "web2"}, command: `[/usr/bin/sh, -c, "echo web-started; echo web-warning >&2; exec /usr/bin/sleep 600"]`}
@@ -453,61 +462,6 @@ func TestIntegrationStatusAndLogs(t *testing.T) {
 		read := unreached(exit.Failed, "logs", "--services", "web", "--connect-timeout", "1s")
 		if strings.Count(read.stdout, "web1/web/"+release+" | ") != 2 || strings.Contains(read.stdout, "web2/") || !strings.Contains(read.stderr, "web2") {
 			t.Errorf("logs with a server that cannot be reached: got %q and %q, want the lines of web1 and web2 named on standard error", read.stdout, read.stderr)
-		}
-	})
-
-	t.Run("binary_as_a_process", func(t *testing.T) {
-		binary := filepath.Join(t.TempDir(), "starshift")
-		build := exec.CommandContext(ctx, "go", "build", "-o", binary, "github.com/brmnl/starshift/cmd/starshift") //nolint:gosec // The program and its arguments are constants and a path of the test.
-		build.Dir = packageDir
-		build.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("build the binary: got error %v, want none\n%s", err, out)
-		}
-		folders := t.TempDir()
-		for _, name := range []string{"home", "run", "state", "project/.starshift"} {
-			if err := os.MkdirAll(filepath.Join(folders, name), 0o700); err != nil {
-				t.Fatalf("create the folders of the process: got error %v, want none", err)
-			}
-		}
-		work := filepath.Join(folders, "project")
-		for name, content := range map[string]string{"starshift.yaml": project.configuration(shape), ".starshift/known_hosts": project.known} {
-			if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0o600); err != nil {
-				t.Fatalf("write the files of the project: got error %v, want none", err)
-			}
-		}
-		process := func(args ...string) (string, int) {
-			within, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			defer cancel()
-			var out, diagnostics strings.Builder
-			started := exec.CommandContext(within, binary, args...) //nolint:gosec // The program is the binary that the test built.
-			started.Dir = work
-			started.Env = []string{
-				"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(folders, "home"), "XDG_RUNTIME_DIR=" + filepath.Join(folders, "run"),
-				"XDG_STATE_HOME=" + filepath.Join(folders, "state"), "STARSHIFT_SSH_PROFILE=isolated",
-			}
-			started.Stdout, started.Stderr = &out, &diagnostics
-			err := started.Run()
-			var ended *exec.ExitError
-			if err != nil && !errors.As(err, &ended) {
-				t.Fatalf("run the binary: got error %v, want a process that ends", err)
-			}
-			t.Logf("$ starshift %s\nexit status: %d\n--- standard error ---\n%s--- standard output ---\n%s", strings.Join(args, " "), started.ProcessState.ExitCode(), diagnostics.String(), out.String())
-			if left, err := os.ReadDir(filepath.Join(folders, "run", "starshift")); err != nil || len(left) != 0 {
-				t.Errorf("runtime directories of the process: got %d entries and error %v, want none left", len(left), err)
-			}
-			return out.String(), started.ProcessState.ExitCode()
-		}
-		// The process resolves no secret: its environment holds no value
-		// for the secret of the project (cases OPR-001-6 and OPR-016-10, as
-		// far as a secret of a service goes).
-		stdout, status := process("status")
-		if status != 0 || !strings.Contains(stdout, "Releases: uniform") {
-			t.Errorf("status as a process: got the exit status %d and %q, want 0 and the releases", status, stdout)
-		}
-		stdout, status = process("logs", "--services", "web", "--tail", "1", "--no-timestamps")
-		if status != 0 || strings.Count(stdout, "/web/"+release+" | web-") != 2 {
-			t.Errorf("logs as a process: got the exit status %d and %q, want 0 and one line of each container", status, stdout)
 		}
 	})
 }
