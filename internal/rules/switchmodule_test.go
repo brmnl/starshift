@@ -109,14 +109,25 @@ func switchSpeakers() []place {
 	}}
 }
 
+// switchPlaces returns the packages of the switch module that open
+// network connections.
+func switchPlaces() []place {
+	return []place{{
+		pkg: "internal/probe",
+		reason: "the readiness probe, the subcommand caddy starshift-probe, which starshift runs by exec in the ingress container (ING-031, SVC-016): " +
+			"one HTTP request or one TCP connection to the address that its arguments name, without a proxy; it is no part of the handler or of the administration endpoint, " +
+			"and the process of the ingress never runs it",
+	}}
+}
+
 func switchRule() rule {
 	return rule{
 		text: "the switch module adds nothing to the program of Caddy but itself and acts on nothing but its pointer files: " +
-			"it imports the standard library, Caddy and the logging package of Caddy only, starts no program, opens no network connection, " +
+			"it imports the standard library, Caddy and the logging package of Caddy only, starts no program, opens a network connection only in its readiness probe, " +
 			"and opens files through an os.Root of the directory of the pointer files only",
 		written: "docs/proposals/0003-traffic-switch-by-a-caddy-module.md, \"The repository\" and \"Security\"; docs/spec/16-security.md, SEC-030; docs/spec/06-ingress.md, ING-049",
 		exception: "none in the module: an import of another module needs a decision record and an entry in switchImports() in internal/rules/switchmodule_test.go " +
-			"and in caddy/.golangci.yml; a package that serves requests of Caddy goes into switchSpeakers()",
+			"and in caddy/.golangci.yml; a package that serves requests of Caddy goes into switchSpeakers(), and one that opens connections into switchPlaces()",
 	}
 }
 
@@ -151,7 +162,7 @@ func TestSwitchModule_AddsNothingAndActsOnItsFilesOnly(t *testing.T) {
 		}
 	}
 	findings = append(findings, checkStarts(files, nil)...)
-	findings = append(findings, checkNetwork(files, nil, switchSpeakers())...)
+	findings = append(findings, checkNetwork(files, switchPlaces(), switchSpeakers())...)
 	findings = append(findings, checkPaths(files, nil)...)
 	findings = append(findings, checkDotImports(files)...)
 	findings = append(findings, checkContextFields(files)...)

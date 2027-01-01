@@ -8,6 +8,7 @@ import (
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
 	"github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
+	caddycmd "github.com/caddyserver/caddy/v2/cmd"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"go.uber.org/zap"
 
@@ -51,6 +52,7 @@ func init() { //nolint:gochecknoinits // Caddy finds a module only when the pack
 	caddy.RegisterModule(new(Admin))
 	httpcaddyfile.RegisterGlobalOption(directive, parseGlobalOption)
 	httpcaddyfile.RegisterHandlerDirective(directive, parseDirective)
+	caddycmd.RegisterCommand(probeCommand())
 }
 
 // Handler admits the requests of one service. It stands in a route directly

@@ -119,6 +119,16 @@
 // pointer_too_large, pointer_malformed and pointer_unreadable (422), and
 // interrupted (503).
 //
-// The module opens no network connection and starts no program. It opens
-// files only below the directory of the pointer files.
+// # The readiness probe
+//
+// The module registers the subcommand "caddy starshift-probe" with the
+// command of Caddy. starshift runs it by exec in the ingress container to
+// probe a new container of a service with a route: one HTTP request that
+// never follows a redirect, or one TCP connection. The package
+// caddy/internal/probe states its arguments and its answer. It belongs to
+// line 1. The process of the ingress never runs it.
+//
+// The handler and the administration endpoint open no network connection,
+// and the module starts no program. It opens files only below the
+// directory of the pointer files.
 package trafficswitch

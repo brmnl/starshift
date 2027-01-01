@@ -309,54 +309,91 @@ type Probe struct {
 type Answer struct {
 	// Status is the status of the response, or zero when none arrived.
 	Status int
-	// Detail states what wget reported when no response arrived.
+	// Detail states why no response arrived.
 	Detail string
+}
+
+// probeProgram is the subcommand of the switch module that sends a probe
+// and makes a connection check (docs/design/ingress.md, section 3).
+const probeProgram = "starshift-probe"
+
+// probeResult is the line that the subcommand writes.
+type probeResult struct {
+	Line      int    `json:"line"`
+	Status    *int   `json:"status"`
+	Connected *bool  `json:"connected"`
+	Error     string `json:"error"`
+}
+
+// runProbe runs the subcommand with the arguments in the ingress
+// container and returns its result. A result that cannot be read is an
+// error that names what the subcommand wrote.
+func (s *Server) runProbe(ctx context.Context, container string, timeout time.Duration, arguments ...string) (probeResult, error) {
+	command := append([]string{"caddy", probeProgram}, arguments...)
+	command = append(command, "--timeout", timeout.String())
+	result, err := s.exec(ctx, container, timeout+requestTimeout, true, command...)
+	if err != nil {
+		return probeResult{}, err
+	}
+	var read probeResult
+	if result.code != 0 || json.Unmarshal(bytes.TrimSpace(result.stdout), &read) != nil || read.Line == 0 {
+		return probeResult{}, fmt.Errorf("caddy %s ended with the status %d and wrote %q: %s", probeProgram, result.code, shortened(result.stdout), shortened(result.stderr))
+	}
+	return read, nil
+}
+
+// shortened returns the start of a text that a process in the container
+// wrote, without surrounding space.
+func shortened(text []byte) string {
+	const limit = 300
+	text = bytes.TrimSpace(text)
+	if len(text) > limit {
+		return string(text[:limit]) + "..."
+	}
+	return string(text)
 }
 
 // Probe sends one HTTP request to a container from inside the ingress
 // container, addressed to its upstream alias, and returns the status of
-// the response (ING-031). The request passes through no route. A
-// response that is a redirect is reported with its own status: the
-// status is read from the first response (F-1002).
+// the response (ING-031, SVC-016). The request passes through no route.
+// The subcommand starshift-probe of the switch module sends it and never
+// follows a redirect: the status is that of the first response.
 func (s *Server) Probe(ctx context.Context, container string, probe Probe) (Answer, error) {
-	seconds := int((probe.Timeout + time.Second - 1) / time.Second)
-	command := []string{"wget", "-q", "-S", "-O", "/dev/null", "-T", strconv.Itoa(max(seconds, 1))}
+	method := "GET"
 	if probe.Head {
-		command = append(command, "--spider")
+		method = "HEAD"
 	}
+	arguments := []string{"--address", net.JoinHostPort(probe.Alias, strconv.Itoa(probe.Port)), "--method", method, "--path", probe.Path}
 	names := make([]string, 0, len(probe.Headers))
 	for name := range probe.Headers {
 		names = append(names, name)
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		command = append(command, "--header", name+": "+probe.Headers[name])
+		arguments = append(arguments, "--header", name+": "+probe.Headers[name])
 	}
-	command = append(command, "http://"+net.JoinHostPort(probe.Alias, strconv.Itoa(probe.Port))+probe.Path)
-	result, err := s.exec(ctx, container, probe.Timeout+requestTimeout, false, command...)
-	if err != nil {
+	read, err := s.runProbe(ctx, container, probe.Timeout, arguments...)
+	switch {
+	case err != nil:
 		return Answer{}, err
+	case read.Status == nil:
+		return Answer{}, fmt.Errorf("caddy %s wrote no status", probeProgram)
 	}
-	answer := Answer{Status: statusOf(result.stderr)}
-	if answer.Status == 0 {
-		answer.Detail = lastLine(result.stderr)
-	}
-	return answer, nil
+	return Answer{Status: *read.Status, Detail: read.Error}, nil
 }
 
 // Connect verifies from inside the ingress container that a TCP
-// connection to a port of a container can be opened (ING-031): a request
-// that gets any response has opened one. It returns what wget reported
-// when it could not.
+// connection to a port of a container can be opened (ING-031). It
+// returns why it could not.
 func (s *Server) Connect(ctx context.Context, container, alias string, port int, timeout time.Duration) (bool, string, error) {
-	answer, err := s.Probe(ctx, container, Probe{Alias: alias, Port: port, Path: "/", Head: true, Timeout: timeout})
-	if err != nil {
+	read, err := s.runProbe(ctx, container, timeout, "--address", net.JoinHostPort(alias, strconv.Itoa(port)), "--connect")
+	switch {
+	case err != nil:
 		return false, "", err
+	case read.Connected == nil:
+		return false, "", fmt.Errorf("caddy %s wrote no result of the connection check", probeProgram)
 	}
-	// A response without a status line that wget could read still shows
-	// an open connection, unless wget names a failure to connect.
-	failed := answer.Detail == "" || strings.Contains(answer.Detail, "can't connect") || strings.Contains(answer.Detail, "bad address") || strings.Contains(answer.Detail, "timed out")
-	return answer.Status != 0 || !failed, answer.Detail, nil
+	return *read.Connected, read.Error, nil
 }
 
 // lastLine returns the last line of a text that is not empty.
