@@ -121,15 +121,36 @@ type Task struct {
 // for the complete definition of a task container and a run identifier.
 //
 // An error is the error of the definition for a task whose environment
-// refers to a secret: nothing resolves a secret yet.
+// refers to a secret: TaskWith takes such a task.
 func TaskOf(t rendered.Task, run string) (Task, error) {
-	namespace, err := state.NewNamespace(t.Project, t.Environment)
-	if err != nil {
-		return Task{}, &InputError{Field: "namespace", Problem: err.Error()}
-	}
 	spec, err := t.Spec()
 	if err != nil {
 		return Task{}, err
+	}
+	return taskOf(t, run, spec)
+}
+
+// TaskWith returns what TaskOf returns, for a task whose environment may
+// refer to secrets: a variable that refers to one receives the value
+// that secrets returns, which the command resolved on the operator
+// machine before it changed the server (docs/spec/12-secrets.md, SCT-013
+// and SCT-016; docs/spec/10-tasks-and-commands.md, TSK-003).
+//
+// An error is an *InputError that names the secrets without a value: no
+// container is created from a definition that lacks one.
+func TaskWith(t rendered.Task, run string, secrets rendered.Secrets) (Task, error) {
+	spec, missing := t.SpecWith(secrets)
+	if len(missing) > 0 {
+		return Task{}, &InputError{Field: "secrets", Problem: "no value was resolved for " + strings.Join(missing, ", ")}
+	}
+	return taskOf(t, run, spec)
+}
+
+// taskOf returns the task of a definition with its specification.
+func taskOf(t rendered.Task, run string, spec engine.ContainerSpec) (Task, error) {
+	namespace, err := state.NewNamespace(t.Project, t.Environment)
+	if err != nil {
+		return Task{}, &InputError{Field: "namespace", Problem: err.Error()}
 	}
 	task := Task{
 		Target:  Target{Namespace: namespace, Name: t.Service},
@@ -168,6 +189,9 @@ func runID(random io.Reader) (string, error) {
 	}
 	return hex.EncodeToString(raw), nil
 }
+
+// ValidRun reports whether s has the form of a run identifier.
+func ValidRun(s string) bool { return validRun(s) }
 
 // validRun reports whether s has the form of a run identifier.
 func validRun(s string) bool {
@@ -298,10 +322,11 @@ type TaskRun struct {
 	// the procedure, or the zero time.
 	Finished time.Time
 	// Output holds the last lines of the log of the container, read after
-	// its end and before its removal, as the Engine wrote them. The
-	// engine interface has no request that streams a log, so nothing is
-	// handed over while the task runs.
-	Output []byte
+	// its end and before its removal, as the Engine wrote them, with its
+	// timestamps. A caller that follows the log has the whole output
+	// already; Followed states that the followed log ran to its end.
+	Output   []byte
+	Followed bool
 	// KeptLog is the file of the kept log tail of a container that was
 	// stopped, as a path relative to the state directory, or empty.
 	KeptLog string

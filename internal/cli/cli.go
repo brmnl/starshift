@@ -176,6 +176,12 @@ func (a *app) run(ctx context.Context) error {
 		if errors.As(err, &reported) {
 			return reported.carried()
 		}
+		// The exit status of a command that "run" ran to its end is no
+		// error: the command has stated the outcome (CLI-028).
+		var status *exit.StatusError
+		if errors.As(err, &status) {
+			return status
+		}
 		// An error of work that a signal or the limit of --timeout ended
 		// is reported as that end, wherever the command met it.
 		return a.fail(stopped(ctx, err, "", "the command was at work", "the command ended before its work was complete"))

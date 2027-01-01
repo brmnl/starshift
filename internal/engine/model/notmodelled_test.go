@@ -53,7 +53,8 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 		"ContainerRemove": func(ctx context.Context) error {
 			return s.ContainerRemove(ctx, container, engine.RemoveOptions{Force: true})
 		},
-		"ContainerLogs": func(ctx context.Context) error { _, err := s.ContainerLogs(ctx, container, 200); return err },
+		"ContainerLogs":   func(ctx context.Context) error { _, err := s.ContainerLogs(ctx, container, 200); return err },
+		"ContainerFollow": func(ctx context.Context) error { return s.ContainerFollow(ctx, container, engine.Streams{}) },
 		"ContainerStatPath": func(ctx context.Context) error {
 			_, err := s.ContainerStatPath(ctx, container, "/run")
 			return err

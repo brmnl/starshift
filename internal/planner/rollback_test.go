@@ -1005,8 +1005,11 @@ func TestRollbackConfirmed(t *testing.T) {
 
 // A rollback takes the names of the secrets from the record and nothing
 // else: a record supplies no source of a value. A secret that the local
-// configuration does not declare refuses the rollback and is named. One
-// that it declares is not resolved yet, so its service is not planned.
+// configuration does not declare refuses the rollback and is named, and
+// so does one that the configuration declares and does not give to the
+// same service on the same server: a record is data of a server. A
+// secret that the configuration gives to the service there is planned,
+// and its value is resolved in the preflight phase.
 //
 // Spec: SCT-026, SCT-015, REL-039
 func TestRollback_SecretsOfARecord(t *testing.T) {
@@ -1017,38 +1020,142 @@ func TestRollback_SecretsOfARecord(t *testing.T) {
 		s.records["web1"][at] = withSecret(t, s.records["web1"][at], "worker", "DATABASE_PASSWORD", "db_password")
 		return s
 	}
-	t.Run("not_declared", func(t *testing.T) {
-		_, plan := rolledBack(t, sealed(t).request(shop, []string{"web1"}, releaseP))
-		if len(plan.Refusals) != 1 {
-			t.Fatalf("refusals: got %+v, want one", plan.Refusals)
-		}
-		refusal := plan.Refusals[0]
-		if refusal.Code != exit.RollbackSecretNotDeclared || refusal.Class != exit.Refused || !strings.Contains(refusal.Message, "db_password") || refusal.Scope.Service != "worker" || refusal.Scope.Server != "web1" {
-			t.Errorf("refusal: got %+v, want the code %s with the secret, the service and the server", refusal, exit.RollbackSecretNotDeclared)
-		}
-		if got := serverOf(t, plan.Plan, "web1"); got.Status != StatusRefused {
-			t.Errorf("web1: got the status %s, want %s", got.Status, StatusRefused)
-		}
-	})
-	t.Run("declared", func(t *testing.T) {
-		const declared = shop + `secrets:
+	const declared = shop + `secrets:
   db_password: {environment: SHOP_DB_PASSWORD}
 `
-		_, plan := rolledBack(t, sealed(t).request(declared, []string{"web1"}, releaseP))
-		if plan.Refused() {
-			t.Fatalf("refusals: got %+v, want none for a secret that the configuration declares", plan.Refusals)
+	refusals := []struct {
+		name string
+		text string
+		code exit.Code
+	}{
+		{name: "not_declared", text: shop, code: exit.RollbackSecretNotDeclared},
+		{name: "declared_and_not_given_to_the_service", text: declared, code: exit.SecretNotGiven},
+		{
+			name: "given_to_another_service",
+			text: strings.Replace(declared, "    command: [bin/web]\n", "    command: [bin/web]\n    environment:\n      DATABASE_PASSWORD: {secret: db_password}\n", 1),
+			code: exit.SecretNotGiven,
+		},
+		{
+			name: "given_to_the_service_on_another_server",
+			text: strings.Replace(declared, "    replacement: stop-first\n", "    replacement: stop-first\n    server_environment:\n      web2:\n        DATABASE_PASSWORD: {secret: db_password}\n", 1),
+			code: exit.SecretNotGiven,
+		},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			_, plan := rolledBack(t, sealed(t).request(tt.text, []string{"web1"}, releaseP))
+			if len(plan.Refusals) != 1 {
+				t.Fatalf("refusals: got %+v, want one", plan.Refusals)
+			}
+			refusal := plan.Refusals[0]
+			if refusal.Code != tt.code || refusal.Class != exit.Refused || !strings.Contains(refusal.Message, "db_password") || refusal.Scope.Service != "worker" || refusal.Scope.Server != "web1" {
+				t.Errorf("refusal: got %+v, want the code %s with the secret, the service and the server", refusal, tt.code)
+			}
+			if refusal.Observed != "nothing was changed on any server" || strings.Contains(refusal.Message+refusal.Cause, "SHOP_DB_PASSWORD") {
+				t.Errorf("refusal: got %+v, want it to state that nothing was changed and to name no source of a value", refusal)
+			}
+			if got := serverOf(t, plan.Plan, "web1"); got.Status != StatusRefused {
+				t.Errorf("web1: got the status %s, want %s", got.Status, StatusRefused)
+			}
+			if got := resultOf(t, plan, checkSecrets, "web1"); got.Result != CheckFailed {
+				t.Errorf("check of the secrets on web1: got %+v, want %s", got, CheckFailed)
+			}
+		})
+	}
+	for _, key := range []string{"environment", "server_environment"} {
+		t.Run("given_in_"+key, func(t *testing.T) {
+			given := "    replacement: stop-first\n    environment:\n      DATABASE_PASSWORD: {secret: db_password}\n"
+			if key == "server_environment" {
+				given = "    replacement: stop-first\n    server_environment:\n      web1:\n        DATABASE_PASSWORD: {secret: db_password}\n"
+			}
+			draft, plan := rolledBack(t, sealed(t).request(strings.Replace(declared, "    replacement: stop-first\n", given, 1), []string{"web1"}, releaseP))
+			if plan.Refused() {
+				t.Fatalf("refusals: got %+v, want none for a secret that the configuration gives to the service on the server", plan.Refusals)
+			}
+			if got := stepOf(t, plan.Plan, "web1", "worker"); got.Action != ActionReplace {
+				t.Errorf("worker on web1: got the action %s, want %s", got.Action, ActionReplace)
+			}
+			// The run holds the member with the name of the secret, and the
+			// check waits for the resolution in the preflight phase.
+			var names []string
+			for _, run := range draft.Runs {
+				for _, member := range run.Members {
+					names = append(names, member.Container.Definition.Secrets()...)
+				}
+			}
+			if !slices.Equal(names, []string{"db_password"}) {
+				t.Errorf("secrets of the members of the run: got %v, want db_password", names)
+			}
+			if got := resultOf(t, plan, checkSecrets, "web1"); got.Result != CheckPending || !strings.Contains(got.Detail, "db_password") {
+				t.Errorf("check of the secrets on web1: got %+v, want %s with the name of the secret", got, CheckPending)
+			}
+			// The plan names the secret and holds neither its source nor a
+			// value.
+			text := plan.Text()
+			encoded := string(indented(t, plan.Document()))
+			if !strings.Contains(text, "db_password") || strings.Contains(text+encoded, "SHOP_DB_PASSWORD") {
+				t.Errorf("plan: got %q, want the name of the secret and nothing of its source", text)
+			}
+		})
+	}
+}
+
+// A plan states what the command found on each server: that the server
+// passed the server checks, and for the images whether the server holds
+// each. An image that a server does not hold and that nothing has pulled
+// yet leaves the check pending: the command pulls it in the preflight
+// phase, before any service is touched.
+//
+// Spec: REL-039
+func TestRollback_ChecksThatTheCommandMakes(t *testing.T) {
+	r := twoReleases(t).request(shop, []string{"web1", "web2"}, releaseP)
+	image := repository + "@" + digestOne
+	held := r.Observed["web1"]
+	held.Checked, held.Images = true, map[string]Stored{image: {}}
+	r.Observed["web1"] = held
+	absent := r.Observed["web2"]
+	absent.Images = map[string]Stored{image: {Absent: true}}
+	r.Observed["web2"] = absent
+	_, plan := rolledBack(t, r)
+	if plan.Refused() {
+		t.Fatalf("refusals: got %+v, want none", plan.Refusals)
+	}
+	tests := []struct {
+		check  string
+		server string
+		result string
+		detail string
+	}{
+		{check: checkImages, server: "web1", result: CheckPassed, detail: "holds every image"},
+		{check: checkImages, server: "web2", result: CheckPending, detail: image},
+		{check: checkServer, server: "web1", result: CheckPassed, detail: "passed their checks"},
+		{check: checkServer, server: "web2", result: CheckNotMade, detail: "did not make"},
+	}
+	for _, tt := range tests {
+		if got := resultOf(t, plan, tt.check, tt.server); got.Result != tt.result || !strings.Contains(got.Detail, tt.detail) {
+			t.Errorf("check %s on %s: got %+v, want %s with %q", tt.check, tt.server, got, tt.result, tt.detail)
 		}
-		if got := stepOf(t, plan.Plan, "web1", "worker"); got.Action != ActionNotPlanned {
-			t.Errorf("worker on web1: got the action %s, want %s until secrets are delivered", got.Action, ActionNotPlanned)
+	}
+	if text := plan.Text(); !strings.Contains(text, "web2: pending: the server does not hold "+image) {
+		t.Errorf("text of the plan: got %q, want the pending check of the images on web2", text)
+	}
+}
+
+// resultOf returns the result of a check of a plan on a server.
+func resultOf(t *testing.T, plan *Rollback, name, server string) CheckResult {
+	t.Helper()
+	for _, check := range plan.Checks {
+		if check.Name != name {
+			continue
 		}
-		// The plan names the secret and holds neither its source nor a
-		// value.
-		text := plan.Text()
-		encoded := string(indented(t, plan.Document()))
-		if !strings.Contains(text, "db_password") || strings.Contains(text+encoded, "SHOP_DB_PASSWORD") {
-			t.Errorf("plan: got %q, want the name of the secret and nothing of its source", text)
+		for _, result := range check.Results {
+			if result.Server == server {
+				return result
+			}
 		}
-	})
+	}
+	t.Fatalf("checks of the plan: got no result of %s on %s", name, server)
+	return CheckResult{}
 }
 
 // A request of a rollback that is not valid is an error of the calling

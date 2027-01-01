@@ -137,6 +137,12 @@ func (w *wrapped) ContainerLogs(ctx context.Context, id string, tail int) ([]byt
 	})
 }
 
+func (w *wrapped) ContainerFollow(ctx context.Context, id string, streams engine.Streams) error {
+	return sendOnly(ctx, w, w.request("ContainerFollow", reads, Call{Container: id}), func(ctx context.Context) error {
+		return w.inner.ContainerFollow(ctx, id, streams)
+	})
+}
+
 func (w *wrapped) ContainerStatPath(ctx context.Context, id, path string) (engine.PathStat, error) {
 	return send(ctx, w, w.request("ContainerStatPath", reads, Call{Container: id}), func(ctx context.Context) (engine.PathStat, error) {
 		return w.inner.ContainerStatPath(ctx, id, path)

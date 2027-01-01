@@ -75,11 +75,18 @@
 //     under the lock against the one that it showed with
 //     RollbackConfirmed.
 //
-// A check whose subject is not built yet is stated as not made, with the
-// reason: the images before the rollout, the resolution of secrets, the
-// server checks, the hook entries with an unknown outcome and the host
-// names of routes. The return of "recover --abort" to the current
-// release is not planned.
+// A check states what the command found. The planner decides the source
+// record, and that every secret which a recorded definition names is
+// declared and is given by the configuration to the same service on the
+// same server (docs/spec/12-secrets.md, SCT-026). A command states in
+// Past whether a server passed the server checks and what it found when
+// it looked for each image. A check that the command completes in its
+// preflight phase, after the plan was shown, is stated as pending: the
+// pull of an image that a server does not hold, and the resolution of
+// the secrets. A check whose subject is not built yet is stated as not
+// made, with the reason: the hook entries with an unknown outcome, and
+// the host names of routes. The return of "recover --abort" to the
+// current release is not planned.
 //
 // # What is not planned yet
 //

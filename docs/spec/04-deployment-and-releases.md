@@ -435,7 +435,7 @@ starshift deploy --version <version> --servers web3,web4
 
 ### REL-039 Checks before a rollback changes anything
 **Tier:** Core
-Before a rollback changes anything on any server, with the lock held on all targeted servers, `starshift` shall verify the conditions of the table on every targeted server. If one fails anywhere, the rollback shall end with exit class 4 before any service on any server is touched, and the report lists every failed check with its server.
+Before a rollback changes anything on any server, with the lock held on all targeted servers, `starshift` shall verify the conditions of the table on every targeted server. If one fails anywhere, the rollback shall end with exit class 4 before any service on any server is touched, and the report lists every failed check with its server. The plan states the result of every check on every targeted server: `passed`, `failed`, `not made` where this version makes no such check, or `pending` for a check that is completed in the preflight phase after the plan was shown, which are the pull of an image that a server does not hold and the resolution of the secrets.
 
 | Check |
 |---|

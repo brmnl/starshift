@@ -42,6 +42,73 @@ type deployProject struct {
 	servers  []*testserver.Server
 	// known holds the lines of the project file of the host keys.
 	known string
+	// digestOne and digestTwo are the digests of the versions v1 and v2
+	// of the project image.
+	digestOne, digestTwo string
+}
+
+// startShop starts the project of the tests: two test servers, one with
+// the minimum and one with the newest Docker Engine, which are not set
+// up yet, and a registry that both engines reach with TLS and that holds
+// two versions of the project image, which differ in a label, and the
+// image of worker. When the test ends, it checks that no container,
+// network, volume or image of the servers and of the registry is left on
+// the machine.
+func startShop(ctx context.Context, t *testing.T) *deployProject {
+	t.Helper()
+	var servers []*testserver.Server
+	var registry *testserver.Registry
+	// This function is registered first and so runs last, after the test
+	// servers and the registry have been removed.
+	t.Cleanup(func() { //nolint:contextcheck // The check runs when the test has ended, with a time limit of its own.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		var names []string
+		for _, server := range servers {
+			names = append(names, server.Name())
+		}
+		if registry != nil {
+			names = append(names, registry.Name())
+		}
+		for _, name := range names {
+			filter := "name=^" + name + "$"
+			for kind, arguments := range map[string][]string{
+				"container": {"container", "ls", "--all", "--filter", filter, "--format", "{{.Names}}"},
+				"network":   {"network", "ls", "--filter", filter, "--format", "{{.Name}}"},
+				"volume":    {"volume", "ls", "--filter", filter, "--format", "{{.Name}}"},
+				"image":     {"image", "ls", "--filter", "reference=" + name, "--format", "{{.Repository}}"},
+			} {
+				found, err := dockerList(ctx, arguments...)
+				if err != nil || found != "" {
+					t.Errorf("%s of %s after the test: got %q and error %v, want none left", kind, name, found, err)
+				}
+			}
+		}
+		if !t.Failed() {
+			t.Logf("no container, network, volume or image of %s is left", strings.Join(names, ", "))
+		}
+	})
+	first := testserver.Start(ctx, t, testserver.EngineMinimum)
+	servers = append(servers, first)
+	second := testserver.Start(ctx, t, testserver.EngineNewest)
+	servers = append(servers, second)
+	registry = testserver.StartRegistry(ctx, t, first, second)
+
+	project := &deployProject{registry: registry, servers: servers}
+	for index, server := range servers {
+		keyType, encoded, _ := strings.Cut(server.HostKey, " ")
+		key, err := transport.ParseHostKey(keyType, encoded)
+		if err != nil {
+			t.Fatalf("host key of the test server: got error %v, want a key", err)
+		}
+		project.known += knownHostsLine("["+server.Address+"]:"+strconv.Itoa(server.Port), key, "web"+strconv.Itoa(index+1))
+	}
+	// The images of the tests: two versions of the project image, which
+	// differ in a label, and the image of worker.
+	project.digestOne = registry.Publish(ctx, t, "shop/app", "v1", "LABEL build=1")
+	project.digestTwo = registry.Publish(ctx, t, "shop/app", "v2", "LABEL build=2")
+	registry.Publish(ctx, t, "shop/tool", "1", "LABEL tool=1")
+	return project
 }
 
 // service is what a test changes of the service web of the project.
@@ -57,6 +124,9 @@ type deployShape struct {
 	image string
 	// names are the servers of web, by their names. Empty means web1.
 	names []string
+	// more holds further top-level keys of the configuration, such as
+	// tasks and hooks, as text. Empty means none.
+	more string
 }
 
 // configuration returns the configuration of the project: web runs the
@@ -89,6 +159,7 @@ func (p *deployProject) configuration(shape deployShape) string {
 		"    environment:\n      MODE: " + shape.mode + "\n      TOKEN: {secret: token}\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: " + shape.stable + "\n      readiness_timeout: 30s\n" +
 		"  worker:\n    image: " + shape.image + "\n    servers: [web1]\n    command: [/usr/bin/sleep, \"600\"]\n    environment:\n      MODE: " + shape.mode + "\n" +
 		"    replacement: stop-first\n    needs: [web]\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n")
+	b.WriteString(shape.more)
 	return b.String()
 }
 
@@ -161,58 +232,10 @@ func TestIntegrationDeploy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the current working directory: got error %v, want none", err)
 	}
-	var servers []*testserver.Server
-	var registry *testserver.Registry
-	// This function is registered first and so runs last, after the test
-	// servers and the registry have been removed.
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		var names []string
-		for _, server := range servers {
-			names = append(names, server.Name())
-		}
-		if registry != nil {
-			names = append(names, registry.Name())
-		}
-		for _, name := range names {
-			filter := "name=^" + name + "$"
-			for kind, arguments := range map[string][]string{
-				"container": {"container", "ls", "--all", "--filter", filter, "--format", "{{.Names}}"},
-				"network":   {"network", "ls", "--filter", filter, "--format", "{{.Name}}"},
-				"volume":    {"volume", "ls", "--filter", filter, "--format", "{{.Name}}"},
-				"image":     {"image", "ls", "--filter", "reference=" + name, "--format", "{{.Repository}}"},
-			} {
-				found, err := dockerList(ctx, arguments...)
-				if err != nil || found != "" {
-					t.Errorf("%s of %s after the test: got %q and error %v, want none left", kind, name, found, err)
-				}
-			}
-		}
-		if !t.Failed() {
-			t.Logf("no container, network, volume or image of %s is left", strings.Join(names, ", "))
-		}
-	})
-	first := testserver.Start(ctx, t, testserver.EngineMinimum)
-	servers = append(servers, first)
-	second := testserver.Start(ctx, t, testserver.EngineNewest)
-	servers = append(servers, second)
-	registry = testserver.StartRegistry(ctx, t, first, second)
-
-	project := &deployProject{registry: registry, servers: servers}
-	for index, server := range servers {
-		keyType, encoded, _ := strings.Cut(server.HostKey, " ")
-		key, err := transport.ParseHostKey(keyType, encoded)
-		if err != nil {
-			t.Fatalf("host key of the test server: got error %v, want a key", err)
-		}
-		project.known += knownHostsLine("["+server.Address+"]:"+strconv.Itoa(server.Port), key, "web"+strconv.Itoa(index+1))
-	}
-	// The images of the tests: two versions of the project image, which
-	// differ in a label, and the image of worker.
-	digestOne := registry.Publish(ctx, t, "shop/app", "v1", "LABEL build=1")
-	digestTwo := registry.Publish(ctx, t, "shop/app", "v2", "LABEL build=2")
-	registry.Publish(ctx, t, "shop/tool", "1", "LABEL tool=1")
+	project := startShop(ctx, t)
+	servers, registry := project.servers, project.registry
+	first, second := servers[0], servers[1]
+	digestOne, digestTwo := project.digestOne, project.digestTwo
 	validators := schemaValidators(t)
 	releaseForm := regexp.MustCompile(`\b[0-9]{8}-[0-9]{6}-[0-9a-f]{8}\b`)
 

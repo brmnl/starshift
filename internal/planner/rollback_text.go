@@ -359,7 +359,7 @@ type CheckDocument struct {
 }
 
 // CheckResultDocument is the result of a check on one server: passed,
-// failed or not_made.
+// failed, pending or not_made.
 type CheckResultDocument struct {
 	Server string  `json:"server"`
 	Result string  `json:"result"`

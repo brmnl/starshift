@@ -36,6 +36,10 @@ type Stored struct {
 	// could not be pulled by its digest, and Cause why.
 	Missing bool
 	Cause   string
+	// Absent states that the server does not hold the image and that
+	// nothing has pulled it yet: the command pulls it by its digest in the
+	// preflight phase, before any service is touched.
+	Absent bool
 }
 
 // Past is what a rollback observed on one targeted server: every release
@@ -60,6 +64,11 @@ type Past struct {
 	// Left names the stateful services of the server that a run leaves as
 	// they are although they are not ready (REL-023).
 	Left []string
+	// Checked states that the command made the server checks and that the
+	// server passed them (docs/spec/02-servers-and-ssh.md, HST-033 to
+	// HST-037). A command that reaches a server refuses its work before
+	// this plan where a check blocks.
+	Checked bool
 }
 
 // RollbackRequest is everything that the plan of a rollback is computed
@@ -320,6 +329,11 @@ const (
 	// CheckNotMade: nothing verifies the condition yet, or the command did
 	// not look. The detail states which.
 	CheckNotMade = "not_made"
+	// CheckPending: the command verifies the condition in the preflight
+	// phase, after the plan was shown and before any service on any server
+	// is touched: it pulls an image that a server does not hold, and it
+	// resolves the secrets. A failure there refuses the rollback.
+	CheckPending = "pending"
 )
 
 // The names of the checks of a rollback, in the order of the table of
@@ -675,19 +689,30 @@ func (d *RollbackDraft) restore(s *site, past Past) *restoring {
 		if err != nil {
 			continue
 		}
+		given := definition.Given(r.Effective, r.Inventory, service, name)
 		for _, secret := range decoded.Secrets() {
 			if !slices.Contains(secrets, secret) {
 				secrets = append(secrets, secret)
 			}
-			if declaredSecret(r.Effective.Document, secret) {
-				continue
+			switch {
+			case !declaredSecret(r.Effective.Document, secret):
+				part.refuse(checkSecrets, name, service, target, &exit.StructuredError{
+					Code:    exit.RollbackSecretNotDeclared,
+					Message: "the recorded definition of " + service + " on " + name + " names the secret " + secret + ", which the configuration does not declare",
+					Cause:   "a container that is created from a stored record takes the names of its secrets from the record and their values from the sources of the local configuration",
+					Next:    []exit.Action{{Action: "declare the secret " + secret + " under secrets in the configuration, then run the rollback again", Command: r.Command(target)}},
+				})
+			case !slices.Contains(given, secret):
+				// A record is data of a server: it names a secret, and only
+				// the configuration on the operator machine gives one to a
+				// service on a server (SCT-026).
+				part.refuse(checkSecrets, name, service, target, &exit.StructuredError{
+					Code:    exit.SecretNotGiven,
+					Message: "the release record of " + name + " names the secret " + secret + " for the service " + service + ", and the configuration does not give that secret to the service on that server",
+					Cause:   "a secret that a record names is delivered only where the configuration on the operator machine gives it to the same service on the same server: a record is data of a server",
+					Next:    []exit.Action{{Action: "give the secret to the service in its environment or its server_environment for that server, then run the rollback again", Command: r.Command(target)}},
+				})
 			}
-			part.refuse(checkSecrets, name, service, target, &exit.StructuredError{
-				Code:    exit.RollbackSecretNotDeclared,
-				Message: "the recorded definition of " + service + " on " + name + " names the secret " + secret + ", which the configuration does not declare",
-				Cause:   "a container that is created from a stored record takes the names of its secrets from the record and their values from the sources of the local configuration",
-				Next:    []exit.Action{{Action: "declare the secret " + secret + " under secrets in the configuration, then run the rollback again", Command: r.Command(target)}},
-			})
 		}
 	}
 	if part.failed(checkSource) {
@@ -711,30 +736,36 @@ func (d *RollbackDraft) restore(s *site, past Past) *restoring {
 	// The images that the rollback creates a container from, where the
 	// command looked for them.
 	looked := len(s.members) > 0
+	var absent []string
 	for _, member := range s.members {
 		stored, found := past.Images[member.Container.Image]
 		looked = looked && found
-		if found && stored.Missing {
+		switch {
+		case found && stored.Missing:
 			part.refuse(checkImages, name, member.Name, target, &exit.StructuredError{
 				Code:    exit.RollbackImageUnavailable,
 				Message: "the image " + member.Container.Image + " of " + member.Name + " is not on " + name + " and cannot be pulled by its digest",
 				Cause:   orUnknown(stored.Cause),
 				Next:    []exit.Action{{Action: "make the image available in its registry or on the server, or name a release whose images exist", Command: "starshift releases"}},
 			})
+		case found && stored.Absent && !slices.Contains(absent, member.Container.Image):
+			absent = append(absent, member.Container.Image)
 		}
 	}
 	switch {
-	case looked:
-		part.result(checkImages, CheckPassed, "the server holds every image")
 	case len(s.members) == 0:
 		part.result(checkImages, CheckPassed, "the rollback creates no container on the server")
+	case !looked:
+		part.result(checkImages, CheckNotMade, "the command did not look for the images on the server")
+	case len(absent) > 0:
+		part.result(checkImages, CheckPending, "the server does not hold "+strings.Join(absent, ", ")+"; what it does not hold is pulled by its digest in the preflight phase, before any service is touched")
 	default:
-		part.result(checkImages, CheckNotMade, "the images are not looked for before the rollout yet: an image that the server does not hold is pulled by its digest when its container is created, and the platform of an image is not compared")
+		part.result(checkImages, CheckPassed, "the server holds every image")
 	}
 	if len(secrets) == 0 {
 		part.result(checkSecrets, CheckPassed, "the recorded definitions name no secret")
 	} else {
-		part.result(checkSecrets, CheckNotMade, "the configuration declares "+strings.Join(secrets, ", ")+"; no secret is resolved yet (milestone M7)")
+		part.result(checkSecrets, CheckPending, "the configuration declares "+strings.Join(secrets, ", ")+" and gives each to its service on the server; the values are resolved in the preflight phase, before any service is touched")
 	}
 	if routes {
 		part.result(checkRoutes, CheckNotMade, "routes are not planned yet (milestone M6)")
@@ -815,10 +846,10 @@ func (d *RollbackDraft) member(s *site, service string, record state.Release, en
 			return Member{}, &Unplanned{Service: service, Key: part.key, Feature: feature, Milestone: milestone}, ""
 		}
 	}
-	if secrets := container.Definition.Secrets(); len(secrets) > 0 {
-		feature, milestone := featureOf("environment")
-		return Member{}, &Unplanned{Service: service, Key: "environment", Feature: feature, Milestone: milestone}, ""
-	}
+	// A definition names the secrets that its environment refers to and
+	// holds no value: the command takes the names from the record and the
+	// values from the sources of the local configuration, at the time of
+	// the rollback (docs/spec/12-secrets.md, SCT-026).
 	member := Member{
 		Name:      service,
 		Container: container,
@@ -1178,7 +1209,11 @@ func (d *RollbackDraft) checks() []Check {
 			}
 			add(check, name, result.Result, result.Detail)
 		}
-		add(checkServer, name, CheckNotMade, "the server checks are not part of an operation yet")
+		if d.request.Observed[name].Checked {
+			add(checkServer, name, CheckPassed, "the engine, the account, the fixed scripts and the state directory of the server passed their checks")
+		} else {
+			add(checkServer, name, CheckNotMade, "the command did not make the server checks")
+		}
 		add(checkHooks, name, CheckNotMade, "the recorded state of hook entries is not read yet (milestone M9)")
 	}
 	return checks
@@ -1201,8 +1236,8 @@ func rollbackUnbuilt() []Unbuilt {
 			Detail: "no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked",
 		},
 		{
-			Feature: "secrets of a restored release", Milestone: "M7",
-			Detail: "a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned",
+			Feature: "secrets delivered as files", Milestone: "M7",
+			Detail: "a secret that a recorded definition names in its environment is delivered with the value that its source returns at the time of the rollback; no definition holds a secret that is delivered as a file yet",
 		},
 		{
 			Feature: "stateful services", Milestone: "Release 1",
@@ -1211,10 +1246,6 @@ func rollbackUnbuilt() []Unbuilt {
 		{
 			Feature: "hooks", Milestone: "M9",
 			Detail: "the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for",
-		},
-		{
-			Feature: "images and server checks before the rollout", Milestone: "M5",
-			Detail: "the servers are not checked and their images are not looked for in the preflight phase; an image that a server does not hold is pulled by its digest when its container is created",
 		},
 		{
 			Feature: "removal of services that the record does not hold", Milestone: "Release 1",

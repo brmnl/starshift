@@ -269,6 +269,11 @@ func checkDocument(t *testing.T, validators map[string]*jsonschema.Validator, go
 	}
 	errs, _ := document["errors"].([]any)
 	failed, isError := got.class != exit.Success, identifier == "error/v1"
+	if document["outcome"] == string(output.OutcomeExited) {
+		// The command of "run" ran to its end: its exit status is that of
+		// the process and no failure of starshift (CLI-028).
+		failed = false
+	}
 	if failed != (len(errs) > 0) || (isError && !failed) || (failed && !isError && !slices.Contains(ownDocumentOfAFailure(), identifier)) {
 		t.Errorf("document of a run with the exit class %d: got the kind %s with %d errors, want errors exactly after a failure, and the kind error or the document of a command that writes its own", got.class, identifier, len(errs))
 	}
@@ -309,6 +314,8 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandReleases:       {"releases/v1"},
 		commandServerCheck:    {"server-check/v1"},
 		commandServerSetup:    {"server-setup/v1"},
+		commandRollback:       {"operation/v1"},
+		commandRun:            {"operation/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandVersion:        {"version/v1"},
 	}

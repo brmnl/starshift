@@ -125,6 +125,15 @@ func (a *app) withServers(ctx context.Context, work func(ctx context.Context, r 
 	if err != nil {
 		return err
 	}
+	return a.withServersWithin(ctx, limit, work)
+}
+
+// withServersWithin runs the work of a command that contacts servers as
+// withServers does, within the given limit for the work of the
+// invocation. A command that gives --timeout a meaning of its own, such
+// as "run", whose option limits the task and not the invocation, passes
+// no limit (docs/spec/15-cli-and-output.md, CLI-009).
+func (a *app) withServersWithin(ctx context.Context, limit timeLimit, work func(ctx context.Context, r *remote) error) (err error) {
 	if !a.ending.enter() {
 		return stop.ErrEnded
 	}

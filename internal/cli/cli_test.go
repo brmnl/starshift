@@ -874,8 +874,11 @@ func TestGlobalOptionTable(t *testing.T) {
 		for _, opt := range globals {
 			t.Run(label(cmd.name)+"_"+opt.name, func(t *testing.T) {
 				wantApplies := opt.everywhere || slices.Contains(table[cmd.name], opt.name)
-				after := run(t, nil, append(cmd.words(), use(opt)...)...)
-				before := run(t, nil, append(use(opt), cmd.words()...)...)
+				// A command that needs an argument is given one, so that its
+				// command line is complete.
+				needed := map[string][]string{commandRun: {"migrate"}}[cmd.name]
+				after := run(t, nil, slices.Concat(cmd.words(), use(opt), needed)...)
+				before := run(t, nil, slices.Concat(use(opt), cmd.words(), needed)...)
 				for _, got := range []result{after, before} {
 					applies := codeOf(got.err) != "usage.option_not_applicable"
 					if applies != wantApplies {

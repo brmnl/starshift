@@ -341,6 +341,80 @@ func (e *Engine) ContainerLogs(ctx context.Context, id string, tail int) ([]byte
 	return lines.buffer.Bytes(), nil
 }
 
+// ContainerFollow copies the log of a container to the streams, from its
+// beginning, until the engine ends the stream: the container has stopped
+// and its log has ended (F-985). The engine sends the two output streams
+// as frames (F-111), without timestamps here. The stream of the call
+// stays open while the container runs, so the end of the context closes
+// it, which ends the copy (F-986).
+func (e *Engine) ContainerFollow(ctx context.Context, id string, streams engine.Streams) error {
+	if id == "" {
+		return missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerFollow")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	logs, err := e.client.ContainerLogs(ctx, id, client.ContainerLogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Follow:     true,
+	})
+	if err != nil {
+		return c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	// The library ties the connection to the context only until the
+	// engine has answered. From here on this function does: the end of
+	// the context closes the stream, which ends the copy below.
+	stop := context.AfterFunc(ctx, c.end)
+	defer stop()
+	stdout, stderr := streams.Stdout, streams.Stderr
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	taken := &taking{}
+	err = demultiplex(taken.over(stdout), taken.over(stderr), logs)
+	// The stream of the call is closed when the method returns. What the
+	// close of the body says adds nothing to the error of the copy.
+	_ = logs.Close()
+	switch {
+	case err == nil:
+		return nil
+	case taken.err != nil:
+		// The stream that takes the copy failed: the error is that of the
+		// caller, and no answer of the engine is missing.
+		return taken.err
+	default:
+		return c.noAnswer(ctx, err)
+	}
+}
+
+// taking notes the first error of a writer that takes a copy, so that it
+// is told apart from an error of the stream that is read.
+type taking struct {
+	err error
+}
+
+// over returns a writer that writes to w and notes its first error.
+func (t *taking) over(w io.Writer) io.Writer {
+	return writerFunc(func(p []byte) (int, error) {
+		n, err := w.Write(p)
+		if err != nil && t.err == nil {
+			t.err = err
+		}
+		return n, err
+	})
+}
+
+// writerFunc is a function as a writer.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
 // bounded is a buffer that refuses to grow beyond its limit.
 type bounded struct {
 	buffer bytes.Buffer

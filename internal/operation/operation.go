@@ -80,6 +80,18 @@
 // rollback and the identifier of the restored release, and its audit
 // entries the kind rollback.
 //
+// # The run of a task
+//
+// Task runs a named task or an ad hoc command in a new container on each
+// selected server (docs/spec/10-tasks-and-commands.md). It shares with a
+// deployment how the servers are reached and checked, how the locks are
+// taken and released, and the audit log, and it has none of the phases of
+// a release: it reads the image of the base service, renders the
+// definition of the container from the configuration, resolves its
+// secrets, creates and starts the container under the lock, releases the
+// lock, and waits for the end of the task without it. It writes no
+// release record and changes no service.
+//
 // # What is not built yet
 //
 // The operation carries out what the planner plans: application services
@@ -94,14 +106,17 @@
 // the capacity check and the check of needed services that a run does not
 // replace are not made.
 //
-// A rollback shares the phases, so it makes the checks of the servers,
-// looks its images up and pulls those that are absent. Its plan still
-// states the checks of REL-039 on the images, the server and the hook
-// entries as not made, and a service whose record names a secret is not
-// planned: a rollback delivers no secret. The readiness check of a
-// restored container is that of an image without a health check. A
-// rollback runs no hook entry, restores no route and leaves every
-// stateful service as it is. "recover --abort" is not built.
+// A rollback shares the phases, so it makes the checks of the servers.
+// It looks every image of the records up on its server when it computes
+// its plan, pulls what a server does not hold in the preflight phase, and
+// takes the readiness check of a restored container from what its image
+// declares. It delivers the secrets that a recorded definition names,
+// with the values of the time of the rollback, where the configuration
+// gives each to the same service on the same server
+// (docs/spec/12-secrets.md, SCT-026). Its plan states the check of the
+// hook entries as not made. A rollback runs no hook entry, restores no
+// route, removes no service and leaves every stateful service as it is.
+// "recover --abort" is not built.
 package operation
 
 import (
@@ -117,6 +132,7 @@ import (
 	"github.com/brmnl/starshift/internal/audit"
 	"github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/config"
+	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/duration"
 	"github.com/brmnl/starshift/internal/engine"
@@ -286,9 +302,13 @@ type deployment struct {
 	// for a deployment. reversal is the plan of the rollback that was
 	// computed under the lock, and target the release that a plan of the
 	// rollback resolved, or empty.
-	rollback  *planner.RollbackRequest
-	reversal  *planner.Rollback
-	target    string
+	rollback *planner.RollbackRequest
+	reversal *planner.Rollback
+	target   string
+	// task is the request of the command "run", or nil: the run of a task
+	// shares the reach of the servers, their checks, the locks and the
+	// audit log with a deployment, and none of its phases.
+	task      *TaskRequest
 	clock     deploy.Clock
 	namespace state.Namespace
 	sites     []*site
@@ -888,7 +908,7 @@ func (d *deployment) restoring(ctx context.Context) (computed, bool) {
 	// of which a server was not observed.
 	refusal := func(causes map[string]string) error {
 		for _, s := range d.sites {
-			request.Observed[s.server.Name] = handoff.Past(s.history, s.records)
+			request.Observed[s.server.Name] = d.past(s, nil)
 			if cause, missing := causes[s.server.Name]; missing {
 				request.Observed[s.server.Name] = planner.Past{Unobserved: true, Cause: cause}
 			}
@@ -905,7 +925,7 @@ func (d *deployment) restoring(ctx context.Context) (computed, bool) {
 		return computed{}, false
 	}
 	for _, s := range d.sites {
-		request.Observed[s.server.Name] = handoff.Past(s.history, s.records)
+		request.Observed[s.server.Name] = d.past(s, nil)
 	}
 	draft, err := planner.PrepareRollback(request)
 	if err != nil {
@@ -913,6 +933,28 @@ func (d *deployment) restoring(ctx context.Context) (computed, bool) {
 		return computed{}, false
 	}
 	d.target = draft.Target.Release
+	// The images that the records name are looked up on their servers: the
+	// plan states which of them a server holds, and what an image declares
+	// decides the readiness check of its container (REL-039, SVC-015). The
+	// plan is then computed from what was found.
+	stored, errs := d.stored(ctx, draft.Runs)
+	if !d.observed(errs, refusal) {
+		return computed{}, false
+	}
+	request.Images = map[string]definition.Image{}
+	for reference, image := range d.rollback.Images {
+		request.Images[reference] = image
+	}
+	for _, s := range d.sites {
+		request.Observed[s.server.Name] = d.past(s, stored[s.server.Name])
+		for reference, image := range s.images {
+			request.Images[reference] = definition.Image{Reference: reference, HealthCheck: image.HealthCheck, StartPeriod: image.StartPeriod}
+		}
+	}
+	if draft, err = planner.PrepareRollback(request); err != nil {
+		d.fail(d.planning(err))
+		return computed{}, false
+	}
 	compared, errs := d.compare(ctx, draft.Runs)
 	if !d.observed(errs, refusal) {
 		return computed{}, false
@@ -923,6 +965,70 @@ func (d *deployment) restoring(ctx context.Context) (computed, bool) {
 		return computed{}, false
 	}
 	return computed{plan: plan.Plan, rollback: plan}, true
+}
+
+// past returns what the planner takes of a server for a rollback: its
+// release records, that the server passed the server checks, which
+// precede every plan of an operation, and what the lookup of its images
+// found.
+func (d *deployment) past(s *site, stored map[string]planner.Stored) planner.Past {
+	past := handoff.Past(s.history, s.records)
+	past.Checked, past.Images = d.connected, stored
+	return past
+}
+
+// stored looks every image up from which a run of a rollback restores a
+// selected service, in the engine of its server, the servers at the same
+// time. It changes nothing and contacts no registry. It returns what it
+// found by the name of the server and the reference of the image, and
+// the error of each server in the order of the sites. An image that a
+// server holds is kept with what it declares; one that a server does not
+// hold is pulled by its digest in the preflight phase (REL-039, IMG-042).
+func (d *deployment) stored(ctx context.Context, runs []planner.Run) (map[string]map[string]planner.Stored, []error) {
+	found := make([]map[string]planner.Stored, len(d.sites))
+	errs := each(d.sites, func(s *site) error {
+		index := slices.Index(d.sites, s)
+		found[index] = map[string]planner.Stored{}
+		for _, run := range runs {
+			if run.Server != s.server.Name {
+				continue
+			}
+			for _, member := range run.Members {
+				reference := member.Container.Image
+				if _, looked := found[index][reference]; member.NotSelected || looked {
+					continue
+				}
+				// A read that is sent is not cut off when the work of the
+				// invocation ends, as the reads of the records are not: its
+				// own deadline bounds it, and the phase that follows finds
+				// the end of the work. A lookup that a signal cut off would
+				// count as a server that could not be observed.
+				image, held, err := s.reached.ImageHeld(context.WithoutCancel(ctx), reference)
+				if err != nil {
+					return err
+				}
+				found[index][reference] = planner.Stored{Absent: !held}
+				d.mu.Lock()
+				// The registry of an image that a record names is the one
+				// of its reference: the credentials that the configuration
+				// declares for that registry travel with its pull, and
+				// those of no other registry do (IMG-031).
+				d.sources[reference] = config.RegistryOf(reference)
+				if held {
+					s.images[reference] = image
+				} else {
+					delete(s.images, reference)
+				}
+				d.mu.Unlock()
+			}
+		}
+		return nil
+	})
+	byServer := map[string]map[string]planner.Stored{}
+	for index, s := range d.sites {
+		byServer[s.server.Name] = found[index]
+	}
+	return byServer, errs
 }
 
 // compare compares every selected service of every run with what its
@@ -1055,7 +1161,10 @@ func (d *deployment) checked(plan computed) bool {
 // kind returns the kind of the operation, as the lock and the audit log
 // name it.
 func (d *deployment) kind() audit.Kind {
-	if d.rollback != nil {
+	switch {
+	case d.task != nil:
+		return audit.KindRun
+	case d.rollback != nil:
 		return audit.KindRollback
 	}
 	return audit.KindDeploy
@@ -1252,7 +1361,7 @@ func (d *deployment) auditLog(s *site) audit.Server {
 // entry returns what the entries of the operation in an audit log state.
 // The release is empty until it is decided, under the lock.
 func (d *deployment) entry(release string) audit.Operation {
-	return audit.Operation{
+	entry := audit.Operation{
 		ID:          d.request.Operation,
 		Kind:        d.kind(),
 		Namespace:   d.namespace,
@@ -1262,6 +1371,16 @@ func (d *deployment) entry(release string) audit.Operation {
 		Operator:    d.request.Plan.Release.Operator,
 		ToolVersion: d.request.Plan.Release.ToolVersion,
 	}
+	if d.task != nil {
+		// The entries of a run name its task, or "-" for an ad hoc
+		// command, and its run identifier, and nothing of its command
+		// (docs/spec/10-tasks-and-commands.md, TSK-030).
+		entry.Task, entry.Run = d.task.Task, d.task.Run
+		if entry.Task == "" {
+			entry.Task = definition.AdHoc
+		}
+	}
+	return entry
 }
 
 // preflight makes the preflight phase: it computes the plan under the
@@ -1355,11 +1474,11 @@ func (d *deployment) prepare(ctx context.Context) bool {
 	}
 	plans := make([]deploy.Plan, len(sites))
 	for index, s := range sites {
+		// The readiness check of a service without a route follows from
+		// what its image declares on the server, for a deployment and for a
+		// rollback alike: a record does not hold it (SVC-015).
 		run, _ := d.plan.Run(s.server.Name)
-		if d.rollback == nil {
-			run = d.declared(s, run)
-		}
-		plan, err := handoff.Plan(run, d.secretsOf(s))
+		plan, err := handoff.Plan(d.declared(s, run), d.secretsOf(s))
 		if err != nil {
 			d.fail(d.internal(err))
 			return d.ends(false)

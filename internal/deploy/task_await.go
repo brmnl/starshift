@@ -38,6 +38,11 @@ type TaskWait struct {
 	// Tails stores the log tail of a container that is stopped. Nil keeps
 	// no tail, as for a run whose output is not to be stored (TSK-011).
 	Tails TailStore
+	// Output takes the output of the task while it runs: what its command
+	// writes to its standard output and to its standard error, from the
+	// beginning of the log and as the Engine writes it (TSK-010; F-985).
+	// Without a stream nothing is followed.
+	Output engine.Streams
 }
 
 // unlocked is the lock of what a run does to its own container: the
@@ -113,7 +118,8 @@ func (r *run) observeOwn(ctx context.Context, out *TaskRun) (engine.Container, e
 }
 
 // AwaitTask waits for the end of the container of a run, without the lock
-// (design, section 9.1, steps 2 and 3). The run is one that StartTask
+// (design, section 9.1, steps 2 and 3), and hands its output to the
+// streams of the wait while the task runs. The run is one that StartTask
 // started, or one that FindTask found: after a lost connection, and in a
 // later invocation, a run is awaited by its run identifier and never
 // started again (TSK-018).
@@ -164,6 +170,16 @@ func (s *Server) AwaitTask(ctx context.Context, task TaskRun, wait TaskWait) (Ta
 	waitCtx, cancel := ctx, context.CancelFunc(func() {})
 	if wait.Limit > 0 {
 		waitCtx, cancel = s.Clock.WithTimeout(ctx, wait.Limit-s.Clock.Now().Sub(begin))
+	}
+	// The log is followed first, and the wait is sent when the followed
+	// log has ended: the Engine ends it when the container has stopped
+	// (F-985), so the wait then returns the exit status at once (F-530).
+	// The two requests are sent one after another, within the same limit.
+	// A log that cannot be followed, because its driver cannot be read or
+	// because a stream of the caller takes nothing, shows no output and
+	// changes nothing of the wait.
+	if wait.Output.Stdout != nil || wait.Output.Stderr != nil {
+		out.Followed = s.Engine.ContainerFollow(waitCtx, out.ID, wait.Output) == nil
 	}
 	code, err := s.Engine.ContainerWait(waitCtx, out.ID)
 	cancel()

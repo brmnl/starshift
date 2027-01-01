@@ -4,7 +4,10 @@
 // else ends the process.
 package exit
 
-import "errors"
+import (
+	"errors"
+	"strconv"
+)
 
 // Class is an exit class: the exit status of the process and the category
 // of its outcome.
@@ -101,12 +104,32 @@ func (e *ClassError) Unwrap() error {
 	return e.Err
 }
 
+// StatusError is the end of a command that ran a command of the operator
+// in a container to its end with an exit status other than 0: "run" and
+// "exec" end with that status, unchanged, which can equal the number of
+// an exit class (docs/spec/15-cli-and-output.md, CLI-028). It is no error
+// of starshift: the command has reported the outcome, and nothing
+// reports the status as an error.
+type StatusError struct {
+	// Status is the exit status of the command, 1 to 255.
+	Status int
+}
+
+// Error states the exit status.
+func (e *StatusError) Error() string {
+	return "the command in the container exited with status " + strconv.Itoa(e.Status)
+}
+
 // ClassOf returns the exit class that err leads to: Success for nil, the
-// class of a ClassError, otherwise the class of a StructuredError, and
-// Failed for any other error.
+// exit status of a StatusError, the class of a ClassError, otherwise the
+// class of a StructuredError, and Failed for any other error.
 func ClassOf(err error) Class {
 	if err == nil {
 		return Success
+	}
+	var status *StatusError
+	if errors.As(err, &status) {
+		return Class(status.Status)
 	}
 	var command *ClassError
 	if errors.As(err, &command) {

@@ -1,6 +1,7 @@
 package operation
 
 import (
+	"github.com/brmnl/starshift/internal/audit"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
 )
@@ -39,6 +40,38 @@ type Document struct {
 	// Plan is the plan that the operation computed under its lock, or
 	// null when it ended before.
 	Plan *PlanEntry `json:"plan"`
+	// Runs holds, for the command "run", one entry for each selected
+	// server (docs/spec/10-tasks-and-commands.md, TSK-010). It is empty
+	// for every other command.
+	Runs []RunEntry `json:"runs"`
+}
+
+// RunEntry is the run of a task on one server in the document of the
+// command "run". A member whose value does not apply is null.
+type RunEntry struct {
+	// Run is the run identifier, and Server the name of the server.
+	Run    string `json:"run"`
+	Server string `json:"server"`
+	// Task is the name of the task, or null for an ad hoc command, and
+	// Service the base service.
+	Task    *string `json:"task"`
+	Service string  `json:"service"`
+	// Image is the reference of the image with its digest, or null where
+	// it was not determined.
+	Image *string `json:"image"`
+	// Outcome is the outcome of the task: exited, timed_out, cancelled,
+	// failed_to_start or unknown. It is null for a run that was refused
+	// before a container was created.
+	Outcome *string `json:"outcome"`
+	// ExitStatus is the exit status of the command, or null unless the
+	// outcome is exited. OOMKilled states that the command was killed for
+	// exceeding its memory limit, or is null where that was not read.
+	ExitStatus *int  `json:"exit_status"`
+	OOMKilled  *bool `json:"oom_killed"`
+	// Started and Finished are the times at which the container was
+	// started and at which its end was observed, or null.
+	Started  *output.Timestamp `json:"started"`
+	Finished *output.Timestamp `json:"finished"`
 }
 
 // PlanEntry is the plan of an operation in its document: the members of
@@ -118,6 +151,7 @@ func NewDocument(toolVersion string, summary output.Summary, result Result) Docu
 		Servers:    []ServerEntry{},
 		Mixed:      result.Mixed,
 		Next:       []output.NextAction{},
+		Runs:       []RunEntry{},
 	}
 	for _, phase := range summary.Phases {
 		doc.Phases = append(doc.Phases, PhaseEntry{Name: phase.Name, Outcome: phase.State.String(), DurationMS: phase.Duration.Milliseconds()})
@@ -161,6 +195,74 @@ func NewDocument(toolVersion string, summary output.Summary, result Result) Docu
 		doc.Plan = &PlanEntry{Document: plan.Document, Rollback: &plan.Rollback}
 	case result.Plan != nil:
 		doc.Plan = &PlanEntry{Document: result.Plan.Document()}
+	}
+	return doc
+}
+
+// NewTaskDocument returns the JSON document of the command "run": a
+// document of the kind operation, whose member runs holds the run of
+// each selected server (TSK-010, CLI-023). A run changes no release and
+// no service, so the document names no release and no version, states
+// that what is being served is unchanged, and holds no plan. Its member
+// servers has one entry for each selected server: succeeded where the
+// command of the task exited with the status 0, not_started where the
+// run was refused before a container was created, unknown where the
+// outcome is not known, and failed otherwise.
+func NewTaskDocument(toolVersion string, summary output.Summary, result TaskResult) Document {
+	doc := Document{
+		Document: output.NewDocument(output.Common{
+			Schema:      SchemaOperation,
+			ToolVersion: toolVersion,
+			Command:     summary.Command,
+			Project:     summary.Project,
+			Environment: summary.Environment,
+			Operation:   result.Operation,
+			Started:     summary.Started,
+			Finished:    summary.Finished,
+			Class:       result.Class,
+			Outcome:     result.Outcome,
+			Warnings:    summary.Warnings,
+			Errors:      summary.Errors,
+			LogFile:     summary.LogFile,
+		}),
+		StateAfter: output.AfterUnchanged,
+		Phases:     []PhaseEntry{},
+		Servers:    []ServerEntry{},
+		Next:       []output.NextAction{},
+		Runs:       []RunEntry{},
+	}
+	for _, phase := range summary.Phases {
+		doc.Phases = append(doc.Phases, PhaseEntry{Name: phase.Name, Outcome: phase.State.String(), DurationMS: phase.Duration.Milliseconds()})
+	}
+	for _, run := range result.Runs {
+		server := ServerEntry{Name: run.Server, Outcome: output.ServerFailed, Services: []ServiceEntry{}}
+		switch {
+		case run.Outcome == audit.Exited && run.ExitStatus != nil && *run.ExitStatus == 0:
+			server.Outcome = output.ServerSucceeded
+		case run.Outcome == audit.Unknown:
+			server.Outcome = output.ServerUnknown
+		case run.Outcome == "" || run.Container == "":
+			server.Outcome = output.ServerNotStarted
+		}
+		if run.Err != nil {
+			server.Detail = output.Optional(run.Err.Message)
+		}
+		if !run.Started.IsZero() && !run.Finished.IsZero() {
+			server.DurationMS = run.Finished.Sub(run.Started).Milliseconds()
+		}
+		doc.Servers = append(doc.Servers, server)
+		entry := RunEntry{
+			Run:        run.Run,
+			Server:     run.Server,
+			Task:       output.Optional(run.Task),
+			Service:    run.Service,
+			Image:      output.Optional(run.Image),
+			Outcome:    output.Optional(string(run.Outcome)),
+			ExitStatus: run.ExitStatus,
+			Started:    output.OptionalTimestamp(run.Started),
+			Finished:   output.OptionalTimestamp(run.Finished),
+		}
+		doc.Runs = append(doc.Runs, entry)
 	}
 	return doc
 }

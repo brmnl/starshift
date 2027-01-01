@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -155,6 +156,9 @@ type invocation struct {
 	restores bool
 	// allowConcurrent starts the task although an earlier run runs.
 	allowConcurrent bool
+	// follows makes the invocation take the output of the task while it
+	// runs, as the command does.
+	follows bool
 }
 
 // ended is how an invocation of the command "run" ended: the run as the
@@ -162,6 +166,9 @@ type invocation struct {
 type ended struct {
 	run TaskRun
 	err error
+	// output is what an invocation that follows the output of its task
+	// received of it.
+	output string
 }
 
 // invoke makes the steps of one invocation of the command "run" for the
@@ -203,7 +210,14 @@ func (w *world) invoke(ctx context.Context, eng engine.Engine, runner script.Run
 		waiting = w.free(how.through(w, eng, cancel), runner, number)
 	}
 	wait := TaskWait{Limit: how.limit, Tails: tailStore{w: w}}
+	var output strings.Builder
+	if how.follows {
+		wait.Output = engine.Streams{Stdout: &output, Stderr: &output}
+	}
 	run, err := waiting.AwaitTask(waitCtx, started, wait)
+	if how.follows {
+		return ended{run: run, err: err, output: output.String()}
+	}
 	if how.restores && isUnknown(err) {
 		// The connection is restored (HST-041): the run is observed by
 		// its run identifier and awaited. Its time limit counts on from
@@ -304,6 +318,27 @@ func (s *signalled) ContainerWait(ctx context.Context, id string) (int, error) {
 	return 0, err
 }
 
+// ContainerFollow follows the log until the signal arrives.
+func (s *signalled) ContainerFollow(ctx context.Context, id string, streams engine.Streams) error {
+	if s.fired {
+		return s.Engine.ContainerFollow(ctx, id, streams)
+	}
+	s.fired = true
+	followCtx, release := s.clock.WithTimeout(ctx, signalAfter)
+	err := s.Engine.ContainerFollow(followCtx, id, streams)
+	release()
+	if err == nil {
+		return nil
+	}
+	reason := &ending.EndError{Signal: ending.Interrupt}
+	s.cancel(reason)
+	var unanswered *engine.NoAnswerError
+	if errors.As(err, &unanswered) && errors.Is(err, context.DeadlineExceeded) {
+		return &engine.NoAnswerError{Request: "ContainerFollow", Err: reason}
+	}
+	return err
+}
+
 // signalWhileWaiting returns the engine of an invocation that an interrupt signal
 // ends while it waits.
 func signalWhileWaiting(w *world, eng engine.Engine, cancel context.CancelCauseFunc) engine.Engine {
@@ -337,6 +372,37 @@ func (d *dropped) ContainerWait(ctx context.Context, id string) (int, error) {
 		return 0, &engine.NoAnswerError{Request: "ContainerWait", Err: errConnection}
 	}
 	return code, err
+}
+
+// cut is an engine whose connection is lost one second into the followed
+// log of a container: the followed log ends without an answer, and so
+// does the wait that is sent after it. The container is not affected
+// (F-986, F-512).
+type cut struct {
+	engine.Engine
+	clock *model.Clock
+	lost  bool
+}
+
+// ContainerFollow loses the connection while the log is followed.
+func (c *cut) ContainerFollow(ctx context.Context, id string, streams engine.Streams) error {
+	followCtx, release := c.clock.WithTimeout(ctx, time.Second)
+	err := c.Engine.ContainerFollow(followCtx, id, streams)
+	release()
+	var unanswered *engine.NoAnswerError
+	if errors.As(err, &unanswered) && errors.Is(err, context.DeadlineExceeded) {
+		c.lost = true
+		return &engine.NoAnswerError{Request: "ContainerFollow", Err: errConnection}
+	}
+	return err
+}
+
+// ContainerWait is not answered once the connection is lost.
+func (c *cut) ContainerWait(ctx context.Context, id string) (int, error) {
+	if c.lost {
+		return 0, &engine.NoAnswerError{Request: "ContainerWait", Err: errConnection}
+	}
+	return c.Engine.ContainerWait(ctx, id)
 }
 
 // drop returns the engine of an invocation that loses its connection
@@ -401,6 +467,20 @@ func exitedWith(code int, removed bool) func(ended) error {
 			return nil
 		}
 		return &taskError{got: got, want: fmt.Sprintf("the outcome exited with the status %d, the container removed: %t, and no error", code, removed)}
+	}
+}
+
+// with returns the end of an invocation that follows the output of its
+// task: it ended as wanted states, and it received the output.
+func with(output string, wanted func(ended) error) func(ended) error {
+	return func(got ended) error {
+		if err := wanted(got); err != nil {
+			return err
+		}
+		if got.output != output {
+			return &taskError{got: got, want: fmt.Sprintf("the output %q of the task, and got %q", output, got.output)}
+		}
+		return nil
 	}
 }
 

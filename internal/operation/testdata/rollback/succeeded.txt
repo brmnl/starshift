@@ -66,11 +66,11 @@
 2026-12-29T14:30:15Z preflight:   - the source record of the release exists and has a format that this version of starshift reads
 2026-12-29T14:30:15Z preflight:       web1, web2, web3: passed: record 1
 2026-12-29T14:30:15Z preflight:   - every image of the record is present with the recorded digest and platform, or can be pulled by digest
-2026-12-29T14:30:15Z preflight:       web1, web2, web3: not made: the images are not looked for before the rollout yet: an image that the server does not hold is pulled by its digest when its container is created, and the platform of an image is not compared
+2026-12-29T14:30:15Z preflight:       web1, web2, web3: passed: the server holds every image
 2026-12-29T14:30:15Z preflight:   - every secret that the recorded definitions name is declared in the current configuration and can be resolved
 2026-12-29T14:30:15Z preflight:       web1, web2, web3: passed: the recorded definitions name no secret
 2026-12-29T14:30:15Z preflight:   - the server passes the server checks
-2026-12-29T14:30:15Z preflight:       web1, web2, web3: not made: the server checks are not part of an operation yet
+2026-12-29T14:30:15Z preflight:       web1, web2, web3: passed: the engine, the account, the fixed scripts and the state directory of the server passed their checks
 2026-12-29T14:30:15Z preflight:   - no hook entry has an unknown outcome
 2026-12-29T14:30:15Z preflight:       web1, web2, web3: not made: the recorded state of hook entries is not read yet (milestone M9)
 2026-12-29T14:30:15Z preflight:   - the host names of the recorded routes are not in use by another project or environment on the server
@@ -102,10 +102,9 @@
 2026-12-29T14:30:15Z preflight: 
 2026-12-29T14:30:15Z preflight: Not planned yet:
 2026-12-29T14:30:15Z preflight:   - routes and the ingress (M6): no route is restored and the ingress is not touched; a service whose record holds a route is not planned, and the host names of recorded routes are not checked
-2026-12-29T14:30:15Z preflight:   - secrets of a restored release (M7): a secret that a recorded definition names must be declared in the configuration; none is resolved or delivered, and a service whose record names a secret is not planned
+2026-12-29T14:30:15Z preflight:   - secrets delivered as files (M7): a secret that a recorded definition names in its environment is delivered with the value that its source returns at the time of the rollback; no definition holds a secret that is delivered as a file yet
 2026-12-29T14:30:15Z preflight:   - stateful services (Release 1): the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet
 2026-12-29T14:30:15Z preflight:   - hooks (M9): the hook points of a rollback that have entries are listed; no entry runs, and a hook entry with an unknown outcome is not looked for
-2026-12-29T14:30:15Z preflight:   - images and server checks before the rollout (M5): the servers are not checked and their images are not looked for in the preflight phase; an image that a server does not hold is pulled by its digest when its container is created
 2026-12-29T14:30:15Z preflight:   - removal of services that the record does not hold (Release 1): the plan shows the action remove for a service that runs on a server and that the record to be restored does not hold; the run of a server does not carry out a removal
 2026-12-29T14:30:15Z preflight:   - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another
 2026-12-29T14:30:15Z preflight:   - recover --abort (M5): the return to the current release from the complete snapshot of its newest succeeded record, also where that record is limited to services, is not planned

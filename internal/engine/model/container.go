@@ -637,6 +637,62 @@ func (s *Server) ContainerLogs(ctx context.Context, id string, tail int) ([]byte
 	return []byte(strings.Join(lines, "")), nil
 }
 
+// ContainerFollow copies the log of a container to the standard output
+// of the streams, without the timestamps, and returns when the container
+// does not run: the model keeps one log and does not tell the two output
+// streams apart. The process of a container of the model writes its
+// output when it starts, so the whole log is copied before the wait. The
+// wait is that of ContainerWait: it ends at the deadline of ctx with a
+// NoAnswerError and leaves the container as it is (F-986).
+func (s *Server) ContainerFollow(ctx context.Context, id string, streams engine.Streams) error {
+	const request = "ContainerFollow"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	copied := 0
+	for {
+		// An unknown container answers 404 (F-743).
+		c, ok := s.lookup(id)
+		if !ok {
+			return missing(id)
+		}
+		// A logging driver that does not support reading answers 501, and
+		// the driver none never supports it (F-674).
+		if s.options.UnreadableLogs || c.definition.Logging.Driver == unreadableDriver {
+			return &engine.ResponseError{Status: 501, Message: "configured logging driver does not support reading"}
+		}
+		for ; copied < len(c.log); copied++ {
+			_, text, _ := strings.Cut(c.log[copied], " ")
+			if streams.Stdout == nil {
+				continue
+			}
+			if _, err := io.WriteString(streams.Stdout, text); err != nil {
+				return err
+			}
+		}
+		switch c.state {
+		case engine.StateRunning:
+		case engine.StateRestarting:
+			return &NotModelledError{Request: request, Case: "the container is in the state restarting"}
+		default:
+			// The log of a container that does not run has ended (F-673).
+			return nil
+		}
+		limit, limited := s.clock.deadline(ctx)
+		switch {
+		case c.exitDue && (!limited || !c.exitAt.After(limit)):
+			s.clock.advanceTo(c.exitAt)
+		case limited:
+			s.clock.advanceTo(limit)
+			return &engine.NoAnswerError{Request: request, Err: context.DeadlineExceeded}
+		default:
+			return ErrNoEnd
+		}
+		s.settle()
+	}
+}
+
 // ContainerStatPath describes a path that the image of the container
 // scripts. A symbolic link is reported as the link itself, with its
 // resolved target (F-076, F-077).

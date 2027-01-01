@@ -123,6 +123,21 @@ type Engine interface {
 	// NotFoundError (404, F-743).
 	ContainerLogs(ctx context.Context, id string, tail int) ([]byte, error)
 
+	// ContainerFollow copies the log of a container to the streams, from
+	// its beginning and as the engine writes it, until the container has
+	// stopped and its log has ended (GET /containers/{id}/logs with
+	// follow; design, section 9.1, step 2). What the process wrote to its
+	// standard output reaches Stdout, and what it wrote to its standard
+	// error Stderr, each without a timestamp (F-985). For a container that
+	// has stopped it copies the whole log and returns (F-673). The caller
+	// bounds the request with ctx; when ctx ends, only the copy ends, the
+	// error is a NoAnswerError that wraps the cause, and the container is
+	// not affected (F-986). A driver that cannot be read is a
+	// ResponseError with the status 501 (F-674), and a container that does
+	// not exist a NotFoundError (404, F-743). An error of a stream that
+	// takes the copy ends it and is returned as it is.
+	ContainerFollow(ctx context.Context, id string, streams Streams) error
+
 	// ContainerStatPath describes a path in the file system of a container
 	// (HEAD /containers/{id}/archive; design, rule R3, step 3). A symbolic
 	// link is reported as the link itself, with its resolved target

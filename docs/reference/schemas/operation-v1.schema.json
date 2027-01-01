@@ -1188,6 +1188,82 @@
         "rollback"
       ],
       "additionalProperties": true
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "task": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exit_status": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "oom_killed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "started": {
+            "description": "Timestamp in RFC 3339 form in UTC.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "finished": {
+            "description": "Timestamp in RFC 3339 form in UTC.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "run",
+          "server",
+          "task",
+          "service",
+          "image",
+          "outcome",
+          "exit_status",
+          "oom_killed",
+          "started",
+          "finished"
+        ],
+        "additionalProperties": true
+      }
     }
   },
   "required": [
@@ -1212,7 +1288,8 @@
     "servers",
     "mixed",
     "next",
-    "plan"
+    "plan",
+    "runs"
   ],
   "additionalProperties": true
 }

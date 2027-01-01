@@ -599,6 +599,77 @@ func TestEngine_Negotiation(t *testing.T) {
 	})
 }
 
+// A followed log reaches the two streams of the caller by the stream of
+// each frame, as the engine sends it, and the request ends when the
+// engine ends the answer (F-985). The request asks for both output
+// streams from the beginning of the log and for no timestamps. An error
+// answer is that of the request for the last lines (F-674), and an error
+// of a stream of the caller ends the copy and is returned as it is.
+//
+// Spec: TSK-010
+func TestEngine_ContainerFollow(t *testing.T) {
+	const logs = "GET /containers/" + containerID + "/logs"
+	ctx := context.Background()
+	body := frame(frameStdout, "first\n") + frame(frameStderr, "to error\n") + frame(frameStdout, "sec") + frame(frameStdout, "ond\n")
+	t.Run("copied", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{logs: {status: 200, kind: multiplexed, body: body}})
+		e := s.engine()
+		var stdout, stderr strings.Builder
+		if err := e.ContainerFollow(ctx, containerID, engine.Streams{Stdout: &stdout, Stderr: &stderr}); err != nil {
+			t.Fatalf("ContainerFollow: got %v, want no error", err)
+		}
+		if stdout.String() != "first\nsecond\n" || stderr.String() != "to error\n" {
+			t.Errorf("copied log: got %q and %q, want the frames of each stream in their order", stdout.String(), stderr.String())
+		}
+		query := s.last(logs).query.Encode()
+		for _, want := range []string{"follow=1", "stdout=1", "stderr=1"} {
+			if !strings.Contains(query, want) {
+				t.Errorf("query of the request: got %q, want %s in it", query, want)
+			}
+		}
+		if strings.Contains(query, "timestamps=1") || (strings.Contains(query, "tail=") && !strings.Contains(query, "tail=all")) {
+			t.Errorf("query of the request: got %q, want the whole log without timestamps", query)
+		}
+		if used := e.pool.used(); used != 0 {
+			t.Errorf("streams of the engine after the request: got %d, want none", used)
+		}
+	})
+	t.Run("streams_that_are_not_connected", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{logs: {status: 200, kind: multiplexed, body: body}})
+		if err := s.engine().ContainerFollow(ctx, containerID, engine.Streams{}); err != nil {
+			t.Errorf("ContainerFollow without streams: got %v, want no error", err)
+		}
+	})
+	t.Run("driver_that_cannot_be_read", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{logs: {status: 501, body: message("configured logging driver does not support reading")}})
+		err := s.engine().ContainerFollow(ctx, containerID, engine.Streams{})
+		var answered *engine.ResponseError
+		if !errors.As(err, &answered) || answered.Status != 501 {
+			t.Errorf("ContainerFollow with a driver that cannot be read: got %v, want a ResponseError with the status 501", err)
+		}
+	})
+	t.Run("stream_of_the_caller_that_fails", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{logs: {status: 200, kind: multiplexed, body: body}})
+		failed := errors.New("the stream of the test takes nothing")
+		err := s.engine().ContainerFollow(ctx, containerID, engine.Streams{Stdout: writerFunc(func([]byte) (int, error) { return 0, failed })})
+		var noAnswer *engine.NoAnswerError
+		if !errors.Is(err, failed) || errors.As(err, &noAnswer) {
+			t.Errorf("ContainerFollow to a stream that fails: got %v, want the error of the stream and no missing answer", err)
+		}
+	})
+	t.Run("cut_frame", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{logs: {status: 200, kind: multiplexed, body: body[:10]}})
+		err := s.engine().ContainerFollow(ctx, containerID, engine.Streams{})
+		var noAnswer *engine.NoAnswerError
+		if !errors.As(err, &noAnswer) {
+			t.Errorf("ContainerFollow of an answer that ends inside a frame: got %v, want a NoAnswerError", err)
+		}
+	})
+	if err := (&Engine{}).ContainerFollow(ctx, "", engine.Streams{}); err == nil {
+		t.Errorf("ContainerFollow without an identifier: got no error, want one")
+	}
+}
+
 // A request ends when its context ends: the stream is closed, its place
 // is given back, and the error wraps the cause.
 //
@@ -622,6 +693,9 @@ func TestEngine_Deadline(t *testing.T) {
 		{"log_that_does_not_end", map[string]reply{logs: {raw: "HTTP/1.1 200 OK\r\nContent-Type: " + multiplexed + "\r\nTransfer-Encoding: chunked\r\n\r\n", hold: make(chan struct{})}}, func(ctx context.Context, e *Engine) error {
 			_, err := e.ContainerLogs(ctx, containerID, 10)
 			return err
+		}},
+		{"followed_log_that_does_not_end", map[string]reply{logs: {raw: "HTTP/1.1 200 OK\r\nContent-Type: " + multiplexed + "\r\nTransfer-Encoding: chunked\r\n\r\n", hold: make(chan struct{})}}, func(ctx context.Context, e *Engine) error {
+			return e.ContainerFollow(ctx, containerID, engine.Streams{})
 		}},
 		{"exec_whose_process_does_not_end", map[string]reply{"POST /exec/" + containerID + "/start": {raw: upgraded(frame(frameStdout, "first\n")), hold: make(chan struct{})}}, func(ctx context.Context, e *Engine) error {
 			return e.ExecStart(ctx, containerID, engine.Streams{})

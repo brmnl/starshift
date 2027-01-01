@@ -62,6 +62,7 @@ const (
 	RollbackImageUnavailable        Code = "rollback.image_unavailable"
 	RollbackLimitedToServices       Code = "rollback.limited_to_services"
 	RollbackNoPreviousRelease       Code = "rollback.no_previous_release"
+	RollbackNotBuilt                Code = "rollback.not_built"
 	RollbackPreviousReleasesDiffer  Code = "rollback.previous_releases_differ"
 	RollbackRecordMissing           Code = "rollback.record_missing"
 	RollbackRecordUnreadable        Code = "rollback.record_unreadable"
@@ -69,6 +70,7 @@ const (
 	RolloutCreateFailed             Code = "rollout.create_failed"
 	RolloutHeldBack                 Code = "rollout.held_back"
 	RolloutNotReady                 Code = "rollout.not_ready"
+	RunNotBuilt                     Code = "run.not_built"
 	RuntimeDirectory                Code = "runtime.directory"
 	SSHAuthentication               Code = "ssh.authentication"
 	SSHClientMissing                Code = "ssh.client_missing"
@@ -143,6 +145,7 @@ const (
 	UsageEnvironmentRequired        Code = "usage.environment_required"
 	UsageInvalidEnvironmentVariable Code = "usage.invalid_environment_variable"
 	UsageInvalidValue               Code = "usage.invalid_value"
+	UsageMissingArgument            Code = "usage.missing_argument"
 	UsageMissingCommand             Code = "usage.missing_command"
 	UsageOptionNotApplicable        Code = "usage.option_not_applicable"
 	UsageUnexpectedArgument         Code = "usage.unexpected_argument"
@@ -484,6 +487,12 @@ func Codes() []CodeDeclaration {
 			Next:    "List the recorded releases with `starshift releases` and name one, as `starshift rollback <release>`",
 		},
 		{
+			Code:    RollbackNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line asks `rollback` for a part that this version of `starshift` does not hold yet: the dry run of a rollback, or an option of a later part. No server was contacted, and nothing was changed",
+			Next:    "Remove what the message names from the command line, or use a later version of `starshift`",
+		},
+		{
 			Code:    RollbackPreviousReleasesDiffer,
 			Classes: []Class{Refused},
 			Meaning: "A rollback without a release identifier found that the previous releases of the targeted servers are not one release. The message lists the previous release of every server. Nothing was changed",
@@ -524,6 +533,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial},
 			Meaning: "The new container of a service did not become ready: it exited, Docker restarted it, or the readiness timeout passed. The class is 5 when a stop-first replacement leaves a service without a container that was serving before",
 			Next:    "Read the kept log tail with `starshift logs <service> --kept`, correct the cause and deploy again",
+		},
+		{
+			Code:    RunNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line or the configuration asks `run` for a part that this version of `starshift` does not hold yet: a form that acts on an earlier run, a detached or an interactive run, raw output, a variable for one command, the image of a version, or a task that would receive secret files or provisioned files. No container was created, and nothing was changed",
+			Next:    "Remove what the message names from the command line, or use a later version of `starshift`",
 		},
 		{
 			Code:    RuntimeDirectory,
@@ -968,6 +983,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Usage},
 			Meaning: "The value of an option is missing or not valid, a switch was given a value, an argument names nothing, such as a key path that does not exist, or a selection of servers does not fit the command: it is absent where the command needs one, or it names several servers where the command acts on one",
 			Next:    "Correct the value as the help of the command states",
+		},
+		{
+			Code:    UsageMissingArgument,
+			Classes: []Class{Usage},
+			Meaning: "The command line lacks an argument that the command needs: the task or the service of `run`, or the command after `--` for a service",
+			Next:    "Add the argument; the help of the command shows its forms",
 		},
 		{
 			Code:    UsageMissingCommand,

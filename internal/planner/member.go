@@ -298,7 +298,7 @@ func featureOf(key string) (feature, milestone string) {
 	case "secrets":
 		return "secrets delivered as files", "M7"
 	case "environment":
-		return "secrets in the environment of a stateful service and of a restored release", "M7"
+		return "secrets in the environment of a stateful service", "M7"
 	case "files":
 		return "provisioned files", ""
 	case "assets":

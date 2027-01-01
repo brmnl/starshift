@@ -1,9 +1,12 @@
 package deploy
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,17 +14,21 @@ import (
 	rendered "github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/secret"
 )
 
 // renderedTasks is a configuration with the base service of the tests and
-// two tasks, of which one has a variable of its own. The base service
-// publishes a port, which no task takes over.
+// three tasks, of which one has a variable of its own and one a variable
+// that a secret fills. The base service publishes a port, which no task
+// takes over.
 const renderedTasks = `version: 1
 project: shop
 environments:
   production: {}
 servers:
   jobs1: {host: 203.0.113.10}
+secrets:
+  token: {environment: SHOP_TOKEN}
 services:
   worker:
     environment: {RAILS_ENV: production}
@@ -32,6 +39,7 @@ services:
 tasks:
   migrate: {service: worker, command: [bin/fail, --verbose]}
   console: {service: worker, command: [bin/hang], environment: {RAILS_ENV: maintenance}, timeout: 30m}
+  seal: {service: worker, command: [bin/succeed], environment: {TOKEN: {secret: token}}}
 `
 
 // renderTask returns the complete definition of the container of a task
@@ -142,5 +150,63 @@ func TestTaskOf(t *testing.T) {
 	found, err := w.unlockedServer(3).FindTask(t.Context(), w.namespace, runOf(1))
 	if err != nil || found.State != TaskExited || found.ExitStatus == nil || *found.ExitStatus != 3 {
 		t.Errorf("run of migrate an hour later: got %+v with the error %v, want the state exited with the status 3", found, err)
+	}
+}
+
+// A task whose environment refers to a secret is created with the value
+// that the command resolved, as a secret of the container. Without a
+// value no task exists, and no container is created from the definition.
+//
+// Spec: TSK-003, SCT-016, SCT-013
+func TestTaskWith(t *testing.T) {
+	const value = "a-value-of-the-secret-of-the-test"
+	w := liveWorld(t)
+	if _, err := w.server.NetworkCreate(t.Context(), engine.NetworkSpec{Name: "shop-production-default", Labels: tasksOf(w.namespace)}); err != nil {
+		t.Fatalf("NetworkCreate: got %v, want no error", err)
+	}
+	base, err := w.unlockedServer(1).TaskBase(t.Context(), TaskBaseRequest{Target: w.target()})
+	if err != nil {
+		t.Fatalf("TaskBase: got %v, want no error", err)
+	}
+	definition := renderTask(t, "seal", base)
+	if len(definition.Secrets) != 1 || definition.Secrets[0].Name != "token" || !definition.Secrets[0].Granted {
+		t.Fatalf("secrets of the definition: got %+v, want the secret token, which the task grants", definition.Secrets)
+	}
+	if _, err := TaskOf(definition, runOf(1)); err == nil {
+		t.Errorf("TaskOf for a task whose environment refers to a secret: got no error, want one")
+	}
+	var invalid *InputError
+	if _, err := TaskWith(definition, runOf(1), nil); !errors.As(err, &invalid) || !strings.Contains(invalid.Problem, "token") {
+		t.Errorf("TaskWith without a value: got %v, want an *InputError that names the secret", err)
+	}
+	task, err := TaskWith(definition, runOf(1), func(name string) (engine.Secret, bool) {
+		if name != "token" {
+			return nil, false
+		}
+		return secret.New([]byte(value)), true
+	})
+	if err != nil {
+		t.Fatalf("TaskWith: got %v, want a task", err)
+	}
+	started, err := w.direct(1).StartTask(t.Context(), task)
+	if err != nil {
+		t.Fatalf("StartTask: got %v, want no error", err)
+	}
+	// The Engine holds the value as the text of the variable (F-956).
+	delivered := false
+	for _, held := range w.inspect(started.ID).Environment {
+		switch {
+		case held.Name != "TOKEN":
+		case held.IsSecret():
+			delivered = string(held.Secret.Reveal()) == value
+		default:
+			delivered = held.Value == value
+		}
+	}
+	if !delivered {
+		t.Errorf("variable TOKEN of the task container: got no variable with the resolved value, want it")
+	}
+	if text := fmt.Sprintf("%+v %v", task, task.Spec); strings.Contains(text, value) {
+		t.Errorf("formatted task: got the value of the secret in it, want it nowhere")
 	}
 }

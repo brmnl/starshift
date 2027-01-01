@@ -33,6 +33,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-007-1 | TSK-007 | A base service on `app1` and `app2`, `run web --servers all -- bin/clear-cache`: one container runs on each server, the output lines carry the prefixes `app1` and `app2`, and the result shows two outcomes. |
 | TSK-007-2 | TSK-007 | The same run with exit status 0 on `app1` and 3 on `app2`: the result names both statuses, and the exit class is 1. |
 | TSK-007-3 | TSK-007 | `run web --servers all --raw -- cat /etc/hostname`: exit class 2. |
+| TSK-007-4 | TSK-007 | A base service on `app1` and `app2`, `app2` cannot be reached, and `run web --servers all -- bin/clear-cache`: no container is created on `app1` either, and the command ends with exit class 4. |
 | TSK-008-1 | TSK-008 | The current container of `web` on the server belongs to release R7 and has the digest D7: `run migrate` creates a container with the image D7. |
 | TSK-008-2 | TSK-008 | Kept releases R5, R6 and R7, `run web --release R5 -- bin/report`: the container image is the digest of `web` in R5. |
 | TSK-008-3 | TSK-008 | `--release R1`, which is no longer kept on the server: exit class 4, and the message lists the kept releases. |
@@ -130,6 +131,7 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-029-1 | TSK-029 | A configuration with `on-failure` and `finally` entries, `run web -- sh -c 'exit 3'` and `exec web -- sh -c 'exit 3'`: no hook entry runs, and each command ends with exit status 3. |
 | TSK-030-1 | TSK-030 | `run migrate` that exits with 0, then `audit`: it shows the run with the task `migrate`, the server, the run identifier and the exit status 0. |
 | TSK-030-2 | TSK-030 | `exec web --env-from-secret TOKEN=admin_token -- bin/admin-task`, then `audit`: the entry holds neither `TOKEN` nor the value nor the command text. |
+| TSK-030-3 | TSK-030 | `run migrate` while an earlier run of `migrate` runs on the server: the run is refused with exit class 4, and the audit log holds its `start` entry and an `end` entry with the outcome `failed_to_start` and the error code `task.already_running`. |
 | TSK-031-1 | TSK-031 | The published documentation: every statement of the guidance on migrations is present, and the worked example covers three releases. |
 | TSK-031-2 | TSK-031 | The worked example carried out against a test project, each of the three releases deployed under continuous requests and the second rolled back once: no request fails because of the database schema. |
 | TSK-032-1 | TSK-032 | A configuration with tasks and no invocation of `starshift`, a server observed for 24 hours: no task container is created. |
