@@ -256,6 +256,70 @@ func (c *Connection) forwardingArguments(port int, cancel bool) ([]string, error
 	return controlArguments(operation, c.name, c.destination, "-R", loopback+":"+text+":"+loopback+":"+text), nil
 }
 
+// ForwardError reports a control command for the forwarding that the
+// client refused or that did not complete. Text is what the client
+// printed, in a form that is safe to show.
+type ForwardError struct {
+	Server string
+	Cancel bool
+	Text   string
+	Err    error
+}
+
+// Error states the server, the command and the cause.
+func (e *ForwardError) Error() string {
+	what := "add the forwarding"
+	if e.Cancel {
+		what = "cancel the forwarding"
+	}
+	message := "the server " + e.Server + ": " + what + ": " + e.Err.Error()
+	if e.Text != "" {
+		message += ": " + e.Text
+	}
+	return message
+}
+
+// Unwrap returns the cause.
+func (e *ForwardError) Unwrap() error {
+	return e.Err
+}
+
+// Forward adds the one forwarding that starshift creates to the shared
+// connection: from 127.0.0.1:<port> of the server to 127.0.0.1:<port> of
+// the operator machine (docs/spec/02-servers-and-ssh.md, HST-016). The
+// control command reads no configuration file. Its success does not
+// prove where the server binds the listener (F-503): the caller verifies
+// that on the server before the forwarding carries anything. The error is
+// a *ForwardError, or ErrConnectionClosed.
+func (c *Connection) Forward(ctx context.Context, port int) error {
+	return c.forwarding(ctx, port, false)
+}
+
+// CancelForward removes the forwarding of Forward. Its success is no
+// proof that a forwarding existed (HST-016). The error is a
+// *ForwardError, or ErrConnectionClosed.
+func (c *Connection) CancelForward(ctx context.Context, port int) error {
+	return c.forwarding(ctx, port, true)
+}
+
+func (c *Connection) forwarding(ctx context.Context, port int, cancel bool) error {
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
+		return ErrConnectionClosed
+	}
+	arguments, err := c.forwardingArguments(port, cancel)
+	if err != nil {
+		return &ForwardError{Server: c.server, Cancel: cancel, Err: err}
+	}
+	text, err := c.dialer.control(ctx, arguments)
+	if err != nil {
+		return &ForwardError{Server: c.server, Cancel: cancel, Text: strconv.Quote(strings.TrimSpace(text)), Err: err}
+	}
+	return nil
+}
+
 // control runs one control command and returns what the client printed.
 func (d *Dialer) control(ctx context.Context, arguments []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.controlLimit)

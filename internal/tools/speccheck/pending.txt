@@ -184,9 +184,9 @@ IMG-005 partial
 IMG-007 partial
 IMG-008 partial
 IMG-009
-IMG-010
-IMG-011
-IMG-012
+IMG-010 partial
+IMG-011 partial
+IMG-012 partial
 IMG-013 partial
 IMG-014 partial
 IMG-016
@@ -203,11 +203,11 @@ IMG-028 partial
 IMG-029 partial
 IMG-030
 IMG-031 partial
-IMG-032
+IMG-032 partial
 IMG-033 partial
-IMG-034
+IMG-034 partial
 IMG-035
-IMG-036
+IMG-036 partial
 IMG-037 partial
 IMG-038
 IMG-039

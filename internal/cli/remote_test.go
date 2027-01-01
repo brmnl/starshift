@@ -755,6 +755,9 @@ type invocation struct {
 	// test. Without it the repository is that of the image of the
 	// project.
 	ingressRepository string
+	// build takes the place of the build with Buildx, as the frame hook of
+	// the same name states. Nil means the build with Buildx.
+	build func(ctx context.Context, request buildRequest) (string, error)
 }
 
 // run runs one invocation on the site, with a fixed clock and build. The
@@ -849,6 +852,7 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			noted:             func() { noted <- struct{}{} },
 			ended:             func() { close(ended) },
 			ingressRepository: in.ingressRepository,
+			build:             in.build,
 		},
 		queryLimit: in.queryLimit,
 		setupLimit: in.setupLimit,

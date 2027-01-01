@@ -101,6 +101,10 @@ func pathSites() []pathSite {
 			reason: "the lookup of the docker program: a constant name in an absolute directory of PATH; only kind and mode are read",
 		},
 		{
+			pkg: "internal/source", function: "lookPath", call: "os.Stat",
+			reason: "the lookup of the git program: a constant name in an absolute directory of PATH; only kind and mode are read",
+		},
+		{
 			pkg: "internal/script", function: "lookPath", call: "os.Stat",
 			reason: "the lookup of a program: a constant name in an absolute directory of the search path; only kind and mode are read",
 		},

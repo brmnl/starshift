@@ -51,8 +51,10 @@ type remote struct {
 	// sources of the invocation.
 	project *transport.ProjectTrust
 	trust   *transport.Trust
-	// dialer reaches the servers. It owns the runtime directory.
-	dialer *transport.Dialer
+	// dialer reaches the servers. It owns the runtime directory, whose
+	// path is runtimeDir.
+	dialer     *transport.Dialer
+	runtimeDir string
 	// closed states that the command has closed the connections itself.
 	closed bool
 	// forget ends the note that removes the runtime directory when the
@@ -251,6 +253,7 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 	// waiting for the command. A directory that cannot be removed then is
 	// removed by a later invocation.
 	r.forget = stop.AtOnce(ctx, func() { _ = runtime.Remove() })
+	r.runtimeDir = runtime.Path()
 	// From the dialer on, Close removes the runtime directory. Until then
 	// every failure removes it here.
 	abandon := func(err error) (*remote, error) {

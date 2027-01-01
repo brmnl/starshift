@@ -1,0 +1,605 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/brmnl/starshift/internal/config"
+	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/localdocker"
+	operations "github.com/brmnl/starshift/internal/operation"
+	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/secret"
+	worktree "github.com/brmnl/starshift/internal/source"
+	"github.com/brmnl/starshift/internal/transfer"
+)
+
+// The labels that every built image carries
+// (docs/spec/03-build-and-images.md, IMG-010).
+const (
+	labelVersion  = "org.opencontainers.image.version"
+	labelRevision = "org.opencontainers.image.revision"
+)
+
+// The values of build.source (IMG-011, IMG-012).
+const (
+	sourceWorkingTree = "working_tree"
+)
+
+// dirtyForm is the form of the time in the version of a build with
+// uncommitted changes (IMG-010).
+const dirtyForm = "20060102T150405Z"
+
+// buildPlan is what a deployment that builds reads from the configuration
+// of its environment: the project image and how it is built and
+// delivered.
+type buildPlan struct {
+	// repository is the repository of the project image, and registry its
+	// registry address, empty for an image that the local registry
+	// delivers (IMG-001, IMG-032).
+	repository string
+	registry   string
+	// services are the enabled application services that run the project
+	// image.
+	services []string
+	// context and dockerfile are the relative paths of build.context and
+	// build.dockerfile.
+	context    string
+	dockerfile string
+	target     string
+	args       map[string]string
+	labels     map[string]string
+	platforms  []string
+	// workingTree states a build from the directory on disk, and
+	// allowDirty that uncommitted changes are allowed (IMG-012).
+	workingTree bool
+	allowDirty  bool
+	builder     string
+	provenance  string
+	sbom        bool
+	// port and image are registry.transfer.port and .image.
+	port  int
+	image string
+	// unbuilt names what the configuration needs that this version does
+	// not hold yet.
+	unbuilt []string
+}
+
+// readBuildPlan reads the build of the project image from a valid
+// effective configuration.
+func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, options deployOptions) buildPlan {
+	document := effective.Document
+	build := valueAt(document, "build")
+	plan := buildPlan{
+		repository: textAt(document, "image"),
+		registry:   textAt(document, "registry", "server"),
+		context:    textAt(build, "context"),
+		dockerfile: textAt(build, "dockerfile"),
+		target:     textAt(build, "target"),
+		args:       textMap(valueAt(build, "args")),
+		labels:     textMap(valueAt(build, "labels")),
+		platforms:  textList(valueAt(build, "platforms")),
+		builder:    textAt(build, "builder"),
+		provenance: textAt(build, "provenance"),
+		sbom:       textAt(build, "sbom") == "true",
+		port:       transfer.DefaultPort,
+		image:      textAt(document, "registry", "transfer", "image"),
+	}
+	if plan.repository == "" {
+		plan.repository = textAt(document, "project")
+	}
+	if config.RegistryOf(plan.repository) != "" {
+		plan.registry = config.RegistryOf(plan.repository)
+	}
+	if plan.context == "" {
+		plan.context = "."
+	}
+	if plan.dockerfile == "" {
+		plan.dockerfile = "Dockerfile"
+	}
+	plan.workingTree = textAt(build, "source") == sourceWorkingTree || options.workingTree
+	plan.allowDirty = textAt(build, "allow_dirty") == "true" || options.allowDirty
+	if port, err := strconv.Atoi(textAt(document, "registry", "transfer", "port")); err == nil {
+		plan.port = port
+	}
+	for _, service := range inv.Services {
+		held := valueAt(document, "services", service.Name)
+		if service.Enabled && !service.Stateful && valueAt(held, "build") == nil && textAt(held, "image") == "" {
+			plan.services = append(plan.services, service.Name)
+		}
+	}
+	if len(plan.platforms) == 0 {
+		for _, name := range plan.services {
+			placed, _ := inv.Service(name)
+			for _, server := range placed.Servers {
+				if held, found := inv.Server(server); found && !slices.Contains(plan.platforms, held.Platform) && held.Platform != "" {
+					plan.platforms = append(plan.platforms, held.Platform)
+				}
+			}
+		}
+		slices.Sort(plan.platforms)
+	}
+	if len(plan.platforms) == 0 {
+		plan.platforms = []string{"linux/amd64"}
+	}
+	switch {
+	case build != nil && build.Kind == config.KindScalar:
+		plan.unbuilt = append(plan.unbuilt, "the key build: false, an image that is never built")
+	case plan.registry != "":
+		plan.unbuilt = append(plan.unbuilt, "a build whose image has the registry "+plan.registry+": the publication to a registry")
+	case plan.image == "":
+		plan.unbuilt = append(plan.unbuilt, "a build without a registry and without the key registry.transfer.image: this version of starshift fixes no image of the local registry")
+	}
+	for _, key := range []string{"secrets", "ssh", "cache_from", "cache_to"} {
+		if filled(valueAt(build, key)) {
+			plan.unbuilt = append(plan.unbuilt, "the key build."+key)
+		}
+	}
+	if hooks := valueAt(document, "hooks"); hooks != nil && hooks.Kind == config.KindMap {
+		for _, entry := range hooks.Entries {
+			if filled(entry.Value) {
+				plan.unbuilt = append(plan.unbuilt, "the hook entries of "+entry.Key+" in a deployment that builds")
+			}
+		}
+	}
+	return plan
+}
+
+// textMap returns the scalars of a map of the effective configuration.
+func textMap(n *config.Node) map[string]string {
+	values := map[string]string{}
+	if n == nil || n.Kind != config.KindMap {
+		return values
+	}
+	for _, entry := range n.Entries {
+		if entry.Value != nil && entry.Value.Kind == config.KindScalar {
+			values[entry.Key] = entry.Value.Text
+		}
+	}
+	return values
+}
+
+// textList returns the scalars of a list of the effective configuration.
+func textList(n *config.Node) []string {
+	var values []string
+	if n == nil || n.Kind != config.KindList {
+		return nil
+	}
+	for _, item := range n.Items {
+		if item != nil && item.Kind == config.KindScalar {
+			values = append(values, item.Text)
+		}
+	}
+	return values
+}
+
+// built is the image of a deployment that was built and published in
+// this invocation.
+type built struct {
+	version string
+	images  []operations.Image
+	// registry is the local registry that holds the images.
+	registry *transfer.LocalRegistry
+}
+
+// buildRequest is one build, as the hook of a test receives it.
+type buildRequest = localdocker.BuildRequest
+
+// publisher runs the phases build, check and publish of a deployment that
+// builds (docs/spec/04-deployment-and-releases.md, REL-012): it checks
+// the prerequisites of the operator machine, determines the version,
+// prepares the source, builds the project image, pushes it to the local
+// registry and seals that registry. The registry stays until the
+// preflight phase has delivered the images; Close removes it in every
+// case.
+type publisher struct {
+	a       *app
+	r       *remote
+	plan    buildPlan
+	options deployOptions
+	docker  *localdocker.Client
+	git     worktree.Git
+	info    localdocker.Info
+	result  built
+}
+
+// check checks the prerequisites and reports every one that is missing
+// (DST-018, IMG-047), before a build starts and before a server is
+// contacted.
+func (p *publisher) check(ctx context.Context) error {
+	missing, err := p.prerequisites(ctx)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		_ = p.a.report(missing)
+		return &reportedError{err: missing[0]}
+	}
+	return nil
+}
+
+// prerequisites checks what the build and the local registry need on the
+// operator machine (IMG-046, IMG-047; DST-017, DST-018) and returns one
+// error for each condition that is not met; all are found in one run.
+func (p *publisher) prerequisites(ctx context.Context) ([]*exit.StructuredError, error) {
+	var missing []*exit.StructuredError
+	need := func(condition, cause, key, next string) {
+		if key != "" {
+			cause += "; the key " + key + " causes the need"
+		}
+		missing = append(missing, &exit.StructuredError{
+			Class:    exit.Refused,
+			Code:     exit.BuildPrerequisite,
+			Message:  condition,
+			Cause:    cause + "; needed by a deployment that builds",
+			Observed: "nothing was built, no server was contacted, and nothing was changed",
+			Next:     []exit.Action{{Action: next}},
+		})
+	}
+	info, err := p.docker.Info(ctx)
+	switch {
+	case errors.Is(err, localdocker.ErrNotFound):
+		need("the docker program is not installed", err.Error(), "", "install the Docker command line with Buildx")
+		return missing, nil
+	case err != nil:
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		need("the docker program gave no answer", err.Error(), "", "check the Docker command line, then run the command again")
+		return missing, nil
+	}
+	p.info = info
+	if !info.Engine.Answers {
+		need("the Docker Engine of the operator machine cannot be reached", info.Engine.Problem, "", "start the Docker Engine, or select one with DOCKER_HOST or DOCKER_CONTEXT")
+		return missing, nil
+	}
+	if p.a.inv.hooks.build == nil {
+		switch {
+		case !info.Buildx.Installed || !info.Buildx.Known:
+			need("Buildx is not installed", "the docker program lists no Buildx plugin with a version", "", "install Buildx "+localdocker.MinimumBuildx().String()+" or later")
+		case !info.Buildx.Version.AtLeast(localdocker.MinimumBuildx()):
+			need("Buildx is too old", "Buildx "+info.Buildx.Stated+" is installed, and "+localdocker.MinimumBuildx().String()+" or later is needed", "", "install Buildx "+localdocker.MinimumBuildx().String()+" or later")
+		}
+		if p.plan.builder != "" {
+			builders, err := p.docker.Builders(ctx)
+			if err != nil && ctx.Err() != nil {
+				return nil, err
+			}
+			found := slices.ContainsFunc(builders, func(b localdocker.Builder) bool { return b.Name == p.plan.builder && b.Fault() == "" })
+			if err != nil || !found {
+				need("the builder "+p.plan.builder+" does not exist or cannot be used", "Buildx lists no usable builder of that name", "build.builder", "create the builder with docker buildx create, or remove the key")
+			}
+		}
+	}
+	if (len(p.plan.platforms) > 1 || (p.plan.provenance != "" && p.plan.provenance != "false") || p.plan.sbom) && info.Engine.Store != localdocker.StoreContainerd {
+		key := "build.platforms"
+		if len(p.plan.platforms) <= 1 {
+			key = "build.provenance or build.sbom"
+		}
+		need("the containerd image store is needed", "the Docker Engine of the operator machine does not use it", key, "switch the containerd image store on, or build for one platform without attestations")
+	}
+	git, err := worktree.Find(p.a.inv.Getenv)
+	if err != nil {
+		need("git is not installed", err.Error(), "", "install Git, or build with --working-tree and a version in STARSHIFT_VERSION outside a Git work tree")
+	}
+	p.git = git
+	if !coversLoopback(info.Engine.InsecureRanges) {
+		need("the registry settings of the Docker Engine of the operator machine do not cover 127.0.0.1",
+			"the local registry is reached without TLS, and the engine lists no range of insecure registries that holds 127.0.0.1", "",
+			"add the entry 127.0.0.0/8 to insecure-registries in the settings of the Docker daemon, or configure a registry")
+	}
+	if !transfer.PortFree(ctx, p.plan.port) {
+		need("the port "+strconv.Itoa(p.plan.port)+" is in use on 127.0.0.1 of the operator machine", "the local registry listens there", "registry.transfer.port", "choose a free port with the key registry.transfer.port")
+	}
+	if err := p.docker.ProvideImage(ctx, p.plan.image); err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		need("the image of the local registry is absent and cannot be pulled", err.Error(), "registry.transfer.image", "make the image "+p.plan.image+" available to the Docker Engine of the operator machine")
+	}
+	return missing, nil
+}
+
+// coversLoopback reports whether the ranges of insecure registries of an
+// engine hold 127.0.0.1 (F-951).
+func coversLoopback(ranges []string) bool {
+	loopback := netip.MustParseAddr("127.0.0.1")
+	for _, text := range ranges {
+		if prefix, err := netip.ParsePrefix(text); err == nil && prefix.Contains(loopback) {
+			return true
+		}
+	}
+	return false
+}
+
+// prepared is the source of a build.
+type prepared struct {
+	version  string
+	revision string
+	// dir is the absolute path of the directory that is built: the
+	// snapshot, or the folder of the configuration file.
+	dir string
+}
+
+// prepare determines the version and prepares the source (IMG-010 to
+// IMG-012).
+func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, error) {
+	refused := func(message, cause, next string) error {
+		return &exit.StructuredError{
+			Class: exit.Refused, Code: exit.BuildSourceRefused, Message: message, Cause: cause,
+			Observed: "nothing was built, no server was contacted, and nothing was changed",
+			Next:     []exit.Action{{Action: next}},
+		}
+	}
+	supplied := p.a.inv.Getenv("STARSHIFT_VERSION")
+	if supplied != "" && !validVersion(supplied) {
+		return prepared{}, invalidValue(p.a.line.command, quote(supplied)+" in STARSHIFT_VERSION is not a version",
+			"a version has 1 to 128 characters: letters, digits, dots, hyphens and underscores, and it begins with a letter or a digit")
+	}
+	top, err := p.git.WorkTree(ctx, p.r.root)
+	inTree := err == nil
+	if err != nil && !errors.Is(err, worktree.ErrNoWorkTree) {
+		return prepared{}, err
+	}
+	result := prepared{version: supplied, dir: p.r.root}
+	if !inTree {
+		if !p.plan.workingTree {
+			return prepared{}, refused("the configuration file is not inside a Git work tree", "a build from a snapshot of the commit needs one", "use build.source: working_tree, or --working-tree, with a version in STARSHIFT_VERSION")
+		}
+		if supplied == "" {
+			return prepared{}, refused("no version is given, and the configuration file is not inside a Git work tree", "the version is taken from the commit, and there is none", "supply a version in STARSHIFT_VERSION")
+		}
+		return result, nil
+	}
+	commit, err := p.git.Commit(ctx, top)
+	if err != nil {
+		return prepared{}, err
+	}
+	result.revision = commit
+	changes, err := p.git.Changes(ctx, top)
+	if err != nil {
+		return prepared{}, err
+	}
+	shown, more := worktree.Listed(changes)
+	list := strings.Join(shown, ", ")
+	if more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	if p.plan.workingTree {
+		if len(changes) > 0 && !p.plan.allowDirty {
+			return prepared{}, refused("the working tree has uncommitted changes or untracked files", list, "commit the changes, or allow them with --allow-dirty or build.allow_dirty")
+		}
+		if len(changes) > 0 {
+			_ = p.a.messages.Warning(fmt.Sprintf("The build includes %d uncommitted or untracked paths: %s.", len(changes), list))
+			if supplied == "" {
+				result.version = commit + "-dirty-" + p.a.started.UTC().Format(dirtyForm)
+			}
+		}
+		if result.version == "" {
+			result.version = commit
+		}
+		return result, nil
+	}
+	if result.version == "" {
+		result.version = commit
+	}
+	if len(changes) > 0 {
+		_ = p.a.messages.Notice(fmt.Sprintf("%d uncommitted or untracked paths are not part of the build: %s.", len(changes), list))
+	}
+	relative, err := filepath.Rel(top, filepath.Join(p.r.root, p.plan.context))
+	if err != nil || !filepath.IsLocal(relative) && relative != "." {
+		return prepared{}, refused("the build context is outside the Git work tree", "build.context is "+quote(p.plan.context), "correct build.context")
+	}
+	submodules, err := p.git.Submodules(ctx, top, commit, filepath.ToSlash(relative))
+	if err != nil {
+		return prepared{}, err
+	}
+	if len(submodules) > 0 {
+		return prepared{}, refused("the build context holds a submodule", strings.Join(submodules, ", "), "use build.source: working_tree")
+	}
+	folder := "source-" + strings.ToLower(rand.Text())
+	if err := makePrivateDir(runtime, folder); err != nil {
+		return prepared{}, fmt.Errorf("create the directory of the snapshot: %w", err)
+	}
+	snapshot := filepath.Join(runtime, folder)
+	if err := p.git.Snapshot(ctx, top, commit, snapshot); err != nil {
+		return prepared{}, err
+	}
+	// The folder of the configuration file, within the snapshot.
+	within, err := filepath.Rel(top, p.r.root)
+	if err != nil {
+		return prepared{}, fmt.Errorf("find the project root in the work tree: %w", err)
+	}
+	result.dir = filepath.Join(snapshot, within)
+	return result, nil
+}
+
+// makePrivateDir creates a folder with the mode 0700 in the runtime
+// directory.
+func makePrivateDir(runtime, folder string) error {
+	root, err := os.OpenRoot(runtime)
+	if err != nil {
+		return err
+	}
+	err = root.Mkdir(folder, 0o700)
+	return errors.Join(err, root.Close())
+}
+
+// present reports an error unless a local path names an entry of the
+// directory dir.
+func present(dir, path string) error {
+	if !filepath.IsLocal(path) && path != "." {
+		return fmt.Errorf("the path %s is not local to the folder that is built", quote(path))
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	_, err = root.Lstat(path)
+	return errors.Join(err, root.Close())
+}
+
+// build builds the project image from the prepared source and returns its
+// image ID (IMG-013, IMG-023).
+func (p *publisher) build(ctx context.Context, src prepared, runtime string) (string, error) {
+	contextDir := filepath.Join(src.dir, p.plan.context)
+	dockerfile := filepath.Join(contextDir, p.plan.dockerfile)
+	// The paths come from the configuration: they are local to the folder
+	// that is built, and are looked at through a root of it.
+	for _, path := range []struct{ path, key string }{{p.plan.context, "build.context"}, {filepath.Join(p.plan.context, p.plan.dockerfile), "build.dockerfile"}} {
+		if err := present(src.dir, path.path); err != nil {
+			return "", &exit.StructuredError{
+				Class: exit.Refused, Code: exit.BuildSourceRefused,
+				Message:  "the source that is built holds no " + path.key + " " + quote(path.path),
+				Cause:    err.Error(),
+				Observed: "nothing was built, no server was contacted, and nothing was changed",
+				Next:     []exit.Action{{Action: "correct " + path.key + ", or commit the file"}},
+			}
+		}
+	}
+	labels := map[string]string{}
+	for name, value := range p.plan.labels {
+		labels[name] = value
+	}
+	labels[labelVersion] = src.version
+	if src.revision != "" {
+		labels[labelRevision] = src.revision
+	}
+	request := localdocker.BuildRequest{
+		Builder:    p.plan.builder,
+		Context:    contextDir,
+		Dockerfile: dockerfile,
+		Target:     p.plan.target,
+		Args:       p.plan.args,
+		Labels:     labels,
+		Platforms:  p.plan.platforms,
+		Tag:        p.plan.repository + ":" + src.version,
+		NoCache:    p.options.noCache,
+		Pull:       p.options.pull,
+		Provenance: p.plan.provenance,
+		SBOM:       p.plan.sbom,
+		Metadata:   filepath.Join(runtime, "build-"+strings.ToLower(rand.Text())+".json"),
+		Output:     p.a.inv.Stderr,
+	}
+	var id string
+	var err error
+	if p.a.inv.hooks.build != nil {
+		id, err = p.a.inv.hooks.build(ctx, request)
+	} else {
+		id, err = p.docker.Build(ctx, request, p.info.Engine.Store)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", err
+		}
+		return "", &exit.StructuredError{
+			Class: exit.Failed, Code: exit.BuildFailed,
+			Message:  "the build of the image " + p.plan.repository + " failed",
+			Cause:    err.Error(),
+			Observed: "nothing was published, no server was contacted, and nothing was changed",
+			Next:     []exit.Action{{Action: "correct the cause that the output of the build shows, then run the command again"}},
+		}
+	}
+	return id, nil
+}
+
+// publish builds, checks and publishes the project image, and returns it
+// with its version. The phases build, check and publish are reported.
+func (p *publisher) publish(ctx context.Context, operation string, events operations.Reporter) error {
+	runtime := p.r.runtimeDir
+	events.Emit(output.PhaseStarted{Phase: output.PhaseBuild})
+	src, err := p.prepare(ctx, runtime)
+	var id string
+	if err == nil {
+		id, err = p.build(ctx, src, runtime)
+	}
+	if err != nil {
+		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateFailed})
+		return err
+	}
+	events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateDone})
+	// No post-build entry is declared: hook entries in a deployment that
+	// builds are refused before (HKS-004).
+	events.Emit(output.PhaseFinished{Phase: output.PhaseCheck, State: output.StateSkipped})
+	events.Emit(output.PhaseStarted{Phase: output.PhasePublish})
+	pushed, err := p.deliver(ctx, operation, runtime, id, src.version)
+	if err != nil {
+		events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateFailed})
+		return err
+	}
+	events.Emit(output.PhaseFinished{Phase: output.PhasePublish, State: output.StateDone})
+	p.result.version = src.version
+	p.result.images = []operations.Image{{Services: p.plan.services, Reference: pushed.Reference, Registry: transfer.Registry(p.plan.port)}}
+	return nil
+}
+
+// deliver starts the local registry, pushes the image and seals the
+// registry (IMG-033).
+func (p *publisher) deliver(ctx context.Context, operation, runtime, id, version string) (transfer.Pushed, error) {
+	failed := func(err error) (transfer.Pushed, error) {
+		if ctx.Err() != nil {
+			return transfer.Pushed{}, err
+		}
+		return transfer.Pushed{}, &exit.StructuredError{
+			Class: exit.Failed, Code: exit.TransferFailed,
+			Message:  "the local registry could not take the image " + p.plan.repository,
+			Cause:    err.Error(),
+			Observed: "the local registry was removed, no server was contacted, and nothing was changed; the built image stays in the local image store",
+			Next:     []exit.Action{{Action: "check that the Docker Engine of the operator machine reaches a port published on 127.0.0.1, then run the command again"}},
+		}
+	}
+	registry, err := transfer.Start(ctx, p.docker, transfer.Settings{Image: p.plan.image, Port: p.plan.port, Operation: operation, Runtime: runtime})
+	if err != nil {
+		return failed(err)
+	}
+	p.result.registry = registry
+	pushed, err := registry.Push(ctx, id, p.plan.repository, version)
+	if err != nil {
+		return failed(err)
+	}
+	if err := registry.Seal(ctx); err != nil {
+		return failed(err)
+	}
+	return pushed, nil
+}
+
+// close removes the local registry, where one was started.
+func (p *publisher) close(ctx context.Context) error {
+	if p.result.registry == nil {
+		return nil
+	}
+	return p.result.registry.Close(ctx)
+}
+
+// delivery is the local registry as the operation sees it.
+type delivery struct {
+	registry *transfer.LocalRegistry
+}
+
+var _ operations.Delivery = delivery{}
+
+func (d delivery) Registry() string { return d.registry.Registry() }
+func (d delivery) Port() int        { return d.registry.Port() }
+
+// Auth returns the credential of the invocation for the local registry.
+func (d delivery) Auth() engine.RegistryAuth {
+	user, password := d.registry.Credentials()
+	return engine.RegistryAuth{Registry: d.registry.Registry(), Username: secret.New([]byte(user)), Password: password}
+}
+
+// Delivered removes the local registry once the preflight phase no
+// longer needs it (IMG-037). A failure is removed again at the end of the
+// command.
+func (d delivery) Delivered(ctx context.Context) {
+	_ = d.registry.Close(ctx)
+}

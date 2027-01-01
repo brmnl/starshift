@@ -47,6 +47,12 @@ type frameHooks struct {
 	// repository of the image of the project. A test names a registry of
 	// its own here, because a test contacts no public registry.
 	ingressRepository string
+	// build, when set, takes the place of the build with Buildx and of the
+	// check of Buildx and of the builder among the prerequisites, and
+	// returns the image ID of an image that the local image store holds.
+	// A test of a deployment that builds sets it where the machine of the
+	// test has no Buildx of the minimum version.
+	build func(ctx context.Context, request buildRequest) (string, error)
 }
 
 // ending is the state of the end of one invocation. The frame, which

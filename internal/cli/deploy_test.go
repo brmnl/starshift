@@ -222,8 +222,13 @@ func TestDeploy_NotBuilt(t *testing.T) {
 		code  exit.Code
 		cause string
 	}{
-		{"without_a_version", deployConfiguration, []string{"deploy"}, exit.Refused, exit.DeployNotBuilt, "a deployment without --version: the build of the version"},
-		{"build_option", deployConfiguration, []string{"deploy", "--no-cache"}, exit.Refused, exit.DeployNotBuilt, "--no-cache: the build of an image"},
+		{"without_a_version", deployConfiguration, []string{"deploy"}, exit.Refused, exit.DeployNotBuilt, "this version of starshift fixes no image of the local registry"},
+		{"build_option", deployConfiguration, []string{"deploy", "--no-cache"}, exit.Refused, exit.DeployNotBuilt, "this version of starshift fixes no image of the local registry"},
+		{
+			"build_with_a_registry", deployConfiguration + "registry:\n  server: registry.example.com\n",
+			[]string{"deploy"},
+			exit.Refused, exit.DeployNotBuilt, "the publication to a registry",
+		},
 		{"dry_run_that_reads_the_servers", deployConfiguration, []string{"deploy", "--version", "1.4.0", "--dry-run"}, exit.Refused, exit.DeployNotBuilt, "the dry run that reads the servers"},
 		{"skipped_hook", deployConfiguration, []string{"deploy", "--version", "1.4.0", "--skip-hook", "pre-deploy"}, exit.Refused, exit.DeployNotBuilt, "--skip-hook: hook entries"},
 		{"update_of_a_stateful_service", stateful, []string{"deploy", "--version", "1.4.0", "--update-stateful", "db"}, exit.Refused, exit.DeployNotBuilt, "--update-stateful: the update of a stateful service"},

@@ -19,9 +19,11 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/localdocker"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
+	"github.com/brmnl/starshift/internal/transfer"
 )
 
 // commandDeploy is the command that deploys a version.
@@ -54,7 +56,7 @@ func deployCommand() command {
 		name:     commandDeploy,
 		group:    groupEveryday,
 		purpose:  "Deploy a version",
-		synopsis: "starshift deploy --version <version> [--servers <selection>] [--services <selection>] [--recreate] [--yes] [--lock-wait <duration>] [--dry-run --offline] [--environment <name>] [--config <file>] [--timeout <duration>] [--log-file <file>] [--output text|json]",
+		synopsis: "starshift deploy [--version <version>] [--working-tree] [--allow-dirty] [--no-cache] [--pull] [--servers <selection>] [--services <selection>] [--recreate] [--yes] [--lock-wait <duration>] [--dry-run --offline] [--environment <name>] [--config <file>] [--timeout <duration>] [--log-file <file>] [--output text|json]",
 		description: "Deploys one version of the project to the targeted servers of the\n" +
 			"selected environment. The command resolves the image of every service\n" +
 			"to its digest, through the Docker Engine of one targeted server, takes\n" +
@@ -72,9 +74,12 @@ func deployCommand() command {
 			"continues the release from what the servers hold. A plan that removes\n" +
 			"a service needs a confirmation, which --yes gives.\n" +
 			"\n" +
-			"This version deploys an existing version: --version is needed, and\n" +
-			"nothing is built. It deploys application services without a route whose\n" +
-			"image a registry holds. A service that needs a part which this version\n" +
+			"With --version the command deploys an existing version and builds\n" +
+			"nothing. Without it the command builds the project image from a\n" +
+			"snapshot of the commit, for a project without a registry, and delivers\n" +
+			"it through a local registry on 127.0.0.1 of this machine, which each\n" +
+			"server reaches through its SSH connection. It deploys application\n" +
+			"services without a route. A service that needs a part which this version\n" +
 			"does not hold yet is refused before a server is changed, and the error\n" +
 			"names the part. With --dry-run --offline the command prints the plan\n" +
 			"without contacting a server: the targeted servers, their order and\n" +
@@ -126,6 +131,12 @@ type deployOptions struct {
 	recreate bool
 	dryRun   bool
 	offline  bool
+	// workingTree, allowDirty, noCache and pull are the options of a
+	// deployment that builds (IMG-022).
+	workingTree bool
+	allowDirty  bool
+	noCache     bool
+	pull        bool
 	// unbuilt names the options of the command line that select a part
 	// which this version does not hold yet.
 	unbuilt []string
@@ -152,15 +163,12 @@ func readDeployOptions(a *app, cmd *cobra.Command) (deployOptions, error) {
 			"the option selects the form of a dry run that contacts no server")
 	}
 	for _, name := range []string{optionWorkingTree, optionAllowDirty, optionNoCache, optionPull} {
-		if !flag(name) {
-			continue
-		}
-		if o.version != "" {
+		if flag(name) && o.version != "" {
 			return o, conflictingOptions(a.line.command, fmt.Sprintf("--%s is given together with --%s", name, optionVersion),
 				"an existing version is deployed without a build")
 		}
-		o.unbuilt = append(o.unbuilt, "--"+name+": the build of an image")
 	}
+	o.workingTree, o.allowDirty, o.noCache, o.pull = flag(optionWorkingTree), flag(optionAllowDirty), flag(optionNoCache), flag(optionPull)
 	for name, part := range map[string]string{
 		optionSkipCapacityCheck: "the capacity check",
 		optionAllowMajorVersion: "the update of a stateful service",
@@ -390,11 +398,32 @@ func (d *deployRun) run(ctx context.Context) error {
 		}
 	}
 	parts := slices.Clone(d.options.unbuilt)
-	if d.options.version == "" {
-		parts = append(parts, "a deployment without --"+optionVersion+": the build of the version")
-	}
 	images := imagesOf(r.effective, r.inventory, d.options.version)
-	parts = append(parts, images.unbuilt...)
+	var p *publisher
+	if d.options.version == "" {
+		// A deployment that builds builds the project image and delivers
+		// it through the local registry (IMG-022, IMG-032).
+		plan := readBuildPlan(r.effective, r.inventory, d.options)
+		parts = append(parts, plan.unbuilt...)
+		for _, part := range images.unbuilt {
+			if !strings.Contains(part, "the delivery through the local registry") {
+				parts = append(parts, part)
+			}
+		}
+		images.images = slices.DeleteFunc(images.images, func(image operations.Image) bool {
+			return slices.ContainsFunc(image.Services, func(service string) bool { return slices.Contains(plan.services, service) })
+		})
+		placeholder := operations.Image{Services: plan.services, Reference: transfer.Registry(plan.port) + "/" + plan.repository, Registry: transfer.Registry(plan.port)}
+		p = &publisher{a: a, r: r, plan: plan, options: d.options, docker: localdocker.New(localdocker.NewEnvironment(a.inv.Getenv), 0)}
+		defer func() { _ = p.close(context.WithoutCancel(ctx)) }()
+		if len(parts) == 0 {
+			if err := d.renders(append(slices.Clone(images.images), placeholder)); err != nil {
+				return err
+			}
+		}
+	} else {
+		parts = append(parts, images.unbuilt...)
+	}
 	parts = append(parts, unbuiltParts(r.effective, scope)...)
 	// The settings of the shared ingress concern a deployment whose
 	// configuration has a service with a route (ING-001).
@@ -412,44 +441,58 @@ func (d *deployRun) run(ctx context.Context) error {
 	}
 	// A definition that cannot be rendered is found before a server is
 	// contacted: the manifest of the release is made of every one.
-	if err := d.renders(images.images); err != nil {
-		return err
+	if p == nil {
+		if err := d.renders(images.images); err != nil {
+			return err
+		}
+	}
+	work := operating{command: commandDeploy, skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish}}
+	if p != nil {
+		if err := p.check(ctx); err != nil {
+			return err
+		}
+		work.skipped = nil
+		work.publish = p.publish
 	}
 	// The command acts on the servers of the scope: those that are
 	// selected and on which a selected service is placed.
 	r.servers = scope.Servers
-	return a.operate(ctx, r, operating{
-		command: commandDeploy,
-		skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish},
-		run: func(ctx context.Context, s *session) finished {
-			return a.operated(operations.Deploy(ctx, operations.Request{
-				Operation: s.operation,
-				Plan: planner.Request{
-					Effective: r.effective,
-					Inventory: r.inventory,
-					Scope:     scope,
-					Options: planner.Options{
-						Recreate:          d.options.recreate,
-						LimitedToServers:  len(a.line.given[optionServers]) > 0,
-						LimitedToServices: limited,
-					},
-					Release: planner.Release{Version: d.options.version, Operator: a.operatorOf(), ToolVersion: a.inv.Build.Version},
+	work.run = func(ctx context.Context, s *session) finished {
+		version, request := d.options.version, operations.Request{}
+		if p != nil {
+			version = p.result.version
+			images.images = append(images.images, p.result.images...)
+			request.Delivery = delivery{registry: p.result.registry}
+		}
+		return a.operated(operations.Deploy(ctx, operations.Request{
+			Delivery:  request.Delivery,
+			Operation: s.operation,
+			Plan: planner.Request{
+				Effective: r.effective,
+				Inventory: r.inventory,
+				Scope:     scope,
+				Options: planner.Options{
+					Recreate:          d.options.recreate,
+					LimitedToServers:  len(a.line.given[optionServers]) > 0,
+					LimitedToServices: limited,
 				},
-				LockWait:    a.lockWait(),
-				Confirm:     confirms(r.effective),
-				Yes:         len(a.line.given[optionYes]) > 0,
-				Answers:     a.inv.Stdin,
-				Servers:     s.reached,
-				Events:      s.presentation,
-				Images:      images.images,
-				Credentials: credentialsOf(r.effective, s.resolver),
-				Secrets:     resolved{resolver: s.resolver, messages: a.messages},
-				Engines:     s.engines,
-				Redact:      redactor(s.known),
-				Ingress:     a.ingressRequest(shared),
-			}))
-		},
-	})
+				Release: planner.Release{Version: version, Operator: a.operatorOf(), ToolVersion: a.inv.Build.Version},
+			},
+			LockWait:    a.lockWait(),
+			Confirm:     confirms(r.effective),
+			Yes:         len(a.line.given[optionYes]) > 0,
+			Answers:     a.inv.Stdin,
+			Servers:     s.reached,
+			Events:      s.presentation,
+			Images:      images.images,
+			Credentials: credentialsOf(r.effective, s.resolver),
+			Secrets:     resolved{resolver: s.resolver, messages: a.messages},
+			Engines:     s.engines,
+			Redact:      redactor(s.known),
+			Ingress:     a.ingressRequest(shared),
+		}))
+	}
+	return a.operate(ctx, r, work)
 }
 
 // routesDeclared reports whether the configuration of the environment
@@ -485,6 +528,12 @@ func (a *app) ingressRequest(settings ingress.Config) operations.Ingress {
 // image. A service that uses a key of a later part is left to the plan,
 // which names it with its server.
 func (d *deployRun) renders(images []operations.Image) error {
+	// The version of a deployment that builds is known after the build;
+	// a placeholder takes its place here.
+	version := d.options.version
+	if version == "" {
+		version = "0"
+	}
 	const placeholder = "@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 	references := map[string]definition.Image{}
 	for _, image := range images {
@@ -496,7 +545,7 @@ func (d *deployRun) renders(images []operations.Image) error {
 	_, err := definition.NewManifest(definition.ManifestRequest{
 		Effective: d.r.effective,
 		Inventory: d.r.inventory,
-		Version:   d.options.version,
+		Version:   version,
 		Images:    references,
 	})
 	var unsupported *definition.UnsupportedError

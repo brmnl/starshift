@@ -385,6 +385,10 @@ func remoteFailures(t *testing.T) []failure {
 func failures() []failure {
 	return []failure{
 		{name: "no_command", args: nil, wantCode: "usage.missing_command"},
+		{
+			name: "deploy_that_builds_without_docker", args: []string{"deploy"}, wantCode: "build.prerequisite_missing",
+			remote: &remoteFailure{configuration: strings.Replace(oneServerConfiguration, "image: registry.example.com/myapp/web", "image: myapp/web", 1) + "registry:\n  transfer:\n    image: registry@sha256:" + strings.Repeat("a", 64) + "\n"},
+		},
 		{name: "deploy_with_a_dry_run_that_reads_servers", args: []string{"deploy", "--version", "1.4.0", "--dry-run"}, wantCode: "deploy.not_built"},
 		{name: "server_setup_with_a_skipped_hook", args: []string{"server", "setup", "--apply", "--skip-hook", "finally"}, wantCode: "setup.not_built"},
 		{name: "run_detached", args: []string{"run", "migrate", "--detach"}, wantCode: "run.not_built"},
@@ -794,11 +798,19 @@ func TestEveryErrorIsComplete(t *testing.T) {
 // command reaches yet.
 func reportedWithAnEngine() map[exit.Code]string {
 	const statusAndLogs = "TestIntegrationStatusLogsAndRemove"
+	const withoutRegistry = "TestIntegrationDeployWithoutRegistry"
 	return map[exit.Code]string{
 		exit.StatusProblems:     statusAndLogs,
 		exit.LogsNoContainer:    statusAndLogs,
 		exit.LogsConnectionLost: statusAndLogs,
 		exit.UsageFollowLimit:   statusAndLogs,
+		// A deployment that builds reports these codes once the docker
+		// program of the operator machine answers, or from the preflight
+		// phase on a server whose engine answers.
+		exit.BuildFailed:          withoutRegistry,
+		exit.BuildSourceRefused:   withoutRegistry,
+		exit.TransferFailed:       withoutRegistry,
+		exit.ImageDeliveryRefused: withoutRegistry,
 	}
 }
 

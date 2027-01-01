@@ -307,7 +307,7 @@ starshift build [--services <selection>] [--version <version>] [--working-tree]
 
 ### IMG-023 Build phase
 **Tier:** Core
-`starshift` shall build each image by running `docker buildx build` on the operator machine with the settings of section 4 and shall load the result into the local image store of the operator machine; no setting changes where the result goes. Every value from the configuration is passed as a separate argument or through the environment, and none is interpreted by a shell. From the end of the build `starshift` identifies the image by its image ID. No image and no version tag is sent to a registry in this phase; a configured cache destination (IMG-020) is outside this rule, and the build writes it in this phase, before the checks run. `starshift` removes no image from the local image store: built images stay there until the user removes them.
+`starshift` shall build each image by running `docker buildx build` on the operator machine with the settings of section 4 and shall load the result into the local image store of the operator machine; no setting changes where the result goes. Every value from the configuration is passed as a separate argument or through the environment, and none is interpreted by a shell. From the end of the build `starshift` identifies the image by its image ID; in the local image store the image carries the name `<repository>:<version>`, which a later build of the same version moves there and in no registry. No image and no version tag is sent to a registry in this phase; a configured cache destination (IMG-020) is outside this rule, and the build writes it in this phase, before the checks run. `starshift` removes no image from the local image store: built images stay there until the user removes them.
 
 ### IMG-024 Check phase
 **Tier:** Core
@@ -429,7 +429,9 @@ Why: `localhost` can resolve to an address on which the registry does not listen
 | Start | A registry that is not ready within `30s` ends the command with exit class 1; the container is removed |
 | Push | The Docker Engine of the operator machine pushes each image under `<image>:<version>`, and IMG-026 applies. A failed push ends the command with exit class 1; the message states that delivery without a registry needs a Docker Engine on the operator machine that reaches a port published on `127.0.0.1` |
 | Read-only mode | Set after the last push through the configuration file of the registry, which `starshift` supplies, followed by a restart of the registry. `starshift` sets no option of the registry through its environment |
-| Local image store | The tag `127.0.0.1:<port>/<image>:<version>`, which the push needs there, is removed after the push |
+| Local image store | The tag `127.0.0.1:<port>/<image>:<version>`, which the push needs there, is removed after the push. The built image keeps the name `<image>:<version>` that the build gives it there (IMG-023), so removing the tag removes no image |
+| Credential | The user name `starshift` and a password of 32 random bytes in the URL-safe base-64 encoding, created for the invocation. The registry checks it with its access controller `htpasswd`, whose file holds the bcrypt hash of the password at the lowest cost, because the password has 256 bits of entropy; the file is supplied before the first start, so that the registry never creates a password of its own. Where it rests is stated in [16-security.md](16-security.md) (SEC-026) |
+| Checks | Before the first push: a request without the credential is refused and one with it is answered. After the switch to read-only mode and before the first forwarding: an upload with the credential is refused. A check that fails removes the container and ends the command with exit class 1 |
 
 ### IMG-034 Reaching the local registry from a server
 **Tier:** Core
