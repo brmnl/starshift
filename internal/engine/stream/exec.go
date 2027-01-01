@@ -96,7 +96,7 @@ func (e *Engine) ExecStart(ctx context.Context, id string, streams engine.Stream
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	err = demultiplex(stdout, stderr, attached.Reader)
+	err = cutShort(ctx, demultiplex(stdout, stderr, attached.Reader))
 	// The stream is closed before the copy of the input is waited for: a
 	// write to a closed stream fails, so the copy ends with the next
 	// bytes of the input or at its end. The wait is bounded by the

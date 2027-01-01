@@ -379,7 +379,7 @@ func (e *Engine) ContainerFollow(ctx context.Context, id string, streams engine.
 		stderr = io.Discard
 	}
 	taken := &taking{}
-	err = demultiplex(taken.over(stdout), taken.over(stderr), logs)
+	err = cutShort(ctx, demultiplex(taken.over(stdout), taken.over(stderr), logs))
 	// The stream of the call is closed when the method returns. What the
 	// close of the body says adds nothing to the error of the copy.
 	_ = logs.Close()
@@ -443,7 +443,7 @@ func (e *Engine) ContainerTail(ctx context.Context, id string, selection engine.
 		stderr = io.Discard
 	}
 	taken := &taking{}
-	err = demultiplex(taken.over(stdout), taken.over(stderr), logs)
+	err = cutShort(ctx, demultiplex(taken.over(stdout), taken.over(stderr), logs))
 	// The stream of the call is closed when the method returns. What the
 	// close of the body says adds nothing to the error of the copy.
 	_ = logs.Close()

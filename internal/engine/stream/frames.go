@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -55,6 +56,20 @@ type streamError struct {
 
 func (e *streamError) Error() string {
 	return "the engine reported an error in the stream: " + strconv.Quote(e.text)
+}
+
+// cutShort returns the error of a copy from a stream that the end of the
+// context closes. A stream that is closed reads as its end, so a copy that
+// ended without an error once the context had ended may have been cut
+// short, and the request then has no complete answer: the error of the
+// context is returned. A stream that reached its end just as the context
+// ended is also reported so, which leaves its outcome unknown rather than
+// complete.
+func cutShort(ctx context.Context, err error) error {
+	if err == nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // demultiplex reads frames from source until its end and writes the

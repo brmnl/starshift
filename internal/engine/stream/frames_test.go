@@ -2,12 +2,14 @@ package stream
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 )
 
 // header returns the header of a frame that states the given length.
@@ -151,4 +153,41 @@ func FuzzDemultiplex(f *testing.F) {
 				slow, slowOut.Len(), slowErr.Len(), err, stdout.Len(), stderr.Len())
 		}
 	})
+}
+
+// A stream that the end of the context closes reads as its end, as the
+// channel of an SSH connection does. The copy is then reported as cut
+// short by the deadline, not as complete.
+//
+// Spec: HST-038
+func TestCutShort(t *testing.T) {
+	ended, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	<-ended.Done()
+	running, stop := context.WithCancel(context.Background())
+	defer stop()
+	closed := strings.NewReader(header(frameStdout, 6) + "first\n")
+	failed := errors.New("the stream failed")
+	tests := []struct {
+		name  string
+		ended bool
+		err   error
+		want  error
+	}{
+		{"closed_at_the_deadline", true, demultiplex(io.Discard, io.Discard, closed), context.DeadlineExceeded},
+		{"error_at_the_deadline", true, failed, failed},
+		{"end_before_the_deadline", false, nil, nil},
+		{"error_before_the_deadline", false, failed, failed},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := running
+			if test.ended {
+				ctx = ended
+			}
+			if got := cutShort(ctx, test.err); !errors.Is(got, test.want) || (test.want == nil && got != nil) {
+				t.Errorf("cutShort: got %v, want %v", got, test.want)
+			}
+		})
+	}
 }
