@@ -92,6 +92,21 @@
 // lock, and waits for the end of the task without it. It writes no
 // release record and changes no service.
 //
+// # A removal
+//
+// Remove removes what was deployed of a project and environment
+// (docs/spec/14-operations.md, OPR-030 to OPR-035; design, section 9.2).
+// It shares with a deployment how the servers are reached and checked,
+// how the locks are taken and released, and the audit log, and it has
+// none of the phases of a release: it observes every targeted server
+// without a lock, computes the impact plan of package removal, shows it
+// and asks for its confirmation, takes the locks, computes the plan
+// again, and then removes the services, the task containers and, in the
+// project scope, the networks, the images and the state, one server after
+// another. It writes no release record. The removal of a stateful
+// service and the withdrawal of routes are not built and are refused
+// before anything changes.
+//
 // # What is not built yet
 //
 // The operation carries out what the planner plans: application services
@@ -316,7 +331,11 @@ type deployment struct {
 	// task is the request of the command "run", or nil: the run of a task
 	// shares the reach of the servers, their checks, the locks and the
 	// audit log with a deployment, and none of its phases.
-	task      *TaskRequest
+	task *TaskRequest
+	// remove is the request of the command "remove", or nil: a removal
+	// shares the reach of the servers, their checks, the locks and the
+	// audit log with a deployment, and none of its phases.
+	remove    *RemoveRequest
 	clock     deploy.Clock
 	namespace state.Namespace
 	sites     []*site
@@ -1189,6 +1208,8 @@ func (d *deployment) kind() audit.Kind {
 	switch {
 	case d.task != nil:
 		return audit.KindRun
+	case d.remove != nil:
+		return audit.KindRemove
 	case d.rollback != nil:
 		return audit.KindRollback
 	}

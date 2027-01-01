@@ -138,6 +138,23 @@ type Engine interface {
 	// takes the copy ends it and is returned as it is.
 	ContainerFollow(ctx context.Context, id string, streams Streams) error
 
+	// ContainerTail copies the selected part of the log of a container to
+	// the streams, every line with the timestamp of the engine and one
+	// space before it (GET /containers/{id}/logs with timestamps;
+	// docs/spec/14-operations.md, OPR-016 to OPR-019). What the process
+	// wrote to its standard output reaches Stdout, and what it wrote to
+	// its standard error Stderr (F-1032). Without Follow the request
+	// returns when the selection has been copied, for a container in any
+	// state (F-673). With Follow it stays open for the lines that the
+	// container writes later and returns when the container has stopped
+	// (F-985); when ctx ends before, only the copy ends, the error is a
+	// NoAnswerError that wraps the cause, and the container is not
+	// affected (F-986). A driver that cannot be read is a ResponseError
+	// with the status 501 (F-674), and a container that does not exist a
+	// NotFoundError (404, F-743). An error of a stream that takes the copy
+	// ends it and is returned as it is.
+	ContainerTail(ctx context.Context, id string, selection LogSelection, streams Streams) error
+
 	// ContainerStatPath describes a path in the file system of a container
 	// (HEAD /containers/{id}/archive; design, rule R3, step 3). A symbolic
 	// link is reported as the link itself, with its resolved target

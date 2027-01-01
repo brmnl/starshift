@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -49,6 +50,10 @@ type finished struct {
 	// document returns the JSON document of the command for the summary
 	// of its presentation.
 	document func(summary output.Summary) any
+	// text returns the result of a command whose standard output belongs
+	// to it, as the text that it writes there without JSON output. Nil
+	// means that the command writes no result of its own.
+	text func(summary output.Summary) string
 	// err is the error with which the command ends, or nil.
 	err error
 }
@@ -178,10 +183,14 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 	}
 	summary, _ := presentation.Finish(result.final)
 	closeLogs()
-	if a.form == outputJSON {
+	switch {
+	case a.form == outputJSON:
 		// The exit class of the command stands, whether or not the
 		// document could be written.
 		_ = output.WriteDocument(a.inv.Stdout, result.document(summary))
+	case result.text != nil:
+		// The same holds for the result that the command writes itself.
+		_, _ = io.WriteString(a.inv.Stdout, result.text(summary))
 	}
 	return result.err
 }

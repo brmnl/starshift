@@ -1,0 +1,1029 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "status/v1",
+  "description": "The result of the command status: the summary of releases across the targeted servers, one entry for each targeted server with its reachability, its releases, its lock, a freeze, an interrupted run, hook entries with an unknown outcome, the ingress, drift, the kept log tails and its services, each with its state, its containers and its health, and the problems that were found. Every member is present in every document, and a value that could not be observed is the word unknown. A reader ignores a member that it does not know, treats a value of an open enumeration that it does not know as unknown, and rejects a major version that it does not know.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "description": "Schema identifier: the kind of the document and the major version of its form.",
+      "type": "string",
+      "enum": [
+        "status/v1"
+      ]
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "command": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "operation": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "started_at": {
+      "description": "Timestamp in RFC 3339 form in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "description": "Timestamp in RFC 3339 form in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "duration_ms": {
+      "type": "integer"
+    },
+    "outcome": {
+      "description": "Closed enumeration: no value is added within a major version.",
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "unchanged",
+        "failed",
+        "usage_error",
+        "invalid_configuration",
+        "refused",
+        "declined",
+        "partial",
+        "unknown",
+        "live_with_failures",
+        "problems_found",
+        "interrupted",
+        "exited"
+      ]
+    },
+    "exit_class": {
+      "type": "integer"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "description": "Open enumeration of warning codes: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "server",
+              "service",
+              "release",
+              "operation",
+              "phase"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "scope"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "class": {
+            "type": "integer"
+          },
+          "code": {
+            "description": "Open enumeration of error codes: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "server",
+              "service",
+              "release",
+              "operation",
+              "phase"
+            ],
+            "additionalProperties": true
+          },
+          "cause": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary"
+            ],
+            "additionalProperties": true
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "command": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "command"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "class",
+          "code",
+          "message",
+          "scope",
+          "cause",
+          "observed",
+          "next"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "log_file": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "releases": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "description": "Closed enumeration: no value is added within a major version.",
+          "type": "string",
+          "enum": [
+            "uniform",
+            "mixed",
+            "none",
+            "unknown"
+          ]
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "release": {
+                "type": "string"
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "release",
+              "servers"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "state",
+        "groups"
+      ],
+      "additionalProperties": true
+    },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reachability": {
+            "description": "Closed enumeration: no value is added within a major version.",
+            "type": "string",
+            "enum": [
+              "reachable",
+              "unreachable"
+            ]
+          },
+          "unreachable_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "description": "Timestamp in RFC 3339 form in UTC.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "engine_version": {
+            "type": "string"
+          },
+          "release": {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "newest": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "newest_status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "current",
+              "newest",
+              "newest_status"
+            ],
+            "additionalProperties": true
+          },
+          "lock": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "description": "Closed enumeration: no value is added within a major version.",
+                "type": "string",
+                "enum": [
+                  "free",
+                  "held",
+                  "none",
+                  "frozen",
+                  "present",
+                  "outcome unknown",
+                  "not installed",
+                  "running",
+                  "not running",
+                  "activation interrupted",
+                  "unknown"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "holder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "operation",
+              "command",
+              "holder",
+              "since"
+            ],
+            "additionalProperties": true
+          },
+          "freeze": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "description": "Closed enumeration: no value is added within a major version.",
+                "type": "string",
+                "enum": [
+                  "free",
+                  "held",
+                  "none",
+                  "frozen",
+                  "present",
+                  "outcome unknown",
+                  "not installed",
+                  "running",
+                  "not running",
+                  "activation interrupted",
+                  "unknown"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "reason",
+              "since"
+            ],
+            "additionalProperties": true
+          },
+          "interrupted_run": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "description": "Closed enumeration: no value is added within a major version.",
+                "type": "string",
+                "enum": [
+                  "free",
+                  "held",
+                  "none",
+                  "frozen",
+                  "present",
+                  "outcome unknown",
+                  "not installed",
+                  "running",
+                  "not running",
+                  "activation interrupted",
+                  "unknown"
+                ]
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "started_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "release",
+              "operation",
+              "command",
+              "started_at"
+            ],
+            "additionalProperties": true
+          },
+          "hooks": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "description": "Closed enumeration: no value is added within a major version.",
+                "type": "string",
+                "enum": [
+                  "free",
+                  "held",
+                  "none",
+                  "frozen",
+                  "present",
+                  "outcome unknown",
+                  "not installed",
+                  "running",
+                  "not running",
+                  "activation interrupted",
+                  "unknown"
+                ]
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "release": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "service": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "where": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "release",
+                    "service",
+                    "where"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "required": [
+              "state",
+              "entries"
+            ],
+            "additionalProperties": true
+          },
+          "ingress": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "description": "Closed enumeration: no value is added within a major version.",
+                "type": "string",
+                "enum": [
+                  "free",
+                  "held",
+                  "none",
+                  "frozen",
+                  "present",
+                  "outcome unknown",
+                  "not installed",
+                  "running",
+                  "not running",
+                  "activation interrupted",
+                  "unknown"
+                ]
+              },
+              "image": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "image",
+              "version"
+            ],
+            "additionalProperties": true
+          },
+          "drift": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "description": "Closed enumeration: no value is added within a major version.",
+                "type": "string",
+                "enum": [
+                  "free",
+                  "held",
+                  "none",
+                  "frozen",
+                  "present",
+                  "outcome unknown",
+                  "not installed",
+                  "running",
+                  "not running",
+                  "activation interrupted",
+                  "unknown"
+                ]
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "description": "Open enumeration of kinds of drift: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+                      "type": "string"
+                    },
+                    "object": {
+                      "type": "string"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "observed": {
+                      "type": "string"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "object",
+                    "expected",
+                    "observed",
+                    "next"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "required": [
+              "state",
+              "entries"
+            ],
+            "additionalProperties": true
+          },
+          "kept_log_tails": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "service": {
+                  "type": "string"
+                },
+                "time": {
+                  "description": "Timestamp in RFC 3339 form in UTC.",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "file": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "service",
+                "time",
+                "file"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "Closed enumeration: no value is added within a major version.",
+                  "type": "string",
+                  "enum": [
+                    "application",
+                    "stateful"
+                  ]
+                },
+                "declared": {
+                  "type": "boolean"
+                },
+                "state": {
+                  "description": "Closed enumeration: no value is added within a major version.",
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "stopped",
+                    "down",
+                    "no container",
+                    "being replaced",
+                    "update interrupted",
+                    "record missing",
+                    "not deployed",
+                    "unknown"
+                  ]
+                },
+                "stopped_since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stopped_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "release": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "containers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "description": "Closed enumeration: no value is added within a major version.",
+                        "type": "string",
+                        "enum": [
+                          "current",
+                          "successor",
+                          "leftover",
+                          "task",
+                          "unaccounted"
+                        ]
+                      },
+                      "release": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "health": {
+                        "description": "Closed enumeration: no value is added within a major version.",
+                        "type": "string",
+                        "enum": [
+                          "starting",
+                          "ready",
+                          "running",
+                          "unhealthy",
+                          "exited",
+                          "none",
+                          "unknown"
+                        ]
+                      },
+                      "started_at": {
+                        "description": "Timestamp in RFC 3339 form in UTC.",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "exit_code": {
+                        "description": "A whole number, or the word unknown for a number that could not be observed."
+                      },
+                      "restart_count": {
+                        "description": "A whole number, or the word unknown for a number that could not be observed."
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "id",
+                      "role",
+                      "release",
+                      "state",
+                      "health",
+                      "started_at",
+                      "exit_code",
+                      "restart_count"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "leftovers": {
+                  "description": "A whole number, or the word unknown for a number that could not be observed."
+                },
+                "health": {
+                  "description": "Closed enumeration: no value is added within a major version.",
+                  "type": "string",
+                  "enum": [
+                    "starting",
+                    "ready",
+                    "running",
+                    "unhealthy",
+                    "exited",
+                    "none",
+                    "unknown"
+                  ]
+                },
+                "route": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "description": "Closed enumeration: no value is added within a major version.",
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "maintenance",
+                        "unavailable",
+                        "none",
+                        "unknown"
+                      ]
+                    },
+                    "hosts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "hosts"
+                  ],
+                  "additionalProperties": true
+                },
+                "change": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "drift": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "description": "Closed enumeration: no value is added within a major version.",
+                      "type": "string",
+                      "enum": [
+                        "free",
+                        "held",
+                        "none",
+                        "frozen",
+                        "present",
+                        "outcome unknown",
+                        "not installed",
+                        "running",
+                        "not running",
+                        "activation interrupted",
+                        "unknown"
+                      ]
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "description": "Open enumeration of kinds of drift: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+                            "type": "string"
+                          },
+                          "object": {
+                            "type": "string"
+                          },
+                          "expected": {
+                            "type": "string"
+                          },
+                          "observed": {
+                            "type": "string"
+                          },
+                          "next": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "object",
+                          "expected",
+                          "observed",
+                          "next"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "entries"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "declared",
+                "state",
+                "stopped_since",
+                "stopped_by",
+                "release",
+                "version",
+                "image",
+                "containers",
+                "leftovers",
+                "health",
+                "route",
+                "change",
+                "drift"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "name",
+          "reachability",
+          "unreachable_reason",
+          "observed_at",
+          "engine_version",
+          "release",
+          "lock",
+          "freeze",
+          "interrupted_run",
+          "hooks",
+          "ingress",
+          "drift",
+          "kept_log_tails",
+          "services"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Open enumeration of kinds of problems: values are added within a major version, and a reader treats a value that it does not know as unknown.",
+            "type": "string"
+          },
+          "observed": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "service",
+          "kind",
+          "observed",
+          "next"
+        ],
+        "additionalProperties": true
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "command",
+    "project",
+    "environment",
+    "operation",
+    "started_at",
+    "finished_at",
+    "duration_ms",
+    "outcome",
+    "exit_class",
+    "warnings",
+    "errors",
+    "log_file",
+    "releases",
+    "servers",
+    "problems"
+  ],
+  "additionalProperties": true
+}

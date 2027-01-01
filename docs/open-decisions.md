@@ -239,3 +239,9 @@ The answer to the finding O-05 of [design/threat-model.md](design/threat-model.m
 | No. | Subject | Question | Options | Recommendation | Reading in the documents |
 |---|---|---|---|---|---|
 | D-340 | SEC-026, IMG-033 | SEC-026 says that the only file to which `starshift` writes a secret value on the operator machine is the temporary Docker configuration directory of an action on a registry with declared credentials. The push of `starshift` to the local registry is made through the `docker` program of the operator machine, which takes the credential of a registry from a Docker configuration, and the registry may need the credential, or a value derived from it, in a file of its own | a: SEC-026 names the temporary Docker configuration directory of the push to the local registry, and the file of the registry where the fact of M10 needs one, with the modes of its table. b: the credential reaches neither program through a file, and a fact of M10 is sought for that form | a | SEC-026 is unchanged; nothing is built |
+
+## Question from the command `remove`
+
+| No. | Subject | Question | Options | Recommendation | Reading in the code |
+|---|---|---|---|---|---|
+| D-341 | STA-006; `design/design.md`, section 9.2 | STA-006 says that `remove` of a project and environment deletes every file of its state except the two lock files, and the design says that the directory is deleted. The lock session writes its holder file into that directory when it releases the lock, and no fixed script removes a directory | a: STA-006 and the design state what stays: the empty directories and the holder, eviction and freeze files of the lock, listed as kept in the plan of the removal. b: a fixed script removes these files and directories after the lock is released | a | The empty directories and the holder, eviction and freeze files stay, and the plan lists them as kept |

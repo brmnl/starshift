@@ -59,6 +59,10 @@ type container struct {
 	exitCode   int
 	startedAt  time.Time
 	finishedAt time.Time
+	// createdAt is the time of the creation, and restartCount the number
+	// of starts by the restart manager (F-1030, F-1031).
+	createdAt    time.Time
+	restartCount int
 	// exitDue states that the process ends at exitAt with exitCodeDue.
 	exitDue     bool
 	exitAt      time.Time
@@ -113,12 +117,13 @@ func (s *Server) ContainerList(ctx context.Context, labels map[string]string) ([
 	summaries := make([]engine.ContainerSummary, 0, len(found))
 	for _, c := range found {
 		summaries = append(summaries, engine.ContainerSummary{
-			ID:     c.id,
-			Name:   c.name,
-			Image:  c.image,
-			Labels: copyLabels(c.labels),
-			State:  c.state,
-			Mounts: slices.Clone(c.mounts),
+			ID:      c.id,
+			Name:    c.name,
+			Image:   c.image,
+			Labels:  copyLabels(c.labels),
+			State:   c.state,
+			Mounts:  slices.Clone(c.mounts),
+			Created: c.createdAt.Truncate(time.Second),
 		})
 	}
 	return summaries, nil
@@ -147,6 +152,8 @@ func (s *Server) ContainerInspect(ctx context.Context, id string) (engine.Contai
 		ExitCode:      c.exitCode,
 		StartedAt:     c.startedAt,
 		FinishedAt:    c.finishedAt,
+		Created:       c.createdAt,
+		RestartCount:  c.restartCount,
 		RestartPolicy: c.policy,
 		StopSignal:    c.stopSignal,
 		StopTimeout:   c.stopTimeout,
@@ -254,6 +261,7 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 		id:          s.newID("container"),
 		name:        spec.Name,
 		seq:         s.seq,
+		createdAt:   s.clock.Now(),
 		image:       spec.Image,
 		imageID:     img.id,
 		labels:      copyLabels(spec.Labels),
@@ -671,6 +679,76 @@ func (s *Server) ContainerFollow(ctx context.Context, id string, streams engine.
 			if _, err := io.WriteString(streams.Stdout, text); err != nil {
 				return err
 			}
+		}
+		switch c.state {
+		case engine.StateRunning:
+		case engine.StateRestarting:
+			return &NotModelledError{Request: request, Case: "the container is in the state restarting"}
+		default:
+			// The log of a container that does not run has ended (F-673).
+			return nil
+		}
+		limit, limited := s.clock.deadline(ctx)
+		switch {
+		case c.exitDue && (!limited || !c.exitAt.After(limit)):
+			s.clock.advanceTo(c.exitAt)
+		case limited:
+			s.clock.advanceTo(limit)
+			return &engine.NoAnswerError{Request: request, Err: context.DeadlineExceeded}
+		default:
+			return ErrNoEnd
+		}
+		s.settle()
+	}
+}
+
+// ContainerTail copies the selected part of the log of a container to the
+// standard output of the streams, each line with its timestamp: the model
+// keeps one log and does not tell the two output streams apart. The last
+// lines are counted first, and the bounds of the selection are applied to
+// them (F-1034). With Follow it waits as ContainerFollow does and copies
+// what the container wrote meanwhile.
+func (s *Server) ContainerTail(ctx context.Context, id string, selection engine.LogSelection, streams engine.Streams) error {
+	const request = "ContainerTail"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	copied, first := 0, true
+	for {
+		// An unknown container answers 404 (F-743).
+		c, ok := s.lookup(id)
+		if !ok {
+			return missing(id)
+		}
+		// A logging driver that does not support reading answers 501, and
+		// the driver none never supports it (F-674).
+		if s.options.UnreadableLogs || c.definition.Logging.Driver == unreadableDriver {
+			return &engine.ResponseError{Status: 501, Message: "configured logging driver does not support reading"}
+		}
+		if first && selection.Tail >= 0 && len(c.log) > selection.Tail {
+			copied = len(c.log) - selection.Tail
+		}
+		first = false
+		for ; copied < len(c.log); copied++ {
+			line := c.log[copied]
+			stamp, _, _ := strings.Cut(line, " ")
+			at, err := time.Parse(time.RFC3339Nano, stamp)
+			if err != nil {
+				return &NotModelledError{Request: request, Case: "a line of the log without a timestamp"}
+			}
+			if !selection.Since.IsZero() && at.Before(selection.Since) || !selection.Until.IsZero() && at.After(selection.Until) {
+				continue
+			}
+			if streams.Stdout == nil {
+				continue
+			}
+			if _, err := io.WriteString(streams.Stdout, line); err != nil {
+				return err
+			}
+		}
+		if !selection.Follow {
+			return nil
 		}
 		switch c.state {
 		case engine.StateRunning:

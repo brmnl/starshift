@@ -219,7 +219,11 @@ func containerOf(inspected container.InspectResponse) (engine.Container, error) 
 			PIDMode:    string(host.PidMode),
 			Sysctls:    host.Sysctls,
 		},
-		Logging: engine.Logging{Driver: host.LogConfig.Type, Options: host.LogConfig.Config},
+		Logging:      engine.Logging{Driver: host.LogConfig.Type, Options: host.LogConfig.Config},
+		RestartCount: inspected.RestartCount,
+	}
+	if created, err := time.Parse(time.RFC3339Nano, inspected.Created); err == nil {
+		result.Created = created
 	}
 	if inspected.State.Health != nil {
 		result.Health = engine.Health(inspected.State.Health.Status)
@@ -356,6 +360,9 @@ func summaryOf(item container.Summary) engine.ContainerSummary {
 		Labels: item.Labels,
 		State:  engine.State(item.State),
 		Mounts: mountsOf(item.Mounts, nil),
+	}
+	if item.Created > 0 {
+		summary.Created = time.Unix(item.Created, 0).UTC()
 	}
 	if len(item.Names) > 0 {
 		summary.Name = strings.TrimPrefix(item.Names[0], nameSeparator)

@@ -305,6 +305,18 @@ func remoteFailures(t *testing.T) []failure {
 			remote: answered("starshift missing\n", 91),
 		},
 		{
+			name: "status_of_a_server_without_an_engine", args: []string{"status", "--quiet"}, ownDocument: true, wantCode: "status.unobserved",
+			remote: &remoteFailure{host: recording(t)},
+		},
+		{
+			name: "logs_of_a_server_without_an_engine", args: []string{"logs", "--quiet"}, wantCode: "logs.read_failed",
+			remote: &remoteFailure{host: recording(t)},
+		},
+		{
+			name: "kept_log_tail_that_no_server_has", args: []string{"logs", "web", "--kept", "--quiet"}, wantCode: "logs.no_kept_tail",
+			remote: &remoteFailure{host: recording(t)},
+		},
+		{
 			name: "state_directory_that_is_a_symbolic_link", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "state.directory_unusable",
 			remote: answered("starshift refused root\n", 82),
 		},
@@ -378,6 +390,7 @@ func failures() []failure {
 		{name: "run_detached", args: []string{"run", "migrate", "--detach"}, wantCode: "run.not_built"},
 		{name: "run_without_a_task_or_a_service", args: []string{"run"}, wantCode: "usage.missing_argument"},
 		{name: "rollback_with_a_dry_run", args: []string{"rollback", "--dry-run"}, wantCode: "rollback.not_built"},
+		{name: "remove_with_a_skipped_hook", args: []string{"remove", "--skip-hook", "finally"}, wantCode: "remove.not_built"},
 		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},
 		{name: "unknown_command_with_a_close_name", args: []string{"versoin"}, wantCode: "usage.unknown_command"},
@@ -721,14 +734,43 @@ func TestEveryErrorIsComplete(t *testing.T) {
 		})
 	}
 	waiting := notYetReachable()
+	withEngine := reportedWithAnEngine()
 	for _, declaration := range exit.Codes() {
 		t.Run("reported_"+string(declaration.Code), func(t *testing.T) {
 			issue, waits := waiting[declaration.Code]
+			_, needsEngine := withEngine[declaration.Code]
 			switch {
 			case waits && reported[declaration.Code]:
 				t.Errorf("failures that report %q: got one, want the code removed from the list of codes that no command reaches yet (%s)", declaration.Code, issue)
-			case !waits && !reported[declaration.Code]:
+			case needsEngine && (waits || reported[declaration.Code]):
+				t.Errorf("failures that report %q: got one, or an entry in the list of codes that no command reaches yet, want the code removed from the list of codes that need an engine", declaration.Code)
+			case !waits && !needsEngine && !reported[declaration.Code]:
 				t.Errorf("failures that report %q: got none, want one or more in the test", declaration.Code)
+			}
+		})
+	}
+	for code, test := range withEngine {
+		t.Run("with_an_engine_"+string(code), func(t *testing.T) {
+			if _, declared := exit.LookupCode(code); !declared {
+				t.Errorf("code %q of the list of codes that need an engine: got no declaration, want the entry removed", code)
+			}
+			// The test that reports the code is declared in a file of this
+			// package with the build tag of the integration tests, and
+			// names the code.
+			found := false
+			files, err := filepath.Glob("integration_*_test.go")
+			if err != nil {
+				t.Fatalf("list the integration tests: got error %v, want none", err)
+			}
+			for _, file := range files {
+				content, err := os.ReadFile(file) //nolint:gosec // a source file of this package
+				if err != nil {
+					t.Fatalf("read %s: got error %v, want none", file, err)
+				}
+				found = found || (strings.Contains(string(content), "func "+test+"(t *testing.T)") && strings.Contains(string(content), `"`+string(code)+`"`))
+			}
+			if !found {
+				t.Errorf("integration test of %q: got no test %s that names the code, want one", code, test)
 			}
 		})
 	}
@@ -741,6 +783,22 @@ func TestEveryErrorIsComplete(t *testing.T) {
 				t.Errorf("issue of %q: got %q, want the number of the issue that makes the code reachable", code, issue)
 			}
 		})
+	}
+}
+
+// reportedWithAnEngine returns the declared codes that a command reports
+// only for a server whose Docker Engine answers, which the stand-in of
+// this file does not provide, each with the integration test of this
+// package that reports it against a test server. A code of this list has
+// no failure in this file and no entry in the list of codes that no
+// command reaches yet.
+func reportedWithAnEngine() map[exit.Code]string {
+	const statusAndLogs = "TestIntegrationStatusLogsAndRemove"
+	return map[exit.Code]string{
+		exit.StatusProblems:     statusAndLogs,
+		exit.LogsNoContainer:    statusAndLogs,
+		exit.LogsConnectionLost: statusAndLogs,
+		exit.UsageFollowLimit:   statusAndLogs,
 	}
 }
 
@@ -817,6 +875,11 @@ func notYetReachable() map[exit.Code]string {
 		exit.ServerUnreachable:     "#98",
 		exit.StateRecordMissing:    "#98",
 		exit.StateRecordUnreadable: "#98",
+		// internal/operation reports these codes for the run of a removal
+		// on a server whose engine answers. The command remove reaches
+		// them.
+		exit.HookOutcomeUnknown: "#98",
+		exit.RemoveStepFailed:   "#98",
 		// internal/planner reports these codes for the plan of a
 		// rollback: the target that cannot be resolved, and the checks
 		// that precede every change. The command rollback reaches them.

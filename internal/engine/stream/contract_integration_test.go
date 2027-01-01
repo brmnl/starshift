@@ -919,6 +919,87 @@ func situations() []situation {
 			_, err := w.engine.ContainerLogs(w.request(t), id, 10)
 			want(t, "ContainerLogs with the driver none", err, notReadable)
 			want(t, "ContainerFollow with the driver none", w.engine.ContainerFollow(w.request(t), id, engine.Streams{}), notReadable)
+			want(t, "ContainerTail with the driver none", w.engine.ContainerTail(w.request(t), id, engine.LogSelection{Tail: 1}, engine.Streams{}), notReadable)
+		}},
+		{"selected_part_of_a_log", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			id := w.start(t, engine.ContainerSpec{Name: "contract-selected", Image: runImage, Command: exiting()})
+			if _, err := e.ContainerWait(w.limit(t, requestTimeout), id); err != nil {
+				t.Fatalf("ContainerWait: got %v, want the end of the container", err)
+			}
+			// F-1030 and F-1031: an inspection states the time of the
+			// creation and the number of restarts, and a listing the time
+			// of the creation in whole seconds.
+			inspected := w.inspect(t, id)
+			if inspected.Created.IsZero() || inspected.Created.After(inspected.StartedAt) || inspected.RestartCount != 0 {
+				t.Errorf("container that ended: got the creation time %s, the start time %s and the restart count %d, want a creation before the start and no restart", inspected.Created, inspected.StartedAt, inspected.RestartCount)
+			}
+			listed, err := e.ContainerList(w.request(t), nil)
+			want(t, "ContainerList", err, ok)
+			for _, summary := range listed {
+				if summary.ID == id && !summary.Created.Equal(inspected.Created.Truncate(time.Second)) {
+					t.Errorf("listed container: got the creation time %s, want %s", summary.Created, inspected.Created.Truncate(time.Second))
+				}
+			}
+			// selected returns the texts of the lines that a selection
+			// copies, in ascending order: the two output streams reach the
+			// log in either order. Every line begins with the timestamp of
+			// the engine (F-1032).
+			selected := func(request string, selection engine.LogSelection) []string {
+				var stdout, stderr strings.Builder
+				want(t, request, e.ContainerTail(w.limit(t, requestTimeout), id, selection, engine.Streams{Stdout: &stdout, Stderr: &stderr}), ok)
+				var texts []string
+				for line := range strings.Lines(stdout.String() + stderr.String()) {
+					stamp, text, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+					if _, err := time.Parse(time.RFC3339Nano, stamp); err != nil {
+						t.Errorf("%s: line %q: got no timestamp of the engine at its beginning: %v", request, line, err)
+					}
+					texts = append(texts, text)
+				}
+				slices.Sort(texts)
+				return texts
+			}
+			both := []string{"err", "out"}
+			before, after := inspected.Created.Add(-time.Minute), inspected.FinishedAt.Add(time.Minute)
+			for _, test := range []struct {
+				request   string
+				selection engine.LogSelection
+				lines     int
+			}{
+				// F-673: the log of a container that has stopped is copied.
+				{"ContainerTail of every line", engine.LogSelection{Tail: engine.AllLines}, 2},
+				{"ContainerTail of the last line", engine.LogSelection{Tail: 1}, 1},
+				{"ContainerTail of no line", engine.LogSelection{Tail: 0}, 0},
+				// F-1033.
+				{"ContainerTail since a time before the log", engine.LogSelection{Tail: engine.AllLines, Since: before}, 2},
+				{"ContainerTail since a time after the log", engine.LogSelection{Tail: engine.AllLines, Since: after}, 0},
+				{"ContainerTail until a time after the log", engine.LogSelection{Tail: engine.AllLines, Until: after}, 2},
+				{"ContainerTail until a time before the log", engine.LogSelection{Tail: engine.AllLines, Until: before}, 0},
+				// F-985 and F-673: the followed log of a container that has
+				// stopped ends.
+				{"ContainerTail that follows a container that has exited", engine.LogSelection{Tail: engine.AllLines, Follow: true}, 2},
+			} {
+				got := selected(test.request, test.selection)
+				if len(got) != test.lines || (test.lines == 2 && !slices.Equal(got, both)) {
+					t.Errorf("%s: got %q, want %d of the lines %q", test.request, got, test.lines, both)
+				}
+			}
+			// F-743.
+			want(t, "ContainerTail of a container that does not exist", e.ContainerTail(w.request(t), missingID, engine.LogSelection{Tail: 1}, engine.Streams{}), noContainer)
+		}},
+		{"selected_log_whose_deadline_passes", func(s *scene) {
+			t, w := s.T, s.world
+			// F-986.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-selected-on", Image: runImage, Command: sleeping()})
+			err := w.engine.ContainerTail(w.limit(t, shortLimit), id, engine.LogSelection{Tail: engine.AllLines, Follow: true}, engine.Streams{})
+			want(t, "ContainerTail that follows, with a deadline", err, noAnswer)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("ContainerTail that follows, with a deadline: got %v, want an error that wraps the passed deadline", err)
+			}
+			if c := w.inspect(t, id); c.State != engine.StateRunning {
+				t.Errorf("state after the followed log: got %q, want %q", c.State, engine.StateRunning)
+			}
 		}},
 		{"followed_log_of_a_container_that_ends", func(s *scene) {
 			t, w := s.T, s.world
@@ -1665,6 +1746,96 @@ func negotiated(version string) string {
 	return "1.57"
 }
 
+// selectedLogs holds what the engine answers to a request for a selected
+// part of a log and the model does not tell apart: the two output
+// streams, the bounds to the nanosecond, and the lines that arrive while
+// a log is followed. slow is a container that has ended after it wrote
+// "out" and "err" and, two seconds later, "late".
+//
+// Spec: OPR-017, OPR-018, OPR-019
+func selectedLogs(s *scene, slow string) {
+	t, w := s.T, s.world
+	e := w.engine
+	// copied returns the lines that a selection copies to each stream,
+	// without their timestamps, and the timestamp of the last line of the
+	// standard output.
+	copied := func(request, id string, selection engine.LogSelection) (stdout, stderr string, last time.Time) {
+		var out, diagnostics strings.Builder
+		want(t, request, e.ContainerTail(w.limit(t, requestTimeout), id, selection, engine.Streams{Stdout: &out, Stderr: &diagnostics}), ok)
+		texts := func(log string) string {
+			var all strings.Builder
+			for line := range strings.Lines(log) {
+				stamp, text, _ := strings.Cut(line, " ")
+				at, err := time.Parse(time.RFC3339Nano, stamp)
+				if err != nil {
+					t.Errorf("%s: line %q: got no timestamp of the engine at its beginning: %v", request, line, err)
+				}
+				last = at
+				all.WriteString(text)
+			}
+			return all.String()
+		}
+		stderr = texts(diagnostics.String())
+		stdout = texts(out.String())
+		return stdout, stderr, last
+	}
+	// F-1032: each output stream reaches the stream of the caller, every
+	// line with its timestamp.
+	stdout, stderr, late := copied("ContainerTail of two output streams", slow, engine.LogSelection{Tail: engine.AllLines})
+	if stdout != "out\nlate\n" || stderr != "err\n" || late.IsZero() {
+		t.Errorf("selected log: got %q on the standard output and %q on the standard error, want each stream apart", stdout, stderr)
+	}
+	// F-1033: both bounds include the line that was stamped at the time
+	// that they name, to the nanosecond.
+	for _, test := range []struct {
+		request   string
+		selection engine.LogSelection
+		stdout    string
+		stderr    string
+	}{
+		{"ContainerTail since the time of the last line", engine.LogSelection{Tail: engine.AllLines, Since: late}, "late\n", ""},
+		{"ContainerTail since a nanosecond after the last line", engine.LogSelection{Tail: engine.AllLines, Since: late.Add(time.Nanosecond)}, "", ""},
+		{"ContainerTail until the time of the last line", engine.LogSelection{Tail: engine.AllLines, Until: late}, "out\nlate\n", "err\n"},
+		{"ContainerTail until a nanosecond before the last line", engine.LogSelection{Tail: engine.AllLines, Until: late.Add(-time.Nanosecond)}, "out\n", "err\n"},
+		// F-1034: the last lines are counted before the bound is applied.
+		{"ContainerTail of the last line until a nanosecond before it", engine.LogSelection{Tail: 1, Until: late.Add(-time.Nanosecond)}, "", ""},
+		{"ContainerTail of the last line since the time of the first", engine.LogSelection{Tail: 1, Since: late.Add(-time.Minute)}, "late\n", ""},
+	} {
+		if stdout, stderr, _ := copied(test.request, slow, test.selection); stdout != test.stdout || stderr != test.stderr {
+			t.Errorf("%s: got %q on the standard output and %q on the standard error, want %q and %q", test.request, stdout, stderr, test.stdout, test.stderr)
+		}
+	}
+
+	// F-985 with a selection: a followed log that selects no earlier line
+	// copies only what the container writes after the request.
+	later := w.start(t, engine.ContainerSpec{Name: "contract-selected-later", Image: runImage, Command: []string{shell, "-c", "echo before; " + sleep + " 4; echo after"}})
+	for deadline := time.Now().Add(requestTimeout); ; {
+		logs, err := e.ContainerLogs(w.request(t), later, 1)
+		if err == nil && len(logs) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("first line of the container: got %q and %v, want it within %s", logs, err, requestTimeout)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if stdout, stderr, _ := copied("ContainerTail that follows without an earlier line", later, engine.LogSelection{Tail: 0, Follow: true}); stdout != "after\n" || stderr != "" {
+		t.Errorf("followed log without an earlier line: got %q and %q, want only the line that was written after the request", stdout, stderr)
+	}
+
+	// F-1031: the restart manager counts the starts that it makes.
+	restarting := w.start(t, engine.ContainerSpec{Name: "contract-restarting", Image: runImage, Command: []string{shell, "-c", "exit 1"}, RestartPolicy: engine.RestartAlways})
+	for deadline := time.Now().Add(requestTimeout); ; {
+		if w.inspect(t, restarting).RestartCount > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("restart count of a container that exits at once: got 0 within %s, want a restart", requestTimeout)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // engineOnly holds what the model has no counterpart for: the API
 // version, a path that an image of the model does not script, a text that
 // is no reference, and the sessions of the connection.
@@ -1717,6 +1888,7 @@ func engineOnly(s *scene) {
 	if first := <-early; time.Since(first) < time.Second {
 		t.Errorf("first line of the followed log: got it %s before the end of the request, want it while the container still ran for 2s", time.Since(first).Round(time.Millisecond))
 	}
+	selectedLogs(s, slow)
 
 	// A pull with a text that is no reference is not sent: the library
 	// refuses it. The question to a registry is sent with such a text,
