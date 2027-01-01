@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 
@@ -219,6 +220,123 @@ func TestDirectory_RemoveFile(t *testing.T) {
 	})
 }
 
+// The deletion of the directory of a project and environment takes
+// everything in it, the holder file of the lock among them, and leaves
+// the lock files, the directory of the project and the directories of
+// other environments (design, section 9.2). A symbolic link in the tree
+// is removed and not followed (F-1300).
+//
+// Spec: STA-006
+func TestDirectory_RemoveDirectory(t *testing.T) {
+	directory := "projects/shop/production"
+
+	t.Run("deletes_the_directory_with_everything_in_it", func(t *testing.T) {
+		f := newFixture(t)
+		other := "projects/shop/staging/releases"
+		f.mkdir(other)
+		f.write(other+"/1-a.json", "other")
+		f.mkdir(f.namespace.ReleasesDir())
+		f.mkdir(f.namespace.ServicesDir())
+		f.mkdir(f.namespace.LogsDir() + "/nested")
+		f.write(f.namespace.ReleasesDir()+"/1-a.json", "record")
+		f.write(f.namespace.ServicesDir()+"/.web.json.tmp", "half")
+		f.write(f.namespace.LogsDir()+"/nested/unknown", "unknown")
+		f.write(directory+"/evict", "{}")
+		f.write(directory+"/unknown", "unknown")
+		f.write("outside", "outside")
+		f.mkdir("outside-directory")
+		f.write("outside-directory/kept", "kept")
+		if err := os.Symlink(f.root+"/outside-directory", f.root+"/"+f.namespace.ServicesDir()+"/link"); err != nil {
+			t.Fatalf("create the link: got %v, want no error", err)
+		}
+		if err := os.Symlink(f.root+"/outside", f.root+"/"+directory+"/freeze"); err != nil {
+			t.Fatalf("create the link: got %v, want no error", err)
+		}
+		before := f.snapshot()
+		if err := f.dir.RemoveDirectory(t.Context(), directory); err != nil {
+			t.Fatalf("RemoveDirectory: got %v, want no error", err)
+		}
+		after := f.snapshot()
+		for path := range before {
+			_, kept := after[path]
+			below := strings.HasPrefix(path, directory+"/") || path == directory
+			if kept == below {
+				t.Errorf("%q: got it kept %t, want it kept %t", path, kept, !below)
+			}
+		}
+		if after["projects/shop"] != "directory" || after[f.lock.File] != "file:" || after[f.lock.StepFile] != "file:" {
+			t.Errorf("got %v, want the directory of the project and the two lock files kept", after)
+		}
+		if got, _ := f.read("outside-directory/kept"); got != "kept" {
+			t.Errorf("the file behind a symbolic link: got %q, want it untouched", got)
+		}
+	})
+	t.Run("counts_a_missing_directory_as_deleted", func(t *testing.T) {
+		f := newFixture(t)
+		if err := f.dir.RemoveDirectory(t.Context(), directory); err != nil {
+			t.Fatalf("RemoveDirectory: got %v, want no error", err)
+		}
+		// The check of the lock reads the holder file in the directory, so
+		// a second deletion finds the lock lost and changes nothing.
+		before := f.snapshot()
+		var lost *LockLostError
+		if err := f.dir.RemoveDirectory(t.Context(), directory); !errors.As(err, &lost) || lost.Reason != LostHolder {
+			t.Errorf("RemoveDirectory after the deletion: got %v, want a LockLostError with the reason %q", err, LostHolder)
+		}
+		f.unchanged(before)
+	})
+	t.Run("refuses_every_other_path", func(t *testing.T) {
+		f := newFixture(t)
+		f.mkdir(f.namespace.ReleasesDir())
+		f.mkdir(state.IngressDir)
+		before := f.snapshot()
+		for path, reason := range map[string]string{
+			"projects/shop":             RefusedPath,
+			"projects":                  RefusedPath,
+			f.namespace.ReleasesDir():   RefusedPath,
+			state.IngressDir:            RefusedPath,
+			f.namespace.LockDir():       RefusedLocks,
+			"projects/shop/.production": RefusedPath,
+			"projects//production":      RefusedPath,
+		} {
+			var refused *RefusedError
+			if err := f.dir.RemoveDirectory(t.Context(), path); !errors.As(err, &refused) || refused.Reason != reason {
+				t.Errorf("RemoveDirectory of %q: got %v, want a RefusedError with the reason %q", path, err, reason)
+			}
+		}
+		f.unchanged(before)
+	})
+	t.Run("refuses_a_link_and_a_file", func(t *testing.T) {
+		f := newFixture(t)
+		f.mkdir("projects/shop/elsewhere")
+		f.write("projects/shop/file", "file")
+		if err := os.Symlink(f.root+"/projects/shop/elsewhere", f.root+"/projects/shop/linked"); err != nil {
+			t.Fatalf("create the link: got %v, want no error", err)
+		}
+		for _, path := range []string{"projects/shop/linked", "projects/shop/file"} {
+			f.dir.Locks = []Lock{{File: f.lock.File, StepFile: f.lock.StepFile, HolderFile: f.lock.HolderFile}}
+			before := f.snapshot()
+			var refused *RefusedError
+			if err := f.dir.RemoveDirectory(t.Context(), path); !errors.As(err, &refused) || refused.Reason != RefusedFile {
+				t.Errorf("RemoveDirectory of %q: got %v, want a RefusedError for the target", path, err)
+			}
+			f.unchanged(before)
+		}
+	})
+	t.Run("deletes_nothing_for_another_operation", func(t *testing.T) {
+		f := newFixture(t)
+		f.mkdir(f.namespace.ReleasesDir())
+		f.write(f.namespace.ReleasesDir()+"/1-a.json", "record")
+		f.dir.Operation = otherOperation
+		before := f.snapshot()
+		var lost *LockLostError
+		if err := f.dir.RemoveDirectory(t.Context(), directory); !errors.As(err, &lost) || lost.Reason != LostHolder {
+			t.Errorf("RemoveDirectory: got %v, want a LockLostError with the reason %q", err, LostHolder)
+		}
+		f.unchanged(before)
+	})
+}
+
 // A write that follows an interrupted write of the same file replaces
 // what the interrupted one left.
 func TestDirectory_WriteFile_AfterAnInterruptedWrite(t *testing.T) {
@@ -259,7 +377,7 @@ func TestScripts(t *testing.T) {
 			}
 		})
 	}
-	for _, want := range []string{"state-write", "state-mkdir", "state-remove", "lock-session"} {
+	for _, want := range []string{"state-write", "state-mkdir", "state-remove", "state-rmdir", "lock-session"} {
 		if !names[want] {
 			t.Errorf("got no script %q, want one", want)
 		}

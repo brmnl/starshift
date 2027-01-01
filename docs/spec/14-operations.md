@@ -530,7 +530,7 @@ starshift remove [--servers <selection>] [--services <selection>] [--stateful <n
 | Scope | Selected | Removed on each selected server |
 |---|---|---|
 | Service | With `--services` | For each named service: its routes, its current container, also a kept one, its leftovers, its task containers and its record. A stateful service only when the selection contains its name; `all` and a pattern do not select one. Networks, images, release records and all other services stay. |
-| Project | Without `--services` | The routes of every application service and of each stateful service named with `--stateful`, with their part of the ingress configuration; every container of every application service; every task container; each stateful service named with `--stateful`, with its record. The routes of a stateful service that is not named stay (OPR-034). Where no stateful service of the project and environment remains on the server, also the rest of its part of the ingress configuration, its default network and ingress network, the images that only its release records name (OPR-031), and its release records and all its other state in the state directory. |
+| Project | Without `--services` | The routes of every application service and of each stateful service named with `--stateful`, with their part of the ingress configuration; every container of every application service; every task container; each stateful service named with `--stateful`, with its record. The routes of a stateful service that is not named stay (OPR-034). Where no stateful service of the project and environment remains on the server, also the rest of its part of the ingress configuration, its default network and ingress network, the images that only its release records name (OPR-031), and its release records and all its other state in the state directory, last the directory of its state with the files of its lock, apart from the two lock files ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-006). |
 
 | Outcome | Exit class |
 |---|---|
@@ -583,6 +583,7 @@ After printing the impact plan, `remove` shall ask for confirmation by the mecha
 | The ingress container and the edge network, also when no project remains on the server | `starshift ingress remove`, named in the plan when no project or environment remains ([06-ingress.md](06-ingress.md), ING-046) |
 | The volumes of the ingress | `starshift volume remove --ingress`, which is refused while the ingress container exists ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-043) |
 | The audit log of the server | Nothing |
+| The directory of the lock files of the project and environment, with its two empty lock files ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-006) | Nothing: no command deletes them |
 | Everything of another project or environment | Nothing |
 | Images in any registry | Nothing |
 

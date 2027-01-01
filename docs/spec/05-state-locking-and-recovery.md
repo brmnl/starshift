@@ -52,7 +52,7 @@ A file of the state directory that is missing where it is needed, or that cannot
 
 ### STA-006 State after `remove`
 **Tier:** Core
-`remove` of a whole project and environment ([14-operations.md](14-operations.md), OPR-030) shall delete from the state directory of a server everything of that project and environment except its two empty lock files, which no command ever deletes, renames or replaces. Its lines in the audit log stay. While a stateful service remains because the command did not name it, the state of the project and environment shall stay, with the record of that service, and the output says so (OPR-034).
+`remove` of a whole project and environment ([14-operations.md](14-operations.md), OPR-030) shall delete from the state directory of a server, while it still holds the lock of the project and environment, the directory of that project and environment with everything in it, the holder, eviction and freeze files of its lock included, so that the release of the lock writes no holder file and the next command that takes the lock writes a new one. Only the directory of its lock files stays, with the two empty lock files, which no command ever deletes, renames or replaces, together with the directory of the project, which its other environments share, and its lines in the audit log; a removal that ends before the directory is deleted leaves it, and the next `remove` deletes it. While a stateful service remains because the command did not name it, the state of the project and environment shall stay, with the record of that service, and the output says so (OPR-034).
 Why: a command that starts during a removal meets the same lock.
 
 ## 2. The locks

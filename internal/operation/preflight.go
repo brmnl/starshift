@@ -886,13 +886,16 @@ func deliverable(value engine.Secret) bool {
 // (docs/spec/12-secrets.md, SCT-013). A server receives a secret only
 // where the configuration gives it to a service on that server
 // (SCT-010): the names come from the definitions that the configuration
-// renders for the server. A definition that a release record holds, such
-// as the one that a failed stop-first replacement returns to, may name
-// only secrets that the configuration gives to the same service on the
-// same server (SCT-026), and so may every definition that a rollback
-// restores and that of a stateful service that is created from its
-// record; any other name refuses the operation before a secret is
-// resolved.
+// renders for the server. A definition that a release record holds may
+// name only secrets that the configuration gives to the same service on
+// the same server (SCT-026): every definition that a rollback restores,
+// the one that a failed stop-first replacement of a rollback returns to,
+// and that of a stateful service that is created from its record; any
+// other name refuses the operation before a secret is resolved. The
+// definition that a failed stop-first replacement of a deployment returns
+// to is never such a case: the planner withholds one that names a secret
+// beyond them, the plan states it, and the deployment goes ahead without
+// it (REL-016).
 func (d *deployment) secrets(ctx context.Context) bool {
 	if d.stopped(ctx) {
 		return false

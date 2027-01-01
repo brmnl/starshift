@@ -501,6 +501,96 @@ func TestPlan_Notices(t *testing.T) {
 	}
 }
 
+// The definition that a failed stop-first replacement returns to is
+// withheld where it names a secret that the configuration no longer gives
+// to the service on the server: the plan states it for each such service
+// and server, naming the secret, in its warnings, in its document and in
+// the impact before the confirmation, and the run goes ahead without it.
+// Where the configuration still gives the secret, the definition is the
+// former one, and the plan states nothing of the kind.
+//
+// Cases REL-016-7 and SCT-026-7 as far as the plan shows them.
+//
+// Spec: REL-016, SCT-026, REL-013
+func TestPlan_FormerDefinitionWithheld(t *testing.T) {
+	declared := strings.Replace(shop, "services:\n", "secrets:\n  token: {environment: SHOP_TOKEN}\nservices:\n", 1)
+	// withToken gives the secret to worker, the last service of shop.
+	withToken := declared + "    environment:\n      TOKEN: {secret: token}\n"
+	tests := []struct {
+		name string
+		// text is the configuration of the second deployment.
+		text     string
+		withheld bool
+	}{
+		{name: "secret_no_longer_given", text: declared, withheld: true},
+		{name: "secret_no_longer_declared", text: shop, withheld: true},
+		{name: "secret_still_given", text: withToken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, plan := planned(t, newVersion(later(t, history(t, withToken), tt.text, nil, nil)))
+			var warned []string
+			for _, warning := range plan.Warnings {
+				if warning.Condition == warnNoReturn {
+					warned = append(warned, warning.Service+"@"+warning.Server)
+					if !strings.Contains(warning.Message, "names the secret token") || !strings.Contains(warning.Message, "does not start the former definition again") {
+						t.Errorf("warning: got %q, want the statement that names the secret", warning.Message)
+					}
+				}
+			}
+			for _, server := range []string{"web1", "web2", "web3"} {
+				run, runs := plan.Run(server)
+				if !runs {
+					t.Fatalf("run of %s: got none, want one", server)
+				}
+				worker := run.Members[1]
+				if step := stepOf(t, plan, server, "worker"); step.Action != ActionReplace || step.Replacement != state.ModeStopFirst {
+					t.Fatalf("step of worker on %s: got %+v, want a stop-first replacement", server, step)
+				}
+				switch {
+				case tt.withheld && (worker.Former != nil || !slices.Equal(worker.Withheld, []string{"token"})):
+					t.Errorf("worker on %s: got the former definition %v and the withheld secrets %q, want none and token", server, worker.Former, worker.Withheld)
+				case !tt.withheld && (worker.Former == nil || len(worker.Withheld) != 0):
+					t.Errorf("worker on %s: got the former definition %v and the withheld secrets %q, want the former definition and none", server, worker.Former, worker.Withheld)
+				}
+			}
+			impact := strings.Join(plan.Impact().Lines, "\n")
+			document, err := json.Marshal(plan.Document())
+			if err != nil {
+				t.Fatalf("document: got error %v, want JSON", err)
+			}
+			if !tt.withheld {
+				if len(warned) != 0 || strings.Contains(impact, "Not returned") || strings.Contains(string(document), warnNoReturn) {
+					t.Errorf("plan: got the warnings %q and the impact %q, want no statement of a withheld definition", warned, impact)
+				}
+				return
+			}
+			if want := []string{"worker@web1", "worker@web2", "worker@web3"}; !slices.Equal(warned, want) {
+				t.Errorf("warnings: got %q, want %q", warned, want)
+			}
+			if !strings.Contains(impact, "Not returned to the former definition after a failed stop-first replacement: worker on web1, worker on web2, worker on web3") {
+				t.Errorf("impact: got %q, want the services that are not returned to their former definition", impact)
+			}
+			if !strings.Contains(string(document), `"code":"`+warnNoReturn+`","message":"worker on web1: a failed stop-first replacement does not start the former definition again, because it names the secret token`) {
+				t.Errorf("document: got %s, want the warning of worker on web1 with the secret", document)
+			}
+			if !strings.Contains(plan.Text(), "worker on web2: a failed stop-first replacement does not start the former definition again") {
+				t.Errorf("text: got %s, want the warning", plan.Text())
+			}
+			// A plan under the lock that withholds what the shown plan did
+			// not was not confirmed.
+			_, shown := planned(t, newVersion(later(t, history(t, withToken), withToken, nil, nil)))
+			var refused *exit.StructuredError
+			if err := Confirmed(shown, plan); !errors.As(err, &refused) || refused.Code != exit.PlanNotConfirmed || !strings.Contains(refused.Message, "without a return to its former definition") {
+				t.Errorf("Confirmed: got %v, want the refusal that names the replacement without a return", err)
+			}
+			if err := Confirmed(plan, plan); err != nil {
+				t.Errorf("Confirmed of the same plan: got %v, want none", err)
+			}
+		})
+	}
+}
+
 // The offline plan holds what REL-042 lists and states that it cannot
 // show what will change.
 //

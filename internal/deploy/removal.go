@@ -12,8 +12,8 @@ import (
 
 // The steps of the removal of what a project and environment holds on a
 // server beside its services (design, section 9.2): the task containers,
-// and in the project scope the networks, the images and the files of the
-// state directory. The command "remove" calls them under its lock, after
+// and in the project scope the networks, the images, the files of the
+// state directory and, last, its directory. The command "remove" calls them under its lock, after
 // Remove has removed every service in scope.
 //
 // Each step asks the lock before its changing request. An error is an
@@ -139,6 +139,25 @@ func (s *Server) RemoveState(ctx context.Context, file string) error {
 		return err
 	}
 	if err := s.Directory.RemoveFile(ctx, file); err != nil {
+		return &UnknownError{Server: s.Name, Step: stepRemoveState, Changed: !nothingChanged(err), Cause: err}
+	}
+	return nil
+}
+
+// RemoveStateDirectory deletes the directory of the state of the project
+// and environment with everything in it, the holder, eviction and freeze
+// files of its lock among them, durably (design, section 9.2). It is the
+// last step of a removal of the project and environment: the lock files
+// below locks stay, and the end of the lock session writes no holder file
+// afterwards. A directory that is missing counts as deleted. When the
+// deletion is not confirmed, the step stops: what the directory still
+// holds is not known then, and the next removal finds it.
+func (s *Server) RemoveStateDirectory(ctx context.Context, namespace state.Namespace) error {
+	ctx = context.WithoutCancel(ctx)
+	if err := s.change(ctx, stepRemoveState); err != nil {
+		return err
+	}
+	if err := s.Directory.RemoveDirectory(ctx, namespace.Dir()); err != nil {
 		return &UnknownError{Server: s.Name, Step: stepRemoveState, Changed: !nothingChanged(err), Cause: err}
 	}
 	return nil

@@ -232,6 +232,7 @@ const (
 	warnUndescribed  = "plan.service_not_described"
 	warnNotDecided   = "plan.release_not_final"
 	warnDisabledKept = "plan.disabled_service_kept"
+	warnNoReturn     = "plan.former_definition_withheld"
 )
 
 // Note is a notice of a plan about a service: an interruption, a service

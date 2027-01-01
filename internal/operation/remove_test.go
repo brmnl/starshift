@@ -2,9 +2,13 @@ package operation
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +107,47 @@ func (w *world) container(server string, spec engine.ContainerSpec, running bool
 	return id
 }
 
+// stateLeft describes in one line what the state directory of a server
+// holds of the project shop: every file and directory below the
+// directories of its locks and of its state, in ascending order, with the
+// content of a file that is not empty.
+func (w *world) stateLeft(server string) string {
+	w.tb.Helper()
+	root := w.servers[server].Files().Root()
+	var found []string
+	for _, top := range []string{"locks/shop", "projects/shop"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() && relative != "projects/shop" {
+				return nil
+			}
+			item := filepath.ToSlash(relative)
+			if !entry.IsDir() {
+				content, err := os.ReadFile(path) //nolint:gosec // a file of the state directory of the test
+				if err != nil {
+					return err
+				}
+				if len(content) > 0 {
+					item += "=" + strconv.Quote(string(content))
+				}
+			}
+			found = append(found, item)
+			return nil
+		})
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			w.tb.Fatalf("list %s of %s: got %v, want no error", top, server, err)
+		}
+	}
+	slices.Sort(found)
+	return strings.Join(found, " ")
+}
+
 // stateOf returns the state of a container of a server, or the empty
 // text for one that does not exist.
 func (w *world) stateOf(server, id string) engine.State {
@@ -139,8 +184,14 @@ func TestRemove_ProjectScope(t *testing.T) {
 		if got, want := w.entries(name, 1), "start end:succeeded:0"; got != want {
 			t.Errorf("audit entries of %s: got %q, want %q", name, got, want)
 		}
-		if got, want := objects(result.Done[name]), "container:worker state:worker container:web state:web network image state"; got != want || len(result.Remaining[name]) != 0 {
+		if got, want := objects(result.Done[name]), "container:worker state:worker container:web state:web network image state directory"; got != want || len(result.Remaining[name]) != 0 {
 			t.Errorf("objects of %s: got %q deleted and %q remaining, want %q and none", name, got, objects(result.Remaining[name]), want)
+		}
+		// Of the state of the project and environment only the directory
+		// of the lock files stays, with the two empty lock files: the
+		// release of the lock wrote no holder file (STA-006).
+		if got := w.stateLeft(name); got != "locks/shop/default/lock locks/shop/default/step.lock projects/shop" {
+			t.Errorf("state of the project on %s after the removal: got %q, want the two lock files and the directory of the project alone", name, got)
 		}
 	}
 	if got, want := events.phases(), "lock:done preflight:done rollout:done finalise:done"; got != want {
@@ -163,6 +214,24 @@ func TestRemove_ProjectScope(t *testing.T) {
 	}
 	if got := w.entries(web1, 2); got != "" || events.phases() != "" || len(events.questions) != 0 {
 		t.Errorf("second removal: got the audit entries %q, the phases %q and %d questions, want none", got, events.phases(), len(events.questions))
+	}
+	// The plan kept the directory of the lock files, and not the
+	// directory of the state.
+	planned, _ := result.Removal.Server(web1)
+	if text := strings.Join(planned.Lines(), "\n"); !strings.Contains(text, "directory locks/shop/default (directory of the lock files, with its two empty lock files): no command deletes the files of a lock") ||
+		!strings.Contains(text, "    directory projects/shop/default (directory of the state") {
+		t.Errorf("plan of %s: got %q, want the directory of the state removed and the directory of the lock files kept", web1, text)
+	}
+
+	// A deployment after the removal takes the lock as on a server where
+	// the project never was: its session creates the directory of the
+	// state and writes its holder file, and its release empties it.
+	deployed, events := w.deployOnce(3, w.two())
+	if deployed.Class != exit.Success {
+		t.Fatalf("deployment after the removal: got the exit class %d with %v, want 0", deployed.Class, events.errorsOf())
+	}
+	if got := strings.Fields(w.stateLeft(web1)); !slices.Contains(got, "projects/shop/default/holder") {
+		t.Errorf("state of the project on %s after the deployment: got %q, want an empty holder file", web1, got)
 	}
 }
 
@@ -454,7 +523,7 @@ func TestRemove_StepThatFails(t *testing.T) {
 	if got, want := objects(result.Done[web1]), "container:worker state:worker container:web state:web"; got != want {
 		t.Errorf("deleted on %s: got %q, want %q", web1, got, want)
 	}
-	if got, want := objects(result.Remaining[web1]), "network image state"; got != want {
+	if got, want := objects(result.Remaining[web1]), "network image state directory"; got != want {
 		t.Errorf("remaining on %s: got %q, want %q", web1, got, want)
 	}
 	if got := w.holds(web2); got != before {

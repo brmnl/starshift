@@ -287,7 +287,9 @@ func (r *run) stopFirst(ctx context.Context, obs *observation, service Service) 
 // definition that the records hold for it, a container of that definition
 // is created in the same way and made current: the service has failed,
 // and what served before serves again (exit class 1). Otherwise the mark
-// stays and the service has no container.
+// stays and the service has no container; where the caller withheld that
+// definition because it names a secret that the configuration no longer
+// gives, the error names the secret.
 //
 // The definition is that of the retired container where the release of
 // its record created the container, or where the container carries its
@@ -297,6 +299,14 @@ func (r *run) stopFirst(ctx context.Context, obs *observation, service Service) 
 // the record.
 func (r *run) restore(ctx context.Context, obs *observation, service Service, failed *failure, class exit.Class) error {
 	old, previous := obs.current, service.Former
+	if previous == nil && len(service.Withheld) > 0 && old != nil && old.Labels[LabelRelease] != service.Definition.Release {
+		// The definition of the former release names a secret that the
+		// configuration no longer gives to the service on the server: no
+		// container of it is created (REL-016, SCT-026).
+		observed := fmt.Sprintf("%s; the former definition was not started again, because it names %s, which the configuration no longer gives to the service on %s; %s",
+			failed.note, secretWords(service.Withheld), r.server.Name, noContainer)
+		return r.failed(failed, class, observed, r.withoutContainer())
+	}
 	if old == nil || previous == nil || previous.Release == service.Definition.Release || old.Labels[LabelRelease] == service.Definition.Release ||
 		(previous.Release != old.Labels[LabelRelease] && !previous.matches(*old)) {
 		return r.failed(failed, class, failed.note+"; "+noContainer, r.withoutContainer())
@@ -315,6 +325,15 @@ func (r *run) restore(ctx context.Context, obs *observation, service Service, fa
 	}
 	observed := fmt.Sprintf("%s; a new container of the release %s serves, %q", failed.note, previous.Release, container.name)
 	return r.failed(failed, exit.Failed, observed, r.again())
+}
+
+// secretWords names secrets in words: "the secret a" or "the secrets a,
+// b".
+func secretWords(names []string) string {
+	if len(names) == 1 {
+		return "the secret " + names[0]
+	}
+	return "the secrets " + strings.Join(names, ", ")
 }
 
 // exclusive checks that no container other than the current container of

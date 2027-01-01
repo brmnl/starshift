@@ -139,7 +139,8 @@ check_lock() {
 
 # check_locks reads the seconds to wait for a step lock, 1 to 99, the
 # number of locks, 1 or 2, and the three files of each, and makes the
-# check for the operation $1.
+# check for the operation $1. The holder file of the first lock is left in
+# the variable first_holder.
 check_locks() {
 	local wait count number=0 lock step holder
 	read_value wait
@@ -161,6 +162,9 @@ check_locks() {
 		check_path "$step" malformed 83
 		check_path "$holder" malformed 83
 		check_lock "$number" "$1" "$lock" "$step" "$holder" "$wait"
+		if [[ $number == 1 ]]; then
+			first_holder=$holder
+		fi
 	done
 }
 
@@ -341,6 +345,60 @@ main() {
 }
 ` + epilogue
 
+// removeDirText deletes the directory of the state of a project and
+// environment with everything in it. A directory that is missing counts
+// as deleted. Values: state directory, operation, path, seconds to wait
+// for a step lock, number of locks, the files of each lock.
+const removeDirText = prelude + lockChecks + fileChecks + `
+main() {
+	local root operation path target parent
+	read_value root
+	read_value operation
+	read_value path
+	check_operation "$operation"
+	check_target "$path"
+	enter_root "$root"
+	check_locks "$operation"
+	exec </dev/null
+	check_directories "$path"
+	target=./$path
+	parent=${target%/*}
+	if [[ -L $target ]]; then
+		finish 'refused file' 82
+	fi
+	if [[ -e $target && ! -d $target ]]; then
+		finish 'refused file' 82
+	fi
+	# Only the directory of one project and environment is deleted: a path
+	# of three components below projects, which holds the holder file of
+	# the first lock.
+	case "$path" in
+	projects/*/*/*) finish 'refused path' 82 ;;
+	projects/*/*) ;;
+	*) finish 'refused path' 82 ;;
+	esac
+	if [[ $first_holder != "$path/holder" ]]; then
+		finish 'refused path' 82
+	fi
+
+	# rm removes a symbolic link in the tree and never follows it (F-1300).
+	# The release records go first, so that a deletion that fails part of
+	# the way leaves no directory of release records without the
+	# directories that are created before it (design, section 3.1). The
+	# directory keeps its name until its last entry is gone: a deletion
+	# that fails leaves it in place, and the next removal finds it. The
+	# shared step lock is held until the script ends, so no session
+	# acquires the lock while the holder file is being deleted. The parent
+	# is flushed also when the directory was missing: an earlier run may
+	# have deleted it and ended before its flush.
+	if [[ -e $target ]]; then
+		rm -r -f -- "$target/releases" "$target" || finish 'failed remove' 84
+	fi
+	sync -- "$parent" || finish 'failed flush' 84
+	finish 'done' 0
+}
+` + epilogue
+
 // sessionText is the lock session of docs/design/locking.md, section 3.
 // It takes one lock, holds it while heartbeats arrive, and ends on a
 // release, without a heartbeat for the lifetime, at the end of its input
@@ -371,7 +429,7 @@ main() {
 // freeze file that applies, cut after 65536 bytes or at its first NUL
 // byte.
 //
-//	ended REASON             0   the session has ended; where it held the lock, the holder file is empty
+//	ended REASON             0   the session has ended; where it held the lock, the holder file is empty or gone with its directory
 //	step-lock-busy          81   the step lock was not obtained; the lock was not tried
 //	refused REASON [FILE]   82   a path is not safe; the lock is not held
 //	malformed               83   the values do not have their form; no lock was tried
@@ -463,11 +521,15 @@ deny() {
 
 # write_holder writes $1 to the holder file durably: to a temporary file
 # beside it, which is flushed and renamed over it, followed by a flush of
-# the directory. A missing directory of the holder file is created first.
-# The function runs only in a child of the session that has closed the
-# descriptor of the lock file and keeps the one of the step lock, so that
-# no new holder acquires before the write has ended, also when the session
-# is killed. On a failure it prints the reason.
+# the directory. With $2 set to 1 a missing directory of the holder file is
+# created first. With 0 a missing directory ends the function without a
+# write: a removal of the project and environment deleted the directory
+# with its holder file, and an empty holder file is not written into a
+# directory that no longer exists. The function runs only in a child of
+# the session that has closed the descriptor of the lock file and keeps
+# the one of the step lock, so that no new holder acquires before the
+# write has ended, also when the session is killed. On a failure it
+# prints the reason.
 write_holder() {
 	local target=./$holder rest=$holder prefix=. parent directory temporary
 	while [[ $rest == */* ]]; do
@@ -476,6 +538,9 @@ write_holder() {
 		rest=${rest#*/}
 		if [[ -L $prefix ]]; then
 			deny 'refused directory holder'
+		fi
+		if [[ ! -e $prefix && $2 != 1 ]]; then
+			return 0
 		fi
 		if [[ ! -e $prefix ]]; then
 			if mkdir -m 2770 -- "$prefix"; then
@@ -526,11 +591,12 @@ read_file() {
 
 # abandon gives the lock up after a failure of the acquisition with the
 # reason $1. It writes the holder file empty where that works, so that the
-# file names no operation that never held the lock.
+# file names no operation that never held the lock, and creates no
+# directory for it.
 abandon() {
 	(
 		exec 9<&-
-		write_holder ''
+		write_holder '' 0
 	) >/dev/null
 	exec 9<&- 8<&-
 	case "$1" in
@@ -597,7 +663,7 @@ attempt() {
 	# and not the lock.
 	problem=$(
 		exec 9<&-
-		write_holder "$operation"$'\n'"$info"
+		write_holder "$operation"$'\n'"$info" 1
 	)
 	status=$?
 	if [[ $status -ne 0 || -n $problem ]]; then
@@ -633,8 +699,10 @@ evicted() {
 }
 
 # end_session ends a session that holds the lock, for the reason $1. Under
-# the exclusive step lock it writes the holder file empty; without the
-# step lock it writes nothing, and the holder file is stale. The lock file
+# the exclusive step lock it writes the holder file empty, or nothing where
+# a removal of the project and environment deleted the directory of the
+# holder file; without the step lock it writes nothing, and the holder
+# file is stale. The lock file
 # is closed before the step lock, so that the next session finds the lock
 # free.
 end_session() {
@@ -644,7 +712,7 @@ end_session() {
 		status=$?
 		if [[ $status -eq 0 ]] && (
 			exec 9<&-
-			write_holder ''
+			write_holder '' 0
 		) >/dev/null; then
 			state=clean
 		fi

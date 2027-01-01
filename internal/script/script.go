@@ -179,12 +179,13 @@ func Scripts() []Script {
 // changeScripts returns the scripts that change a file of the state
 // directory after the check of every file change.
 func changeScripts() []Script {
-	return []Script{writeScript(), makeDirScript(), removeScript()}
+	return []Script{writeScript(), makeDirScript(), removeScript(), removeDirScript()}
 }
 
-func writeScript() Script   { return Script{name: "state-write", text: writeText} }
-func makeDirScript() Script { return Script{name: "state-mkdir", text: makeDirText} }
-func removeScript() Script  { return Script{name: "state-remove", text: removeText} }
+func writeScript() Script     { return Script{name: "state-write", text: writeText} }
+func makeDirScript() Script   { return Script{name: "state-mkdir", text: makeDirText} }
+func removeScript() Script    { return Script{name: "state-remove", text: removeText} }
+func removeDirScript() Script { return Script{name: "state-rmdir", text: removeDirText} }
 
 // Output is what a script left behind: its exit status and what it wrote.
 // Both texts come from a server and are data.
@@ -267,6 +268,22 @@ func (d Directory) RemoveFile(ctx context.Context, path string) error {
 		return err
 	}
 	return d.run(ctx, removeScript(), path, values)
+}
+
+// RemoveDirectory deletes the directory of the state of a project and
+// environment at path, with everything in it, the holder file of its lock
+// among them (docs/design/design.md, section 9.2). path has the form
+// projects/<project>/<environment>; the script refuses every other path.
+// A directory that is missing counts as deleted. After the deletion the
+// check of every file change no longer passes for the operation, because
+// its holder file is gone: the deletion is the last change of the
+// operation in that directory.
+func (d Directory) RemoveDirectory(ctx context.Context, path string) error {
+	values, err := d.values(path)
+	if err != nil {
+		return err
+	}
+	return d.run(ctx, removeDirScript(), path, values)
 }
 
 // values frames the values that every script of a Directory takes: the

@@ -173,6 +173,10 @@ type Directory interface {
 	// RemoveFile deletes the file. A file that is missing counts as
 	// deleted.
 	RemoveFile(ctx context.Context, path string) error
+	// RemoveDirectory deletes the directory of the state of a project and
+	// environment with everything in it, the holder file of its lock
+	// among them. A directory that is missing counts as deleted.
+	RemoveDirectory(ctx context.Context, path string) error
 }
 
 // Reader reads the state directory of one server. A path is relative to

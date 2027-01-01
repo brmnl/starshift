@@ -453,6 +453,10 @@ func (u unlocked) RemoveFile(context.Context, string) error {
 	return &lock.NotLockedError{Server: u.server}
 }
 
+func (u unlocked) RemoveDirectory(context.Context, string) error {
+	return &lock.NotLockedError{Server: u.server}
+}
+
 // silent is the reporter of a request that names none: it drops every
 // event and can ask no question.
 type silent struct{}

@@ -502,6 +502,158 @@ services:
     command: [bin/worker]
 `
 
+// workerSecret is a project with the one stop-first service worker on
+// one server, which receives the secret token, and workerWithdrawn is the
+// same without the environment of worker.
+//
+//nolint:gosec // The texts name the source of a secret and hold no value.
+const (
+	workerSecret = `version: 1
+project: shop
+servers:
+  web1: {host: 203.0.113.11, user: deploy}
+secrets:
+  token: {environment: SHOP_TOKEN}
+services:
+  worker:
+    servers: [web1]
+    command: [bin/worker]
+    replacement: stop-first
+    environment:
+      TOKEN: {secret: token}
+`
+	workerWithdrawn = `version: 1
+project: shop
+servers:
+  web1: {host: 203.0.113.11, user: deploy}
+secrets:
+  token: {environment: SHOP_TOKEN}
+services:
+  worker:
+    servers: [web1]
+    command: [bin/worker]
+    replacement: stop-first
+`
+)
+
+// A deployment after the configuration stopped giving a secret to a
+// stop-first service, whose newest release record names it, is not
+// refused: the plan states that a failed replacement does not start the
+// former definition again and names the secret, the secret is not
+// resolved, and no container receives it. When the new container becomes
+// ready, the deployment succeeds. When it fails, no container of the
+// former definition is created, the service stays without a container,
+// and the command ends with exit class 5 and states why.
+//
+// Cases REL-016-7, REL-016-8 and SCT-026-7.
+//
+// Spec: REL-016, SCT-026, SCT-010
+func TestDeploy_FormerDefinitionWithheld(t *testing.T) {
+	t.Parallel()
+	const value = "the-value-of-the-first-release"
+	tests := []struct {
+		name string
+		// fails makes the new container end before it is ready.
+		fails   bool
+		class   exit.Class
+		errors  string
+		serving string
+	}{
+		{name: "new_container_becomes_ready", class: exit.Success, serving: "worker:two:running"},
+		{name: "new_container_fails", fails: true, class: exit.Partial, errors: "rollout.not_ready/5@web1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, workerSecret)
+			first := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, _ fleet) {
+				request.Secrets = &vault{values: map[string]string{"token": value}}
+			})
+			if first.result.Class != exit.Success {
+				t.Fatalf("first deployment: got the class %d with %s, want 0", first.result.Class, codes(first.result))
+			}
+			if tt.fails {
+				w.broken(web1, imageTwo)
+			}
+			effective, inv := w.configured(workerWithdrawn)
+			held := &vault{values: map[string]string{"token": value}}
+			run := w.attempt(t.Context(), 2, w.two(), plain(), func(request *Request, _ fleet) {
+				request.Plan.Effective, request.Plan.Inventory = effective, inv
+				request.Secrets = held
+			})
+			if run.result.Class != tt.class || codes(run.result) != tt.errors {
+				t.Fatalf("second deployment: got the class %d with %q, want %d and %q", run.result.Class, codes(run.result), tt.class, tt.errors)
+			}
+			if len(held.asked) != 0 {
+				t.Errorf("secrets that were resolved: got %v, want none", held.asked)
+			}
+			warned := false
+			for _, e := range run.events.events {
+				if notice, is := e.(output.Notice); is && strings.Contains(notice.Text, "worker on web1: a failed stop-first replacement does not start the former definition again, because it names the secret token") {
+					warned = true
+				}
+			}
+			if !warned {
+				t.Errorf("events of the deployment: got no plan that names the secret token for worker on web1, want one")
+			}
+			if got := w.serving(web1); got != tt.serving {
+				t.Errorf("containers of web1: got %q, want %q", got, tt.serving)
+			}
+			if !tt.fails {
+				if _, set := w.environmentOf(t, web1, worker, "TOKEN"); set {
+					t.Errorf("variable TOKEN of worker: got it set, want a container without the secret")
+				}
+				return
+			}
+			failure := run.result.Errors[0]
+			if want := "the former definition was not started again, because it names the secret token, which the configuration no longer gives to the service on web1"; !strings.Contains(failure.Observed, want) {
+				t.Errorf("error: got the observed state %q, want %q in it", failure.Observed, want)
+			}
+			if strings.Contains(fmt.Sprintf("%+v %+v", run.events.events, run.result.Errors), value) {
+				t.Errorf("events of the deployment: got the value of the secret in them, want it nowhere")
+			}
+		})
+	}
+}
+
+// The deployment of a stop-first service whose former definition is
+// withheld, interrupted on its server at every durable write, the point
+// of no return among them: the process dies, and a signal arrives. The
+// run after an interrupted one creates the wanted container and
+// converges, and no run resolves the withheld secret.
+//
+// Spec: REL-016, SCT-026, STA-020, STA-021
+func TestScenario_FormerDefinitionWithheld(t *testing.T) {
+	t.Parallel()
+	const value = "the-value-of-the-first-release"
+	s := scenarioIn(func(tb testing.TB) *world {
+		tb.Helper()
+		w := newWorld(tb, workerSecret)
+		request := w.request(0, w.one(), w.direct(), &recorder{})
+		request.Secrets = &vault{values: map[string]string{"token": value}}
+		if result := Deploy(tb.Context(), request); result.Class != exit.Success {
+			tb.Fatalf("first deployment: got the class %d with %s, want 0", result.Class, codes(result))
+		}
+		// Every run of the scenario deploys with the configuration that no
+		// longer gives the secret to worker.
+		w.effective, w.inventory = w.configured(workerWithdrawn)
+		return w
+	}, func(ctx context.Context, w *world, attempt int, reach fleet, events *recorder, held *locks) Result {
+		request := w.request(attempt, w.two(), reach, events)
+		request.take = held.take
+		// A secret that is asked for has no value: a run that resolved the
+		// withheld secret would be refused.
+		request.Secrets = &vault{}
+		return Deploy(ctx, request)
+	})
+	result := run(t, s, part{kinds: []fault.Kind{fault.DeathAfter, fault.Signal}, only: func(call fault.Call) bool {
+		return call.Server == web1 && call.Op == "state-write"
+	}})
+	if result.Cases == 0 && !full() {
+		t.Errorf("interrupted runs: got none, want one at each durable write")
+	}
+}
+
 // vault resolves the secrets of a test from a map and records what it
 // was asked for.
 type vault struct {
@@ -736,13 +888,13 @@ func TestDeploy_DeliversSecretFiles(t *testing.T) {
 // The definition that a failed stop-first replacement returns to comes
 // from the newest release record of the server, which is data of the
 // server. A secret that it names is delivered only where the
-// configuration gives that secret to the same service on the same server:
-// a deployment whose configuration no longer gives it is refused in the
-// preflight phase with secret.not_given, before any secret is resolved
-// and before a service is touched. Where the configuration still gives
-// it, the deployment proceeds and resolves it once.
+// configuration gives that secret to the same service on the same server.
+// A deployment whose configuration no longer gives it goes ahead, the
+// former definition is withheld, and the secret is not resolved for it
+// (decision D-342). Where the configuration still gives it, the
+// deployment proceeds and resolves it once.
 //
-// Spec: SCT-026, SCT-013
+// Spec: SCT-026, SCT-013, REL-016
 func TestDeploy_SecretOfTheDefinitionToReturnTo(t *testing.T) {
 	t.Parallel()
 	// The worker is replaced stop first and receives the secret token
@@ -757,10 +909,12 @@ func TestDeploy_SecretOfTheDefinitionToReturnTo(t *testing.T) {
 		asked  int
 	}{
 		{
-			name:   "no_longer_given_to_the_service",
-			text:   strings.Replace(given, "    environment:\n      TOKEN: {secret: token}\n", "    environment:\n      LEVEL: debug\n", 1),
-			class:  exit.Refused,
-			errors: "secret.not_given/4@web1",
+			// The service web still receives the secret, so it is resolved
+			// once, for web alone.
+			name:  "no_longer_given_to_the_service",
+			text:  strings.Replace(given, "    environment:\n      TOKEN: {secret: token}\n", "    environment:\n      LEVEL: debug\n", 1),
+			class: exit.Success,
+			asked: 1,
 		},
 		{
 			name:  "still_given_to_the_service",

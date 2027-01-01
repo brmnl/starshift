@@ -51,6 +51,10 @@ func (s seeding) RemoveFile(_ context.Context, path string) error {
 	return err
 }
 
+func (s seeding) RemoveDirectory(_ context.Context, path string) error {
+	return os.RemoveAll(filepath.Join(s.files.Root(), filepath.FromSlash(path)))
+}
+
 // alone is the lock of a starting state: no operation runs beside the
 // set-up of a test.
 type alone struct{}

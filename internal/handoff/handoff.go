@@ -24,6 +24,7 @@ package handoff
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/definition"
@@ -78,6 +79,7 @@ func service(namespace state.Namespace, member planner.Member, secrets definitio
 		former := deploy.DefinitionWith(*member.Former, secrets)
 		wanted.Former = &former
 	}
+	wanted.Withheld = slices.Clone(member.Withheld)
 	return wanted
 }
 

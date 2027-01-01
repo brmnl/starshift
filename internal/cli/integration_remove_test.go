@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,9 @@ func shopObjects(ctx context.Context, t *testing.T, server *testserver.Server) s
 	containers := server.Docker(ctx, t, "container", "ls", "--all", "--filter", "label=dev.starshift.project=shop",
 		"--format", `{{.Label "dev.starshift.service"}}:{{.State}}`)
 	networks := server.Docker(ctx, t, "network", "ls", "--filter", "label=dev.starshift.project=shop", "--format", "network:{{.Name}}")
-	files := server.Exec(ctx, t, "find", "/var/lib/starshift/projects/shop/default", "-type", "f", "-name", "*.json")
+	// The directory of the project stays after a removal, and the
+	// directory of the project and environment does not.
+	files := server.Exec(ctx, t, "find", "/var/lib/starshift/projects/shop", "-type", "f", "-name", "*.json")
 	var parts []string
 	for _, listed := range []string{containers, networks, files} {
 		lines := strings.Fields(listed)
@@ -234,6 +237,30 @@ func removeAll(t *testing.T, project *deployProject, packageDir string) {
 		for index, server := range project.servers {
 			if after := shopObjects(ctx, t, server); after != "" {
 				t.Errorf("what server %d holds of the project after the removal: got %q, want nothing", index+1, after)
+			}
+			// Of the state of the project and environment only the lock
+			// files stay, empty; the release of the lock wrote no holder
+			// file (STA-006).
+			listed := strings.Split(strings.TrimSpace(server.Exec(ctx, t, "find", "/var/lib/starshift/locks/shop", "/var/lib/starshift/projects/shop", "-printf", "%y %s %p\n")), "\n")
+			var left []string
+			for _, line := range listed {
+				kind, rest, _ := strings.Cut(line, " ")
+				size, path, _ := strings.Cut(rest, " ")
+				if kind == "d" {
+					size = "directory"
+				}
+				left = append(left, path+" "+size)
+			}
+			slices.Sort(left)
+			want := []string{
+				"/var/lib/starshift/locks/shop directory",
+				"/var/lib/starshift/locks/shop/default directory",
+				"/var/lib/starshift/locks/shop/default/lock 0",
+				"/var/lib/starshift/locks/shop/default/step.lock 0",
+				"/var/lib/starshift/projects/shop directory",
+			}
+			if !slices.Equal(left, want) {
+				t.Errorf("state of the project on server %d after the removal: got %q, want %q", index+1, left, want)
 			}
 			entries := server.Exec(ctx, t, "grep", "-c", `"kind":"remove"`, "/var/lib/starshift/audit.jsonl")
 			if want := "4"; strings.TrimSpace(entries) != want {

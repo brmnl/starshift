@@ -72,7 +72,7 @@ const (
 	ReasonImageInUse     = "image in use"
 	ReasonImageStore     = "the engine does not report the containerd image store, and no image is deleted there"
 	ReasonAudit          = "the audit log of a server is never deleted"
-	ReasonLock           = "the lock of the project and environment lives in them"
+	ReasonLock           = "no command deletes the files of a lock"
 	ReasonPresent        = "a stateful service of the project and environment remains"
 )
 
@@ -161,6 +161,9 @@ type Observed struct {
 	// ImageStore states that the engine reports the containerd image
 	// store (design, section 7.2, rule 5).
 	ImageStore bool
+	// Directory states that the directory of the state of the project and
+	// environment exists.
+	Directory bool
 }
 
 // Server is the plan of one targeted server.
@@ -180,11 +183,12 @@ type Server struct {
 	Present bool
 
 	// The steps of the removal, in their order.
-	services []string
-	tasks    []engine.ContainerSummary
-	networks []engine.Network
-	images   []string
-	files    []string
+	services  []string
+	tasks     []engine.ContainerSummary
+	networks  []engine.Network
+	images    []string
+	files     []string
+	directory string
 }
 
 // Services returns the services that the command removes on the server,
@@ -203,6 +207,11 @@ func (s Server) Images() []string { return slices.Clone(s.images) }
 // Files returns the files of the state directory that the command
 // deletes, in their order: the release records last, the oldest first.
 func (s Server) Files() []string { return slices.Clone(s.files) }
+
+// Directory returns the directory of the state of the project and
+// environment that the command deletes last, with everything in it, or
+// the empty string where it deletes none.
+func (s Server) Directory() string { return s.directory }
 
 // Empty reports whether the command deletes nothing on the server.
 func (s Server) Empty() bool { return len(s.Removed) == 0 }
@@ -526,9 +535,14 @@ func (c *computing) images() {
 
 // state plans the files of the state directory of the project and
 // environment: the records of services that the procedures of the
-// services do not delete, the gates, the kept log tails and, last, the
-// release records, the oldest first. The directories and the files of
-// the lock stay, and so does the audit log of the server (OPR-034).
+// services do not delete, the gates, the kept log tails and the release
+// records, the oldest first, and last the directory of the project and
+// environment with everything that it still holds, the holder, eviction
+// and freeze files of the lock among them (STA-006). The directory is
+// deleted where it exists, and also where the plan deletes anything else,
+// because the lock session creates it when it takes the lock. The
+// directory of the lock files stays with the two lock files, and so does
+// the audit log of the server (OPR-034).
 func (c *computing) state() {
 	file := func(name, service, detail string) {
 		c.remove(Object{Kind: KindState, Name: name, Service: service, Detail: detail})
@@ -566,7 +580,11 @@ func (c *computing) state() {
 		}
 		file(name, "", "release record")
 	}
-	c.keep(Object{Kind: KindState, Name: c.request.Namespace.Dir(), Detail: "the empty directories of the state and the files of the lock"}, ReasonLock, "")
+	if c.observed.Directory || len(c.plan.Removed) > 0 {
+		c.remove(Object{Kind: KindDirectory, Name: c.request.Namespace.Dir(), Detail: "directory of the state of the project and environment, with everything in it, the holder, eviction and freeze files of the lock included"})
+		c.plan.directory = c.request.Namespace.Dir()
+	}
+	c.keep(Object{Kind: KindDirectory, Name: c.request.Namespace.LockDir(), Detail: "directory of the lock files, with its two empty lock files"}, ReasonLock, "")
 	c.keep(Object{Kind: KindState, Name: state.AuditFile, Detail: "audit log"}, ReasonAudit, "")
 }
 
