@@ -49,6 +49,13 @@ type Member struct {
 	// has no route any more (docs/spec/04-deployment-and-releases.md,
 	// REL-021).
 	RoutedBefore bool
+	// Withheld names the secrets that the definition which the records of
+	// the server hold for the container of a stop-first replacement names
+	// and the configuration does not give to the service on the server
+	// (docs/spec/12-secrets.md, SCT-026). Where it names any, Former is
+	// nil: a failed replacement does not start that definition again, and
+	// the plan states it (REL-016).
+	Withheld []string
 	// Platform is the platform of the image on the server.
 	Platform string
 	// Rendered is the rendered definition as the release record holds
@@ -452,11 +459,33 @@ func wanted(r Request, s *site, service string) (Member, *Unplanned, error) {
 	if container.Mode == state.ModeStopFirst {
 		if entry, record, found := describing(s.obs.Records, service); found {
 			if former, usable := recorded(container.Project, container.Environment, service, s.server.Name, record, entry); usable {
-				member.Former = &former
+				member.Former, member.Withheld = withheld(r, s.server.Name, service, former)
 			}
 		}
 	}
 	return member, nil, nil
+}
+
+// withheld returns the definition that a failed stop-first replacement of
+// a service on a server returns to, or nil with the secrets that the
+// definition names and the configuration does not give to the service on
+// that server. A record is data of a server, and a secret that it names
+// is delivered only where the configuration gives it (SCT-026): the
+// deployment goes ahead and does not return to such a definition
+// (REL-016).
+func withheld(r Request, server, service string, former definition.Container) (*definition.Container, []string) {
+	given := definition.Given(r.Effective, r.Inventory, service, server)
+	var names []string
+	for _, name := range former.Definition.Secrets() {
+		if !slices.Contains(given, name) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) > 0 {
+		slices.Sort(names)
+		return nil, names
+	}
+	return &former, nil
 }
 
 // stateful returns a stateful service of a server as a draft holds it,

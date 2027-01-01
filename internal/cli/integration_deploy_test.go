@@ -121,8 +121,12 @@ type deployShape struct {
 	// stable is the running period of web. Empty means 2s.
 	stable string
 	// image is the reference of the image of worker. Empty means the tool
-	// image of the registry.
-	image string
+	// image of the registry. workerCommand is the command of worker, empty
+	// for a process that runs, and workerToken gives worker the secret of
+	// the project in its environment.
+	image         string
+	workerCommand string
+	workerToken   bool
 	// names are the servers of web, by their names. Empty means web1.
 	names []string
 	// more holds further top-level keys of the configuration, such as
@@ -151,6 +155,13 @@ func (p *deployProject) configuration(shape deployShape) string {
 	if len(shape.names) == 0 {
 		shape.names = []string{"web1"}
 	}
+	if shape.workerCommand == "" {
+		shape.workerCommand = `[/usr/bin/sleep, "600"]`
+	}
+	token := ""
+	if shape.workerToken {
+		token = "      TOKEN: {secret: token}\n" //nolint:gosec // The text names the source of a secret and holds no value.
+	}
 	var b strings.Builder
 	b.WriteString("version: 1\nproject: shop\nregistry:\n  server: " + p.registry.Address + "\nimage: shop/app\nservers:\n")
 	for index, server := range p.servers {
@@ -158,7 +169,7 @@ func (p *deployProject) configuration(shape deployShape) string {
 	}
 	b.WriteString("secrets:\n  token: {environment: SHOP_TOKEN}\nservices:\n  web:\n    servers: [" + strings.Join(shape.names, ", ") + "]\n    command: " + shape.command + "\n" +
 		"    environment:\n      MODE: " + shape.mode + "\n      TOKEN: {secret: token}\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: " + shape.stable + "\n      readiness_timeout: 30s\n" +
-		"  worker:\n    image: " + shape.image + "\n    servers: [web1]\n    command: [/usr/bin/sleep, \"600\"]\n    environment:\n      MODE: " + shape.mode + "\n" +
+		"  worker:\n    image: " + shape.image + "\n    servers: [web1]\n    command: " + shape.workerCommand + "\n    environment:\n      MODE: " + shape.mode + "\n" + token +
 		"    replacement: stop-first\n    needs: [web]\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n")
 	b.WriteString(shape.more)
 	return b.String()
@@ -238,7 +249,7 @@ func logsOf(t *testing.T, s *site) string {
 //
 // Spec: HKS-004, HKS-008, HKS-012, HKS-016, HKS-023
 // Spec: REL-011, REL-012, REL-013, REL-015, REL-016, REL-019, REL-020, REL-021, REL-024, REL-029, REL-030, REL-033, REL-034, REL-035, REL-037, REL-042
-// Spec: IMG-005, IMG-007, IMG-008, IMG-028, IMG-042, NET-001, NET-002, HST-033, HST-034, SCT-013, SCT-016, SCT-027, SCT-028, STA-009, CLI-020, CLI-023, CLI-032, OPR-028
+// Spec: IMG-005, IMG-007, IMG-008, IMG-028, IMG-042, NET-001, NET-002, HST-033, HST-034, SCT-013, SCT-016, SCT-026, SCT-027, SCT-028, STA-009, CLI-020, CLI-023, CLI-032, OPR-028
 func TestIntegrationDeploy(t *testing.T) {
 	ctx := context.Background()
 	// The directory of the package, from which the binary of the last
@@ -448,6 +459,36 @@ func TestIntegrationDeploy(t *testing.T) {
 		if len(webTwo) != 1 {
 			t.Errorf("containers of web: got %v, want one", webTwo)
 		}
+	})
+
+	// Cases REL-016-7, REL-016-8 and SCT-026-7: the configuration no longer
+	// gives the secret to worker, whose newest release record names it.
+	t.Run("stop_first_service_whose_former_definition_is_withheld", func(t *testing.T) {
+		project.rewrite(t, main, deployShape{mode: "four", workerToken: true})
+		deploy(t, main, exit.Success, "", "--version", "v2")
+		project.rewrite(t, main, deployShape{mode: "five", workerCommand: `[/usr/bin/sh, -c, "exit 3"]`})
+		got := deploy(t, main, exit.Partial, exit.RolloutNotReady, "--version", "v2")
+		t.Logf("%s", main.transcript(invocation{args: []string{"deploy", "--version", "v2"}}, got))
+		for _, want := range []string{
+			"worker on web1: a failed stop-first replacement does not start the former definition again, because it names the secret token",
+			"the former definition was not started again, because it names the secret token, which the configuration no longer gives to the service on web1",
+		} {
+			if !strings.Contains(got.stdout+got.stderr, want) {
+				t.Errorf("output: got no %q in\n%s\n%s", want, got.stdout, got.stderr)
+			}
+		}
+		if worker := containersOf(ctx, t, first, "worker"); len(worker) != 0 {
+			t.Errorf("containers of worker: got %v, want none", worker)
+		}
+		// A definition that runs is deployed again, without the secret.
+		project.rewrite(t, main, deployShape{mode: "two"})
+		deploy(t, main, exit.Success, "", "--version", "v2")
+		if worker := containersOf(ctx, t, first, "worker"); len(worker) != 1 || !strings.Contains(worker[0], "|running|") {
+			t.Errorf("containers of worker: got %v, want one that runs", worker)
+		}
+		// The definitions of web changed with the modes: the cases that
+		// follow compare with its container of now.
+		webTwo = containersOf(ctx, t, first, "web")
 	})
 
 	t.Run("lock_held_by_another_invocation", func(t *testing.T) {

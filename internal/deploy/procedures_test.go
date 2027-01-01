@@ -521,7 +521,7 @@ func TestDeploy_Unchanged(t *testing.T) {
 	}
 }
 
-// Spec: REL-016, SVC-023
+// Spec: REL-016, SVC-023, SCT-026
 func TestDeploy_StopFirst(t *testing.T) {
 	scripttest.Require(t)
 	failing := model.Process{Health: engine.HealthHealthy, HealthAfter: 10 * time.Second, Exit: &model.Exit{After: time.Second, Code: 1}, Output: []string{"crash"}}
@@ -535,8 +535,10 @@ func TestDeploy_StopFirst(t *testing.T) {
 		// newFails makes the new container exit before it is ready, and
 		// formerFails does the same for a container of the old release.
 		newFails, formerFails bool
-		// noFormer gives the procedure no definition of the old release.
+		// noFormer gives the procedure no definition of the old release, and
+		// withheld names the secrets for which the caller withheld it.
 		noFormer bool
+		withheld []string
 		// createdBy is the release that created the old container, where
 		// it is not the release of the record that describes it, and
 		// otherHash gives that container another definition hash than the
@@ -569,6 +571,21 @@ func TestDeploy_StopFirst(t *testing.T) {
 		{
 			name: "new_container_fails_and_the_previous_definition_is_not_known", newFails: true, noFormer: true,
 			class: exit.Partial, code: exit.RolloutNotReady,
+		},
+		{
+			// REL-016-8: the previous definition names a secret that the
+			// configuration no longer gives to the service.
+			name: "new_container_fails_and_the_previous_definition_is_withheld", newFails: true, noFormer: true, withheld: []string{"token"},
+			class: exit.Partial, code: exit.RolloutNotReady,
+		},
+		{
+			name: "new_container_fails_and_the_previous_definition_is_withheld_while_nothing_was_serving", newFails: true, noFormer: true, withheld: []string{"token", "uploads_key"}, oldExited: true,
+			class: exit.Failed, code: exit.RolloutNotReady,
+		},
+		{
+			// REL-016-7: the new container becomes ready, and the withheld
+			// definition changes nothing.
+			name: "replaced_while_the_previous_definition_is_withheld", noFormer: true, withheld: []string{"token"}, serves: newRelease,
 		},
 		{
 			// REL-016-6: an earlier release created the old container, and
@@ -620,6 +637,7 @@ func TestDeploy_StopFirst(t *testing.T) {
 				}
 				service.Former = &previous
 			}
+			service.Withheld = tt.withheld
 			// Two containers of the service never run at the same time:
 			// none runs when one is started.
 			server := w.direct(1)
@@ -658,6 +676,14 @@ func TestDeploy_StopFirst(t *testing.T) {
 					}
 					if !strings.Contains(reported.Observed, noContainer) {
 						t.Errorf("observed state: got %q, want it to state that the service has no container", reported.Observed)
+					}
+					if len(tt.withheld) > 0 {
+						want := "the former definition was not started again, because it names " + secretWords(tt.withheld) + ", which the configuration no longer gives to the service"
+						if !strings.Contains(reported.Observed, want) {
+							t.Errorf("observed state: got %q, want %q in it", reported.Observed, want)
+						}
+					} else if strings.Contains(reported.Observed, "former definition") {
+						t.Errorf("observed state: got %q, want no statement of a withheld definition", reported.Observed)
 					}
 				}
 			}

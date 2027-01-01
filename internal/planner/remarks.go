@@ -116,6 +116,16 @@ func (d *Draft) remarks(plan *Plan) {
 				Message: service + " is disabled in the environment, and the records of " + name + " name it; a deployment leaves it as it is, and starshift remove --services " + service + " removes it",
 			})
 		}
+		for _, member := range s.members {
+			if len(member.Withheld) == 0 || !replaces(plan, name, member.Name) {
+				continue
+			}
+			plan.Warnings = append(plan.Warnings, Warning{
+				Condition: warnNoReturn, Server: name, Service: member.Name,
+				Message: member.Name + " on " + name + ": a failed stop-first replacement does not start the former definition again, because it names " + secretWords(member.Withheld) +
+					", which the configuration no longer gives to the service there; the service then stays without a container",
+			})
+		}
 	}
 	if entries := entriesOf(r.Effective.Document, "pre-switch"); r.Options.LimitedToServers && entries > 0 {
 		plan.Warnings = append(plan.Warnings, Warning{
@@ -151,6 +161,28 @@ func (d *Draft) remarks(plan *Plan) {
 	}
 	slices.SortStableFunc(plan.Notes, func(a, b Note) int { return order(a.Service) - order(b.Service) })
 	slices.SortStableFunc(plan.Safety, func(a, b Safety) int { return order(a.Service) - order(b.Service) })
+}
+
+// replaces reports whether a plan replaces a service stop-first on a
+// server.
+func replaces(plan *Plan, server, service string) bool {
+	for _, held := range plan.Servers {
+		for _, step := range held.Steps {
+			if held.Name == server && step.Service == service && step.Action == ActionReplace && step.Replacement == state.ModeStopFirst {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// secretWords names secrets in words: "the secret a" or "the secrets a,
+// b".
+func secretWords(names []string) string {
+	if len(names) == 1 {
+		return "the secret " + names[0]
+	}
+	return "the secrets " + strings.Join(names, ", ")
 }
 
 // notes returns the notices of one selected service: what its
@@ -263,6 +295,7 @@ type Impact struct {
 
 	removed     []string
 	interrupted []string
+	noReturn    []string
 }
 
 // Impact returns the impact of the plan.
@@ -280,6 +313,11 @@ func (p *Plan) Impact() Impact {
 			}
 		}
 	}
+	for _, warning := range p.Warnings {
+		if warning.Condition == warnNoReturn {
+			impact.noReturn = append(impact.noReturn, warning.Service+" on "+warning.Server)
+		}
+	}
 	impact.Needed = len(impact.removed) > 0
 	release := "release " + p.Decision.Release
 	if p.Decision.Release == "" {
@@ -291,6 +329,11 @@ func (p *Plan) Impact() Impact {
 		"Removed: " + orNone(impact.removed),
 		"Interrupted by a stop-first replacement: " + orNone(impact.interrupted),
 		"Kept: every volume, every stateful service, and the container of every service that is unchanged or not selected",
+	}
+	if len(impact.noReturn) > 0 {
+		// The former definition names a secret that the configuration no
+		// longer gives (REL-016, SCT-026).
+		impact.Lines = append(impact.Lines, "Not returned to the former definition after a failed stop-first replacement: "+strings.Join(impact.noReturn, ", "))
 	}
 	impact.Question = "Deploy?"
 	if impact.Needed {
@@ -323,6 +366,11 @@ func Confirmed(shown, computed *Plan) error {
 	for _, item := range after.interrupted {
 		if !slices.Contains(before.interrupted, item) {
 			beyond = append(beyond, "the interruption of "+item)
+		}
+	}
+	for _, item := range after.noReturn {
+		if !slices.Contains(before.noReturn, item) {
+			beyond = append(beyond, "the replacement of "+item+" without a return to its former definition")
 		}
 	}
 	if len(beyond) == 0 {

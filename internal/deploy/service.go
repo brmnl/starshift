@@ -357,6 +357,13 @@ type Service struct {
 	// only then: where it still holds an entry for the service, the
 	// routes are withdrawn (design, section 5.2).
 	RoutedBefore bool
+	// Withheld names the secrets for which the definition of the release
+	// of the retired container is not given as Former: the configuration
+	// no longer gives them to the service on the server
+	// (docs/spec/12-secrets.md, SCT-026). When the new container fails,
+	// nothing is created in its place, and the error states why
+	// (docs/spec/04-deployment-and-releases.md, REL-016).
+	Withheld []string
 }
 
 // InputError reports a value of the input of a procedure that is not
