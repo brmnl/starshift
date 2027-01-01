@@ -650,7 +650,7 @@ func TestIntegrationIngress(t *testing.T) {
 		}
 		// server check shows the notice under the heading of the ingress,
 		// and it is no problem of the server.
-		checked := changed.run(invocation{args: []string{"server", "check", "--servers", "web1"}, clock: true})
+		checked := changed.run(invocation{args: []string{"server", "check", "--servers", "web1"}, clock: true}) //nolint:contextcheck // An invocation has a context of its own.
 		if checked.class != exit.Success || !strings.Contains(checked.stdout, "Ingress") || !strings.Contains(checked.stdout, "ing.image_update_available") || !strings.Contains(checked.stdout, moved) {
 			t.Errorf("server check: got the exit class %d and\n%s\n%s\nwant 0 and the notice %s with the digest %s under the heading of the ingress", checked.class, checked.stdout, checked.stderr, "ing.image_update_available", moved)
 		}
