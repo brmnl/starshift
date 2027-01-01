@@ -1292,7 +1292,7 @@ func (d *deployment) unbuilt(plan *planner.Plan) []string {
 	}
 	for _, listed := range plan.Hooks {
 		if d.request.Hooks == nil {
-			parts = append(parts, "the hook point "+listed.Point+" has "+strconv.Itoa(listed.Entries)+" entries, which the command does not run")
+			parts = append(parts, "the hook point "+listed.Point+" has "+strconv.Itoa(len(listed.Entries))+" entries, which the command does not run")
 		}
 	}
 	if d.rollback == nil {

@@ -417,7 +417,7 @@ func TestPlan_LimitToServers(t *testing.T) {
 		t.Errorf("servers: got %+v and outside %q, want web1 alone and the two others outside", plan.Servers, plan.Outside)
 	}
 	warned := slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Condition == warnPreSwitch })
-	if !warned || !slices.Contains(plan.Hooks, HookPoint{Point: "pre-switch", Entries: 1}) {
+	if !warned || len(plan.Hooks) != 1 || plan.Hooks[0].Point != "pre-switch" || len(plan.Hooks[0].Entries) != 1 {
 		t.Errorf("warnings %+v and hooks %+v: want the warning about the pre-switch entries and the hook point", plan.Warnings, plan.Hooks)
 	}
 	// REL-025-4 does not arise without a limit.
@@ -629,7 +629,7 @@ func TestOffline(t *testing.T) {
 		}
 	}
 	text := plan.Text()
-	for _, want := range []string{"No server was read, so this plan cannot show what will change.", "pre-switch: 1 entry", "image unresolved", "default safety settings"} {
+	for _, want := range []string{"No server was read, so this plan cannot show what will change.", "pre-switch: pre-switch[1] on the operator machine; no secrets", "image unresolved", "default safety settings"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text of the offline plan: got no %q, want it", want)
 		}

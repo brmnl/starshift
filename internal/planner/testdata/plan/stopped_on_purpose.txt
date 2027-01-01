@@ -31,7 +31,7 @@ Not planned yet:
   - secret files of a stateful service (M8): a secret in the environment of a service, or in the list secrets of an application service, is named in its definition, and the command resolves and delivers it; the secret files of a stateful service, and those of a service with a read-only root filesystem, are not planned
   - stateful services (Release 1): a stateful service that a server lacks is created where the command gave its image by its digest, and every other one is left as it is; no update is planned, and no other server of the inventory is checked for a second instance of a service that is created
   - warnings about volume paths of images (M8): no warning is given for a volume path that an image declares and that no volume covers
-  - hooks (M9): the hook points that have entries are listed; pre-switch entries with in: release do not run, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries
+  - hooks (M9): the entries are listed with the names of their secrets; pre-switch entries with in: release do not run yet
   - builds (M10): the version is an existing one; nothing is built, checked or published
   - removal of services that are no longer declared (Release 1): the plan shows the action remove from the records of a server and asks for its confirmation; whether the service still has a container is not observed, and the run of a server does not carry out a removal
   - parallel replacement of the services of one server (Release 1): with deploy.parallel_services the plan shows the stages; the run of a server handles the services one after another

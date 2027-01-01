@@ -1265,10 +1265,6 @@ func rollbackUnbuilt() []Unbuilt {
 			Detail: "the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet",
 		},
 		{
-			Feature: "hooks", Milestone: "M9",
-			Detail: "the hook points of a rollback that have entries are listed; the plan does not state the secrets of an entry",
-		},
-		{
 			Feature: "removal of services that the record does not hold", Milestone: "Release 1",
 			Detail: "the plan shows the action remove for a service that runs on a server and that the record to be restored does not hold; the run of a server does not carry out a removal",
 		},
@@ -1321,11 +1317,9 @@ func (d *RollbackDraft) remarks(plan *Plan) {
 			})
 		}
 	}
-	for _, point := range rollbackHookPoints() {
-		if entries := entriesOf(r.Effective.Document, point); entries > 0 {
-			plan.Hooks = append(plan.Hooks, HookPoint{Point: point, Entries: entries})
-		}
-	}
+	// No entry of these hook points runs on a server (HKS-002), so the
+	// entries need no scope.
+	plan.Hooks = hooksOf(r.Effective, r.Inventory, inventory.Scope{}, rollbackHookPoints())
 	seen := map[string]bool{}
 	var names []string
 	members := map[string]Member{}

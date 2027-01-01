@@ -207,8 +207,21 @@ type SafetyDocument struct {
 
 // HookDocument is a hook point with entries in the JSON form of a plan.
 type HookDocument struct {
-	Point   string `json:"point"`
-	Entries int    `json:"entries"`
+	Point string `json:"point"`
+	// Entries is the number of the entries, and Declared holds them.
+	Entries  int                 `json:"entries"`
+	Declared []HookEntryDocument `json:"declared"`
+}
+
+// HookEntryDocument is a hook entry in the JSON form of a plan. It names
+// the secrets that the entry receives and never holds a value.
+type HookEntryDocument struct {
+	Entry          string   `json:"entry"`
+	In             string   `json:"in"`
+	Service        *string  `json:"service"`
+	Server         *string  `json:"server"`
+	Secrets        []string `json:"secrets"`
+	ServiceSecrets []string `json:"service_secrets"`
 }
 
 // UnbuiltDocument names something that is not planned yet in the JSON
@@ -303,7 +316,14 @@ func (p *Plan) Document() Document {
 		doc.Safety = append(doc.Safety, SafetyDocument{Service: entry.Service, Exceptions: list(entry.Exceptions)})
 	}
 	for _, hook := range p.Hooks {
-		doc.Hooks = append(doc.Hooks, HookDocument(hook))
+		point := HookDocument{Point: hook.Point, Entries: len(hook.Entries), Declared: []HookEntryDocument{}}
+		for _, entry := range hook.Entries {
+			point.Declared = append(point.Declared, HookEntryDocument{
+				Entry: entry.Entry, In: entry.In, Service: optional(entry.Service), Server: optional(entry.Server),
+				Secrets: list(entry.Secrets), ServiceSecrets: list(entry.FromService),
+			})
+		}
+		doc.Hooks = append(doc.Hooks, point)
 	}
 	for _, entry := range p.NotPlanned {
 		doc.NotPlanned = append(doc.NotPlanned, UnbuiltDocument(entry))
