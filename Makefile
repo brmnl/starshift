@@ -9,6 +9,16 @@ GOLANGCI_LINT_VERSION := 2.16.0
 GOLANGCI_LINT_ARCHIVE := golangci-lint-$(GOLANGCI_LINT_VERSION)-$(shell go env GOOS)-$(shell go env GOARCH)
 GOLANGCI_LINT         := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
+# cosign, with which the image pipeline of the ingress signs and verifies the
+# image, is the released binary of this version for Linux, verified against
+# the checksums in tools/cosign-checksums.txt, which are those of the
+# checksum file of the release. To change the version, change it here and
+# replace that file with the lines of the new release.
+COSIGN_VERSION := 3.1.7
+
+COSIGN_FILE := cosign-$(shell go env GOOS)-$(shell go env GOARCH)
+COSIGN      := bin/cosign-$(COSIGN_VERSION)
+
 # The other tools are pinned in tools/go.mod and run through "go tool".
 TOOL := go tool -modfile=tools/go.mod
 
@@ -181,6 +191,22 @@ workflows:
 
 .PHONY: tools
 tools: $(GOLANGCI_LINT)
+
+# cosign for the image pipeline of the ingress, as bin/cosign.
+.PHONY: cosign
+cosign: $(COSIGN)
+
+$(COSIGN): tools/cosign-checksums.txt
+	rm -rf bin/.download-cosign
+	mkdir -p bin/.download-cosign
+	curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+		--output bin/.download-cosign/$(COSIGN_FILE) \
+		https://github.com/sigstore/cosign/releases/download/v$(COSIGN_VERSION)/$(COSIGN_FILE)
+	cd bin/.download-cosign && sha256sum --check --strict --ignore-missing ../../tools/cosign-checksums.txt
+	chmod 0755 bin/.download-cosign/$(COSIGN_FILE)
+	mv bin/.download-cosign/$(COSIGN_FILE) $@
+	rm -rf bin/.download-cosign
+	ln -sf $(notdir $@) bin/cosign
 
 $(GOLANGCI_LINT): tools/golangci-lint-checksums.txt
 	rm -rf bin/.download
