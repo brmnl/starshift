@@ -28,6 +28,11 @@ const (
 	// CheckRunning is the running-period check: the container has run for
 	// the stable period without a restart (SVC-019).
 	CheckRunning Check = "running"
+	// CheckHTTP is the check of a service with a route: the HTTP probe
+	// from the ingress container (SVC-016), the connection check for
+	// every port that a route uses (ING-031) and, where the service
+	// declares health.command, the command check (SVC-017).
+	CheckHTTP Check = "http"
 )
 
 // Readiness states how a new container of a definition becomes ready.
@@ -40,6 +45,14 @@ type Readiness struct {
 	// StablePeriod is the period of CheckRunning, and zero for every
 	// other check.
 	StablePeriod time.Duration
+	// Probe holds the HTTP probe of CheckHTTP, with the time between two
+	// probes and the time that one probe may take. It is nil for every
+	// other check.
+	Probe    *Probe
+	Interval time.Duration
+	Limit    time.Duration
+	// Command states that CheckHTTP waits for the command check as well.
+	Command bool
 }
 
 // Container is the complete definition of the container of one service on
@@ -75,6 +88,11 @@ type Container struct {
 	// definition and from what the request stated about the image.
 	Readiness   Readiness
 	HealthCheck engine.HealthCheck
+	// Routes holds the routes of the service, and Drain its drain timeout
+	// (docs/spec/06-ingress.md, ING-020 and ING-032). Both are empty for
+	// a service without a route. They are no part of the definition.
+	Routes []Route
+	Drain  time.Duration
 }
 
 // Check returns the readiness check of a container of the definition, by
@@ -96,6 +114,23 @@ func (d Definition) Check(image Image) (Readiness, engine.HealthCheck) {
 		StartInterval: time.Duration(h.StartInterval),
 	}
 	switch {
+	case h.HTTP != nil:
+		// A service with a route: the probe is sent from the ingress
+		// container, with the interval and the timeout of the probe. The
+		// health check of the image is not part of it and Docker still
+		// runs it; a declared command is the health check of the
+		// container, as without a route (SVC-015).
+		probe := *h.HTTP
+		readiness.Check, readiness.Probe = CheckHTTP, &probe
+		readiness.Interval, readiness.Limit = time.Duration(h.Interval), time.Duration(h.Timeout)
+		if len(h.Command) == 0 {
+			return readiness, engine.HealthCheck{Disable: h.Disable}
+		}
+		readiness.Command = true
+		return readiness, engine.HealthCheck{
+			Command: slices.Clone(h.Command), Shell: h.Shell, Retries: h.Retries,
+			StartPeriod: time.Duration(h.StartPeriod), StartInterval: time.Duration(h.StartInterval),
+		}
 	case len(h.Command) > 0:
 		// The command is written into the container as its health check
 		// (SVC-017).

@@ -121,6 +121,28 @@ func (d Definition) tree() object {
 			"size":      mount.Size,
 		})
 	}
+	health := object{
+		"command":           texts(d.Health.Command),
+		"shell":             d.Health.Shell,
+		"disable":           d.Health.Disable,
+		"interval":          d.Health.Interval.String(),
+		"timeout":           d.Health.Timeout.String(),
+		"retries":           int64(d.Health.Retries),
+		"start_period":      d.Health.StartPeriod.String(),
+		"start_interval":    d.Health.StartInterval.String(),
+		"stable_period":     d.Health.StablePeriod.String(),
+		"readiness_timeout": d.Health.ReadinessTimeout.String(),
+	}
+	if probe := d.Health.HTTP; probe != nil {
+		health["http"] = object{
+			"path":    probe.Path,
+			"port":    int64(probe.Port),
+			"method":  probe.Method,
+			"headers": pairs(probe.Headers),
+			"status":  texts(probe.Status),
+			"passes":  int64(probe.Passes),
+		}
+	}
 	return object{
 		"image_digest": d.ImageDigest,
 		"entrypoint":   texts(d.Entrypoint),
@@ -131,20 +153,9 @@ func (d Definition) tree() object {
 		"hostname":     d.Hostname,
 		"labels":       pairs(d.Labels),
 		"init":         d.Init,
-		"health": object{
-			"command":           texts(d.Health.Command),
-			"shell":             d.Health.Shell,
-			"disable":           d.Health.Disable,
-			"interval":          d.Health.Interval.String(),
-			"timeout":           d.Health.Timeout.String(),
-			"retries":           int64(d.Health.Retries),
-			"start_period":      d.Health.StartPeriod.String(),
-			"start_interval":    d.Health.StartInterval.String(),
-			"stable_period":     d.Health.StablePeriod.String(),
-			"readiness_timeout": d.Health.ReadinessTimeout.String(),
-		},
-		"restart": object{"policy": d.Restart.Policy, "retries": int64(d.Restart.Retries)},
-		"stop":    object{"signal": d.Stop.Signal, "timeout": d.Stop.Timeout.String()},
+		"health":       health,
+		"restart":      object{"policy": d.Restart.Policy, "retries": int64(d.Restart.Retries)},
+		"stop":         object{"signal": d.Stop.Signal, "timeout": d.Stop.Timeout.String()},
 		"resources": object{
 			"memory":     d.Resources.Memory,
 			"nano_cpus":  d.Resources.NanoCPUs,

@@ -22,7 +22,11 @@
   "Readiness": {
     "Check": "",
     "Timeout": 0,
-    "StablePeriod": 0
+    "StablePeriod": 0,
+    "Probe": null,
+    "Interval": 0,
+    "Limit": 0,
+    "Command": false
   },
   "Definition": {
     "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
@@ -158,7 +162,8 @@
       "CapAdd": [],
       "ReadOnly": false,
       "Privileged": false,
-      "PIDMode": ""
+      "PIDMode": "",
+      "Sysctls": null
     },
     "Logging": {
       "Driver": "local",
@@ -176,6 +181,7 @@
         "GatewayPriority": 100
       }
     ],
+    "NoNetwork": false,
     "Mounts": [
       {
         "Type": "bind",

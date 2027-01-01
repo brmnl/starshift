@@ -204,8 +204,8 @@ func TestNewManifest_Errors(t *testing.T) {
 	}
 	routed := resolve(t, header+"services:\n  app:\n    port: 8080\n    routes:\n      - hosts: [shop.example.com]\n")
 	var unsupported *UnsupportedError
-	if _, err := NewManifest(ManifestRequest{Effective: routed.effective, Inventory: routed.inventory, Version: "1", Images: map[string]Image{"app": image}}); !errors.As(err, &unsupported) || unsupported.Key != "routes" {
-		t.Errorf("with a service that has a route: got %v, want an *UnsupportedError for the key routes", err)
+	if _, err := NewManifest(ManifestRequest{Effective: routed.effective, Inventory: routed.inventory, Version: "1", Images: map[string]Image{"app": image}}); !errors.As(err, &unsupported) || unsupported.Key != "routes[0].tls" {
+		t.Errorf("with a route whose certificate a public authority issues: got %v, want an *UnsupportedError for the key routes[0].tls", err)
 	}
 }
 

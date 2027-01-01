@@ -95,6 +95,7 @@ func NewManifest(request ManifestRequest) (Manifest, error) {
 	}
 	slices.Sort(services)
 	rendered := make(list, 0, len(services))
+	routes := list{}
 	for _, name := range services {
 		image, known := request.Images[name]
 		digest, named := Digest(image.Reference)
@@ -109,9 +110,16 @@ func NewManifest(request ManifestRequest) (Manifest, error) {
 		if err := refused(name, service); err != nil {
 			return Manifest{}, err
 		}
-		d := r.render(service, names{project: project, environment: request.Effective.Environment, service: name}, digest)
+		d := r.render(service, names{project: project, environment: request.Effective.Environment, service: name}, digest, routed(service))
+		declared, err := r.routes(name, service)
+		if err != nil {
+			return Manifest{}, err
+		}
 		if r.err != nil {
 			return Manifest{}, r.err
+		}
+		for _, route := range declared {
+			routes = append(routes, route.tree(name))
 		}
 		rendered = append(rendered, object{
 			"name":               name,
@@ -124,7 +132,7 @@ func NewManifest(request ManifestRequest) (Manifest, error) {
 		"project":     project,
 		"environment": request.Effective.Environment,
 		"version":     request.Version,
-		"routes":      list{},
+		"routes":      routes,
 		"services":    rendered,
 		"pre_switch":  plain(child(child(document, "hooks"), "pre-switch"), list{}),
 	}
