@@ -216,56 +216,56 @@ IMG-043
 IMG-044
 IMG-046
 IMG-047
-ING-001
-ING-002
-ING-004
-ING-005
-ING-006
-ING-007
-ING-008
+ING-001 partial
+ING-002 partial
+ING-004 partial
+ING-005 partial
+ING-006 partial
+ING-007 partial
+ING-008 partial
 ING-009 partial
 ING-010 partial
-ING-011
-ING-012
-ING-014
+ING-011 partial
+ING-012 partial
+ING-014 partial
 ING-015 partial
-ING-016
+ING-016 partial
 ING-017
-ING-018
+ING-018 partial
 ING-019 partial
 ING-020 partial
 ING-021 partial
-ING-022
+ING-022 partial
 ING-023 partial
-ING-024
+ING-024 partial
 ING-025 partial
-ING-026
-ING-029
+ING-026 partial
+ING-029 partial
 ING-030 partial
-ING-031
+ING-031 partial
 ING-032 partial
-ING-033
+ING-033 partial
 ING-034 partial
 ING-035
 ING-036 partial
-ING-040
+ING-040 partial
 ING-041
 ING-045
 ING-047
-ING-048
+ING-048 partial
 ING-049 partial
 NET-001 partial
 NET-002 partial
 NET-003 partial
 NET-004 partial
-NET-005
-NET-006
+NET-005 partial
+NET-006 partial
 NET-007
 NET-008
 NET-009
 NET-010
 NET-011 partial
-NET-012
+NET-012 partial
 NET-013
 NET-014
 NET-015
@@ -326,7 +326,7 @@ REL-009 partial
 REL-011 partial
 REL-012 partial
 REL-013 partial
-REL-014
+REL-014 partial
 REL-015 partial
 REL-016 partial
 REL-017 partial
@@ -473,15 +473,15 @@ TLS-003 partial
 TLS-005
 TLS-006
 TLS-007
-TLS-013
+TLS-013 partial
 TLS-014 partial
 TLS-015
 TLS-016
 TLS-024 partial
-TLS-025
+TLS-025 partial
 TLS-028
 TLS-029 partial
-TLS-030
+TLS-030 partial
 TLS-032
 TSK-001 partial
 TSK-002 partial
