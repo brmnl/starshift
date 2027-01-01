@@ -53,6 +53,11 @@ type container struct {
 	ports    []engine.Port
 	program  Process
 	paths    map[string]engine.PathStat
+	// complete, files and imageUser are Complete, Files and User of the
+	// image.
+	complete  bool
+	files     map[string]string
+	imageUser string
 
 	state      engine.State
 	health     engine.Health
@@ -162,15 +167,19 @@ func (s *Server) ContainerInspect(ctx context.Context, id string) (engine.Contai
 	}
 	// The properties of the definition are returned as the creation gave
 	// them. An image of the model states no entry point, command, working
-	// directory, environment or user, so nothing of an image is merged
-	// in. The environment is stored in the configuration of the container
-	// and returned by an inspection (F-147).
+	// directory or environment, so nothing of these is merged in; the
+	// user of an image that states one is the user of a container that
+	// names none (F-1203). The environment is stored in the configuration
+	// of the container and returned by an inspection (F-147).
 	definition := kept(c.definition)
 	inspected.Entrypoint = definition.Entrypoint
 	inspected.Command = definition.Command
 	inspected.WorkingDir = definition.WorkingDir
 	inspected.Environment = definition.Environment
 	inspected.User = definition.User
+	if inspected.User == "" {
+		inspected.User = c.imageUser
+	}
 	inspected.Hostname = definition.Hostname
 	inspected.Init = definition.Init
 	inspected.HealthCheck = definition.HealthCheck
@@ -274,6 +283,9 @@ func (s *Server) ContainerCreate(ctx context.Context, spec engine.ContainerSpec)
 		ports:       slices.Clone(spec.Ports),
 		program:     img.definition.processOf(spec.Command),
 		paths:       img.definition.Paths,
+		complete:    img.definition.Complete,
+		files:       img.definition.Files,
+		imageUser:   img.definition.User,
 		state:       engine.StateCreated,
 		health:      engine.HealthStarting,
 	}
@@ -787,10 +799,44 @@ func (s *Server) ContainerStatPath(ctx context.Context, id, path string) (engine
 		return engine.PathStat{}, missing(id)
 	}
 	stat, ok := c.paths[path]
-	if !ok {
+	switch {
+	case !ok && c.complete:
+		// The answer to a HEAD request has no message (F-783).
+		return engine.PathStat{}, &engine.ResponseError{Status: 404}
+	case !ok:
 		return engine.PathStat{}, &NotModelledError{Request: request, Case: "a path that the image of the model does not script"}
 	}
 	return stat, nil
+}
+
+// ContainerReadFile returns the content of a regular file of the image of
+// a container that its definition scripts. The state of the container is
+// not checked, as for the upload (F-1202).
+func (s *Server) ContainerReadFile(ctx context.Context, id, path string, limit int64) (engine.PathStat, []byte, error) {
+	const request = "ContainerReadFile"
+	if err := s.enter(ctx, request); err != nil {
+		return engine.PathStat{}, nil, err
+	}
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return engine.PathStat{}, nil, missing(id)
+	}
+	stat, ok := c.paths[path]
+	switch {
+	case !ok && c.complete:
+		return engine.PathStat{}, nil, &engine.ResponseError{Status: 404, Message: "Could not find the file " + path + " in container " + id}
+	case !ok:
+		return engine.PathStat{}, nil, &NotModelledError{Request: request, Case: "a path that the image of the model does not script"}
+	case !stat.Mode.IsRegular():
+		return stat, nil, nil
+	}
+	content := c.files[path]
+	stat.Size = int64(len(content))
+	if int64(len(content)) > limit {
+		content = content[:max(limit, 0)]
+	}
+	return stat, []byte(content), nil
 }
 
 // ContainerUpload keeps an archive that a request extracts into a
@@ -809,7 +855,10 @@ func (s *Server) ContainerUpload(ctx context.Context, id, path string, archive i
 		return missing(id)
 	}
 	stat, ok := c.paths[path]
-	if !ok {
+	switch {
+	case !ok && c.complete:
+		return &engine.ResponseError{Status: 404, Message: "Could not find the file " + path + " in container " + id}
+	case !ok:
 		return &NotModelledError{Request: request, Case: "a path that the image of the model does not script"}
 	}
 	// The destination must be a directory (F-075): otherwise the answer

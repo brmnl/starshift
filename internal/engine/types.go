@@ -522,6 +522,9 @@ type PathStat struct {
 	// LinkTarget is the resolved target of a symbolic link inside the
 	// container, or empty for any other file.
 	LinkTarget string
+	// Size is the size of the file in bytes. ContainerStatPath leaves it
+	// zero.
+	Size int64
 }
 
 // ExecSpec is what an exec is created from.

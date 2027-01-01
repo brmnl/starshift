@@ -155,6 +155,18 @@ func (w *wrapped) ContainerStatPath(ctx context.Context, id, path string) (engin
 	})
 }
 
+func (w *wrapped) ContainerReadFile(ctx context.Context, id, path string, limit int64) (engine.PathStat, []byte, error) {
+	type read struct {
+		stat    engine.PathStat
+		content []byte
+	}
+	got, err := send(ctx, w, w.request("ContainerReadFile", reads, Call{Container: id}), func(ctx context.Context) (read, error) {
+		stat, content, err := w.inner.ContainerReadFile(ctx, id, path, limit)
+		return read{stat: stat, content: content}, err
+	})
+	return got.stat, got.content, err
+}
+
 func (w *wrapped) ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error {
 	return sendOnly(ctx, w, w.request("ContainerUpload", late, Call{Container: id}), func(ctx context.Context) error {
 		return w.inner.ContainerUpload(ctx, id, path, archive)

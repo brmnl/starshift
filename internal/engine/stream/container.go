@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
@@ -533,6 +534,46 @@ func (e *Engine) ContainerStatPath(ctx context.Context, id, path string) (engine
 		return engine.PathStat{}, second.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
 	}
 	return engine.PathStat{}, &engine.ResponseError{Status: http.StatusNotFound}
+}
+
+// ContainerReadFile returns the content of a regular file in a container,
+// at most limit bytes of it, with the description of the path. The engine
+// sends the path as a tar archive whose one entry is the file (F-1202).
+// The description comes from the header of the answer; a path that is no
+// regular file gives no content, and the archive is not read then.
+func (e *Engine) ContainerReadFile(ctx context.Context, id, path string, limit int64) (engine.PathStat, []byte, error) {
+	if id == "" {
+		return engine.PathStat{}, nil, missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerReadFile")
+	if err != nil {
+		return engine.PathStat{}, nil, err
+	}
+	defer c.end()
+	result, err := e.client.CopyFromContainer(ctx, id, client.CopyFromContainerOptions{SourcePath: path})
+	if err != nil {
+		return engine.PathStat{}, nil, c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	// The stream of the call is closed when the method returns. What the
+	// close of the body says adds nothing to the result of the read.
+	defer func() { _ = result.Content.Close() }()
+	stat := engine.PathStat{Name: result.Stat.Name, Mode: result.Stat.Mode, LinkTarget: result.Stat.LinkTarget, Size: result.Stat.Size}
+	if !stat.Mode.IsRegular() || limit <= 0 {
+		return stat, nil, nil
+	}
+	archive := tar.NewReader(result.Content)
+	header, err := archive.Next()
+	if err != nil {
+		return engine.PathStat{}, nil, c.noAnswer(ctx, err)
+	}
+	if header.Typeflag != tar.TypeReg {
+		return stat, nil, nil
+	}
+	content, err := io.ReadAll(io.LimitReader(archive, limit))
+	if err != nil {
+		return engine.PathStat{}, nil, c.noAnswer(ctx, err)
+	}
+	return stat, content, nil
 }
 
 // ContainerUpload extracts a tar archive into the directory path of a

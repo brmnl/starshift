@@ -62,6 +62,10 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 			_, err := s.ContainerStatPath(ctx, container, "/run")
 			return err
 		},
+		"ContainerReadFile": func(ctx context.Context) error {
+			_, _, err := s.ContainerReadFile(ctx, container, "/etc/passwd", 1024)
+			return err
+		},
 		"ContainerUpload": func(ctx context.Context) error {
 			return s.ContainerUpload(ctx, container, "/run", bytes.NewReader(nil))
 		},
