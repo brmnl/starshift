@@ -1,7 +1,7 @@
 file
   no diagnostics
 environment closed
-  [key.missing] semantic-routes.yaml:13:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port
+  [key.missing] semantic-routes.yaml:13:5: error: services.web.port: the service web has a route and states no port; a port of a route does not replace the port of the service, which the HTTP probe uses
   [key.missing] semantic-routes.yaml:14:9: error: services.web.routes[0].hosts: the required key is missing
   [key.conflict] semantic-routes.yaml:16:23: error: services.web.routes[1].strip_prefix: strip_prefix is true only together with paths
   [key.missing] semantic-routes.yaml:18:11: error: services.web.routes[1].tls.mode: the required key is missing
@@ -39,7 +39,7 @@ environment closed
   [reference.undefined] semantic-routes.yaml:94:29: error: ingress.acme.dns.arguments[0].secret: the secret undeclared is not declared under secrets
   [key.conflict] semantic-routes.yaml:99:11: error: ingress.metrics.port: the port of the metrics is the HTTP or the HTTPS port of the ingress
 environment open
-  [key.missing] semantic-routes.yaml:13:5: error: services.web.port: the service web has a route, and neither the route nor the service states a port
+  [key.missing] semantic-routes.yaml:13:5: error: services.web.port: the service web has a route and states no port; a port of a route does not replace the port of the service, which the HTTP probe uses
   [key.missing] semantic-routes.yaml:14:9: error: services.web.routes[0].hosts: the required key is missing
   [key.conflict] semantic-routes.yaml:16:23: error: services.web.routes[1].strip_prefix: strip_prefix is true only together with paths
   [key.missing] semantic-routes.yaml:18:11: error: services.web.routes[1].tls.mode: the required key is missing

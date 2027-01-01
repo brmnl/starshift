@@ -459,3 +459,5 @@ What the release workflow has to run for SEC-027 and SEC-032, on the commit that
 - on one machine: `make fuzz-loader`, which runs the fuzz target of the configuration loader with four workers for 20 minutes: at least the hour of processor time that SEC-032 states, where the machine has four processors.
 
 The tests of SEC-027 lie in many packages, and each names its requirement. The commands therefore run every test and select none by its name, so that a test which is added later belongs to the gate without a change of the workflow.
+
+**1 January 2027.** A service with a route and no `port` of its own is refused by `config validate` in every case, as SVC-008 states. Until now a port at every route was accepted, and the deployment failed because the HTTP probe had no port. ING-020 says the same as SVC-008 now.

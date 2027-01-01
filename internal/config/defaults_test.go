@@ -554,8 +554,8 @@ func TestDefaults_ThatDependOnOtherValues(t *testing.T) {
 			},
 		},
 		{
-			name: "route_with_a_port_of_its_own", text: service("routes: [{hosts: [a.example.com], port: 3000}]"),
-			want: map[string]string{"services.web.health.port": absent, "services.web.health.path": "/"},
+			name: "route_with_a_port_of_its_own", text: service("port: 8080", "routes: [{hosts: [a.example.com], port: 3000}]"),
+			want: map[string]string{"services.web.health.port": "8080", "services.web.health.path": "/"},
 			held: map[string]string{"services.web.routes.0.port": "3000"},
 		},
 		{

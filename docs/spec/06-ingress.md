@@ -225,7 +225,7 @@ A file of the ingress configuration that is missing, cannot be read or was chang
 
 ### ING-020 The `routes` key of a service
 **Tier:** Core
-A service shall receive requests from the ingress when it has a `routes` key: a list of 1 to 64 routes, each a map with the keys below. `routes` may be set on application services and on stateful services (ING-027), not on tasks; a service may have several routes and several services of a project may have routes. A route needs a port, its own or the `port` of the service, and needs no `publish` list, because the ingress reaches the container over the ingress network. A violation makes the configuration invalid (exit class 3); the message names the service, the index of the route and the key.
+A service shall receive requests from the ingress when it has a `routes` key: a list of 1 to 64 routes, each a map with the keys below. `routes` may be set on application services and on stateful services (ING-027), not on tasks; a service may have several routes and several services of a project may have routes. A routed service states its `port` ([08-services.md](08-services.md), SVC-008), also where every route has a `port` of its own; a route uses its own `port`, or else that of the service, and needs no `publish` list, because the ingress reaches the container over the ingress network. A violation makes the configuration invalid (exit class 3); the message names the service, the index of the route and the key.
 
 | Key | Type | Default | Allowed values | Effect |
 |---|---|---|---|---|
