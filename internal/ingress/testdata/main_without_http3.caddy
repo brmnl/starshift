@@ -1,0 +1,21 @@
+# starshift generation 7; operation op; manual changes are overwritten
+{
+	persist_config off
+	auto_https disable_redirects
+	skip_install_trust
+	servers {
+		protocols h1 h2
+		strict_sni_host on
+	}
+	log {
+		level WARN
+	}
+	order starshift before reverse_proxy
+	starshift {
+		line 1
+	}
+}
+import /etc/caddy/gen/7/sites/*.caddy
+:80 {
+	respond 421
+}

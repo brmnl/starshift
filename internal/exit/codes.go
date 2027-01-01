@@ -38,6 +38,21 @@ const (
 	ImageNotResolved                Code = "image.not_resolved"
 	ImagePlatformMismatch           Code = "image.platform_mismatch"
 	ImagePullFailed                 Code = "image.pull_failed"
+	IngAdminExposed                 Code = "ing.admin_exposed"
+	IngHostConflict                 Code = "ing.host_conflict"
+	IngImageIncompatible            Code = "ing.image_incompatible"
+	IngImageSignatureInvalid        Code = "ing.image_signature_invalid"
+	IngImageUnresolved              Code = "ing.image_unresolved"
+	IngKernelSettingMissing         Code = "ing.kernel_setting_missing"
+	IngModuleIncompatible           Code = "ing.module_incompatible"
+	IngModuleMissing                Code = "ing.module_missing"
+	IngNotRunning                   Code = "ing.not_running"
+	IngPointerUnreadable            Code = "ing.pointer_unreadable"
+	IngVersionBelowMinimum          Code = "ing.version_below_minimum"
+	IngressChangeFailed             Code = "ingress.change_failed"
+	IngressChangeRejected           Code = "ingress.change_rejected"
+	IngressCreateFailed             Code = "ingress.create_failed"
+	IngressSwitchUnconfirmed        Code = "ingress.switch_unconfirmed"
 	InternalUnexpected              Code = "internal.unexpected"
 	InterruptedSignal               Code = "interrupted.signal"
 	LockChangeInProgress            Code = "lock.change_in_progress"
@@ -50,7 +65,9 @@ const (
 	LogDirectoryNotPrivate          Code = "log.directory_not_private"
 	MountInUse                      Code = "mount.in_use"
 	NameCollision                   Code = "name.collision"
+	NetBindingMismatch              Code = "net.binding_mismatch"
 	NetGatewayMode                  Code = "net.gateway_mode"
+	NetIngressNetworkNotInternal    Code = "net.ingress_network_not_internal"
 	NetworkCreateFailed             Code = "network.create_failed"
 	PlanNotBuilt                    Code = "plan.not_built"
 	PlanNotConfirmed                Code = "plan.not_confirmed"
@@ -343,6 +360,96 @@ func Codes() []CodeDeclaration {
 			Next:    "Make the image available in its registry and check that the server reaches the registry, then run the command again",
 		},
 		{
+			Code:    IngAdminExposed,
+			Classes: []Class{Failed, Refused},
+			Meaning: "The ingress container of a server has a binding that refers to the port of the administration endpoint of Caddy. The endpoint must stay inside the container. A new ingress container that shows it is removed",
+			Next:    "Run `starshift ingress setup`, which replaces the ingress container",
+		},
+		{
+			Code:    IngHostConflict,
+			Classes: []Class{Failed, Refused},
+			Meaning: "A host name of a route belongs to another project and environment on the server. The class is 4 in the preflight phase, where nothing was changed on any server, and 1 when the comparison under the server-wide lock finds the conflict: the ingress configuration is unchanged then",
+			Next:    "Use another host name, or remove the route from the other project and environment and deploy it first",
+		},
+		{
+			Code:    IngImageIncompatible,
+			Classes: []Class{Refused},
+			Meaning: "The image of the ingress fails a check that is made before it is used: it is built for another platform than the server, it lists no modules of Caddy, or it does not accept the configuration that the ingress would load. Nothing was created or replaced",
+			Next:    "Fix an image that passes the checks with the key `ingress.image`, or remove the key so that the image of the project is used",
+		},
+		{
+			Code:    IngImageSignatureInvalid,
+			Classes: []Class{Refused},
+			Meaning: "`cosign` on the operator machine did not confirm the signature of the image of the ingress within its limit. The image is not used, and nothing was created or replaced",
+			Next:    "Check the image and its digest; an image of the project carries the signature of the image workflow of the project",
+		},
+		{
+			Code:    IngImageUnresolved,
+			Classes: []Class{Refused},
+			Meaning: "An ingress is to be created, and the registry did not answer the Docker Engine of the server which image the tag names, or the image could not be pulled by its digest. Nothing was created",
+			Next:    "Check that the server reaches the registry, or fix an image by its digest with the key `ingress.image`, then run the command again",
+		},
+		{
+			Code:    IngKernelSettingMissing,
+			Classes: []Class{Refused},
+			Meaning: "The kernel of a server does not provide the setting `net.ipv4.tcp_migrate_req`, which the ingress container is created with. Nothing was created or stopped",
+			Next:    "Use a server with a kernel of version 5.14 or later",
+		},
+		{
+			Code:    IngModuleIncompatible,
+			Classes: []Class{Refused},
+			Meaning: "The switch module of the ingress image, or of the running ingress, is of a line that this build of `starshift` does not support. Nothing was changed",
+			Next:    "Use an image of a supported line, or a version of `starshift` that supports the line of the server",
+		},
+		{
+			Code:    IngModuleMissing,
+			Classes: []Class{Refused},
+			Meaning: "The ingress image, or the running ingress, holds no switch module. `starshift` has no other mechanism for the traffic switch and never falls back to one. Nothing was changed",
+			Next:    "Fix an image with the switch module with the key `ingress.image`, built by the recipe of the documentation, or remove the key so that the image of the project is used",
+		},
+		{
+			Code:    IngNotRunning,
+			Classes: []Class{Refused, Partial},
+			Meaning: "The ingress of a server is installed and its container is absent or does not run, or a file that it starts from cannot be read. No operation of a project creates, starts or repairs it. The class is 5 when the operation had already changed something on the server",
+			Next:    "Run `starshift ingress setup`",
+		},
+		{
+			Code:    IngPointerUnreadable,
+			Classes: []Class{Refused},
+			Meaning: "The pointer file of a service with a route is missing or does not hold exactly one upstream alias. A running ingress keeps forwarding to the container that it read last. A run that handles the service is refused",
+			Next:    "Run `starshift recover` for the project and environment",
+		},
+		{
+			Code:    IngVersionBelowMinimum,
+			Classes: []Class{Refused},
+			Meaning: "The ingress image, or the running ingress, holds a version of Caddy below the minimum supported version. Nothing was changed",
+			Next:    "Use an image with a supported version of Caddy",
+		},
+		{
+			Code:    IngressChangeFailed,
+			Classes: []Class{Failed, Partial},
+			Meaning: "A step of a change of the shared ingress failed on a server: the ingress network, the attachment of the ingress container, a file of the ingress configuration or the pointer file of a service. The container that served before keeps serving. The class is 5 when the outcome of the step is not known",
+			Next:    "Correct the cause that the error names, then run the command again",
+		},
+		{
+			Code:    IngressChangeRejected,
+			Classes: []Class{Failed},
+			Meaning: "Caddy rejected a change of the ingress configuration, at the check or when it loaded. What is being served is unchanged, and the generation was discarded",
+			Next:    "Correct what the message of Caddy names, then run the command again",
+		},
+		{
+			Code:    IngressCreateFailed,
+			Classes: []Class{Failed},
+			Meaning: "The ingress of a server could not be created: a network, a volume or the container could not be created, or the new container failed its check and was removed. The ingress is not installed, and no service was touched",
+			Next:    "Correct the cause that the error names, such as a port of the server that is in use, then run the command again",
+		},
+		{
+			Code:    IngressSwitchUnconfirmed,
+			Classes: []Class{Partial},
+			Meaning: "The ingress did not confirm a traffic switch within 60 seconds. The pointer file names the new container, which is current; both containers keep running, and nothing was stopped",
+			Next:    "Run the command again: it asks the ingress to load the pointer file, drains the former container and retires it",
+		},
+		{
 			Code:    InternalUnexpected,
 			Classes: []Class{Failed, Partial},
 			Meaning: "An internal error occurred. The class is 1 when no server was changed before it",
@@ -415,10 +522,22 @@ func Codes() []CodeDeclaration {
 			Next:    "Remove or rename the named object, then run the command again",
 		},
 		{
+			Code:    NetBindingMismatch,
+			Classes: []Class{Failed, Refused},
+			Meaning: "The port bindings that the Docker Engine reports for a new container differ from the expected ones. A new ingress container that shows the difference is removed",
+			Next:    "Free the ports on the server, or change the bindings in the configuration, then run the command again",
+		},
+		{
 			Code:    NetGatewayMode,
 			Classes: []Class{Refused},
 			Meaning: "A network that carries the labels of the project and environment has, for an address family, another gateway mode than `nat`. Nothing was changed on any server",
 			Next:    "Remove what uses the network with `starshift remove` and deploy again, so that the network is created anew",
+		},
+		{
+			Code:    NetIngressNetworkNotInternal,
+			Classes: []Class{Failed, Refused},
+			Meaning: "The ingress network of the project and environment exists on a server and is not internal. The ingress container is never attached to such a network",
+			Next:    "Remove the project and environment from the server with `starshift remove` and deploy again, so that the network is created anew",
 		},
 		{
 			Code:    NetworkCreateFailed,
