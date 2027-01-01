@@ -587,6 +587,10 @@ func recordedImage(ctx context.Context, t *testing.T, server *testserver.Server)
 // from the image that the tag of the line names in the registry of the
 // test, and a redeployment is a traffic switch under load.
 //
+// Cases ING-009-1, ING-009-2 and ING-009-4, and SEC-019-1 for the creation
+// of the ingress by a deployment.
+//
+// Spec: SEC-019, SEC-027, ING-009
 // Spec: NET-009, TLS-003, TLS-005, TLS-015, TLS-028, TLS-029, ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014
 func TestIntegrationIngress(t *testing.T) {
 	image := os.Getenv(envIngressImage)
@@ -708,6 +712,70 @@ func TestIntegrationIngress(t *testing.T) {
 		aliases := first.Docker(ctx, t, "container", "ls", "--filter", "label=dev.starshift.service=web", "--format", "{{.Names}}")
 		if !strings.HasPrefix(alias, "web-") || strings.TrimSpace(aliases) != "shop-default-"+alias {
 			t.Errorf("pointer file of web: got %q, and the container of web is %q, want the upstream alias of that container", alias, strings.TrimSpace(aliases))
+		}
+	})
+
+	// The administration endpoint of the ingress listens inside its
+	// container alone: neither a container of an application nor a client
+	// outside the server reaches it, and a request for a path of the
+	// switch module on the public ports goes to the application like any
+	// other, or is refused for a host name that no route names.
+	t.Run("administration_endpoint_is_not_reached", func(t *testing.T) {
+		app := strings.TrimSpace(first.Docker(ctx, t, "container", "ls", "--quiet", "--filter", "label=dev.starshift.service=web"))
+		addresses := strings.Fields(first.Docker(ctx, t, "container", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", "starshift-ingress"))
+		// The application shares one network with the ingress.
+		shared := 0
+		for _, address := range addresses {
+			connect := func(port string) bool {
+				_, connected := inNetworkOf(ctx, t, first, app, `timeout 3 bash -c "exec 3<>/dev/tcp/`+address+"/"+port+`"`)
+				return connected
+			}
+			if connect("80") {
+				shared++
+			}
+			if connect("2019") {
+				t.Errorf("port 2019 of the ingress at %s from the container of web: got a connection, want none", address)
+			}
+		}
+		if shared == 0 {
+			t.Errorf("port 80 of the ingress at %q from the container of web: got no connection, want one, so that the check of port 2019 shows something", addresses)
+		}
+		dialer := net.Dialer{Timeout: 3 * time.Second}
+		if connection, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(project.addresses[0], "2019")); err == nil {
+			_ = connection.Close()
+			t.Errorf("port 2019 of the server from outside: got a connection, want none")
+		}
+		secure := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{
+			DisableKeepAlives: true,
+			TLSClientConfig:   &tls.Config{ServerName: streamHost, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}, //nolint:gosec // The test has no trust store with the root of the internal certificate authority.
+		}}
+		for _, path := range []string{"/starshift/state", "/starshift/idle", "/starshift/load", "/config/"} {
+			for _, target := range []struct {
+				client             *http.Client
+				scheme, port, host string
+				fromTheApplication bool
+			}{
+				{client, "http", "80", webHost, true},
+				{client, "http", "80", "localhost:2019", false},
+				{secure, "https", "443", streamHost, true},
+			} {
+				request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.scheme+"://"+net.JoinHostPort(project.addresses[0], target.port)+path, nil)
+				if err != nil {
+					t.Fatalf("create a request: got error %v, want none", err)
+				}
+				request.Host = target.host
+				response, err := target.client.Do(request)
+				if err != nil {
+					t.Errorf("request for %s on port %s of %s: got error %v, want an answer", path, target.port, target.host, err)
+					continue
+				}
+				body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+				_ = response.Body.Close()
+				fromTheApplication := response.Header.Get(releaseHeader) != ""
+				if err != nil || fromTheApplication != target.fromTheApplication || strings.Contains(string(body), `"module"`) {
+					t.Errorf("request for %s on port %s of %s: got the status %d from the application: %t, the body %q and the error %v, want it from the application: %t", path, target.port, target.host, response.StatusCode, fromTheApplication, body, err, target.fromTheApplication)
+				}
+			}
 		}
 	})
 
