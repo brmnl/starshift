@@ -618,7 +618,7 @@ func TestResolve_ReadsNoContentAndChangesNothing(t *testing.T) {
 	})
 }
 
-// Spec: SEC-013
+// Spec: SEC-013, SEC-022
 func TestSemantic_SettingsThatAConfigurationCannotSupply(t *testing.T) {
 	unknown := func(path string, line int) []expected {
 		return []expected{fault(codeKeyUnknown, path, line, "unknown key")}

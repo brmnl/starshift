@@ -665,6 +665,57 @@ func TestCheck(t *testing.T) {
 	})
 }
 
+// The labels of an image are read before a container is created from it. A
+// reserved label that the containers of the ingress do not set ends the
+// checks, because a container would inherit it; the three that they set
+// are replaced and noted.
+//
+// Spec: SEC-022
+func TestCheck_ReservedLabels(t *testing.T) {
+	tests := []struct {
+		name                string
+		labels              map[string]string
+		replaced, inherited []string
+	}{
+		{name: "no_reserved_label", labels: map[string]string{"org.example.title": "proxy"}},
+		{name: "replaced", labels: map[string]string{LabelComponent: "other", LabelHash: "1:x", LabelOperation: "x"}, replaced: []string{LabelComponent, LabelHash, LabelOperation}},
+		{name: "inherited", labels: map[string]string{LabelProject: "other", "dev.starshift.run": "", LabelComponent: "other"}, replaced: []string{LabelComponent}, inherited: []string{LabelProject, "dev.starshift.run"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			image := w.caddy.Image()
+			image.Labels = tt.labels
+			w.server.Publish(image, firstImage)
+			counter := &creations{Engine: w.server}
+			w.shared.Engine = counter
+			checked, err := w.shared.Check(t.Context(), Image{Reference: firstImage, Line: 1}, settings(), "linux/amd64")
+			if err != nil || len(checked.Findings) != 0 || !slices.Equal(checked.Replaced, tt.replaced) || !slices.Equal(checked.Inherited, tt.inherited) {
+				t.Errorf("Check: got %+v and the error %v, want the replaced labels %q and the inherited %q", checked, err, tt.replaced, tt.inherited)
+			}
+			if (len(counter.specs) == 0) != (len(tt.inherited) > 0) {
+				t.Errorf("containers created from the image: got %d, want none only for an inherited label", len(counter.specs))
+			}
+			for _, spec := range counter.specs {
+				if spec.Labels[LabelComponent] != ComponentHelper || spec.Labels[LabelHash] == "" || spec.Labels[LabelOperation] != operation || len(spec.Labels) != 3 {
+					t.Errorf("labels of the helper container: got %v, want the three of a shared ingress object", spec.Labels)
+				}
+			}
+		})
+	}
+}
+
+// creations is an engine that notes the containers that are created.
+type creations struct {
+	engine.Engine
+	specs []engine.ContainerSpec
+}
+
+func (c *creations) ContainerCreate(ctx context.Context, spec engine.ContainerSpec) (string, error) {
+	c.specs = append(c.specs, spec)
+	return c.Engine.ContainerCreate(ctx, spec)
+}
+
 // A running ingress states its Caddy version and the line of its switch
 // module.
 //

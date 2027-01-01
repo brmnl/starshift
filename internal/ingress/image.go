@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -170,6 +172,29 @@ type Checked struct {
 	Caddy string
 	// Findings are the blocking findings of the checks.
 	Findings []check.Finding
+	// Replaced and Inherited are the labels of the reserved namespace that
+	// the image carries, in ascending order: those that the containers of
+	// the ingress replace, and those that they would inherit. With one of
+	// these no container was created from the image, and no other check was
+	// made (docs/spec/16-security.md, SEC-022).
+	Replaced, Inherited []string
+}
+
+// reservedLabels is the namespace of the labels of starshift.
+const reservedLabels = "dev.starshift."
+
+// reserved sets the reserved labels of an image. The ingress container and
+// the helper container carry the same ones.
+func (c *Checked) reserved(image engine.Image) {
+	for _, name := range slices.Sorted(maps.Keys(image.Labels)) {
+		switch {
+		case !strings.HasPrefix(name, reservedLabels):
+		case name == LabelComponent, name == LabelHash, name == LabelOperation:
+			c.Replaced = append(c.Replaced, name)
+		default:
+			c.Inherited = append(c.Inherited, name)
+		}
+	}
 }
 
 // Check pulls an image by its digest where the server does not hold it,
@@ -195,6 +220,9 @@ func (s *Server) Check(ctx context.Context, image Image, settings Settings, plat
 		return result, s.unknown(stepImage, true, err)
 	case err != nil:
 		return result, fmt.Errorf("the image %s could not be inspected on %s: %w", image.Reference, s.Name, err)
+	}
+	if result.reserved(inspected); len(result.Inherited) > 0 {
+		return result, nil
 	}
 	fail := func(id, observed, expected, remedy string) {
 		result.Findings = append(result.Findings, s.finding(id, observed, expected, remedy).Finding)
@@ -358,7 +386,7 @@ func (s *Server) helper(ctx context.Context, image string, archive []byte, comma
 		Name:          HelperName,
 		Image:         image,
 		Command:       command,
-		Labels:        map[string]string{LabelComponent: ComponentHelper, LabelOperation: s.Operation},
+		Labels:        map[string]string{LabelComponent: ComponentHelper, LabelOperation: s.Operation, LabelHash: "1:" + digestOf([]byte(image+"|"+strings.Join(command, " ")))},
 		RestartPolicy: engine.RestartNo,
 		NoNetwork:     true,
 		Security:      engine.Security{NoNewPrivileges: true, CapDrop: []string{"ALL"}},

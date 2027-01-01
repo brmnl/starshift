@@ -266,20 +266,28 @@ func (d *deployment) newIngress(ctx context.Context, creating []*site) ([]check.
 		Text:  "the ingress of " + strings.Join(names, ", ") + " is created from the image " + image.Reference + "; " + verified,
 	})
 
-	found := make([][]check.Finding, len(creating))
+	found := make([]ingress.Checked, len(creating))
 	errs := each(creating, func(s *site) error {
 		s.edge.settings = ingress.NewSettings(settings, image, s.observed.Facts.IPv6)
 		checked, err := s.reached.Ingress.Check(ctx, image, s.edge.settings, s.server.Platform)
-		found[slices.Index(creating, s)] = checked.Findings
+		found[slices.Index(creating, s)] = checked
 		return err
 	})
-	passed := true
+	passed, warned := true, false
 	var all []check.Finding
 	for index, s := range creating {
 		if d.failIngress(ctx, s, errs[index]) {
 			passed = false
 		}
-		all = append(all, found[index]...)
+		if labels := found[index].Inherited; len(labels) > 0 {
+			passed = false
+			d.fail(deploy.RefusedLabels(exit.Scope{Server: s.server.Name, Operation: d.request.Operation, Phase: string(output.PhasePreflight)}, image.Reference, labels))
+		}
+		if labels := found[index].Replaced; len(labels) > 0 && !warned {
+			warned = true
+			d.emit(replacedLabels(output.Place{Phase: output.PhasePreflight}, image.Reference, labels))
+		}
+		all = append(all, found[index].Findings...)
 	}
 	return all, passed
 }
