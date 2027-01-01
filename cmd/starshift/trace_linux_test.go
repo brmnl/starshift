@@ -65,10 +65,26 @@ hooks:
   "pre-build; touch marker-of-hook-point": []
 `
 
+// buildProgram builds the program as it is shipped and returns its path.
+// The test binary does not stand in for it: the race detector needs cgo,
+// and with cgo the C library of some systems asks the name service cache
+// daemon for the account, through a socket that the shipped program never
+// opens.
+func buildProgram(t *testing.T) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "starshift")
+	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", binary, ".") //nolint:gosec // The program and its arguments are constants and a path of the test.
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the program: got error %v, want none\n%s", err, out)
+	}
+	return binary
+}
+
 // traceProgram runs the program as a process of its own under a trace, in
 // a project with a configuration and with stand-ins for the programs that
 // starshift starts, and returns what it asked of the kernel.
-func traceProgram(t *testing.T, configuration string, args ...string) (events []systrace.Event, project string, exit int, stderr string) {
+func traceProgram(t *testing.T, binary, configuration string, args ...string) (events []systrace.Event, project string, exit int, stderr string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -94,14 +110,10 @@ func traceProgram(t *testing.T, configuration string, args ...string) (events []
 			t.Fatalf("write the stand-in of %s: got error %v, want none", name, err)
 		}
 	}
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatalf("find the test binary: got error %v, want none", err)
-	}
-	cmd := exec.CommandContext(t.Context(), binary, args...) //nolint:gosec // The program is the test binary itself.
+	cmd := exec.CommandContext(t.Context(), binary, args...) //nolint:gosec // The program is the binary that the test built.
 	cmd.Dir = project
 	cmd.Env = []string{
-		mainVariable + "=1", "PATH=" + programs, "HOME=" + home, "USER=operator", "LOGNAME=operator",
+		"PATH=" + programs, "HOME=" + home, "USER=operator", "LOGNAME=operator",
 		"XDG_RUNTIME_DIR=" + runtime, "TMPDIR=" + root, "STARSHIFT_SSH_PROFILE=isolated",
 	}
 	var out, errors bytes.Buffer
@@ -127,19 +139,27 @@ func forbidden(events []systrace.Event, project string) []string {
 	return found
 }
 
-// A static command and the help of a command start no process, create no
-// socket, change no file and do not open the file of a secret, for a
-// configuration with declared commands and for one with shell syntax in
-// its keys and values. The structural check of the package cli states the
-// same about the source, on every platform.
-//
-// Cases SEC-010-1 and SEC-010-3 for the commands that exist, and the trace
-// of case SEC-027-1.
+// The program runs under a trace, built once for both parts.
 //
 // Spec: SEC-010
 // Spec: SEC-027
 // Spec: CFG-036
-func TestStaticCommands_UnderATrace(t *testing.T) {
+func TestProgram_UnderATrace(t *testing.T) {
+	binary := buildProgram(t)
+	t.Run("static_commands", func(t *testing.T) { checkStaticCommands(t, binary) })
+	t.Run("command_that_is_not_static", func(t *testing.T) { checkCommandThatIsNotStatic(t, binary) })
+}
+
+// checkStaticCommands checks that a static command and the help of a
+// command start no process, create no socket, change no file and do not
+// open the file of a secret, for a configuration with declared commands and
+// for one with shell syntax in its keys and values. The structural check of
+// the package cli states the same about the source, on every platform.
+//
+// Cases SEC-010-1 and SEC-010-3 for the commands that exist, and the trace
+// of case SEC-027-1.
+func checkStaticCommands(t *testing.T, binary string) {
+	t.Helper()
 	commands := [][]string{
 		{"version"},
 		{"version", "--output", "json"},
@@ -158,7 +178,7 @@ func TestStaticCommands_UnderATrace(t *testing.T) {
 		for _, args := range commands {
 			t.Run(name+"/starshift_"+strings.Join(args, "_"), func(t *testing.T) {
 				t.Parallel()
-				events, project, exit, stderr := traceProgram(t, configuration, args...)
+				events, project, exit, stderr := traceProgram(t, binary, configuration, args...)
 				reads := args[0] == "config"
 				want := 0
 				if reads && configuration == injectedProject {
@@ -170,25 +190,26 @@ func TestStaticCommands_UnderATrace(t *testing.T) {
 				if found := forbidden(events, project); len(found) > 0 {
 					t.Errorf("trace: got %q, want no process, socket or change, and the file of the secret left alone", found)
 				}
-				// The trace saw the program at work.
+				// The trace saw the program at work. The general help
+				// reads the aliases of the configuration (HKS-025).
 				opened := slices.ContainsFunc(events, func(e systrace.Event) bool {
 					return e.Kind == systrace.Read && e.Name == filepath.Join(project, "starshift.yaml")
 				})
-				if opened != reads {
-					t.Errorf("configuration file opened: got %t, want %t", opened, reads)
+				if want := reads || args[0] == "--help"; opened != want {
+					t.Errorf("configuration file opened: got %t, want %t", opened, want)
 				}
 			})
 		}
 	}
 }
 
-// The trace shows what a command does that is not static: server trust
-// starts the OpenSSH client. Without this the test of the static commands
-// would also pass with a trace that sees nothing.
-//
-// Spec: SEC-027
-func TestTrace_ShowsACommandThatIsNotStatic(t *testing.T) {
-	events, project, _, stderr := traceProgram(t, hostileProject, "server", "trust", "--accept-new")
+// checkCommandThatIsNotStatic checks that the trace shows what a command
+// does that is not static: server trust starts the OpenSSH client. Without
+// this the check of the static commands would also pass with a trace that
+// sees nothing.
+func checkCommandThatIsNotStatic(t *testing.T, binary string) {
+	t.Helper()
+	events, project, _, stderr := traceProgram(t, binary, hostileProject, "server", "trust", "--accept-new")
 	client := filepath.Join(filepath.Dir(project), "bin", "ssh")
 	if !slices.ContainsFunc(events, func(e systrace.Event) bool { return e.Kind == systrace.Start && e.Name == client }) {
 		t.Errorf("trace of server trust: got %q, want the start of %s\nstandard error: %s", forbidden(events, project), client, stderr)
