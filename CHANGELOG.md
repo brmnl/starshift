@@ -93,3 +93,5 @@ User-visible changes of `starshift`, newest first. The format follows [Keep a Ch
 ### Security
 
 - A program that `starshift` starts, such as the OpenSSH client, receives its standard input, standard output and standard error and no other open file. A file that was open when `starshift` itself was started, as a terminal or a CI system can leave one, was inherited by every started program before.
+- `starshift` sets the limit of the size of a core file of its own process to 0 when it starts, the soft and the hard limit, so that no core file holds a secret value that the process resolved. The programs that it starts inherit the limit.
+- The filter of relayed output also replaces a secret value in the JSON form that a Docker built with a Go before 1.22 writes, with a backspace as `\u0008` and a form feed as `\u000c`.

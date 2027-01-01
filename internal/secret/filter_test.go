@@ -850,6 +850,29 @@ func TestFilter_FurtherForms(t *testing.T) {
 		})
 	}
 
+	// A Docker that was built with a Go before 1.22 writes a backspace
+	// and a form feed as \u0008 and \u000c (F-1201), with and without the
+	// further escapes of the encoder. The short forms stay known, and a
+	// value without either character has no long form.
+	t.Run("json_as_an_older_docker_writes_it", func(t *testing.T) {
+		const controls = "p<ss\bw&rd\f/1"
+		set := known(controls)
+		for _, form := range []string{
+			`p<ss\u0008w&rd\u000c/1`,
+			`p<ss\u0008w&rd\u000c/1`,
+			`p<ss\bw&rd\f/1`,
+			`p<ss\bw&rd\f/1`,
+		} {
+			checkSplits(t, set, `{"message":"`+form+`"}`+"\n", `{"message":"`+Redacted+`"}`+"\n")
+		}
+		forms, _ := formsOf([]byte(value))
+		for _, form := range forms {
+			if bytes.Contains(form, []byte(`\u0008`)) || bytes.Contains(form, []byte(`\u000c`)) {
+				t.Errorf("forms of %q: got %q, want no long escape for a value without a control character", value, form)
+			}
+		}
+	})
+
 	// SCT-028-7: the lines that frame a key file stay in unrelated
 	// output, and the body is replaced.
 	t.Run("lines_that_frame_a_key_file", func(t *testing.T) {

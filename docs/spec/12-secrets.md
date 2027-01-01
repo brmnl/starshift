@@ -306,7 +306,7 @@ Why: replacing a very short value would damage unrelated output.
 | The value itself | |
 | Its base64 encodings | In the standard and the URL-safe alphabet, each with and without padding |
 | Its percent-encoded forms | Every byte other than a letter, a digit, `-`, `.`, `_` and `~` as `%` and two hexadecimal digits, with upper-case and with lower-case digits, and each of the two also with `+` for a space |
-| Its forms as an escaped JSON string, for a value of valid UTF-8 | With the escapes that JSON requires, and in addition with `<`, `>`, `&`, U+2028 and U+2029 written as `\u003c`, `\u003e`, `\u0026`, `\u2028` and `\u2029`, as Docker writes them in its JSON output |
+| Its forms as an escaped JSON string, for a value of valid UTF-8 | With the escapes that JSON requires, and in addition with `<`, `>`, `&`, U+2028 and U+2029 written as `\u003c`, `\u003e`, `\u0026`, `\u2028` and `\u2029`, as Docker writes them in its JSON output. Each of the two also with a backspace and a form feed written as `\u0008` and `\u000c`, as a Docker built with a Go before 1.22 writes them ([assumptions.md](../design/assumptions.md), F-1201) |
 | Each line of a value that spans several lines | Without its line ending. A line that only frames a block of a key or certificate file, which begins with `-----BEGIN ` or `-----END ` and ends with `-----`, is not secret and is not a form |
 
 | Limit | Rule |
@@ -337,7 +337,7 @@ Redaction is a safeguard against accidental disclosure and not a guarantee; the 
 | Command echoes | A command that `starshift` prints before running it contains no secret value |
 | Environment of other processes | A process started by `starshift` receives a secret in its environment only if it is the declared consumer |
 | Files on the operator machine | `starshift` writes no secret value to any file, temporary files included, except the directory of SCT-022 |
-| Core dumps | `starshift` disables core dumps for its own process |
+| Core dumps | `starshift` disables core dumps for its own process: at its start, before it reads its configuration, it sets the limit of the size of a core file to 0, the soft and the hard limit, and the programs it starts inherit that limit. Where the system hands core dumps to a program, that program decides whether it honours the limit ([assumptions.md](../design/assumptions.md), F-1200) |
 | Images | A build secret reaches the build only as a secret mount, never as a build argument or a file of the build context, so the delivery puts it into no layer, history or provenance of an image. What the build instructions do with a mounted secret is the responsibility of the project and is not detected ([03-build-and-images.md](03-build-and-images.md), IMG-014) |
 | Servers | Only as SCT-023 states |
 

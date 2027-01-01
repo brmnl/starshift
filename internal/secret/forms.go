@@ -35,7 +35,8 @@ const (
 //
 // The forms are the value, its base64 encodings in the standard and the
 // URL-safe alphabet, each with and without padding, its percent-encoded
-// forms, its forms as an escaped JSON string, and each line of a value
+// forms, its forms as an escaped JSON string, with the backspace and the
+// form feed also in their long form, and each line of a value
 // that spans several lines. Of a value above LargeValue they are the
 // value, its base64 encoding in the standard alphabet, with and without
 // padding, and its lines. A value shorter than MinLength has no form at
@@ -62,6 +63,12 @@ func formsOf(value []byte) (forms [][]byte, short bool) {
 		)
 		if utf8.Valid(value) {
 			forms = append(forms, jsonForm(value, false), jsonForm(value, true))
+			// An encoder of Go before 1.22 writes a backspace and a form
+			// feed as \u0008 and \u000c, and so does a Docker that was built
+			// with it (F-1201).
+			if bytes.ContainsAny(value, "\b\f") {
+				forms = append(forms, jsonEncode(value, false, true), jsonEncode(value, true, true))
+			}
 		}
 	}
 	lines, short := linesOf(value)
@@ -180,6 +187,14 @@ func jsonEscape(value []byte) []byte {
 // which the encoder of the Go standard library writes a string, and so
 // the form of the JSON output of Docker.
 func jsonForm(value []byte, html bool) []byte {
+	return jsonEncode(value, html, false)
+}
+
+// jsonEncode returns a value of valid UTF-8 as the content of a JSON
+// string, as jsonForm states it. With long set, a backspace and a form
+// feed are written as \u0008 and \u000c in the place of \b and \f, as
+// the encoder of Go before 1.22 writes them (F-1201).
+func jsonEncode(value []byte, html, long bool) []byte {
 	// The line separators in UTF-8: E2 80 A8 and E2 80 A9.
 	const separator = "\xe2\x80"
 	escaped := make([]byte, 0, len(value))
@@ -189,9 +204,17 @@ func jsonForm(value []byte, html bool) []byte {
 		case '"', '\\':
 			escaped = append(escaped, '\\', b)
 		case '\b':
-			escaped = append(escaped, '\\', 'b')
+			if long {
+				escaped = append(escaped, '\\', 'u', '0', '0', '0', '8')
+			} else {
+				escaped = append(escaped, '\\', 'b')
+			}
 		case '\f':
-			escaped = append(escaped, '\\', 'f')
+			if long {
+				escaped = append(escaped, '\\', 'u', '0', '0', '0', 'c')
+			} else {
+				escaped = append(escaped, '\\', 'f')
+			}
 		case '\n':
 			escaped = append(escaped, '\\', 'n')
 		case '\r':

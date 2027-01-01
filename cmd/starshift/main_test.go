@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -434,5 +435,77 @@ func TestSignals_ProcessThatReceivesRealSignals(t *testing.T) {
 				t.Errorf("home directory of the test: got %d entries and error %v, want nothing written", len(entries), err)
 			}
 		})
+	}
+}
+
+// While a deployment runs, the limit of the process for the size of a
+// core file is 0, the soft and the hard limit: the system writes no core
+// file that could hold a secret value. The test reads the limits of the
+// process from the system while its OpenSSH client waits for the server,
+// and then ends the process.
+//
+// Case SCT-030-5.
+//
+// Spec: SCT-030
+func TestCoreDumps_ProcessOfADeployment(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the limits of another process are read from /proc, which Linux provides")
+	}
+	s := newSurroundings(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatalf("find the test binary: got error %v, want none", err)
+	}
+	cmd := exec.CommandContext(ctx, binary, "deploy", "--version", "1.0.0", "--yes") //nolint:gosec // The program is the test binary itself.
+	cmd.Dir = s.project
+	cmd.Env = []string{
+		mainVariable + "=1", "PATH=" + s.client, "HOME=" + s.home, "USER=operator", "LOGNAME=operator",
+		"XDG_RUNTIME_DIR=" + s.runtime, "TMPDIR=" + s.temporary, "STARSHIFT_SSH_PROFILE=isolated",
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	// The pipe is opened for reading and writing, so that the open does
+	// not wait for the stand-in.
+	hanging, err := os.OpenFile(filepath.Join(s.client, hangingFile), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("open the named pipe of the stand-in: got error %v, want none", err)
+	}
+	defer func() { _ = hanging.Close() }()
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start the process: got error %v, want none", err)
+	}
+	// The client waits for the server, so the deployment runs.
+	if n, err := hanging.Read(make([]byte, 1)); n != 1 {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("report of the stand-in: got error %v, want its line\nstandard error: %s", err, stderr.String())
+	}
+	limits, readErr := os.ReadFile(filepath.Join("/proc", strconv.Itoa(cmd.Process.Pid), "limits"))
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Errorf("send SIGTERM to the process: got error %v, want none", err)
+	}
+	var ended *exec.ExitError
+	if err := cmd.Wait(); !errors.As(err, &ended) || ended.ExitCode() != 143 {
+		t.Errorf("end of the process: got %v, want the exit status 143\nstandard error: %s", err, stderr.String())
+	}
+	if readErr != nil {
+		t.Fatalf("read the limits of the process: got error %v, want none", readErr)
+	}
+	var core []string
+	for line := range strings.Lines(string(limits)) {
+		if rest, found := strings.CutPrefix(line, "Max core file size"); found {
+			core = strings.Fields(rest)
+		}
+	}
+	if len(core) < 2 || core[0] != "0" || core[1] != "0" {
+		t.Errorf("limit of the size of a core file: got %q, want 0 soft and 0 hard\nlimits: %s", core, limits)
+	}
+	if started, ended := s.standInsEnded(t); started == 0 || !ended {
+		t.Errorf("stand-ins of the process: got %d started and all ended: %t, want one or more, all ended", started, ended)
+	}
+	if left := s.leftovers(t); len(left) != 0 {
+		t.Errorf("after the process: got %q, want no runtime directory", left)
 	}
 }
