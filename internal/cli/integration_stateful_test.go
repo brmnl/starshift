@@ -5,6 +5,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +35,7 @@ func (p *deployProject) statefulService(tag, mode string) string {
 // Cases DAT-003-1, DAT-003-3, DAT-004-1, DAT-007-1, DAT-007-7, DAT-008-1,
 // DAT-022-1, DAT-022-2 and REL-023-1; and those of mountedPaths.
 //
+// Spec: HKS-004, HKS-007
 // Spec: REL-023, DAT-001, DAT-003, DAT-004, DAT-007, DAT-008, DAT-022, IMG-029, SCT-016, SCT-026
 // Spec: DAT-024, DAT-025, DAT-027, DAT-028
 func TestIntegrationStatefulService(t *testing.T) {
@@ -135,21 +138,30 @@ func TestIntegrationStatefulService(t *testing.T) {
 
 	// A removal that does not name db leaves it, and one that names it
 	// keeps its volume, which the next deployment mounts again (cases
-	// DAT-039-1, DAT-039-2 and DAT-039-4).
-	shape.more = project.statefulService("17", "one")
+	// DAT-039-1, DAT-039-2 and DAT-039-4). The entry of finally runs after
+	// each and receives the services whose objects the command deleted
+	// (case HKS-007-8 as far as remove concerns it).
+	shape.more = project.statefulService("17", "one") + hookNotes
 	project.rewrite(t, s, shape)
 	for _, step := range []struct {
-		args []string
-		want string
+		args  []string
+		want  string
+		notes string
 	}{
-		{[]string{"remove", "--servers", "web1", "--yes"}, "shop-default-db"},
-		{[]string{"remove", "--servers", "web1", "--stateful", "db", "--yes"}, ""},
+		{[]string{"remove", "--servers", "web1", "--yes"}, "shop-default-db", "finally remove succeeded 0 [] [] [web,worker] web1\n"},
+		{[]string{"remove", "--servers", "web1", "--stateful", "db", "--yes"}, "", "finally remove succeeded 0 [] [] [db] web1\n"},
 	} {
 		if got := s.run(invocation{args: step.args, clock: true}); got.class != exit.Success || !strings.Contains(got.stdout, "volume shop-default-pgdata: volume; removed by starshift volume remove") {
 			t.Fatalf("%s: got the class %d, want 0 and the volume listed as kept\nstandard output: %s\nstandard error: %s", strings.Join(step.args, " "), got.class, got.stdout, got.stderr)
 		}
 		if left := strings.TrimSpace(server.Docker(ctx, t, "container", "ls", "--all", "--filter", "label=dev.starshift.project=shop", "--format", "{{.Names}}")); left != step.want {
 			t.Errorf("containers after %s: got %q, want %q", strings.Join(step.args, " "), left, step.want)
+		}
+		if notes := notesOf(t, s); notes != step.notes {
+			t.Errorf("entries that ran for %s: got %q, want %q", strings.Join(step.args, " "), notes, step.notes)
+		}
+		if err := os.Remove(filepath.Join(s.project, "notes")); err != nil {
+			t.Errorf("remove the notes: got error %v, want none", err)
 		}
 	}
 	if left := shopObjects(ctx, t, server); strings.Contains(left, "json") || strings.Contains(left, "network:") {

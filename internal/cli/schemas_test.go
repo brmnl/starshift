@@ -731,8 +731,8 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// lists removed, kept and effect per server. The document holds
 	// beside it whether the command was a dry run, the lifecycle phases,
 	// and the servers with what was deleted and what remains (OPR-035).
-	further[operations.SchemaRemove] = []string{"dry_run", "phases", "servers", "plan"}
-	further[operations.SchemaPrune] = []string{"dry_run", "phases", "servers"}
+	further[operations.SchemaRemove] = []string{"dry_run", "phases", "hooks", "servers", "plan"}
+	further[operations.SchemaPrune] = []string{"dry_run", "phases", "hooks", "servers"}
 	// OPR-023 names the one member of the document of doctor, and its
 	// second table the members of a finding.
 	further[schemaDoctor] = []string{"findings"}

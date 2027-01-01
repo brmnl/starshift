@@ -1,6 +1,8 @@
 package operation
 
 import (
+	"slices"
+
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/removal"
 )
@@ -36,6 +38,9 @@ type RemoveDocument struct {
 	DryRun bool `json:"dry_run"`
 	// Phases holds the lifecycle phases in the order they ran.
 	Phases []PhaseEntry `json:"phases"`
+	// Hooks holds the result of every hook entry that the command
+	// reached (docs/spec/13-hooks.md, HKS-016).
+	Hooks []HookEntry `json:"hooks"`
 	// Servers holds one entry per targeted server, in inventory order.
 	Servers []RemoveServerEntry `json:"servers"`
 	// Plan is the impact plan: the one that was computed under the locks
@@ -149,6 +154,7 @@ func NewRemoveDocument(toolVersion string, summary output.Summary, result Remove
 		}),
 		DryRun:  result.DryRun,
 		Phases:  []PhaseEntry{},
+		Hooks:   hookEntries(result.Hooks),
 		Servers: []RemoveServerEntry{},
 	}
 	for _, phase := range summary.Phases {
@@ -191,6 +197,25 @@ func NewRemoveDocument(toolVersion string, summary output.Summary, result Remove
 	}
 	doc.Plan = plan
 	return doc
+}
+
+// ActsOn returns the names of the services of the objects that the plan
+// of the removal deletes, each once, as the hook entries of the command
+// receive them (docs/spec/13-hooks.md, HKS-007).
+func (r RemoveResult) ActsOn() []string {
+	if r.Removal == nil {
+		return nil
+	}
+	var names []string
+	for _, server := range r.Removal.Servers {
+		for _, object := range server.Removed {
+			if object.Service != "" && !slices.Contains(names, object.Service) {
+				names = append(names, object.Service)
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // Lines returns the result of a removal as the lines that the command

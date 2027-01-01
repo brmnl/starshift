@@ -94,19 +94,19 @@ func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
 		},
 		{
 			"remove", "remove", func(a *app) finished {
-				return a.removed(operations.RemoveResult{Result: result(exit.Success, output.ServerSucceeded)})
+				return a.removed(&session{}, operations.RemoveResult{Result: result(exit.Success, output.ServerSucceeded)})
 			},
 			exit.LiveWithFailures, exit.OutputNotWritten, "the removal is complete on every targeted server (web1)",
 		},
 		{
 			"remove_dry_run", "remove", func(a *app) finished {
-				return a.removed(operations.RemoveResult{Result: result(exit.Success, output.ServerUnchanged), DryRun: true})
+				return a.removed(&session{}, operations.RemoveResult{Result: result(exit.Success, output.ServerUnchanged), DryRun: true})
 			},
 			exit.Failed, exit.OutputNotWritten, "only computed what it would do: no server was changed",
 		},
 		{
 			"prune", "prune", func(a *app) finished {
-				return a.pruned(operations.PruneResult{Result: result(exit.Success, output.ServerSucceeded)})
+				return a.pruned(&session{}, operations.PruneResult{Result: result(exit.Success, output.ServerSucceeded)})
 			},
 			exit.LiveWithFailures, exit.OutputNotWritten, "the clean-up is complete on every targeted server (web1)",
 		},

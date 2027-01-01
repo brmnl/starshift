@@ -118,6 +118,14 @@ func (h *Hooks) Built(reference, digest string, platforms []string) {
 	}
 }
 
+// ActsOn gives the hook entries the names of the services on which the
+// operation of the command acts, where its plan states them.
+func (h *Hooks) ActsOn(services []string) {
+	if h != nil {
+		h.variables.Services = slices.Clone(services)
+	}
+}
+
 // Declared reports whether a hook point has entries.
 func (h *Hooks) Declared(point hook.Point) bool { return len(h.entries(point)) > 0 }
 

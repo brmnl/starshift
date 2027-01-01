@@ -709,8 +709,8 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    PruneNotBuilt,
 			Classes: []Class{Refused},
-			Meaning: "The command line or the configuration asks `prune` for a part that this version of `starshift` does not hold yet: hook entries. No server was contacted, and nothing was changed",
-			Next:    "Remove what the message names from the command line or the configuration, or use a later version of `starshift`",
+			Meaning: "The command line asks `prune` for a part that this version of `starshift` does not hold yet: `--skip-hook`. No server was contacted, and nothing was changed",
+			Next:    "Remove what the message names from the command line, or use a later version of `starshift`",
 		},
 		{
 			Code:    PublishFailed,
@@ -739,8 +739,8 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    RemoveNotBuilt,
 			Classes: []Class{Refused},
-			Meaning: "The command line, the configuration or what a targeted server holds asks `remove` for a part that this version of `starshift` does not hold yet: the withdrawal of routes from the ingress, or hook entries. Nothing was changed",
-			Next:    "Limit the removal with `--services` to services that this version removes, remove what the message names from the command line or the configuration, or use a later version of `starshift`",
+			Meaning: "The command line or what a targeted server holds asks `remove` for a part that this version of `starshift` does not hold yet: the withdrawal of routes from the ingress, or `--skip-hook`. Nothing was changed",
+			Next:    "Limit the removal with `--services` to services that this version removes, remove what the message names from the command line, or use a later version of `starshift`",
 		},
 		{
 			Code:    RemoveStepFailed,

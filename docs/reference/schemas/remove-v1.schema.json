@@ -278,6 +278,60 @@
         "additionalProperties": true
       }
     },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "hook_point": {
+            "type": "string"
+          },
+          "entry": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "exit_status": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started": {
+            "description": "Timestamp in RFC 3339 form in UTC.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hook_point",
+          "entry",
+          "in",
+          "status",
+          "exit_status",
+          "limit",
+          "started",
+          "duration_ms"
+        ],
+        "additionalProperties": true
+      }
+    },
     "servers": {
       "type": "array",
       "items": {
@@ -624,6 +678,7 @@
     "log_file",
     "dry_run",
     "phases",
+    "hooks",
     "servers",
     "plan"
   ],

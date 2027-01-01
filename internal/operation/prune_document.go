@@ -22,6 +22,9 @@ type PruneDocument struct {
 	DryRun bool `json:"dry_run"`
 	// Phases holds the lifecycle phases in the order they ran.
 	Phases []PhaseEntry `json:"phases"`
+	// Hooks holds the result of every hook entry that the command
+	// reached (docs/spec/13-hooks.md, HKS-016).
+	Hooks []HookEntry `json:"hooks"`
 	// Servers holds one entry per targeted server, in inventory order.
 	Servers []PruneServerEntry `json:"servers"`
 }
@@ -109,6 +112,7 @@ func NewPruneDocument(toolVersion string, summary output.Summary, result PruneRe
 		}),
 		DryRun:  result.DryRun,
 		Phases:  []PhaseEntry{},
+		Hooks:   hookEntries(result.Hooks),
 		Servers: []PruneServerEntry{},
 	}
 	for _, phase := range summary.Phases {

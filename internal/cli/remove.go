@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/lock"
 	operations "github.com/brmnl/starshift/internal/operation"
@@ -80,9 +79,11 @@ func removeCommand() command {
 			"stay, and no command deletes them.\n" +
 			"\n" +
 			"This version removes services without a route. A service whose record\n" +
-			"names routes, --skip-hook and a configuration with on-failure or\n" +
-			"finally entries are refused before a server is changed, and the error\n" +
-			"names the part.",
+			"names routes, and --skip-hook are refused before a server is changed,\n" +
+			"and the error names the part.\n" +
+			"\n" +
+			"The entries of the hook points on-failure and finally run after\n" +
+			"everything else, when the lock is released. A dry run runs none.",
 		options: []option{
 			{name: optionStateful, kind: kindList, value: "names", def: "none", meaning: "Also remove those stateful services; not with --services; may be repeated"},
 			{name: optionDryRun, kind: kindSwitch, def: "off", meaning: "Print the impact plan and change nothing"},
@@ -148,7 +149,7 @@ func readRemoveOptions(a *app, cmd *cobra.Command) (removeOptions, error) {
 			"--"+optionStateful+" belongs to a removal of the project and environment as a whole; with --"+optionServices+" a stateful service is named in the selection")
 	}
 	if len(a.line.given[optionSkipHook]) > 0 {
-		o.unbuilt = append(o.unbuilt, "--"+optionSkipHook+": hook entries")
+		o.unbuilt = append(o.unbuilt, "--"+optionSkipHook+": skipping hook entries")
 	}
 	return o, nil
 }
@@ -162,7 +163,7 @@ func removeNotBuilt(parts []string) *exit.StructuredError {
 		Message:  "the removal needs what this version of starshift does not hold yet",
 		Cause:    strings.Join(parts, "; "),
 		Observed: "no server was contacted, and nothing was changed",
-		Next:     []exit.Action{{Action: "remove what the cause names from the command line or the configuration, or use a later version of starshift, then run the command again"}},
+		Next:     []exit.Action{{Action: "remove what the cause names from the command line, or use a later version of starshift, then run the command again"}},
 	}
 }
 
@@ -188,17 +189,14 @@ func runRemove(a *app, cmd *cobra.Command) error {
 				return err
 			}
 		}
-		// The command "remove" runs the entries of the hook points
-		// on-failure and finally, which is not built yet.
-		if parts := endEntries(r.effective); len(parts) > 0 {
-			return removeNotBuilt(parts)
-		}
 		return a.operate(ctx, r, operating{
 			command: commandRemove,
 			skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish},
 			output:  true,
+			// A dry run runs no hook entry (docs/spec/13-hooks.md, HKS-004).
+			hooks: !options.dryRun,
 			run: func(ctx context.Context, s *session) finished {
-				return a.removed(operations.Remove(ctx, operations.RemoveRequest{
+				result := operations.Remove(ctx, operations.RemoveRequest{
 					Operation:   s.operation,
 					Effective:   r.effective,
 					Inventory:   r.inventory,
@@ -214,33 +212,26 @@ func runRemove(a *app, cmd *cobra.Command) error {
 					Reach:       s.reached,
 					Events:      s.presentation,
 					Engines:     s.engines,
-				}))
+				})
+				s.hooks.ActsOn(result.ActsOn())
+				return a.removed(s, result)
 			},
 		})
 	})
 }
 
-// endEntries names the hook points on-failure and finally that have
-// entries, for a command that runs them and no other.
-func endEntries(effective *config.Effective) []string {
-	var parts []string
-	for _, point := range []string{"on-failure", "finally"} {
-		if entries := valueAt(effective.Document, "hooks", point); filled(entries) {
-			parts = append(parts, fmt.Sprintf("the hook point %s has %d entries, and this command does not run them yet", point, len(entries.Items)))
-		}
-	}
-	return parts
-}
-
 // removed returns how the command remove ended: with the plan of a dry
 // run or, per server, what was removed, what remains and what is kept
 // (OPR-034, OPR-035), and with the error that carries the exit class.
-func (a *app) removed(result operations.RemoveResult) finished {
+func (a *app) removed(s *session, result operations.RemoveResult) finished {
 	done := standingOf(result.Result, "the removal is complete", result.DryRun)
 	return finished{
 		standing: &done,
 		final:    result.Final(),
+		ending:   result.Ending(),
 		document: func(summary output.Summary) any {
+			// The hook entries ran after the operation.
+			result.Hooks = s.hooks.Results()
 			return operations.NewRemoveDocument(a.inv.Build.Version, summary, result)
 		},
 		text: func(summary output.Summary) string {

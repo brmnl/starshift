@@ -17,11 +17,11 @@ import (
 // without a confirmation, the clean-up of both servers, and a second run
 // that finds nothing.
 //
-// Cases OPR-036-1, OPR-036-2, OPR-036-3, OPR-036-4, OPR-036-8, OPR-037-1,
-// OPR-037-4, OPR-039-1 and OPR-039-2 as far as two test servers without
+// Cases OPR-036-1, OPR-036-2, OPR-036-3, OPR-036-4, OPR-036-8, OPR-036-9,
+// OPR-037-1, OPR-037-4, OPR-039-1 and OPR-039-2 as far as two test servers without
 // routes show them.
 //
-// Spec: OPR-036, OPR-037, OPR-039, OPR-031, IMG-043, IMG-044, SEC-023, REL-008, CLI-014, CLI-023
+// Spec: HKS-004, OPR-036, OPR-037, OPR-039, OPR-031, IMG-043, IMG-044, SEC-023, REL-008, CLI-014, CLI-023
 //
 // TestIntegrationStatusLogsAndRemove runs it after the cases of remove,
 // which leave one release on both servers and, on the first, objects that
@@ -57,7 +57,7 @@ func pruneAll(t *testing.T, project *deployProject) {
 	for _, version := range []string{"v0", "v2", "v1"} {
 		invoke(t, exit.Success, "", "deploy", "--version", version)
 	}
-	project.rewrite(t, main, deployShape{names: []string{"web1", "web2"}, more: "deploy:\n  keep_releases: 1\n"})
+	project.rewrite(t, main, deployShape{names: []string{"web1", "web2"}, more: "deploy:\n  keep_releases: 1\n" + hookNotes})
 	kept := []string{repository + project.digestOne, repository + project.digestTwo}
 
 	// On the first server: a leftover of web that runs, a task container
@@ -111,6 +111,9 @@ func pruneAll(t *testing.T, project *deployProject) {
 			t.Errorf("document of the dry run: got the kind %q, want prune/v1", kind)
 		}
 		untouched(t)
+		if notes := notesOf(t, main); notes != "" {
+			t.Errorf("entries that ran for the dry runs: got %q, want none", notes)
+		}
 	})
 	t.Run("without_a_confirmation", func(t *testing.T) {
 		got := invoke(t, exit.Refused, exit.ConfirmationRequired, "prune")
@@ -123,6 +126,12 @@ func pruneAll(t *testing.T, project *deployProject) {
 		got := invoke(t, exit.Success, "", "prune", "--yes", "--output", "json")
 		if kind := checkDocument(t, validators, got); kind != "prune/v1" {
 			t.Errorf("document of the clean-up: got the kind %q, want prune/v1", kind)
+		}
+		// The entry receives the outcome, which is decided after the last
+		// deletion.
+		ran := "finally prune succeeded 0 [] [] [] web1,web2\n"
+		if notes := notesOf(t, main); !strings.HasSuffix(notes, ran) || strings.Count(notes, " succeeded ") != 1 {
+			t.Errorf("entries that ran for the clean-up: got %q, want %q last and once", notes, ran)
 		}
 		want := slices.DeleteFunc(slices.Clone(before), func(c string) bool {
 			return strings.HasPrefix(c, leftover) || strings.HasPrefix(c, exited)
