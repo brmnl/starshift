@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -64,6 +65,33 @@ func TestFindClient_Version(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Case HST-009-4: the OpenSSH client that the operating system ships
+// passes the version check. The search path holds the folders of the
+// system only, so that no client of a package manager is found. On macOS
+// the client is /usr/bin/ssh (docs/design/assumptions.md, F-816), and the
+// test fails without it; a Linux machine without a client in these
+// folders skips it. The client is asked for its version only.
+//
+// Spec: HST-009
+func TestFindClient_SystemClient(t *testing.T) {
+	const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+	client, err := FindClient(t.Context(), environment(t, map[string]string{"PATH": systemPath}))
+	var e *exit.StructuredError
+	if runtime.GOOS != "darwin" && errors.As(err, &e) && e.Code == exit.SSHClientMissing {
+		t.Skipf("no OpenSSH client in the folders of the system: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("FindClient with the client of the system: got the error %v, want the client accepted", err)
+	}
+	if want := "/usr/bin/ssh"; runtime.GOOS == "darwin" && client.Path != want {
+		t.Errorf("client of macOS: got %s, want %s", client.Path, want)
+	}
+	if !client.Version.AtLeast(MinimumVersion()) {
+		t.Errorf("version: got %s, want %s or later", client.Version, MinimumVersion())
+	}
+	t.Logf("the client of the system: %s, OpenSSH %s", client.Path, client.Version)
 }
 
 // Spec: HST-009

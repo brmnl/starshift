@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"syscall"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -21,17 +21,6 @@ const (
 	operation      = "3f9a1c2b5d6e7f8091a2b3c4d5e6f708"
 	otherOperation = "9b8c7d6e5d6e7f8091a2b3c4d5e6f708"
 )
-
-// requireTools skips a test on a machine without bash or flock. The lock
-// sessions run with the real programs or not at all.
-func requireTools(tb testing.TB) {
-	tb.Helper()
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			tb.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
-}
 
 // quick returns the times of the product with a short interval between
 // the heartbeats, short waits for the step lock and for the server-wide
@@ -101,7 +90,7 @@ type site struct {
 // a process of one of its sessions survives.
 func newSite(t *testing.T, name string) *site {
 	t.Helper()
-	requireTools(t)
+	scripttest.Require(t)
 	root := t.TempDir()
 	files, err := os.OpenRoot(root)
 	if err != nil {

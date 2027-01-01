@@ -138,6 +138,7 @@ func TestRunEntry_TextUnchanged(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			requireProc(t)
 			p := newProject(t)
 			run := first + tt.rest
 			wantStatus(t, runOne(t, p, local("pre-build[1]", run)), StatusSucceeded)
@@ -222,20 +223,29 @@ func TestRunEntry_WorkingDirectory(t *testing.T) {
 func TestRunEntry_NoInputAndNoTerminal(t *testing.T) {
 	p := newProject(t)
 	begun := time.Now()
-	result := runOne(t, p, local("asks", strings.Join([]string{
+	text := []string{
 		`if read answer; then echo "answer: $answer"; else echo no-answer; fi`,
 		`cat; echo end-of-input`,
 		`if [ -t 0 ] || [ -t 1 ] || [ -t 2 ]; then echo terminal; else echo no-terminal; fi`,
 		`if (: </dev/tty) 2>/dev/null; then echo controlling-terminal; else echo no-controlling-terminal; fi`,
-		`read -r pid name state parent group session terminal rest </proc/$$/stat; echo "$pid $group $session $terminal"`,
-	}, "\n")))
+	}
+	// The group, the session and the terminal of the shell are read from
+	// /proc, which macOS does not have; Linux verifies them.
+	withProc := procExists()
+	if withProc {
+		text = append(text, `read -r pid name state parent group session terminal rest </proc/$$/stat; echo "$pid $group $session $terminal"`)
+	}
+	result := runOne(t, p, local("asks", strings.Join(text, "\n")))
 	wantStatus(t, result, StatusSucceeded)
 	if took := time.Since(begun); took > time.Minute {
 		t.Errorf("time of an entry that reads its input: got %s, want an entry that does not wait", took)
 	}
 	lines := p.lines()
-	if want := []string{"no-answer", "end-of-input", "no-terminal", "no-controlling-terminal"}; len(lines) != 5 || !slices.Equal(lines[:4], want) {
+	if want := []string{"no-answer", "end-of-input", "no-terminal", "no-controlling-terminal"}; len(lines) != len(text) || !slices.Equal(lines[:4], want) {
 		t.Fatalf("output: got %q, want %q and the process of the entry", lines, want)
+	}
+	if !withProc {
+		return
 	}
 	fields := strings.Fields(lines[4])
 	if len(fields) != 4 || fields[0] != fields[1] || fields[0] != fields[2] || fields[3] != "0" {
@@ -251,6 +261,7 @@ func TestRunEntry_NoInputAndNoTerminal(t *testing.T) {
 //
 // Spec: SEC-011
 func TestRunEntry_NoOtherOpenFile(t *testing.T) {
+	requireProc(t)
 	p := newProject(t)
 	// An open file of the process that runs the entry.
 	opened, err := os.Open(p.root)

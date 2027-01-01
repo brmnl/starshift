@@ -126,7 +126,7 @@ func (c trustCase) run(t *testing.T, golden goldenFiles) {
 		if slices.ContainsFunc(start.Env, func(variable string) bool { return strings.HasPrefix(variable, "SSH_AUTH_SOCK=") }) {
 			t.Errorf("environment of the client: got %q, want no agent for the fetch of a host key", start.Env)
 		}
-		if n := len(start.Args); start.Args[0] != "-F" || start.Args[n-2] != "--" || !strings.HasPrefix(start.Dir, s.runtime) {
+		if n := len(start.Args); start.Args[0] != "-F" || start.Args[n-2] != "--" || !below(t, start.Dir, s.runtime) {
 			t.Errorf("start of the client: got %q in %s, want the generated file first, -- before the address and the runtime directory as the working directory", start.Args, start.Dir)
 		}
 	}
@@ -136,7 +136,7 @@ func (c trustCase) run(t *testing.T, golden goldenFiles) {
 	var resolved []string
 	for _, start := range s.resolutions() {
 		n := len(start.Args)
-		if start.Args[1] != "-F" || start.Args[n-2] != "--" || !strings.HasPrefix(start.Dir, s.runtime) ||
+		if start.Args[1] != "-F" || start.Args[n-2] != "--" || !below(t, start.Dir, s.runtime) ||
 			slices.ContainsFunc(start.Args, func(argument string) bool {
 				return strings.Contains(argument, "KnownHostsFile=") || strings.Contains(argument, "KnownHostsCommand=")
 			}) ||
@@ -1075,7 +1075,7 @@ func TestServerTrust_StartsOfTheClient(t *testing.T) {
 		}
 		// The generated file lies in the runtime directory of the
 		// invocation, which is the working directory of the client.
-		if file := start.Args[1]; start.Args[0] != "-F" || file != filepath.Join(start.Dir, "ssh_config.web1") || !strings.HasPrefix(start.Dir, filepath.Join(s.runtime, "starshift")+string(filepath.Separator)) {
+		if file := start.Args[1]; start.Args[0] != "-F" || file != filepath.Join(start.Dir, "ssh_config.web1") || !below(t, start.Dir, filepath.Join(s.runtime, "starshift")) {
 			t.Errorf("start of the client: got %q in %s, want -F with the generated file of the server in the runtime directory below %s", start.Args[:2], start.Dir, s.runtime)
 		}
 		for _, option := range []string{"StrictHostKeyChecking=yes", "UpdateHostKeys=no", "BatchMode=yes", "UserKnownHostsFile=none", "GlobalKnownHostsFile=none", "IdentityAgent=none"} {

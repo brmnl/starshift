@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/engine/fault"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -182,7 +183,7 @@ func TestScenario_Task(t *testing.T) {
 // takes effect after each boundary of the next invocation in turn.
 func exploreTask(t *testing.T, s fault.Scenario, base, locked, from int) string {
 	t.Helper()
-	requireTools(t)
+	scripttest.Require(t)
 	s.Outcome = survivedTask
 	s.LateEverywhere = full()
 	if full() {

@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -87,7 +88,7 @@ func (w *world) failing() Definition {
 //
 // Spec: REL-004, REL-005, REL-017, REL-019, REL-024, SVC-031, STA-021
 func TestRollout_FirstDeployment(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newBareWorld(t)
 	plan := w.plan()
@@ -187,7 +188,7 @@ func TestRollout_FirstDeployment(t *testing.T) {
 //
 // Spec: REL-004, REL-005, REL-007, REL-017, REL-019, SVC-031
 func TestRollout_Replaces(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	live(w)
@@ -244,7 +245,7 @@ func TestRollout_Replaces(t *testing.T) {
 //
 // Spec: REL-006, REL-013, REL-019
 func TestRollout_StoppedService(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	live(w)
@@ -280,7 +281,7 @@ func TestRollout_StoppedService(t *testing.T) {
 //
 // Spec: REL-003, REL-006, REL-017, REL-030, REL-034, REL-037, SVC-031
 func TestRollout_ServiceFails(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	live(w)
@@ -344,7 +345,7 @@ func TestRollout_ServiceFails(t *testing.T) {
 //
 // Spec: REL-016, REL-030, REL-034, REL-037
 func TestRollout_Partial(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	live(w)
@@ -398,7 +399,7 @@ func TestRollout_Partial(t *testing.T) {
 //
 // Spec: REL-017, REL-023, REL-029, REL-034, SVC-031
 func TestRollout_HeldBack(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	live(w)
@@ -458,7 +459,7 @@ func TestRollout_HeldBack(t *testing.T) {
 //
 // Spec: REL-005, REL-006, REL-037, STA-020, STA-021
 func TestRollout_PendingRecords(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 
 	t.Run("of_another_release", func(t *testing.T) {
@@ -533,7 +534,7 @@ func TestRollout_PendingRecords(t *testing.T) {
 //
 // Spec: REL-006, REL-028, REL-029, REL-034
 func TestRollout_NotStarted(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	live(w)
@@ -579,7 +580,7 @@ func TestRollout_NotStarted(t *testing.T) {
 //
 // Spec: REL-032, REL-034, STA-012, STA-020
 func TestRollout_LockLost(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	live(w)
@@ -616,7 +617,7 @@ func TestRollout_LockLost(t *testing.T) {
 //
 // Spec: REL-004, STA-005
 func TestOpen_Refuses(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newBareWorld(t)
 	server := w.direct(1)
@@ -680,7 +681,7 @@ func TestOpen_Refuses(t *testing.T) {
 
 // Spec: REL-003, REL-005, REL-006, STA-004
 func TestRecords(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	broken := []byte(`{"format": 1, "rel`)
 	tests := []struct {
@@ -798,7 +799,7 @@ func TestRecords(t *testing.T) {
 //
 // Spec: REL-013, REL-019, STA-001
 func TestCompare(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	tests := []struct {
 		name      string
@@ -1023,7 +1024,7 @@ func TestUnknownError_OfARun(t *testing.T) {
 //
 // Spec: REL-004
 func TestRollout_TimesOfTheClockOfTheServer(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newBareWorld(t)
 	plan := w.plan()

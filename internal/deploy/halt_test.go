@@ -9,6 +9,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 
 	// The package is named ending here, because the tests of this
@@ -50,7 +51,7 @@ func endingAt(t *testing.T, inner engine.Engine, op string, number int, reason *
 //
 // Spec: REL-033, CLI-032, CLI-009, REL-015
 func TestDeploy_WorkEndsBeforeTheNewContainerIsCurrent(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name   string
 		reason *ending.EndError
@@ -125,7 +126,7 @@ func TestDeploy_WorkEndsBeforeTheNewContainerIsCurrent(t *testing.T) {
 //
 // Spec: REL-033, CLI-032
 func TestDeploy_WorkEndsAfterTheNewContainerIsCurrent(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	former := w.container(oldDefinition(), true)
@@ -160,7 +161,7 @@ func TestDeploy_WorkEndsAfterTheNewContainerIsCurrent(t *testing.T) {
 //
 // Spec: REL-033, CLI-032, REL-016
 func TestDeploy_WorkEndsPastThePointOfNoReturn(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	failing := model.Process{Health: engine.HealthHealthy, HealthAfter: 10 * time.Second, Exit: &model.Exit{After: time.Second, Code: 1}, Output: []string{"crash"}}
 	tests := []struct {
 		name string
@@ -225,7 +226,7 @@ func TestDeploy_WorkEndsPastThePointOfNoReturn(t *testing.T) {
 //
 // Spec: REL-033, CLI-032, REL-016
 func TestDeploy_WorkEndsBeforeThePointOfNoReturn(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	former := w.container(oldDefinition(), true)
@@ -256,7 +257,7 @@ func TestDeploy_WorkEndsBeforeThePointOfNoReturn(t *testing.T) {
 //
 // Spec: REL-033, CLI-032, REL-034, REL-017
 func TestRollout_WorkEnds(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name string
 		// op and number name the request before which the work ends. An

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -19,7 +20,7 @@ import (
 //
 // Spec: REL-038, REL-005, REL-006, STA-004
 func TestPast(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	broken := []byte(`{"format": 1, "rel`)
 	later := []byte(`{"format": 2}`)

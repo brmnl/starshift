@@ -78,6 +78,20 @@ type projectFile struct {
 	pause time.Duration
 	// sleep waits between two attempts to take the lock.
 	sleep func(ctx context.Context, wait time.Duration) error
+	// openLock opens the lock file and creates it when it is missing.
+	openLock func(root *os.Root, name string) (*os.File, error)
+}
+
+// lockOpenAttempts limits the opens of the lock file. On macOS an open
+// that creates a file can fail with "no such file or directory" while
+// another process creates the same file at the same moment
+// (docs/design/assumptions.md, F-1252); a later open finds the file.
+const lockOpenAttempts = 5
+
+// openLockFile opens the lock file of the project for reading and creates
+// it when it is missing.
+func openLockFile(root *os.Root, name string) (*os.File, error) {
+	return root.OpenFile(name, os.O_RDONLY|os.O_CREATE, projectFileMode)
 }
 
 // newProjectFile returns the file of the given name in the folder of the
@@ -90,7 +104,7 @@ func newProjectFile(root, name, replacement string, limit int64) (projectFile, e
 	}
 	return projectFile{
 		root: filepath.Clean(root), name: name, limit: limit, replacement: replacement,
-		wait: trustLockWait, pause: trustLockPause, sleep: sleep,
+		wait: trustLockWait, pause: trustLockPause, sleep: sleep, openLock: openLockFile,
 	}, nil
 }
 
@@ -348,7 +362,16 @@ func merge(lines []knownHostsLine, name string, keys []HostKey, comment string, 
 // that does not obtain the lock within the wait records nothing.
 func (f *projectFile) lock(ctx context.Context, root *os.Root) (*os.File, error) {
 	name := path.Join(projectFolder, projectTrustLock)
-	file, err := root.OpenFile(name, os.O_RDONLY|os.O_CREATE, projectFileMode)
+	file, err := f.openLock(root, name)
+	// The folder exists: MkdirAll returned after it was created, and no
+	// invocation removes it. A file that is not found was being created by
+	// another invocation, and the open is made again.
+	for attempt := 1; errors.Is(err, fs.ErrNotExist) && attempt < lockOpenAttempts; attempt++ {
+		if err := root.MkdirAll(projectFolder, projectDirMode); err != nil {
+			return nil, f.failure("the folder "+projectFolder+" cannot be created", err)
+		}
+		file, err = f.openLock(root, name)
+	}
 	if err != nil {
 		return nil, f.failure("the lock file "+name+" cannot be opened", err)
 	}

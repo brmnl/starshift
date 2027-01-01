@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -769,7 +770,7 @@ func TestSession_Beat(t *testing.T) {
 //
 // Spec: HST-036
 func TestLocalRunner_Start(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	runner := LocalRunner{Path: os.Getenv("PATH")}
 	echo := testScript("\tlocal value line\n\tread_value value\n\tpwd\n\tenv\n\tprintf 'value %s\\n' \"$value\"\n" +
 		"\twhile IFS= read -r line; do printf 'line %s\\n' \"$line\"; done\n\techo diagnostics >&2\n\texit 3")

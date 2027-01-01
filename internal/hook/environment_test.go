@@ -2,7 +2,11 @@ package hook
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,16 +17,55 @@ import (
 	"github.com/brmnl/starshift/internal/subprocess"
 )
 
-// printing is an entry that writes its whole environment to the file
-// environment in the project root, as the system holds it for a process
-// that the entry starts.
-const printing = "cat /proc/self/environ >environment\n: done"
+// environmentProgram is the name under which the test binary acts as a
+// program that writes its whole environment to standard output, each
+// variable followed by a NUL byte, as the system holds it for a process
+// that an entry starts. It needs no /proc, which macOS does not have.
+const environmentProgram = "print-environment"
+
+// TestMain runs the tests, or acts as the program of environmentProgram
+// when the test binary was started under that name.
+func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == environmentProgram {
+		printEnvironment()
+		return
+	}
+	m.Run()
+}
+
+// printEnvironment writes the environment of the process.
+func printEnvironment() {
+	var all bytes.Buffer
+	for _, variable := range os.Environ() {
+		all.WriteString(variable)
+		all.WriteByte(0)
+	}
+	if _, err := os.Stdout.Write(all.Bytes()); err != nil {
+		panic(err)
+	}
+}
+
+// printing returns an entry text that writes its whole environment to the
+// file environment in the project root, through the test binary under
+// the name environmentProgram in the folder bin of the project.
+func printing(t *testing.T, p *project) string {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatalf("find the test binary: got error %v, want none", err)
+	}
+	program := filepath.Join(p.bin, environmentProgram)
+	if err := os.Symlink(binary, program); err != nil && !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("place the program that writes the environment: got error %v, want none", err)
+	}
+	return "'" + program + "' >environment\n: done"
+}
 
 // environmentOf runs an entry that writes its environment and returns
 // the variables.
 func environmentOf(t *testing.T, p *project, point Point, entry Entry, variables Variables) map[string]string {
 	t.Helper()
-	entry.Run = printing
+	entry.Run = printing(t, p)
 	result := p.runner().RunEntry(t.Context(), point, entry, variables, place())
 	wantStatus(t, result, StatusSucceeded)
 	got := map[string]string{}

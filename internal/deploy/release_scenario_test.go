@@ -10,6 +10,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -159,7 +160,7 @@ func exploreRelease(t *testing.T, s fault.Scenario, kinds []fault.Kind) string {
 	if !full() {
 		return explore(t, s, kinds)
 	}
-	requireTools(t)
+	scripttest.Require(t)
 	var strict []fault.Kind
 	for _, kind := range fault.Kinds() {
 		if kind != fault.Late {

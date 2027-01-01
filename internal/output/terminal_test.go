@@ -3,6 +3,7 @@ package output
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -127,6 +128,12 @@ func TestFiles_IsTerminal_PseudoTerminal(t *testing.T) {
 	// The device that opens a new pseudo-terminal. Its file is a terminal
 	// for the purposes of the detection.
 	const device = "/dev/ptmx"
+	if runtime.GOOS != "linux" {
+		// On macOS the new device answers no question about its terminal
+		// until its other side has been granted and unlocked, which the
+		// test does not do.
+		t.Skipf("the test opens %s, which is a terminal at once on Linux only", device)
+	}
 	terminal, err := os.OpenFile(device, os.O_RDWR, 0)
 	if err != nil {
 		t.Skipf("open %s: %v; the test needs a pseudo-terminal", device, err)

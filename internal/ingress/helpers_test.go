@@ -3,7 +3,6 @@ package ingress
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"testing"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/ingress/caddymodel"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -25,17 +25,6 @@ const (
 	nextImage   = repository + "@" + nextDigest
 	operation   = "0123456789abcdef0123456789abcdef"
 )
-
-// requireTools skips a test on a machine without the programs that the
-// fixed scripts start.
-func requireTools(tb testing.TB) {
-	tb.Helper()
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			tb.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
-}
 
 // held is the lock of an operation of a test: a hold on the model server.
 type held struct{ hold *model.Hold }
@@ -63,7 +52,7 @@ type world struct {
 // the server-wide lock for its operation.
 func newWorld(tb testing.TB) *world {
 	tb.Helper()
-	requireTools(tb)
+	scripttest.Require(tb)
 	namespace, err := state.NewNamespace("shop", "production")
 	if err != nil {
 		tb.Fatalf("NewNamespace: got %v, want no error", err)

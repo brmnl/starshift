@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +30,7 @@ import (
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -117,17 +117,6 @@ func word(release string) string {
 // operationOf returns the operation identifier of a run of a test.
 func operationOf(run int) string {
 	return fmt.Sprintf("%032x", run)
-}
-
-// requireTools skips a test on a machine without the programs that the
-// fixed scripts and the lock sessions start.
-func requireTools(tb testing.TB) {
-	tb.Helper()
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			tb.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
 }
 
 // healthy is the process of a container of the images of the tests: it
@@ -229,7 +218,7 @@ const (
 // newWorldOf returns a world as newWorld does, in the given shape.
 func newWorldOf(tb testing.TB, text string, built shape) *world {
 	tb.Helper()
-	requireTools(tb)
+	scripttest.Require(tb)
 	dir := tb.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "starshift.yaml"), []byte(text), 0o600); err != nil {
 		tb.Fatalf("write the configuration: %v", err)

@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // hostileValues are values that a shell would act on if a script used
@@ -101,7 +103,7 @@ func echo(ctx context.Context, t *testing.T, values ...string) Output {
 
 // Spec: HST-036, SEC-015
 func TestFraming_ValuesArriveUnchanged(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	hostile := hostileValues()
 	hostile["slash"] = "/etc/passwd /../.. //"
 	hostile["empty"] = ""
@@ -131,7 +133,7 @@ func TestFraming_ValuesArriveUnchanged(t *testing.T) {
 
 // Spec: HST-036, SEC-015, SEC-032
 func FuzzFraming(f *testing.F) {
-	requireTools(f)
+	scripttest.Require(f)
 	for _, value := range hostileValues() {
 		f.Add(value, "second")
 	}

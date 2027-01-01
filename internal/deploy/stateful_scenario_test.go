@@ -7,6 +7,7 @@ import (
 
 	rendered "github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/engine/fault"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -46,7 +47,7 @@ func deployDB(c rendered.Container) func(ctx context.Context, w *world, s *Serve
 
 // Spec: DAT-007, DAT-008, DAT-022, DAT-039, REL-023, STA-020, STA-021, SVC-025
 func TestScenario_Stateful(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	// The configuration has changed since the service was created: another
 	// image and a further variable. No starting state with a record lets a
@@ -210,7 +211,7 @@ func wrongDB(mistake string, wanted rendered.Container) func(ctx context.Context
 //
 // Spec: DAT-008, DAT-039
 func TestScenario_Stateful_FindsWrongVariants(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	changed := renderService(t, dbChanged, dbName, dbLaterImage)
 	tests := []struct {

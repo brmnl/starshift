@@ -10,6 +10,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // dated returns a runner of the fixed scripts on this machine whose
@@ -31,7 +32,7 @@ func dated(t *testing.T, text string) model.Runner {
 //
 // Spec: REL-004
 func TestReadClock(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	const stamp = "2031-02-03T04:05:06Z"
 	at, err := time.Parse(time.RFC3339, stamp)

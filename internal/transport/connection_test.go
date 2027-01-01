@@ -146,7 +146,7 @@ func TestConnect_Arguments(t *testing.T) {
 			// The control socket: in the runtime directory, under a short
 			// name that is not derived from the server.
 			socket := argumentAfter(got.Args, "-S")
-			if got.Dir != f.runtime.Path() {
+			if !recordedIn(t, got.Dir, f.runtime.Path()) {
 				t.Errorf("working directory of the client: got %s, want the runtime directory %s", got.Dir, f.runtime.Path())
 			}
 			if socket == "" || len(socket) > maxSocketName || strings.ContainsAny(socket, "/%~$") || strings.Contains(socket, destination) || strings.Contains(socket, test.server) {
@@ -226,7 +226,7 @@ func TestForwardingArguments(t *testing.T) {
 			}
 			all := starts(t, f.directory)
 			last := all[len(all)-1]
-			if !slices.Equal(last.Args, test.want) || last.Dir != f.runtime.Path() {
+			if !slices.Equal(last.Args, test.want) || !recordedIn(t, last.Dir, f.runtime.Path()) {
 				t.Errorf("control command: got the arguments %q in %s, want %q in the runtime directory", last.Args, last.Dir, test.want)
 			}
 			if want := []string{"PATH=" + f.directory, "HOME=/home/operator", "USER=operator", "LOGNAME=operator"}; !slices.Equal(last.Env, want) {

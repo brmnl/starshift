@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -278,17 +279,38 @@ func renderings(failure *exit.StructuredError) string {
 // gone reports whether a process no longer runs: it does not exist, or
 // it has ended and only waits to be collected by its parent.
 func gone(pid int) bool {
-	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
 		return true
 	}
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return errors.Is(err, os.ErrNotExist) && procExists()
+	switch {
+	case err == nil:
+	case !errors.Is(err, os.ErrNotExist):
+		return false
+	case procExists():
+		return true
+	default:
+		return endedByPs(pid)
 	}
 	// The state follows the name of the program, which stands in
-	// brackets.
-	_, rest, found := strings.Cut(string(stat), ") ")
-	return found && strings.HasPrefix(rest, "Z")
+	// brackets and may hold a bracket itself.
+	text := string(stat)
+	end := strings.LastIndex(text, ") ")
+	return end >= 0 && strings.HasPrefix(text[end+2:], "Z")
+}
+
+// endedByPs reports what ps states of the process on a system without
+// /proc, such as macOS: no process with the identifier, or a zombie.
+func endedByPs(pid int) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec // The program is ps, and the one value is a process identifier.
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		// ps ends with a failure when no process has the identifier.
+		return len(bytes.TrimSpace(out)) == 0
+	}
+	return err == nil && bytes.HasPrefix(bytes.TrimSpace(out), []byte("Z"))
 }
 
 // procExists reports whether the system has the folder /proc.

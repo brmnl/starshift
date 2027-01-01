@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // The survey states what "server check" and "server setup" establish
@@ -19,7 +21,7 @@ import (
 //
 // Spec: HST-044, HST-037, HST-046
 func TestReadSurvey(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	local := LocalRunner{Path: os.Getenv("PATH")}
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")
@@ -230,7 +232,7 @@ func FuzzParseSurvey(f *testing.F) {
 //
 // Spec: HST-044, HST-048
 func TestProbe(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	euid, err := Probe(t.Context(), LocalRunner{Path: os.Getenv("PATH")})
 	if err != nil || euid != os.Geteuid() {
 		t.Errorf("Probe: got %d and %v, want the effective user %d", euid, err, os.Geteuid())

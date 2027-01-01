@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -694,9 +695,11 @@ type shellResult struct {
 
 // runShell starts a program of this machine with an argument list and a
 // text on its standard input. It skips the test when the program is not
-// installed.
+// installed, and on a machine that cannot stand for a server: the texts
+// are those of the setup script, which runs on a server only.
 func runShell(t *testing.T, input string, program string, args ...string) shellResult {
 	t.Helper()
+	scripttest.Require(t)
 	path, err := exec.LookPath(program)
 	if err != nil {
 		t.Skipf("%s is not installed: %v", program, err)

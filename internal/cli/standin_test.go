@@ -285,7 +285,9 @@ func standInSession(directory *os.Root, host standInHost, destination string, ar
 	if err != nil {
 		panic(err)
 	}
-	sessions, err := directory.OpenFile(standInSessionsFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	sessions, err := openShared(func() (*os.File, error) {
+		return directory.OpenFile(standInSessionsFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -454,7 +456,9 @@ func standInArgumentAfter(arguments []string, option string) string {
 // standInAppend adds text to a log of a client, which the transport names
 // relative to the runtime directory, in which it starts the client.
 func standInAppend(name, text string) {
-	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // The name is an argument that the transport built, in the runtime directory of the test.
+	file, err := openShared(func() (*os.File, error) {
+		return os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // The name is an argument that the transport built, in the runtime directory of the test.
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -486,4 +490,20 @@ func (s *site) sessions() []standInSessionRecord {
 		records = append(records, record)
 	}
 	return records
+}
+
+// sharedOpenAttempts limits the opens of a file that several stand-ins
+// create and append to at the same moment. On macOS such an open can fail
+// with "no such file or directory" while another process creates the
+// file (docs/design/assumptions.md, F-1252); a later open finds it.
+const sharedOpenAttempts = 5
+
+// openShared opens a file for appending and creates it when it is
+// missing, with the opens that F-1252 needs.
+func openShared(open func() (*os.File, error)) (*os.File, error) {
+	file, err := open()
+	for attempt := 1; errors.Is(err, fs.ErrNotExist) && attempt < sharedOpenAttempts; attempt++ {
+		file, err = open()
+	}
+	return file, err
 }

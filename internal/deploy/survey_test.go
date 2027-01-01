@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -30,7 +31,7 @@ func roles(s Surveyed) string {
 // Spec: OPR-003, OPR-010, OPR-014
 func TestSurvey(t *testing.T) {
 	t.Parallel()
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name   string
 		setup  func(w *world)
@@ -86,7 +87,7 @@ func TestSurvey(t *testing.T) {
 // Spec: OPR-002, OPR-005, OPR-014
 func TestSurvey_OtherObjects(t *testing.T) {
 	t.Parallel()
-	requireTools(t)
+	scripttest.Require(t)
 	w := newWorld(t)
 	serving(w)
 	ctx := t.Context()

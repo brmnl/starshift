@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress/caddymodel"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -65,17 +65,6 @@ const (
 // that set up the starting state has the number 0.
 func operationOf(run int) string {
 	return fmt.Sprintf("%032x", run)
-}
-
-// requireTools skips a test on a machine without the programs that the
-// fixed scripts start.
-func requireTools(tb testing.TB) {
-	tb.Helper()
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			tb.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
 }
 
 // world is one model server with the state of the project "shop" and the
@@ -413,7 +402,7 @@ func survived(interruption fault.Interruption, err error) error {
 // returns the boundaries of the run without an interruption.
 func explore(t *testing.T, s fault.Scenario, kinds []fault.Kind) string {
 	t.Helper()
-	requireTools(t)
+	scripttest.Require(t)
 	if kinds == nil || full() {
 		kinds = fault.Kinds()
 	}

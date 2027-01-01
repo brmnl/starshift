@@ -13,6 +13,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -337,7 +338,7 @@ func proof(fault string) Scenario {
 // interruption at every boundary. The procedure is no code of the
 // product, so the test covers no requirement of the specification.
 func TestScenario_Proof(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	result := Test(t, proof(faultNone))
 	t.Logf("boundaries: %d, interrupted runs: %d, runs of the command: %d, third runs after a late request: %d",
@@ -374,7 +375,7 @@ func TestScenario_Proof(t *testing.T) {
 // the final states, and a fault that shows only after an interruption is
 // found only there.
 func TestScenario_FindsFaults(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	tests := []struct {
 		fault string
@@ -450,7 +451,7 @@ func TestScenario_FindsFaults(t *testing.T) {
 // for a container that the late request has removed in the meantime is
 // answered with 404 (F-740 to F-743).
 func TestScenario_LateEverywhere(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	scenario := proof(faultNone)
 	scenario.Kinds = []Kind{Late}

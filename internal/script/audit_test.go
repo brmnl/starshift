@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -1064,7 +1065,7 @@ const appendStatement = `printf '%s' "${lead}{\"time\":\"$stamp\",$body"$'\n' >>
 //
 // Spec: STA-026
 func TestAuditAppend_OneWrite(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	if !strings.Contains(auditAppendText, "\tif ! "+appendStatement+"; then\n") {
 		t.Fatalf("got a text without the command %q, want the test to run the command of the text", appendStatement)
 	}

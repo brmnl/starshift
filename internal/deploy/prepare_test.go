@@ -13,6 +13,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -124,7 +125,7 @@ func recordedStateful(record state.Release) string {
 //
 // Spec: REL-004, REL-023, DAT-007, SVC-030
 func TestRollout_Prepare_CreatesTheStatefulServiceFirst(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newBareDatabaseWorld(t)
 	c := renderService(t, dbConfig, dbName, dbImage)
@@ -178,7 +179,7 @@ func TestRollout_Prepare_CreatesTheStatefulServiceFirst(t *testing.T) {
 //
 // Spec: REL-023, DAT-008
 func TestRollout_Prepare_LeavesAnExistingStatefulService(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newDatabaseWorld(t)
 	live(w)
@@ -211,7 +212,7 @@ func TestRollout_Prepare_LeavesAnExistingStatefulService(t *testing.T) {
 //
 // Spec: REL-023, REL-034, DAT-007
 func TestRollout_Prepare_FailedCreationEndsTheRun(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newDatabaseWorld(t)
 	live(w)
@@ -272,7 +273,7 @@ func TestRollout_Prepare_FailedCreationEndsTheRun(t *testing.T) {
 //
 // Spec: REL-017, REL-023, REL-029, REL-034, DAT-007, DAT-008
 func TestRollout_Prepare_OpenUpdateHoldsBack(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newDatabaseWorld(t)
 	live(w)
@@ -317,7 +318,7 @@ func TestRollout_Prepare_OpenUpdateHoldsBack(t *testing.T) {
 //
 // Spec: REL-023, SVC-030
 func TestRollout_Prepare_OrderAmongStatefulServices(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	const searchName = "search"
 	const both = dbConfig + "  search:\n    stateful: true\n    image: \"search:9\"\n    needs: [db]\n    health:\n      command: [search-ready]\n"
 	recorded := renderService(t, both, dbName, dbImage)
@@ -394,7 +395,7 @@ func TestRollout_Prepare_OrderAmongStatefulServices(t *testing.T) {
 // The prepare phase runs once, and a plan names the wanted state of the
 // stateful service that it lists.
 func TestRollout_Prepare_Input(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newBareDatabaseWorld(t)
 	c := renderService(t, dbConfig, dbName, dbImage)
@@ -495,7 +496,7 @@ const (
 
 // Spec: REL-023, DAT-007, DAT-008, REL-032, STA-020, STA-021
 func TestScenario_StatefulRelease(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	recorded := renderService(t, dbConfig, dbName, dbImage)
 	changed := renderService(t, dbChanged, dbName, dbLaterImage)
 	t.Run("nothing_deployed", func(t *testing.T) {
@@ -577,7 +578,7 @@ func TestContinued(t *testing.T) {
 //
 // Spec: REL-033, CLI-032
 func TestRollout_Prepare_WorkEnded(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newBareDatabaseWorld(t)
 	server := w.direct(1)

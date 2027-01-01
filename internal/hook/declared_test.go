@@ -104,7 +104,9 @@ func TestRun_OnlyDeclaredCommands(t *testing.T) {
 	}
 	// The one process that the package started is the shell with the
 	// text of the entry.
-	if got, want := string(p.read("arguments")), "/bin/sh\x00-c\x00--\x00cat /proc/$$/cmdline >arguments\n.starshift/hooks/run\n\x00"; got != want {
+	// The arguments are read from /proc, which macOS does not have; Linux
+	// verifies them.
+	if got, want := string(p.read("arguments")), "/bin/sh\x00-c\x00--\x00cat /proc/$$/cmdline >arguments\n.starshift/hooks/run\n\x00"; procExists() && got != want {
 		t.Errorf("arguments of the process that ran:\n got %q\nwant %q", got, want)
 	}
 	started := 0

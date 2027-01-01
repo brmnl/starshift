@@ -7,6 +7,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/fault"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -122,7 +123,7 @@ func underTheLock(call fault.Call) bool {
 //
 // Spec: TSK-009, TSK-018, TSK-019
 func TestScenario_TaskFindsFaults(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	run := invocation{command: succeeds, limit: taskLimit}
 	tests := []struct {
@@ -202,7 +203,7 @@ func TestScenario_TaskFindsFaults(t *testing.T) {
 // invocation, with the earlier runs settled as the requirements state,
 // has no finding. So each finding above is that of the mistake.
 func TestScenario_TaskWithoutFaults(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	s := taskScenario(newTaskWorld, cacheStopped, invocation{command: succeeds, limit: taskLimit}, exitedWith(0, true), nil)
 	s.Kinds = []fault.Kind{fault.DeathAfter}

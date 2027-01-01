@@ -8,6 +8,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // unremovable is an engine that refuses every removal of a container.
@@ -51,7 +52,7 @@ func (w *world) taskContainer(t *testing.T) engine.ContainerSummary {
 // Spec: OPR-030, OPR-035, SVC-026
 func TestClearTask(t *testing.T) {
 	t.Parallel()
-	requireTools(t)
+	scripttest.Require(t)
 	t.Run("cleared", func(t *testing.T) {
 		t.Parallel()
 		w := newWorld(t)
@@ -93,7 +94,7 @@ func TestClearTask(t *testing.T) {
 // Spec: OPR-031, OPR-035, STA-008
 func TestRemovalSteps(t *testing.T) {
 	t.Parallel()
-	requireTools(t)
+	scripttest.Require(t)
 	w := newWorld(t)
 	ctx := t.Context()
 	serving(w)

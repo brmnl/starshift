@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -347,7 +348,7 @@ func flockStandIn(t *testing.T, text string) string {
 //
 // Spec: STA-012
 func TestCheck_FlockThatFails(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	tests := []struct {
 		name string
 		// flock is the text of the stand-in; empty for a search path

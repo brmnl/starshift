@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -49,7 +50,7 @@ func (w *world) snapshot() []string {
 //
 // Spec: REL-041, REL-005, REL-006, STA-001, STA-004, DST-027
 func TestHistory(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	broken := []byte(`{"format": 1, "rel`)
 	raw := func(w *world, name string, content []byte) {
@@ -248,7 +249,7 @@ func TestHistory(t *testing.T) {
 //
 // Spec: REL-041
 func TestHistory_ServersWithoutRecords(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 
 	t.Run("nothing_deployed", func(t *testing.T) {

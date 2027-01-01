@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/brmnl/starshift/internal/script/scripttest"
 )
 
 // testScript returns a script for a test of the runner: the prelude and a
@@ -33,7 +35,7 @@ func TestShell(t *testing.T) {
 //
 // Spec: HST-036
 func TestLocalRunner_Environment(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	startup := t.TempDir() + "/startup"
 	if err := os.WriteFile(startup, []byte("echo start-up file was read\n"), 0o600); err != nil {
 		t.Fatalf("write the start-up file: got %v, want no error", err)
@@ -67,7 +69,7 @@ func TestLocalRunner_Environment(t *testing.T) {
 }
 
 func TestLocalRunner_Run(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	runner := LocalRunner{Path: os.Getenv("PATH")}
 
 	t.Run("exit_status_is_no_error", func(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -30,7 +31,7 @@ func (w *world) taskSpec(run string, operation int) engine.ContainerSpec {
 // breaks. Each case names the rules of the task containers that must be
 // among the violations, and the invariants.
 func TestMonitor_TaskContainers(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	const (
 		firstRun  = "0123456789ab"
 		secondRun = "ba9876543210"

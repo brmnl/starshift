@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -246,7 +247,7 @@ func TestUnnamed(t *testing.T) {
 
 // Spec: REL-008, REL-031, OPR-028
 func TestRetain(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	w := newWorld(t)
 	retentionState(w)

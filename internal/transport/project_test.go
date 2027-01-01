@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -324,6 +325,57 @@ func TestProjectTrust_Replace(t *testing.T) {
 	}
 }
 
+// On macOS the open that creates the lock file can fail with "no such
+// file or directory" while another invocation creates the same file
+// (F-1252). The open is made again, a bounded number of times, and a
+// failure that stays is reported.
+//
+// Spec: HST-023
+func TestProjectTrust_LockFileNotFoundWhileItIsCreated(t *testing.T) {
+	tests := []struct {
+		name     string
+		failures int
+		wantErr  bool
+	}{
+		{name: "one_failed_open", failures: 1},
+		{name: "failed_opens_below_the_bound", failures: lockOpenAttempts - 1},
+		{name: "failed_opens_up_to_the_bound", failures: lockOpenAttempts, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			project, root := newProject(t)
+			opens := 0
+			project.openLock = func(r *os.Root, name string) (*os.File, error) {
+				opens++
+				if opens <= tt.failures {
+					return nil, &fs.PathError{Op: "openat", Path: name, Err: syscall.ENOENT}
+				}
+				return openLockFile(r, name)
+			}
+			_, err := project.Add(context.Background(), "web1.example.com", []HostKey{exampleKey(t, 1)}, "web1")
+			if tt.wantErr {
+				var e *exit.StructuredError
+				if !errors.As(err, &e) || e.Code != exit.TrustFile || !strings.Contains(e.Message, "cannot be opened") {
+					t.Errorf("Add: got the error %v, want %s for a lock file that cannot be opened", err, exit.TrustFile)
+				}
+				if opens != lockOpenAttempts {
+					t.Errorf("opens of the lock file: got %d, want %d", opens, lockOpenAttempts)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Add: got the error %v, want none", err)
+			}
+			if got, _ := readProjectFile(t, root); !strings.Contains(got, "web1.example.com") {
+				t.Errorf("project file: got %q, want the record of web1.example.com", got)
+			}
+			if want := tt.failures + 1; opens != want {
+				t.Errorf("opens of the lock file: got %d, want %d", opens, want)
+			}
+		})
+	}
+}
+
 // Spec: HST-023
 func TestProjectTrust_ConcurrentWriters(t *testing.T) {
 	ctx := context.Background()
@@ -352,7 +404,11 @@ func TestProjectTrust_ConcurrentWriters(t *testing.T) {
 	}
 	group.Wait()
 	for i, err := range failures {
-		if err != nil {
+		var e *exit.StructuredError
+		switch {
+		case errors.As(err, &e):
+			t.Errorf("writer %d: got the error %v, caused by %s, want none", i, err, e.Cause)
+		case err != nil:
 			t.Errorf("writer %d: got the error %v, want none", i, err)
 		}
 	}

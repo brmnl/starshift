@@ -150,7 +150,9 @@ func standIn() {
 	if err != nil {
 		panic(err)
 	}
-	starts, err := directory.OpenFile(standInStartsFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	starts, err := openShared(func() (*os.File, error) {
+		return directory.OpenFile(standInStartsFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -456,8 +458,13 @@ type site struct {
 // When the test ends, the site must hold no runtime directory.
 func newSite(t *testing.T, files map[string]string, hosts map[string]standInHost) *site {
 	t.Helper()
-	s := &site{t: t, project: enter(t, files), client: t.TempDir(), home: t.TempDir(), temporary: t.TempDir(), system: t.TempDir()}
-	s.runtime = filepath.Join(t.TempDir(), "run")
+	// The folder of the client lies directly in the temporary directory of
+	// the system, because a message shortens a path of more than 120
+	// bytes, which the folders of t.TempDir pass on macOS (F-817). The
+	// runtime folders are named with every link resolved, as the stand-in
+	// records its working directory (F-1251).
+	s := &site{t: t, project: enter(t, files), client: shortTempDir(t), home: t.TempDir(), temporary: resolvedTempDir(t), system: t.TempDir()}
+	s.runtime = filepath.Join(resolvedTempDir(t), "run")
 	if err := os.Mkdir(s.runtime, 0o700); err != nil {
 		t.Fatalf("create the runtime folder of the test: got error %v, want none", err)
 	}
@@ -483,6 +490,52 @@ func newSite(t *testing.T, files map[string]string, hosts map[string]standInHost
 		}
 	})
 	return s
+}
+
+// shortTempDir returns a new folder directly in the temporary directory
+// of the system, which is removed when the test ends.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	directory, err := os.MkdirTemp("", "starshift-test-")
+	if err != nil {
+		t.Fatalf("create a temporary folder: got error %v, want none", err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(directory); err != nil {
+			t.Errorf("remove %s: got error %v, want none", directory, err)
+		}
+	})
+	return directory
+}
+
+// resolvedTempDir returns a folder of t.TempDir, named with every link
+// resolved.
+func resolvedTempDir(t *testing.T) string {
+	t.Helper()
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve a temporary folder: got error %v, want none", err)
+	}
+	return directory
+}
+
+// below reports whether a working directory that a stand-in recorded lies
+// below the folder. The stand-in records the directory with every link
+// resolved, and on macOS the temporary folders of a test lie below a link
+// (/var names /private/var; docs/design/assumptions.md, F-1251), so the
+// folder is compared in both forms.
+func below(t *testing.T, dir, folder string) bool {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		t.Fatalf("resolve the folder %s: got error %v, want none", folder, err)
+	}
+	for _, form := range []string{folder, resolved} {
+		if strings.HasPrefix(dir, form+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 // systemKnownHosts returns the system-wide known hosts files of the site:

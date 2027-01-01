@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"testing"
 	"time"
 
@@ -33,17 +32,6 @@ const (
 // that set up the starting state has the number 0.
 func operationOf(run int) string {
 	return fmt.Sprintf("%032x", run)
-}
-
-// requireTools skips a test on a machine without the programs that the
-// fixed scripts start.
-func requireTools(tb testing.TB) {
-	tb.Helper()
-	for _, tool := range []string{"bash", "flock"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			tb.Skipf("%s is not installed: %v", tool, err)
-		}
-	}
 }
 
 // world is one model server with the state of the project "shop" and the

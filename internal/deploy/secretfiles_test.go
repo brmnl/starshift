@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/script/scripttest"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -153,7 +154,7 @@ func (w *world) secretImage(paths map[string]engine.PathStat, user string, volum
 //
 // Spec: SCT-017, SCT-018
 func TestDeploy_SecretFiles(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	const key, bundle = "made-up-signing-key\nsecond line\n", "made\x00up\xffbundle"
 	tests := []struct {
@@ -246,7 +247,7 @@ func TestDeploy_SecretFiles(t *testing.T) {
 //
 // Spec: SCT-019, SCT-018
 func TestDeploy_SecretFileRefused(t *testing.T) {
-	requireTools(t)
+	scripttest.Require(t)
 	t.Parallel()
 	const value = "made-up-value-of-the-refused-secret"
 	linked := secretPaths()
