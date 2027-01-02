@@ -150,6 +150,8 @@ func (d *deployment) noun() string {
 	switch {
 	case d.task != nil:
 		return "run"
+	case d.exec != nil:
+		return "command"
 	case d.remove != nil:
 		return "removal"
 	case d.prune != nil:
@@ -188,12 +190,13 @@ func (d *deployment) command() string {
 	return "starshift rollback"
 }
 
-// worded returns an error as a rollback and a run of a task report it. The errors of the
-// run of a server and of the shared phases propose the next deployment;
-// a rollback proposes itself, with the identifier of its target. The
-// error of a deployment is returned as it is.
+// worded returns an error as a rollback, a run of a task and the other
+// commands report it. The errors of the run of a server and of the shared
+// phases propose the next deployment; a rollback proposes itself, with the
+// identifier of its target. The error of a deployment is returned as it
+// is.
 func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
-	if d.rollback == nil && d.task == nil && d.remove == nil && d.prune == nil && d.volumes == nil && d.recovery == nil {
+	if d.rollback == nil && d.task == nil && d.remove == nil && d.prune == nil && d.volumes == nil && d.recovery == nil && d.exec == nil {
 		return e
 	}
 	reported := *e
@@ -215,10 +218,16 @@ func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
 	if d.recovery != nil || d.volumes != nil {
 		words = strings.NewReplacer("deploy again", "run the command again", "limit the deployment", "limit the command")
 	}
+	if d.exec != nil {
+		// A command that runs again is a new one: no command continues it.
+		words = strings.NewReplacer("or limit the deployment to the other servers with --servers, then deploy again", "or name another server of the service with --servers", "deploy again", "run the command again")
+	}
 	for i, next := range reported.Next {
 		switch {
 		case next.Command != "starshift deploy":
-		case d.task != nil:
+		case d.exec != nil && e.Code == exit.ServiceNotDeployed:
+			// Here the deployment itself is what has to be done.
+		case d.task != nil, d.exec != nil:
 			reported.Next[i].Command = ""
 		default:
 			reported.Next[i].Command = d.command()

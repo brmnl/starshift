@@ -2,8 +2,10 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -160,6 +162,22 @@ func TestRun_Help(t *testing.T) {
 	}
 }
 
+// fullOnce is a stream whose first write fails as on a full disk.
+type fullOnce struct {
+	kept   strings.Builder
+	failed bool
+}
+
+func (f *fullOnce) String() string { return f.kept.String() }
+
+func (f *fullOnce) Write(p []byte) (int, error) {
+	if !f.failed {
+		f.failed = true
+		return 0, syscall.ENOSPC
+	}
+	return f.kept.Write(p)
+}
+
 // The output of a task is written line by line: every known form of a
 // resolved secret is replaced, a line of a run on several servers begins
 // with the name of its server, a line that arrives in pieces is written
@@ -167,7 +185,7 @@ func TestRun_Help(t *testing.T) {
 // and a line that grows beyond what is held back is written on. With JSON output the standard output of the task goes to the
 // standard error of starshift.
 //
-// Spec: TSK-010, TSK-007, SCT-028
+// Spec: TSK-010, TSK-007, TSK-021, SCT-028
 func TestTaskOutput(t *testing.T) {
 	redact := func(text string) string { return strings.ReplaceAll(text, "the-secret", "[redacted]") }
 	t.Run("one_server", func(t *testing.T) {
@@ -192,6 +210,42 @@ func TestTaskOutput(t *testing.T) {
 		}
 		if got, want := stderr.String(), "to the standard error\n"; got != want {
 			t.Errorf("standard error: got %q, want %q", got, want)
+		}
+	})
+	// Each stream states what it could not write, also a last line that is
+	// written at the end, and takes the rest of the output all the same.
+	for _, stream := range []string{"stdout", "stderr"} {
+		t.Run("nothing_is_written_to_"+stream, func(t *testing.T) {
+			full := &fullOnce{}
+			a := &app{inv: Invocation{Stdout: io.Discard, Stderr: io.Discard}, form: outputText}
+			if stream == "stdout" {
+				a.inv.Stdout = full
+			} else {
+				a.inv.Stderr = full
+			}
+			shown := a.taskOutput(false, redact)
+			to := shown.of("web1").Stdout
+			if stream == "stderr" {
+				to = shown.of("web1").Stderr
+			}
+			for _, piece := range []string{"lost\n", "written\n", "the end"} {
+				if n, err := to.Write([]byte(piece)); err != nil || n != len(piece) {
+					t.Fatalf("Write: got %d and %v, want the whole piece taken", n, err)
+				}
+			}
+			if err := shown.finish(); !errors.Is(err, syscall.ENOSPC) || full.String() != "written\nthe end" {
+				t.Errorf("finish: got %v after the output %q, want the first error and everything after it", err, full)
+			}
+		})
+	}
+	t.Run("last_line_that_is_not_written", func(t *testing.T) {
+		a := &app{inv: Invocation{Stdout: &fullOnce{}, Stderr: io.Discard}, form: outputText}
+		shown := a.taskOutput(false, redact)
+		if _, err := shown.of("web1").Stdout.Write([]byte("no line ending")); err != nil {
+			t.Fatalf("Write: got %v, want no error", err)
+		}
+		if err := shown.finish(); !errors.Is(err, syscall.ENOSPC) {
+			t.Errorf("finish: got %v, want the error of the last line", err)
 		}
 	})
 	t.Run("several_servers_at_the_same_time", func(t *testing.T) {

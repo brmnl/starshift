@@ -43,7 +43,7 @@ func (w *fullDisk) Write(p []byte) (int, error) {
 // what was done, and is in the operation log, whose last event holds the
 // exit class of the process.
 //
-// Cases CLI-028-7 to CLI-028-11.
+// Cases CLI-028-7 to CLI-028-12.
 //
 // Spec: CLI-028, CLI-029, CLI-025, CLI-030
 func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
@@ -75,46 +75,48 @@ func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
 		class    exit.Class
 		code     exit.Code
 		observed string
+		// ran states that the command runs a command of the user.
+		ran bool
 	}{
 		{
 			"deploy", "deploy", func(a *app) finished {
 				return a.operated(&session{}, deployed(exit.Success, output.ServerSucceeded, output.ServerUnchanged))
 			},
-			exit.LiveWithFailures, exit.OutputNotWritten, "the release " + release + " is live on every targeted server (web1, web2);",
+			exit.LiveWithFailures, exit.OutputNotWritten, "the release " + release + " is live on every targeted server (web1, web2);", false,
 		},
 		{
 			"deploy_with_nothing_to_change", "deploy", func(a *app) finished { return a.operated(&session{}, deployed(exit.Success, output.ServerUnchanged)) },
-			exit.LiveWithFailures, exit.OutputNotWritten, "is live on every targeted server (web1), and nothing needed to change",
+			exit.LiveWithFailures, exit.OutputNotWritten, "is live on every targeted server (web1), and nothing needed to change", false,
 		},
 		{
 			"deploy_that_ended_in_part", "deploy", func(a *app) finished {
 				return a.operated(&session{}, deployed(exit.Partial, output.ServerSucceeded, output.ServerUnknown))
 			},
-			exit.Partial, exit.ServerLost, "exit class 5 before, which stays; outcomes of the servers: web1 succeeded, web2 unknown",
+			exit.Partial, exit.ServerLost, "exit class 5 before, which stays; outcomes of the servers: web1 succeeded, web2 unknown", false,
 		},
 		{
 			"remove", "remove", func(a *app) finished {
 				return a.removed(&session{}, operations.RemoveResult{Result: result(exit.Success, output.ServerSucceeded)})
 			},
-			exit.LiveWithFailures, exit.OutputNotWritten, "the removal is complete on every targeted server (web1)",
+			exit.LiveWithFailures, exit.OutputNotWritten, "the removal is complete on every targeted server (web1)", false,
 		},
 		{
 			"remove_dry_run", "remove", func(a *app) finished {
 				return a.removed(&session{}, operations.RemoveResult{Result: result(exit.Success, output.ServerUnchanged), DryRun: true})
 			},
-			exit.Failed, exit.OutputNotWritten, "only computed what it would do: no server was changed",
+			exit.Failed, exit.OutputNotWritten, "only computed what it would do: no server was changed", false,
 		},
 		{
 			"prune", "prune", func(a *app) finished {
 				return a.pruned(&session{}, operations.PruneResult{Result: result(exit.Success, output.ServerSucceeded)})
 			},
-			exit.LiveWithFailures, exit.OutputNotWritten, "the clean-up is complete on every targeted server (web1)",
+			exit.LiveWithFailures, exit.OutputNotWritten, "the clean-up is complete on every targeted server (web1)", false,
 		},
 		{
 			"recover", "recover", func(a *app) finished {
 				return a.recovered(operations.RecoverResult{Result: result(exit.Success, output.ServerSucceeded)})
 			},
-			exit.LiveWithFailures, exit.OutputNotWritten, "the outcome of every hook entry is recorded on every targeted server (web1)",
+			exit.LiveWithFailures, exit.OutputNotWritten, "the outcome of every hook entry is recorded on every targeted server (web1)", false,
 		},
 		{
 			"build", "build", func(*app) finished {
@@ -124,11 +126,26 @@ func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
 					standing: builtStanding("0123456789abcdef", []operations.ImageEntry{{Published: true, Reference: &reference}}),
 				}
 			},
-			exit.Failed, exit.OutputNotWritten, "no server was changed; the image was published as " + reference,
+			exit.Failed, exit.OutputNotWritten, "no server was changed; the image was published as " + reference, false,
+		},
+		{
+			"exec", "exec", func(a *app) finished { return a.executed(operations.ExecResult{Outcome: output.OutcomeExited}) },
+			exit.Failed, exit.OutputNotWritten, "the command itself completed and exited with status 0", true,
+		},
+		// The status of the command is no error and has no code of its own.
+		{
+			"exec_and_another_status", "exec", func(a *app) finished {
+				return a.executed(operations.ExecResult{Outcome: output.OutcomeExited, Class: 7})
+			},
+			7, exit.InternalUnexpected, "the command itself completed and exited with status 7", true,
 		},
 	}
 	for _, test := range tests {
 		for _, form := range []string{outputText, outputJSON} {
+			if form == outputText && test.ran {
+				// Standard output holds no result then.
+				continue
+			}
 			t.Run(test.name+"_"+form, func(t *testing.T) {
 				state := t.TempDir()
 				stdout, stderr := &fullDisk{room: 20}, &bytes.Buffer{}
@@ -145,10 +162,14 @@ func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
 				}
 				ended := a.finish(presentation, closeLogs, done)
 				var reported *reportedError
-				if !errors.As(ended, &reported) {
-					t.Fatalf("end of the command: got %v, want an error that the command reported", ended)
+				var status *exit.StatusError
+				switch {
+				case errors.As(ended, &reported):
+					ended = reported.carried()
+				case !errors.As(ended, &status):
+					t.Fatalf("end of the command: got %v, want an error that the command reported, or the status of its command", ended)
 				}
-				ended = a.written(reported.carried())
+				ended = a.written(ended)
 				if class, code := exit.ClassOf(ended), codeOf(ended); class != test.class || code != string(test.code) {
 					t.Errorf("end of the command: got the exit class %d and the code %q, want %d and %q", class, code, test.class, test.code)
 				}

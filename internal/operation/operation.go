@@ -390,7 +390,12 @@ type deployment struct {
 	volumes *volumeRemover
 	// recovery is the request of the command "recover", or nil. It shares
 	// with a deployment what a removal shares with it.
-	recovery  *RecoverRequest
+	recovery *RecoverRequest
+	// exec is the request of the command "exec", or nil: a command in a
+	// container shares the reach of its server, the checks of the server
+	// and the audit log with a deployment, takes no lock and has none of
+	// its phases.
+	exec      *ExecRequest
 	clock     deploy.Clock
 	namespace state.Namespace
 	sites     []*site
@@ -1409,6 +1414,8 @@ func (d *deployment) kind() audit.Kind {
 	switch {
 	case d.task != nil:
 		return audit.KindRun
+	case d.exec != nil:
+		return audit.KindExec
 	case d.remove != nil:
 		return audit.KindRemove
 	case d.prune != nil:

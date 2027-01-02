@@ -406,6 +406,15 @@ func failures() []failure {
 		{name: "deploy_with_a_dry_run_that_reads_servers", args: []string{"deploy", "--version", "1.4.0", "--dry-run"}, wantCode: "deploy.not_built"},
 		{name: "server_setup_with_a_skipped_hook", args: []string{"server", "setup", "--apply", "--skip-hook", "finally"}, wantCode: "setup.not_built"},
 		{name: "run_detached", args: []string{"run", "migrate", "--detach"}, wantCode: "run.not_built"},
+		{name: "exec_with_a_terminal", args: []string{"exec", "web", "--tty", "--", "sh"}, wantCode: "exec.not_built"},
+		{
+			name: "exec_without_one_of_several_servers", args: []string{"exec", "web", "--", "true"}, wantCode: "usage.server_required",
+			remote: &remoteFailure{configuration: runConfiguration},
+		},
+		{
+			name: "exec_in_a_disabled_service", args: []string{"exec", "web", "--", "true"}, wantCode: "service.disabled",
+			remote: &remoteFailure{configuration: oneServerConfiguration + "    enabled: false\n"},
+		},
 		{name: "run_without_a_task_or_a_service", args: []string{"run"}, wantCode: "usage.missing_argument"},
 		{name: "rollback_with_a_dry_run", args: []string{"rollback", "--dry-run"}, wantCode: "rollback.not_built"},
 		{name: "recover_without_an_option", args: []string{"recover"}, wantCode: "recover.not_built"},
@@ -900,9 +909,6 @@ func notYetReachable() map[exit.Code]string {
 		exit.LockFrozen:           "#35",
 		exit.LockHeld:             "#35",
 		exit.LockSessionFailed:    "#35",
-		// internal/inventory reports the code for a selection of
-		// services. The first command that acts on services reaches it.
-		exit.ServiceDisabled: "#26",
 		// internal/deploy reports these codes for the procedures of one
 		// service on one server. The first command that changes a service
 		// reaches them.
@@ -930,6 +936,15 @@ func notYetReachable() map[exit.Code]string {
 		exit.TaskOutcomeUnknown:   "#106",
 		exit.TaskStorageMissing:   "#106",
 		exit.TaskTimedOut:         "#106",
+		// internal/deploy and internal/operation report these codes for a
+		// command in a running container. The stand-in of this file has no
+		// engine: the tests of internal/operation report them.
+		exit.ExecInputIncomplete:   "#106",
+		exit.ExecNotStarted:        "#106",
+		exit.ExecOutcomeUnknown:    "#106",
+		exit.ExecOutputIncomplete:  "#106",
+		exit.AuditCommandEndFailed: "#106",
+		exit.ServiceNotRunning:     "#106",
 		// internal/deploy reports these codes for a stateful service and
 		// for the volumes of a service on its server. The stand-in of this file answers
 		// no request to an engine, so no failure of this file reaches them:

@@ -86,6 +86,10 @@ type ExecResult struct {
 	Stderr []byte
 	// Code is the exit status.
 	Code int
+	// NotStarted makes a process that cannot be started: Stdout is then
+	// the message of the engine, and Code the status that it states
+	// (F-786).
+	NotStarted bool
 	// After is the time that the process runs.
 	After time.Duration
 	// Never makes a process that does not end while its container runs.

@@ -10,6 +10,7 @@ type Code string
 // without a description and for an error that is created with another
 // value. A package that reports a new condition adds its code here.
 const (
+	AuditCommandEndFailed           Code = "audit.command_end_failed"
 	AuditEndFailed                  Code = "audit.end_failed"
 	AuditStartFailed                Code = "audit.start_failed"
 	BuildFailed                     Code = "build.failed"
@@ -39,6 +40,11 @@ const (
 	DockerSwarm                     Code = "docker.swarm"
 	DockerVersion                   Code = "docker.version"
 	EngineRequestFailed             Code = "engine.request_failed"
+	ExecInputIncomplete             Code = "exec.input_incomplete"
+	ExecNotBuilt                    Code = "exec.not_built"
+	ExecNotStarted                  Code = "exec.not_started"
+	ExecOutcomeUnknown              Code = "exec.outcome_unknown"
+	ExecOutputIncomplete            Code = "exec.output_incomplete"
 	FindingsBlocking                Code = "findings.blocking"
 	HookFailed                      Code = "hook.failed"
 	HookNotRecorded                 Code = "hook.not_recorded"
@@ -154,6 +160,7 @@ const (
 	ServiceDisabled                 Code = "service.disabled"
 	ServiceKindChanged              Code = "service.kind_changed"
 	ServiceNotDeployed              Code = "service.not_deployed"
+	ServiceNotRunning               Code = "service.not_running"
 	ServiceOnAnotherServer          Code = "service.on_another_server"
 	SetupNotBuilt                   Code = "setup.not_built"
 	SetupOutcomeUnknown             Code = "setup.outcome_unknown"
@@ -198,6 +205,7 @@ const (
 	UsageMissingArgument            Code = "usage.missing_argument"
 	UsageMissingCommand             Code = "usage.missing_command"
 	UsageOptionNotApplicable        Code = "usage.option_not_applicable"
+	UsageServerRequired             Code = "usage.server_required"
 	UsageUnexpectedArgument         Code = "usage.unexpected_argument"
 	UsageUnknownCommand             Code = "usage.unknown_command"
 	UsageUnknownEnvironment         Code = "usage.unknown_environment"
@@ -235,6 +243,12 @@ type CodeDeclaration struct {
 // list, docs/reference/error-codes.md, is written from it.
 func Codes() []CodeDeclaration {
 	return []CodeDeclaration{
+		{
+			Code:    AuditCommandEndFailed,
+			Classes: []Class{Failed},
+			Meaning: "The end entry of a command of `exec` could not be appended to the audit log of the server. The command itself completed and ended with the status 0, and the audit log holds its start entry without its end. A command that ended with another status keeps it, and a warning says the same",
+			Next:    "Do not run the command again: its work is done. Check the state directory of the server with `starshift server check`",
+		},
 		{
 			Code:    AuditEndFailed,
 			Classes: []Class{LiveWithFailures},
@@ -408,6 +422,36 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused},
 			Meaning: "Docker Engine answered a request that observes a server with an error. The class is 4 when nothing was changed on the server before",
 			Next:    "Check the server with `starshift server check`, then run the command again",
+		},
+		{
+			Code:    ExecInputIncomplete,
+			Classes: []Class{Failed},
+			Meaning: "The standard input of `starshift` could not be read to its end, so the command of `exec` received only a part of it, and it ended with the status 0. Its `exit_status` is in the document. A command that ended with another status keeps that status, and a warning with this code states that the input was incomplete",
+			Next:    "Find out what the command did with the part that it received, and correct the source of the input before the command is run again",
+		},
+		{
+			Code:    ExecNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line asks `exec` for a part that this version of `starshift` does not hold yet: a terminal, raw output, or a variable for one command. No server was contacted, and nothing was changed",
+			Next:    "Remove what the message names from the command line, or use a later version of `starshift`",
+		},
+		{
+			Code:    ExecNotStarted,
+			Classes: []Class{Failed},
+			Meaning: "The command of `exec` could not be started in the container: the image holds no such program, or the user or the directory that the command line names does not exist there. The container is as before",
+			Next:    "Name a program, a user and a directory that exist in the container. A shell is used only where the command names one, for example `-- sh -c '<command>'`",
+		},
+		{
+			Code:    ExecOutcomeUnknown,
+			Classes: []Class{Partial},
+			Meaning: "The outcome of the command of `exec` could not be read: the connection was lost, or the container was stopped or removed while the command ran. The command may still be running in the container, and it ends at the latest when the container stops. Nothing runs it again",
+			Next:    "Find out in the service whether the command did its work before it is run again",
+		},
+		{
+			Code:    ExecOutputIncomplete,
+			Classes: []Class{Failed},
+			Meaning: "A part of the output of the command of `exec` is missing: it could not be written on the operator machine, for example because the disk is full, or its stream from the server ended early. The command itself completed and ended with the status 0. Its `exit_status` is in the result. A command that ended with another status keeps it, and a warning says the same",
+			Next:    "Do not use the output as if it were whole. Find out whether the work of the command may be done twice before it is run again",
 		},
 		{
 			Code:    FindingsBlocking,
@@ -974,6 +1018,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Deploy the service with `starshift deploy`",
 		},
 		{
+			Code:    ServiceNotRunning,
+			Classes: []Class{Refused},
+			Meaning: "A command that needs the running container of a service found the service in another state on the server; the message names the state. No container was created or started, and nothing was changed",
+			Next:    "Read the state with `starshift status` and bring the service to the state `running` first",
+		},
+		{
 			Code:    ServiceOnAnotherServer,
 			Classes: []Class{Refused},
 			Meaning: "A stateful service is to be created on a server for the first time, and another server of the inventory holds its container or its record. A stateful service has one instance, and `starshift` moves no data. Nothing was created on any server",
@@ -1362,6 +1412,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Usage},
 			Meaning: "A global option was given to a command that does not accept it",
 			Next:    "Leave the option out; the help of the command lists the global options that apply",
+		},
+		{
+			Code:    UsageServerRequired,
+			Classes: []Class{Usage},
+			Meaning: "The command acts on exactly one server, and more than one server of the service is selected; the message lists them",
+			Next:    "Select one of the servers with `--servers`",
 		},
 		{
 			Code:    UsageUnexpectedArgument,

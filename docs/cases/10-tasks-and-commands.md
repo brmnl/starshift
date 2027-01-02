@@ -106,12 +106,20 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-021-4 | TSK-021 | Services `web` and `db`, `exec wbe -- true`: exit class 2, and the message lists `web` and `db`. |
 | TSK-021-5 | TSK-021 | `exec web --release R6 -- true`: exit class 2, because `exec` has no option `--release`. |
 | TSK-021-6 | TSK-021 | `exec web -- bin/long-report` with JSON output and a connection that is lost and not restored: `outcome` is `unknown`, and `exit_status` is present with the value `null`. |
+| TSK-021-7 | TSK-021 | `exec web -- sh -c 'echo lost; echo went-on >&2'` with a standard output on a full disk: the command runs to its end, and the exit class is 1. A warning and the error `exec.output_incomplete` state the reason, and the error says that the command completed with status 0. |
+| TSK-021-8 | TSK-021 | The same for a command that exits with status 7: the exit status is 7, the warning is shown, and no error is reported. |
+| TSK-021-9 | TSK-021 | The stream of the output ends early, and the command exits with status 0: exit class 1 with `exec.output_incomplete`; with JSON output, `exit_class` is 1 and the member `exec` has the outcome `exited` with `exit_status` 0. |
+| TSK-021-10 | TSK-021 | The standard error cannot be written, and the outcome of the command is not known: exit class 5 with the error of the outcome, and the warning is shown. |
+| TSK-021-11 | TSK-021 | The input is cut off, a part of the output is missing and the `end` entry cannot be appended, for a command that exits with status 0: exit class 1 with three errors. |
 | TSK-022-1 | TSK-022 | A service on `app1` and `app2`, `exec web -- hostname`: exit class 2, and the message lists `app1` and `app2`. |
 | TSK-022-2 | TSK-022 | The same service, `exec web --servers app2 -- hostname`: the command runs in the container on `app2` only. |
 | TSK-022-3 | TSK-022 | Stateful service `db` on one server, `exec db -- pg_isready`: it runs in the container `<project>-<environment>-db`. |
 | TSK-022-4 | TSK-022 | The current release R7 changed only `worker`, so that `web` runs in the container that R6 created: `exec web -- true` runs in that container and ends with exit status 0. |
 | TSK-023-1 | TSK-023 | `exec -it web -- sh` on a terminal, ended by typing `exit`: the exit status is 0, the local terminal is restored, and the `web` container still runs with the same start time. |
 | TSK-023-2 | TSK-023 | `exec -i db -- psql -U postgres shop < query.sql`: the queries are read from the file, and the results are printed. |
+| TSK-023-3 | TSK-023 | `exec -i db -- cat` with a standard input whose read fails after its first line: the command receives that line and exits with status 0. Exit class 1, and a warning and an error say that it received only a part of the input. With JSON output, `outcome` is `failed`, `exit_class` is 1, and the member `exec` has the outcome `exited` with `exit_status` 0. |
+| TSK-023-4 | TSK-023 | The same input for a command that exits with status 7: the exit status is 7, the warning is shown, and no error is reported. |
+| TSK-023-5 | TSK-023 | The same input for a command whose outcome is not known, because the connection was lost: exit class 5 with the error of the outcome, and the warning is shown. |
 | TSK-024-1 | TSK-024 | A container that runs as user `app`, `exec web -- id -un`: the output is `app`. |
 | TSK-024-2 | TSK-024 | The same container, `exec web --user root -- id -un`: the output is `root`. |
 | TSK-024-3 | TSK-024 | A command started with `exec`, then `logs --services web`: the output of that command is not in it. |

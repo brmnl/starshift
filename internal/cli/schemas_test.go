@@ -349,6 +349,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandDoctor:         {"doctor/v1"},
 		commandInit:           {"init/v1"},
 		commandLockStatus:     {"lock-status/v1"},
+		commandExec:           {"operation/v1"},
 		commandReleases:       {"releases/v1"},
 		commandServerCheck:    {"server-check/v1"},
 		commandServerSetup:    {"server-setup/v1"},

@@ -139,6 +139,62 @@ func (s Surveyed) Leftovers() []Held {
 	return leftovers
 }
 
+// ServiceState is the state of a service on a server
+// (docs/spec/14-operations.md, OPR-003). The states form a closed
+// enumeration, with the state of a service that could not be observed,
+// which no observation returns.
+type ServiceState string
+
+const (
+	// ServiceRunning is a service that is wanted running and whose
+	// current container runs.
+	ServiceRunning ServiceState = "running"
+	// ServiceStopped is a service that is stopped on purpose.
+	ServiceStopped ServiceState = "stopped"
+	// ServiceDown is a service that is wanted running and whose current
+	// container does not run.
+	ServiceDown ServiceState = "down"
+	// ServiceNoContainer is a service that is wanted running, is not being
+	// replaced and has no current container.
+	ServiceNoContainer ServiceState = "no container"
+	// ServiceReplaced is a service that is being replaced.
+	ServiceReplaced ServiceState = "being replaced"
+	// ServiceInterrupted is a stateful service whose update did not
+	// complete, while no operation holds the lock.
+	ServiceInterrupted ServiceState = "update interrupted"
+	// ServiceRecordMissing is a service whose record is missing or cannot
+	// be read.
+	ServiceRecordMissing ServiceState = "record missing"
+	// ServiceNotDeployed is a service of which the server holds neither a
+	// record nor a container.
+	ServiceNotDeployed ServiceState = "not deployed"
+)
+
+// State returns the state of the service. free states that the lock of the
+// project and environment was read and that no operation holds it.
+func (s Surveyed) State(free bool) ServiceState {
+	current, hasCurrent := s.Current()
+	switch {
+	case !s.Recorded() && (s.Unreadable != nil || len(s.Containers) > 0):
+		return ServiceRecordMissing
+	case !s.Recorded(), s.Wanted() == state.WantedRemoved:
+		// A record of a removal that did not end is no record of a service
+		// that is deployed; its containers are leftovers.
+		return ServiceNotDeployed
+	case s.Wanted() == state.WantedStopped:
+		return ServiceStopped
+	case !hasCurrent && s.Definition != nil && s.Definition.Updating && free:
+		return ServiceInterrupted
+	case s.Replacing():
+		return ServiceReplaced
+	case !hasCurrent:
+		return ServiceNoContainer
+	case current.State == engine.StateRunning || current.State == engine.StateRestarting:
+		return ServiceRunning
+	}
+	return ServiceDown
+}
+
 // KeptTail is one kept log tail of a project and environment (design,
 // section 3.3).
 type KeptTail struct {
@@ -268,6 +324,56 @@ func (s *Server) Survey(ctx context.Context, namespace state.Namespace, holder s
 		return cmp.Or(b.Time.Compare(a.Time), cmp.Compare(b.File, a.File))
 	})
 	return survey, nil
+}
+
+// SurveyService observes what the server holds of one service of a project
+// and environment, as Survey does for all of them. It takes no lock and
+// changes nothing. A service of which the server holds neither a record
+// nor a container has the state "not deployed".
+func (s *Server) SurveyService(ctx context.Context, target Target) (Surveyed, error) {
+	if err := target.validate(); err != nil {
+		return Surveyed{}, err
+	}
+	if s.Engine == nil || s.Reader == nil || s.Clock == nil {
+		return Surveyed{}, &InputError{Field: "server", Problem: "the engine, the reader or the clock is missing"}
+	}
+	// The record is read before the containers. Where a deployment makes
+	// another container current between the two reads, the container that
+	// the record named still drains and is still in the list.
+	found := Surveyed{Name: target.Name}
+	application, err := target.Namespace.ServiceFile(target.Name)
+	if err != nil {
+		return Surveyed{}, err
+	}
+	stateful, err := target.Namespace.StatefulFile(target.Name)
+	if err != nil {
+		return Surveyed{}, err
+	}
+	if err := s.readSurveyed(ctx, &found, application, false); err != nil {
+		return Surveyed{}, err
+	}
+	if err := s.readSurveyed(ctx, &found, stateful, true); err != nil {
+		return Surveyed{}, err
+	}
+	requestCtx, cancel := s.Clock.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	listed, err := s.Engine.ContainerList(requestCtx, map[string]string{
+		LabelProject:     target.Namespace.Project(),
+		LabelEnvironment: target.Namespace.Environment(),
+		LabelService:     target.Name,
+	})
+	if err != nil {
+		return Surveyed{}, fmt.Errorf("list the containers of %s on %s: %w", target.Name, s.Name, err)
+	}
+	slices.SortStableFunc(listed, func(a, b engine.ContainerSummary) int {
+		return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.Name, b.Name))
+	})
+	for _, c := range listed {
+		if _, task := c.Labels[LabelRun]; !task {
+			found.Containers = append(found.Containers, Held{ContainerSummary: c, Role: found.role(c, "")})
+		}
+	}
+	return found, nil
 }
 
 // readSurveyed reads the record of a service into found. A record that

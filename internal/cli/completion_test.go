@@ -74,7 +74,7 @@ func TestCompletion_Candidates(t *testing.T) {
 		{
 			name: "every_first_word", words: []string{""},
 			want: []string{
-				"init", "deploy", "rollback", "build", "status", "logs", "run", "releases", "recover", "lock", "volume", "server", "ingress", "config",
+				"init", "deploy", "rollback", "build", "status", "logs", "run", "exec", "releases", "recover", "lock", "volume", "server", "ingress", "config",
 				"doctor", "remove", "prune", "version", "completion",
 			},
 			wantDirective: directiveNoFiles,
@@ -120,6 +120,7 @@ func TestCompletion_Candidates(t *testing.T) {
 		{name: "task_or_service", words: []string{"run", ""}, want: []string{"migrate", "web", "worker", "db"}, wantDirective: directiveNoFiles},
 		{name: "second_argument", words: []string{"run", "migrate", ""}, wantDirective: directiveNoFiles},
 		{name: "service_of_logs", words: []string{"logs", "w"}, want: []string{"web", "worker"}, wantDirective: directiveNoFiles},
+		{name: "service_of_exec", words: []string{"exec", "w"}, want: []string{"web", "worker"}, wantDirective: directiveNoFiles},
 		{name: "argument_that_no_name_completes", words: []string{"releases", ""}, wantDirective: directiveNoFiles},
 		// File paths, which the shell completes.
 		{name: "configuration_file", words: []string{"deploy", "--config", ""}, wantDirective: directiveFiles},

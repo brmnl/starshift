@@ -488,6 +488,9 @@ type taskOutput struct {
 	prefixed bool
 	redact   func(text string) string
 	lines    []*lineWriter
+	// lost is the first error by which a part of the output could not be
+	// written.
+	lost error
 }
 
 // taskOutput returns the writer of the output of the tasks of a run.
@@ -524,6 +527,15 @@ func (o *taskOutput) end() {
 	}
 }
 
+// finish writes what is left, as end does, and returns the first error by
+// which a part of the output could not be written, or nil.
+func (o *taskOutput) finish() error {
+	o.end()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.lost
+}
+
 // maxOutputLine is the longest beginning of a line of the output of a
 // task that is held back for its line ending. What a longer line holds
 // is written as it arrives.
@@ -540,8 +552,8 @@ type lineWriter struct {
 }
 
 // Write takes the next part of the stream and writes every line that it
-// completes. It never fails the copy of the log: an error of the stream
-// of starshift is not one of the task.
+// completes. It never fails the copy of the log: a stream of starshift
+// that takes nothing ends no task. finish returns the error.
 func (l *lineWriter) Write(p []byte) (int, error) {
 	l.held = append(l.held, p...)
 	for {
@@ -570,6 +582,7 @@ func (l *lineWriter) line(text []byte) {
 	shown := l.prefix + l.shown.redact(string(text))
 	l.shown.mu.Lock()
 	defer l.shown.mu.Unlock()
-	// A stream of starshift that takes nothing ends no task.
-	_, _ = io.WriteString(l.to, shown)
+	if _, err := io.WriteString(l.to, shown); err != nil && l.shown.lost == nil {
+		l.shown.lost = err
+	}
 }

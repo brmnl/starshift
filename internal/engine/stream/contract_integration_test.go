@@ -120,6 +120,12 @@ func exiting() []string  { return []string{shell, "-c", "echo out; echo err >&2;
 func echoing() []string {
 	return []string{shell, "-c", "/usr/bin/cat; echo ended >&2; exit 3"}
 }
+
+// placing prints the user identifiers of its process, real, effective,
+// saved and of the file system, and its working directory.
+func placing() []string {
+	return []string{shell, "-c", `while read -r key values; do if [ "$key" = Uid: ]; then echo $values "$PWD"; fi; done < /proc/self/status`}
+}
 func absent() []string { return []string{"/no/such/program"} }
 
 // execScript is what the processes of the execs of the situations do, for
@@ -130,7 +136,9 @@ func execScript(command []string, stdin []byte) model.ExecResult {
 		return model.ExecResult{Stdout: stdin, Stderr: []byte("ended\n"), Code: 3}
 	case slices.Equal(command, absent()):
 		// F-786.
-		return model.ExecResult{Stdout: []byte("OCI runtime exec failed: exec failed: unable to start container process\r\n"), Code: 127}
+		return model.ExecResult{Stdout: []byte("OCI runtime exec failed: exec failed: unable to start container process\r\n"), Code: 127, NotStarted: true}
+	case slices.Equal(command, placing()):
+		return model.ExecResult{Stdout: []byte("1234 1234 1234 1234 /usr/bin\n")}
 	case slices.Equal(command, []string{sleep, "0"}):
 		return model.ExecResult{}
 	default:
@@ -1273,7 +1281,7 @@ func situations() []situation {
 			}
 			// F-662.
 			before, err := e.ExecInspect(w.request(t), execID)
-			if err != nil || before.ID != execID || before.Running || before.ExitCode != nil {
+			if err != nil || before.ID != execID || before.Running || before.Started || before.ExitCode != nil {
 				t.Errorf("ExecInspect before the start: got %+v and %v, want an exec that does not run and has no exit status", before, err)
 			}
 			// F-660.
@@ -1285,7 +1293,7 @@ func situations() []situation {
 				t.Errorf("ExecStart: got the output %q and the error output %q, want the input and %q", stdout.String(), stderr.String(), "ended\n")
 			}
 			after, err := e.ExecInspect(w.request(t), execID)
-			if err != nil || after.Running || after.ExitCode == nil || *after.ExitCode != 3 {
+			if err != nil || after.Running || !after.Started || after.ExitCode == nil || *after.ExitCode != 3 {
 				t.Errorf("ExecInspect after the stream ended: got %+v and %v, want the exit status 3", after, err)
 			}
 			// F-664: a second start is not refused. The engine writes its
@@ -1320,8 +1328,17 @@ func situations() []situation {
 				t.Errorf("ExecStart with a program that does not exist: got the output %q, want the message of the engine", stdout.String())
 			}
 			failed, err := e.ExecInspect(w.request(t), broken)
-			if err != nil || failed.Running || failed.ExitCode == nil || *failed.ExitCode != 127 {
-				t.Errorf("ExecInspect of a process that could not be started: got %+v and %v, want the exit status 127", failed, err)
+			if err != nil || failed.Running || failed.Started || failed.ExitCode == nil || *failed.ExitCode != 127 {
+				t.Errorf("ExecInspect of a process that could not be started: got %+v and %v, want the exit status 127 and no process that was started", failed, err)
+			}
+
+			// The user and the working directory of the process.
+			placed, err := e.ExecCreate(w.request(t), id, engine.ExecSpec{Command: placing(), User: "1234:5678", WorkingDir: "/usr/bin"})
+			want(t, "ExecCreate with a user and a working directory", err, ok)
+			stdout.Reset()
+			want(t, "ExecStart with a user and a working directory", e.ExecStart(w.limit(t, requestTimeout), placed, engine.Streams{Stdout: &stdout}), ok)
+			if stdout.String() != "1234 1234 1234 1234 /usr/bin\n" {
+				t.Errorf("ExecStart with a user and a working directory: got the output %q, want the user 1234 and /usr/bin", stdout.String())
 			}
 
 			// F-664, F-665.

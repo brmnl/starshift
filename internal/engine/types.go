@@ -522,6 +522,14 @@ type ExecSpec struct {
 	Command []string
 	// Stdin states that ExecStart sends a standard input.
 	Stdin bool
+	// User is the user of the container as whom the process runs, by name
+	// or by number. Empty means the user of the container. No member asks
+	// for the privileged option of the engine: a process has no more
+	// privileges than its container (TSK-024).
+	User string
+	// WorkingDir is the working directory of the process. Empty means
+	// that of the container.
+	WorkingDir string
 }
 
 // Streams are the streams of the process of an exec, and the two output
@@ -559,6 +567,10 @@ type Exec struct {
 	ID string
 	// Running states that the process runs.
 	Running bool
+	// Started states that the process was started. An exec that has an
+	// exit status and was not started is one whose process could not be
+	// started in the container (F-786).
+	Started bool
 	// ExitCode is the exit status of the process, or nil until the
 	// process has ended (F-662).
 	ExitCode *int

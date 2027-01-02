@@ -378,6 +378,72 @@ starshift run web --servers web1,web2 --output json -- bin/check
 | 130 | SIGINT ended the run: its task was cancelled |
 | 143 | SIGTERM or SIGHUP ended the run: its task was cancelled |
 
+### `exec`
+
+Run a command in the running container of a service.
+
+```
+starshift exec <service> [--servers <selection>] [--interactive] [--user <user>] [--workdir <path>] [--timeout <duration>] [--environment <name>] [--config <file>] [--log-file <file>] [--output text|json] -- <command> [<argument>...]
+```
+
+Runs a command in the current container of an application service or of a stateful service, which has to be in the state running. The words after -- are the command and its arguments. Each reaches the container as one argument, and no shell interprets them: name one to use one, as in -- sh -c '\<command>'. To run a command in a new container, use run.
+
+The command acts on one container on one server. For a service that runs on several servers, --servers has to select one of them.
+
+It shows the output of the command as it is produced, standard output on standard output and standard error on standard error, and ends with the exit status of the command: the final line on standard error states the service, the server and the outcome. With --interactive the command reads the standard input of starshift until its end. The command resolves no secret, so the value of a secret that the output holds is not recognised and not replaced.
+
+The command runs as the user of the container, or as the one that --user names, with the environment of the container and with no more privileges than the container has. It creates and starts no container and changes no release. It takes no lock: it works while a deployment runs and while a freeze is set. The audit log of the server records that the command was used, and not what was run.
+
+Limits: the command is not the main process of the container. It ends when the container stops or is replaced by a deployment, which it does not delay. Its output is not part of the log of the container. It is not restarted, is not part of the release, and counts against the resource limits of the container. What it changes in the file system of the container is lost when the container is replaced, and what a person changes through it is drift, which is reported and not corrected. starshift cannot stop the command: after a signal, at the limit of --timeout and after a lost connection it may run on in the container, and nothing runs it again.
+
+This version has no terminal, no raw output and no variables for one command: these options are refused before a server is contacted.
+
+Options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--interactive, -i` | Send standard input to the command until its end | off |
+| `--tty, -t` | Allocate a terminal | off |
+| `--raw` | Write the output byte for byte, without redaction | off |
+| `--env <name=value>` | Set a variable for this command; may be repeated | none |
+| `--env-from-secret <name=secret>` | Fill a variable from a declared secret; may be repeated | none |
+| `--user <user>` | Run as this user of the container | the user of the container |
+| `--workdir <path>` | Working directory in the container | that of the container |
+
+Global options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--config <file>` | Select the configuration file | STARSHIFT_CONFIG, otherwise the file found in the current directory |
+| `--environment <name>` | Select the environment | the only environment of the configuration, unless it is named production |
+| `--servers <selection>` | Limit the command to the selected servers | the server of the service, where it runs on one |
+| `--output <text\|json>` | Select the form of the result | STARSHIFT_OUTPUT, otherwise text |
+| `--timeout <duration>` | Limit the work of the invocation | none |
+| `--connect-timeout <duration>` | Limit the time to establish a connection, from 1s to 5m | 15s |
+| `--ssh-profile <operator\|isolated>` | Select the SSH profile | STARSHIFT_SSH_PROFILE, otherwise operator |
+| `--connect-parallel <number>` | Set the number of connections established at the same time, from 1 to 64 | 8 |
+| `--log-file <file>` | Write the operation log of the invocation to the file | none |
+
+Examples:
+
+```
+starshift exec web -- cat /etc/os-release
+starshift exec web --servers web2 -- sh -c 'ls -l /tmp'
+starshift exec web --user root -- id
+starshift exec db --interactive -- psql -U postgres shop < query.sql
+```
+
+| Exit class | When |
+|---|---|
+| 0 | The command exited with the status 0 |
+| 1 | The command could not be started in the container, or it ended with the status 0 although the standard input of starshift could not be read to its end. Any other command that ran to its end gives its own exit status, 0 to 255, in the place of an exit class |
+| 2 | The command line is not valid: no service or no command is named, the service is not defined, or not exactly one of its servers is selected |
+| 3 | The configuration file cannot be found or read, or it is not valid |
+| 4 | Refused before the command was started: the service is not in the state running on the server, or is disabled; the server cannot be reached or fails a check; or a part that this version does not hold yet |
+| 5 | The outcome of the command is not known: the connection was lost, the limit of --timeout was reached, or the container was removed while the command ran |
+| 130 | SIGINT ended the work on the command, which may run on in the container |
+| 143 | SIGTERM or SIGHUP ended the work on the command, which may run on in the container |
+
 ## Releases and recovery
 
 ### `build`

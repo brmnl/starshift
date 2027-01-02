@@ -27,6 +27,8 @@ func (e *Engine) ExecCreate(ctx context.Context, containerID string, spec engine
 	defer c.end()
 	result, err := e.client.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		Cmd:          spec.Command,
+		User:         spec.User,
+		WorkingDir:   spec.WorkingDir,
 		AttachStdin:  spec.Stdin,
 		AttachStdout: true,
 		AttachStderr: true,
@@ -99,10 +101,16 @@ func (e *Engine) ExecStart(ctx context.Context, id string, streams engine.Stream
 	err = cutShort(ctx, demultiplex(stdout, stderr, attached.Reader))
 	// The stream is closed before the copy of the input is waited for: a
 	// write to a closed stream fails, so the copy ends with the next
-	// bytes of the input or at its end. The wait is bounded by the
-	// context: a copy that still waits for its reader then ends when the
-	// reader returns.
+	// bytes of the input or at its end. An input that can be closed is
+	// closed, which ends a read that waits for the next bytes: a person
+	// who types nothing does not hold the request up. The wait is bounded
+	// by the context: a copy that still waits for its reader then ends
+	// when the reader returns.
 	c.end()
+	if input, closes := streams.Stdin.(io.Closer); closes {
+		// What the input was read for has ended, whatever its end states.
+		_ = input.Close()
+	}
 	select {
 	case <-sent:
 	case <-ctx.Done():
@@ -132,7 +140,7 @@ func (e *Engine) ExecInspect(ctx context.Context, id string) (engine.Exec, error
 	if err != nil {
 		return engine.Exec{}, c.fail(ctx, err, expectation{missing: []subject{{objectExec, id}}})
 	}
-	inspected := engine.Exec{ID: result.ID, Running: result.Running}
+	inspected := engine.Exec{ID: result.ID, Running: result.Running, Started: result.PID != 0}
 	if !result.Running && (result.PID != 0 || result.ExitCode != 0) {
 		inspected.ExitCode = &result.ExitCode
 	}
