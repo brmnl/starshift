@@ -265,6 +265,12 @@ func (w *wrapped) ImageInspect(ctx context.Context, reference string) (engine.Im
 	})
 }
 
+func (w *wrapped) ImageTag(ctx context.Context, source, target string) error {
+	return sendOnly(ctx, w, w.request("ImageTag", changes, Call{Image: target}), func(ctx context.Context) error {
+		return w.inner.ImageTag(ctx, source, target)
+	})
+}
+
 func (w *wrapped) ImageRemove(ctx context.Context, reference string) error {
 	return sendOnly(ctx, w, w.request("ImageRemove", changes, Call{Image: reference}), func(ctx context.Context) error {
 		return w.inner.ImageRemove(ctx, reference)

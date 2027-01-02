@@ -141,6 +141,13 @@ func failing() model.Process {
 	}
 }
 
+// servedImage is the image of the tests as a server holds it: its process
+// is healthy, and its file system holds /run and nothing else, so a
+// secret file is delivered into /run/secrets, which is created.
+func servedImage() model.Image {
+	return model.Image{Process: healthy(), StartPeriod: true, Paths: map[string]engine.PathStat{"/run": {Name: "run", Mode: fs.ModeDir | 0o755}}, Complete: true}
+}
+
 // world is the three model servers of the tests with the configuration
 // of the project shop. Each server has a clock of its own, so that the
 // requests to one server do not depend on the work on another one, and
@@ -248,7 +255,7 @@ func newWorldOf(tb testing.TB, text string, built shape) *world {
 		server := model.New(tb, model.NewClock(), options)
 		// The file system of the images holds /run and nothing else, so a
 		// secret file is delivered into /run/secrets, which is created.
-		image := model.Image{Process: healthy(), StartPeriod: true, Paths: map[string]engine.PathStat{"/run": {Name: "run", Mode: fs.ModeDir | 0o755}}, Complete: true}
+		image := servedImage()
 		if built.registry {
 			server.Publish(image, imageOne, taggedOne)
 			server.Publish(image, imageTwo, taggedTwo)

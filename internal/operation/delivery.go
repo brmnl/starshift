@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
@@ -135,6 +136,28 @@ func (d *deployment) deliver(ctx context.Context, s *site, reference string) err
 	}
 	pulled := d.pull(ctx, s, reference)
 	return errors.Join(pulled, d.cancelForward(ctx, s, port))
+}
+
+// stepTag is the step that gives a delivered image its stable tag.
+const stepTag output.Step = "tag_image"
+
+// stableTag gives an image that a server holds from the local registry
+// its stable tag there (IMG-035). The tag names the repository of the
+// image without the registry address, so it does not change with the
+// port, and the version of the release.
+func (d *deployment) stableTag(ctx context.Context, s *site, image engine.Image, reference string) error {
+	name, _, _ := strings.Cut(strings.TrimPrefix(reference, d.request.Delivery.Registry()+"/"), "@")
+	repository := deploy.StableRepository(d.namespace, name)
+	for _, held := range image.References {
+		if strings.HasPrefix(held, repository+":") {
+			return nil
+		}
+	}
+	place := output.Place{Phase: output.PhasePreflight, Server: s.server.Name}
+	d.emit(output.StepStarted{Place: place, Step: stepTag, Waits: reference})
+	tag, err := s.reached.StableTag(ctx, image, reference, repository, d.request.Plan.Release.Version)
+	d.emit(output.StepFinished{Place: place, Step: stepTag, State: stateOf(err), Detail: tag})
+	return err
 }
 
 // onlyLoopback reports whether the listeners of a forwarding are bound to

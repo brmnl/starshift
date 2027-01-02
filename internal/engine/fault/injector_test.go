@@ -66,6 +66,7 @@ func TestInjector_Classes(t *testing.T) {
 		// the server (F-912).
 		{"ImageResolve", false, false, func() error { _, err := eng.ImageResolve(ctx, "none", engine.RegistryAuth{}); return err }},
 		{"ImageInspect", false, false, func() error { _, err := eng.ImageInspect(ctx, "none"); return err }},
+		{"ImageTag", true, false, func() error { return eng.ImageTag(ctx, "none", "starshift.invalid/shop-production/shop:1") }},
 		{"ImageRemove", true, false, func() error { return eng.ImageRemove(ctx, "none") }},
 	}
 	// The table holds every request of the interface once, so that a new

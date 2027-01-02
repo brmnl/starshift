@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/brmnl/starshift/internal/engine"
@@ -244,12 +245,50 @@ func TestImagePull(t *testing.T) {
 	expect(t, "ContainerCreate after the pull", err, wantOK)
 }
 
+// A tag is one further reference of an image: the image keeps its other
+// references, a second tag request changes nothing, and a tag that names
+// another image is moved to the image of the request (F-1114). An image
+// that the server does not hold answers 404 (F-1115).
+//
+// Spec: IMG-035
+func TestImageTag(t *testing.T) {
+	ctx := context.Background()
+	s := newServer(t)
+	s.AddImage(Image{}, webImage)
+	s.AddImage(Image{}, otherImage)
+	expect(t, "ImageTag of an image that the server does not hold", s.ImageTag(ctx, "registry.example.com/shop/absent@sha256:"+strings.Repeat("3", 64), stableTag), wantNoSuchImage)
+	_, err := s.ImageInspect(ctx, stableTag)
+	expect(t, "ImageInspect of the tag after the failed request", err, wantNoSuchImage)
+	for _, attempt := range []string{"first", "second"} {
+		expect(t, "ImageTag, "+attempt+" request", s.ImageTag(ctx, webImage, stableTag), wantOK)
+		inspected, err := s.ImageInspect(ctx, webImage)
+		// The engine lists the repository of the tag with the digest of
+		// the image as well.
+		repository, _, _ := strings.Cut(stableTag, ":")
+		if err != nil || !slices.Equal(inspected.References, []string{webImage, stableTag, repository + "@" + inspected.ID}) {
+			t.Errorf("ImageInspect after the %s request: got %+v and %v, want the references %s and %s, and the repository of the tag with the digest", attempt, inspected, err, webImage, stableTag)
+		}
+		tagged, err := s.ImageInspect(ctx, stableTag)
+		if err != nil || tagged.ID != inspected.ID {
+			t.Errorf("ImageInspect by the tag after the %s request: got %+v and %v, want the image %s", attempt, tagged, err, inspected.ID)
+		}
+	}
+	expect(t, "ImageTag of another image", s.ImageTag(ctx, otherImage, stableTag), wantOK)
+	other, _ := s.ImageInspect(ctx, otherImage)
+	if tagged, err := s.ImageInspect(ctx, stableTag); err != nil || tagged.ID != other.ID {
+		t.Errorf("ImageInspect by the moved tag: got %+v and %v, want the image %s", tagged, err, other.ID)
+	}
+	if first, err := s.ImageInspect(ctx, webImage); err != nil || !slices.Equal(first.References, []string{webImage}) {
+		t.Errorf("ImageInspect of the image that lost the tag: got %+v and %v, want the one reference %s", first, err, webImage)
+	}
+}
+
 // A deletion by reference removes only the reference while others exist,
 // and the image with its last reference (F-541). The last reference of an
 // image that a container uses, running or stopped, answers 409 (F-542).
 func TestImageRemove(t *testing.T) {
 	ctx := context.Background()
-	const tag = "starshift.invalid/shop-production/web:1.4.0"
+	const tag = stableTag
 	tests := []struct {
 		name string
 		// used states that a container uses the image; stopped that it

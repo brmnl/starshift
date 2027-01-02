@@ -312,3 +312,28 @@ func deployDocuments(t *testing.T) []written {
 	}
 	return all
 }
+
+// An invocation that uses no local registry keeps a stale runtime
+// directory that names one, and removes every other.
+//
+// Spec: IMG-037, SEC-026
+func TestKeepTransfers(t *testing.T) {
+	operation := strings.Repeat("e", 32)
+	tests := []struct {
+		name    string
+		entries []string
+		kept    bool
+	}{
+		{name: "marker", entries: []string{"ssh_config", "transfer-" + operation}, kept: true},
+		{name: "no_marker", entries: []string{"ssh_config", "docker-abc"}},
+		{name: "name_that_is_no_marker", entries: []string{"transfer-notes"}},
+		{name: "empty"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := keepTransfers(test.entries); (err != nil) != test.kept {
+				t.Errorf("keepTransfers(%q): got %v, want the directory kept %t", test.entries, err, test.kept)
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -436,8 +437,16 @@ func TestRemoveStaleRuntimeDirs(t *testing.T) {
 				t.Fatalf("creating a link: %v", err)
 			}
 
-			if err := RemoveStaleRuntimeDirs(isolated(t, env)); err != nil {
+			var seen [][]string
+			leftover := func(entries []string) error {
+				seen = append(seen, entries)
+				return nil
+			}
+			if err := RemoveStaleRuntimeDirs(isolated(t, env), leftover); err != nil {
 				t.Fatalf("RemoveStaleRuntimeDirs: got the error %v, want none", err)
+			}
+			if want := [][]string{{"ssh_config"}}; !reflect.DeepEqual(seen, want) {
+				t.Errorf("entries given to the leftover: got %q, want %q: those of the stale directory alone", seen, want)
 			}
 			if exists(t, stale.Path()) {
 				t.Errorf("the directory of an ended invocation, %s, exists, want it removed", stale.Path())
@@ -463,10 +472,49 @@ func TestRemoveStaleRuntimeDirs(t *testing.T) {
 	}
 
 	t.Run("nothing_to_remove", func(t *testing.T) {
-		if err := RemoveStaleRuntimeDirs(isolated(t, Environment{RuntimeDir: privateDir(t), TempDir: t.TempDir()})); err != nil {
+		if err := RemoveStaleRuntimeDirs(isolated(t, Environment{RuntimeDir: privateDir(t), TempDir: t.TempDir()}), nil); err != nil {
 			t.Errorf("RemoveStaleRuntimeDirs: got the error %v, want none", err)
 		}
 	})
+}
+
+// A stale directory whose leftover fails stays, and the error is
+// returned; a later call whose leftover succeeds removes it. Without a
+// leftover every stale directory is removed.
+//
+// Spec: SEC-026, IMG-037
+func TestRemoveStaleRuntimeDirs_Leftover(t *testing.T) {
+	env := Environment{RuntimeDir: privateDir(t), TempDir: t.TempDir()}
+	stale, err := NewRuntimeDir(isolated(t, env))
+	if err != nil {
+		t.Fatalf("NewRuntimeDir: got the error %v, want none", err)
+	}
+	if _, err := stale.WriteFile("transfer-1", nil); err != nil {
+		t.Fatalf("WriteFile: got the error %v, want none", err)
+	}
+	abandon(t, stale)
+	refusal := errors.New("the local registry was not removed")
+	refuse := func([]string) error { return refusal }
+	if err := RemoveStaleRuntimeDirs(isolated(t, env), refuse); !errors.Is(err, refusal) {
+		t.Errorf("RemoveStaleRuntimeDirs with a leftover that fails: got the error %v, want the error of the leftover", err)
+	}
+	if !exists(t, filepath.Join(stale.Path(), "transfer-1")) {
+		t.Errorf("the stale directory after a leftover that failed: got it removed, want it kept with its entries")
+	}
+	if err := RemoveStaleRuntimeDirs(isolated(t, env), func([]string) error { return nil }); err != nil {
+		t.Errorf("RemoveStaleRuntimeDirs with a leftover that succeeds: got the error %v, want none", err)
+	}
+	if exists(t, stale.Path()) {
+		t.Errorf("the stale directory after a leftover that succeeded: got it kept, want it removed")
+	}
+	again, err := NewRuntimeDir(isolated(t, env))
+	if err != nil {
+		t.Fatalf("NewRuntimeDir: got the error %v, want none", err)
+	}
+	abandon(t, again)
+	if err := RemoveStaleRuntimeDirs(isolated(t, env), nil); err != nil || exists(t, again.Path()) {
+		t.Errorf("RemoveStaleRuntimeDirs without a leftover: got the error %v and the directory kept %t, want it removed", err, exists(t, again.Path()))
+	}
 }
 
 // openFolder returns a new folder of the test with one directory in it.

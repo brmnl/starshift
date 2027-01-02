@@ -1770,7 +1770,91 @@ func situations() []situation {
 			_, err = e.ImageInspect(w.request(t), spareImage)
 			want(t, "ImageInspect after the removal of the image", err, noImage)
 		}},
+		{"tag", func(s *scene) {
+			t, w := s.T, s.world
+			e := w.engine
+			// The stable tag of a delivered image, and the tag of a second
+			// image of the same version (IMG-035).
+			pulled := w.pinned(tagCheck)
+			stableRepository := "starshift.invalid/contract-production/web"
+			stable := stableRepository + ":" + tagCheck
+			_, hex, _ := strings.Cut(w.digests[tagCheck], ":")
+			second := "starshift.invalid/contract-production/web:sha256-" + hex
+			t.Cleanup(func() {
+				for _, reference := range []string{stable, second, pulled} {
+					ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+					if got := answer(e.ImageRemove(ctx, reference)); got != ok && got != noImage {
+						t.Errorf("removal of the reference %s after the test: got %s, want it removed", reference, got)
+					}
+					cancel()
+				}
+			})
+			// F-1115: an image that the server does not hold.
+			want(t, "ImageTag of an image that the server does not hold", e.ImageTag(w.request(t), pulled, stable), noImage)
+			_, err := e.ImageInspect(w.request(t), stable)
+			want(t, "ImageInspect of the tag after the refused request", err, noImage)
+			want(t, "ImagePull", e.ImagePull(w.limit(t, requestTimeout), pulled, engine.RegistryAuth{}), ok)
+			image, err := e.ImageInspect(w.request(t), pulled)
+			if err != nil {
+				t.Fatalf("ImageInspect after the pull: got %v, want the image", err)
+			}
+			// F-1114: the image keeps the reference of its pull and gains
+			// the tag, and the inspection lists the repository of the tag
+			// with the digest of the image as well; a second request
+			// changes nothing.
+			derived := stableRepository + "@" + image.ID
+			for _, attempt := range []string{"first", "second"} {
+				want(t, "ImageTag, "+attempt+" request", e.ImageTag(w.request(t), pulled, stable), ok)
+				got, err := e.ImageInspect(w.request(t), pulled)
+				if err != nil || got.ID != image.ID || !slices.Equal(got.References, sortedOf(pulled, stable, derived)) {
+					t.Errorf("ImageInspect after the %s tag request: got %+v and %v, want the image %s with the references %s, %s and %s", attempt, got, err, image.ID, pulled, stable, derived)
+				}
+				tagged, err := e.ImageInspect(w.request(t), stable)
+				if err != nil || tagged.ID != image.ID {
+					t.Errorf("ImageInspect by the tag after the %s request: got %+v and %v, want the image %s", attempt, tagged, err, image.ID)
+				}
+			}
+			want(t, "ImageTag with a tag of the digest", e.ImageTag(w.request(t), pulled, second), ok)
+			if got, err := e.ImageInspect(w.request(t), pulled); err != nil || !slices.Equal(got.References, sortedOf(pulled, stable, second, derived)) {
+				t.Errorf("ImageInspect after the second tag: got %+v and %v, want the references %s, %s, %s and %s", got, err, pulled, stable, second, derived)
+			}
+			want(t, "ImageRemove of the tag of the digest", e.ImageRemove(w.request(t), second), ok)
+			// F-1114: a tag that names another image is moved without an
+			// error.
+			run, err := e.ImageInspect(w.request(t), runImage)
+			if err != nil {
+				t.Fatalf("ImageInspect of %s: got %v, want the image", runImage, err)
+			}
+			want(t, "ImageTag of another image", e.ImageTag(w.request(t), runImage, stable), ok)
+			if moved, err := e.ImageInspect(w.request(t), stable); err != nil || moved.ID != run.ID {
+				t.Errorf("ImageInspect by the moved tag: got %+v and %v, want the image %s", moved, err, run.ID)
+			}
+			if left, err := e.ImageInspect(w.request(t), pulled); err != nil || !slices.Equal(left.References, []string{pulled}) {
+				t.Errorf("ImageInspect of the image that lost the tag: got %+v and %v, want the one reference %s", left, err, pulled)
+			}
+			want(t, "ImageTag back to the pulled image", e.ImageTag(w.request(t), pulled, stable), ok)
+			// F-541 with the tag: the removal of the reference of the pull
+			// leaves the image under the tag, and the reference of the
+			// pull no longer names it; the removal of the tag then
+			// deletes the image.
+			want(t, "ImageRemove of the reference of the pull", e.ImageRemove(w.request(t), pulled), ok)
+			if left, err := e.ImageInspect(w.request(t), stable); err != nil || left.ID != image.ID || !slices.Equal(left.References, sortedOf(stable, derived)) {
+				t.Errorf("ImageInspect by the tag after the removal of the reference of the pull: got %+v and %v, want the image %s with the references %s and %s", left, err, image.ID, stable, derived)
+			}
+			_, err = e.ImageInspect(w.request(t), pulled)
+			want(t, "ImageInspect by the removed reference of the pull", err, noImage)
+			want(t, "ImageRemove of the tag", e.ImageRemove(w.request(t), stable), ok)
+			_, err = e.ImageInspect(w.request(t), stable)
+			want(t, "ImageInspect after the removal of the image", err, noImage)
+		}},
 	}
+}
+
+// sortedOf returns references in the order in which an inspection of an
+// image lists them.
+func sortedOf(references ...string) []string {
+	slices.Sort(references)
+	return references
 }
 
 // negotiated returns the API version that the client and a Docker Engine

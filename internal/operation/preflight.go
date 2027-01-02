@@ -790,6 +790,13 @@ func (d *deployment) hold(ctx context.Context, s *site, reference string) error 
 			return d.notHeld(s, reference)
 		}
 	}
+	if held && d.delivers(reference) {
+		// A delivered image gets its stable tag once, also when an
+		// earlier run pulled it and ended before the tag (IMG-035).
+		if err := d.stableTag(ctx, s, image, reference); err != nil {
+			return err
+		}
+	}
 	if !held {
 		// The credentials of the registry are resolved when the first
 		// server has to contact it (IMG-031).

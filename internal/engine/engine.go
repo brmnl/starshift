@@ -300,6 +300,16 @@ type Engine interface {
 	// is a NoSuchImageError (F-785).
 	ImageInspect(ctx context.Context, reference string) (Image, error)
 
+	// ImageTag gives an image that the server holds, named by source, the
+	// further reference target, a repository with a tag (POST
+	// /images/{name}/tag; docs/spec/03-build-and-images.md, IMG-035).
+	// The image keeps its other references, and a tag that the image
+	// carries already changes nothing (F-1114). A tag that names another
+	// image is moved to this one without an error, so a caller that must
+	// never move a tag looks it up first (F-1114). An image that the
+	// server does not hold is a NoSuchImageError (404, F-1115).
+	ImageTag(ctx context.Context, source, target string) error
+
 	// ImageRemove deletes an image by a reference, without force (DELETE
 	// /images/{name}; design, section 7.2, rule 5). While other references
 	// to the image exist, only the reference is removed (F-541). The last

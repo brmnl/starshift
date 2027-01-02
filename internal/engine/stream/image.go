@@ -173,6 +173,29 @@ func (e *Engine) ImageInspect(ctx context.Context, reference string) (engine.Ima
 	return inspected, nil
 }
 
+// ImageTag gives an image that the server holds a further reference. The
+// library refuses a target that is no repository with a tag, or that
+// names a digest, before it sends the request.
+func (e *Engine) ImageTag(ctx context.Context, source, target string) error {
+	if source == "" {
+		return missing(objectImage, source)
+	}
+	ctx, c, err := e.begin(ctx, "ImageTag")
+	if err != nil {
+		return err
+	}
+	defer c.end()
+	if _, err := e.client.ImageTag(ctx, client.ImageTagOptions{Source: source, Target: target}); err != nil {
+		if !c.sent() && ctx.Err() == nil {
+			return unsendable("the reference of the image or the tag is not valid")
+		}
+		// An image that the server does not hold answers 404 with the
+		// message of F-785 (F-1115).
+		return c.fail(ctx, err, expectation{missing: []subject{{objectImage, source}}})
+	}
+	return nil
+}
+
 // ImageRemove deletes an image by a reference, without force.
 func (e *Engine) ImageRemove(ctx context.Context, reference string) error {
 	if reference == "" {

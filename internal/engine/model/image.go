@@ -153,12 +153,68 @@ func (s *Server) ImageInspect(ctx context.Context, reference string) (engine.Ima
 		inspected.HealthCheck, inspected.StartPeriod = true, img.definition.StartPeriod
 	}
 	for other, held := range s.images {
-		if held == img {
-			inspected.References = append(inspected.References, other)
+		if held != img {
+			continue
+		}
+		inspected.References = append(inspected.References, other)
+		// The engine lists the repository of each tag with the digest of
+		// the image as well (F-1114).
+		if name, tagged := repositoryOfTag(other); tagged {
+			inspected.References = append(inspected.References, name+"@"+img.id)
 		}
 	}
 	slices.Sort(inspected.References)
+	inspected.References = slices.Compact(inspected.References)
 	return inspected, nil
+}
+
+// ImageTag gives an image that the server holds the further reference
+// target, a repository with a tag.
+func (s *Server) ImageTag(ctx context.Context, source, target string) error {
+	const request = "ImageTag"
+	if err := s.enter(ctx, request); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	// The facts about the tag cover the containerd image store only.
+	if s.options.ClassicImageStore {
+		return &NotModelledError{Request: request, Case: "the classic image store"}
+	}
+	if !taggedName(target) {
+		return &NotModelledError{Request: request, Case: "a target that is no repository with a tag"}
+	}
+	// An image that the server does not hold answers 404 (F-1115).
+	img, ok := s.images[source]
+	if !ok {
+		return &engine.NoSuchImageError{Reference: source}
+	}
+	// The image keeps its references, and a tag that names another image
+	// is moved to this one (F-1114).
+	s.images[target] = img
+	return nil
+}
+
+// taggedName reports whether a reference is a repository with a tag and
+// without a digest.
+func taggedName(reference string) bool {
+	_, tagged := repositoryOfTag(reference)
+	return tagged
+}
+
+// repositoryOfTag returns the repository of a reference that is a
+// repository with a tag and without a digest: what stands before the
+// colon after the last slash. It reports false for every other
+// reference.
+func repositoryOfTag(reference string) (string, bool) {
+	if strings.Contains(reference, "@") {
+		return "", false
+	}
+	slash := strings.LastIndex(reference, "/")
+	colon := strings.LastIndex(reference, ":")
+	if colon <= slash || colon == len(reference)-1 {
+		return "", false
+	}
+	return reference[:colon], true
 }
 
 // ImageRemove deletes an image by a reference, without force.
