@@ -13,17 +13,10 @@ import (
 	"github.com/brmnl/starshift/internal/testserver"
 )
 
-// The variables that select the platforms of TestPlatform, as "make
-// container-suite" sets them. Each holds one value or "all". Without them
-// the test is skipped: it builds images that the essential set does not
-// need.
-const (
-	distributionVariable = "STARSHIFT_SUITE_DISTRIBUTION"
-	engineVariable       = "STARSHIFT_SUITE_ENGINE"
-	networkVariable      = "STARSHIFT_SUITE_NETWORK"
-
-	everything = "all"
-)
+// everything is the value of a variable of the suite that selects every
+// platform. Only TestPlatform accepts it. Without the variables the test is
+// skipped: it builds images that the essential set does not need.
+const everything = "all"
 
 // platformScript reports the distribution of the server and the addresses
 // of the connection of the session.
@@ -34,12 +27,6 @@ read -r client _ server _ <<< "$SSH_CONNECTION"
 printf 'client=%s\n' "$client"
 printf 'server=%s\n' "$server"
 `
-
-// engines returns the versions of Docker Engine under the values of
-// engineVariable.
-func engines() map[string]string {
-	return map[string]string{"minimum": testserver.EngineMinimum, "newest": testserver.EngineNewest}
-}
 
 // chosen returns the values that a variable selects out of the known ones.
 // A value that is not known ends the test, so that a misspelt selection
@@ -64,19 +51,24 @@ func chosen[T ~string](t *testing.T, variable string, known []T) []T {
 // and a start leave of a server. It tests the test server, not starshift,
 // and so carries no requirement mark.
 func TestPlatform(t *testing.T) {
-	if os.Getenv(distributionVariable) == "" && os.Getenv(engineVariable) == "" && os.Getenv(networkVariable) == "" {
-		t.Skipf("the variables %s, %s and %s are not set: see \"make container-suite\"", distributionVariable, engineVariable, networkVariable)
+	if os.Getenv(testserver.DistributionVariable) == "" && os.Getenv(testserver.EngineVariable) == "" && os.Getenv(testserver.NetworkVariable) == "" {
+		t.Skipf("the variables %s, %s and %s are not set: see \"make container-suite\"", testserver.DistributionVariable, testserver.EngineVariable, testserver.NetworkVariable)
 	}
-	distributions := chosen(t, distributionVariable, testserver.Distributions())
-	versions := chosen(t, engineVariable, []string{"minimum", "newest"})
-	networks := chosen(t, networkVariable, testserver.Networks())
+	distributions := chosen(t, testserver.DistributionVariable, testserver.Distributions())
+	versions := chosen(t, testserver.EngineVariable, []string{"minimum", "newest"})
+	networks := chosen(t, testserver.NetworkVariable, testserver.Networks())
+	// Each test server below names its platform, and the variables may hold
+	// the value that Start does not know.
+	for _, variable := range []string{testserver.DistributionVariable, testserver.EngineVariable, testserver.NetworkVariable} {
+		t.Setenv(variable, "")
+	}
 
 	started := &names{}
 	nothingLeft(t, started)
 	for _, distribution := range distributions {
 		for _, version := range versions {
 			t.Run(string(distribution)+"/"+version, func(t *testing.T) {
-				checkPlatforms(t, started, distribution, engines()[version], networks)
+				checkPlatforms(t, started, distribution, testserver.Engines()[version], networks)
 			})
 		}
 	}

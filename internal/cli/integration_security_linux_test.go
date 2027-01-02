@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"maps"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -321,7 +322,11 @@ func checkTraceOfDeploy(t *testing.T, project *deployProject, binary string, eve
 	}
 	var servers []string
 	for _, server := range project.servers {
-		servers = append(servers, "inet "+server.Address+":"+strconv.Itoa(server.Port))
+		family := "inet "
+		if strings.Contains(server.Address, ":") {
+			family = "inet6 "
+		}
+		servers = append(servers, family+net.JoinHostPort(server.Address, strconv.Itoa(server.Port)))
 	}
 	reached := false
 	for _, event := range events {

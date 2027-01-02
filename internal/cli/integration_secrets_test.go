@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ const fileBundle = "bundle\x00of\xffthe\x00test-\x01\x80\x01\x80\x01\x80\x01\x80
 func secretFilesConfiguration(p *deployProject) string {
 	server := p.servers[0]
 	return "version: 1\nproject: shop\nregistry:\n  server: " + p.registry.Address + "\nimage: shop/app\nservers:\n" +
-		"  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
+		"  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
 		"secrets:\n  token: {environment: SHOP_TOKEN}\n  api_key: {environment: SHOP_API_KEY}\n  file_token: {environment: SHOP_FILE_TOKEN}\n  client_bundle: {file: ./bundle.p12, format: binary}\n" +
 		"services:\n  web:\n    servers: [web1]\n    command: [/usr/bin/sleep, \"600\"]\n    environment:\n      TOKEN: {secret: token}\n" +
 		"    secrets:\n      - api_key\n      - source: client_bundle\n        target: client.p12\n      - source: file_token\n        target: /etc/myapp/token.txt\n        mode: \"0440\"\n" +

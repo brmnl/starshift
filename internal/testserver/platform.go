@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +49,60 @@ const (
 // Networks returns the networks that a test server can have.
 func Networks() []Network {
 	return []Network{IPv4, IPv6Only, DualStack}
+}
+
+// The variables that select the platform of the container suite (DST-019),
+// as "make container-suite" sets them. With one of them every test server
+// of the process has that platform: the distribution and the network in
+// the place of the defaults, where no option of Start names another, and
+// the version of the engine in the place of the one that the test names.
+// So the integration tests run on every platform of the suite unchanged.
+// Without the variables nothing differs.
+const (
+	DistributionVariable = "STARSHIFT_SUITE_DISTRIBUTION"
+	EngineVariable       = "STARSHIFT_SUITE_ENGINE"
+	NetworkVariable      = "STARSHIFT_SUITE_NETWORK"
+)
+
+// Engines returns the versions of Docker Engine under the values of
+// EngineVariable.
+func Engines() map[string]string {
+	return map[string]string{"minimum": EngineMinimum, "newest": EngineNewest}
+}
+
+// selected is the platform that the variables select. The engine is empty
+// where the test chooses its version.
+type selected struct {
+	distribution Distribution
+	network      Network
+	engine       string
+}
+
+// selection reads the variables. A value that names no platform is an
+// error, so that a misspelt selection does not pass for a run on another
+// platform.
+func selection() (selected, error) {
+	choice := selected{distribution: Debian13, network: IPv4}
+	if value := os.Getenv(DistributionVariable); value != "" {
+		choice.distribution = Distribution(value)
+		if !slices.Contains(Distributions(), choice.distribution) {
+			return selected{}, fmt.Errorf("the variable %s is %q, and the distributions are %q", DistributionVariable, value, Distributions())
+		}
+	}
+	if value := os.Getenv(NetworkVariable); value != "" {
+		choice.network = Network(value)
+		if !slices.Contains(Networks(), choice.network) {
+			return selected{}, fmt.Errorf("the variable %s is %q, and the networks are %q", NetworkVariable, value, Networks())
+		}
+	}
+	if value := os.Getenv(EngineVariable); value != "" {
+		version, known := Engines()[value]
+		if !known {
+			return selected{}, fmt.Errorf("the variable %s is %q, want minimum or newest", EngineVariable, value)
+		}
+		choice.engine = version
+	}
+	return choice, nil
 }
 
 // createOptions returns the options of "docker network create". The engine
@@ -146,6 +202,32 @@ func (s *Server) Restart(ctx context.Context, t *testing.T) {
 		t.Fatalf("testserver: after the restart: got the port %d, the host key %q and Docker Engine %s, want %d, %q and %s as before",
 			again.Port, again.HostKey, again.EngineVersion, s.Port, s.HostKey, s.EngineVersion)
 	}
+}
+
+// Connections returns the address of the client of each connection that the
+// SSH server of the test server has accepted since its start, as the server
+// saw it, in their order.
+func (s *Server) Connections(ctx context.Context, t *testing.T) []netip.Addr {
+	t.Helper()
+	// The server writes its log to standard error.
+	_, log, err := run(ctx, commandTimeout, "docker", "container", "logs", "--", s.name)
+	if err != nil {
+		t.Fatalf("testserver: read the log of the test server: %v", err)
+	}
+	var clients []netip.Addr
+	for line := range strings.Lines(log) {
+		rest, found := strings.CutPrefix(line, "Connection from ")
+		if !found {
+			continue
+		}
+		text, _, _ := strings.Cut(rest, " ")
+		client, err := netip.ParseAddr(text)
+		if err != nil {
+			t.Fatalf("testserver: address of a connection: %v", err)
+		}
+		clients = append(clients, client)
+	}
+	return clients
 }
 
 // publishedPort returns the port of the machine on which the container is

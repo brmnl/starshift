@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -240,14 +241,14 @@ func behindAJumpServer(ctx context.Context, t *testing.T, project *deployProject
 	}
 	port := strconv.Itoa(server.Port)
 	direct := "    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + port + "\n"
-	behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + server.Address + ":" + port + "\n"
+	behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + net.JoinHostPort(server.Address, port) + "\n"
 	configuration := project.configuration(shape)
 	if strings.Count(configuration, direct) != 1 {
 		t.Fatalf("configuration: got %q, want the server %s once", configuration, name)
 	}
 	for file, content := range map[string]string{
 		"starshift.yaml":         strings.Replace(configuration, direct, behind, 1),
-		".starshift/known_hosts": project.known + knownHostsLine(server.Address+"_"+port+"__127.0.0.2_2402", key, name),
+		".starshift/known_hosts": project.known + knownHostsLine(routeName(server.Address)+"_"+port+"__127.0.0.2_2402", key, name),
 	} {
 		if err := os.WriteFile(filepath.Join(s.project, file), []byte(content), 0o600); err != nil {
 			t.Fatalf("write %s: got error %v, want none", file, err)

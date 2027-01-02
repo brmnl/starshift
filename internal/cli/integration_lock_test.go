@@ -331,8 +331,8 @@ func TestIntegrationLockStatus(t *testing.T) {
 			t.Errorf("link: got the account %q and the state directory %q, want the account %q and the default directory", link.Account, link.Root, server.Account)
 		}
 		info, err := link.Engine.Info(within)
-		if err != nil || info.ID == "" || info.Version != testserver.EngineMinimum {
-			t.Errorf("Info through the link: got %+v and error %v, want the engine of the test server at %s", info, err, testserver.EngineMinimum)
+		if err != nil || info.ID == "" || info.Version != server.EngineVersion {
+			t.Errorf("Info through the link: got %+v and error %v, want the engine of the test server at %s", info, err, server.EngineVersion)
 		}
 		operation, err := lock.NewOperation()
 		if err != nil {

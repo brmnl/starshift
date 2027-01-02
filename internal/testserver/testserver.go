@@ -333,7 +333,14 @@ func StartAdministered(ctx context.Context, t *testing.T, engineVersion string, 
 // start starts a test server with the options.
 func start(ctx context.Context, t *testing.T, engineVersion string, options []Option) *Server {
 	t.Helper()
-	asked := settings{distribution: Debian13, network: IPv4}
+	selected, err := selection()
+	if err != nil {
+		t.Fatalf("testserver: %v", err)
+	}
+	asked := settings{distribution: selected.distribution, network: selected.network}
+	if selected.engine != "" {
+		engineVersion = selected.engine
+	}
 	for _, option := range options {
 		option(&asked)
 	}

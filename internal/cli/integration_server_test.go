@@ -5,9 +5,11 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,9 +33,18 @@ import (
 // server web1, reached as the account.
 func serverProject(server *testserver.Server, registry, account string) string {
 	return "version: 1\nproject: shop\nregistry:\n  server: " + registry + "\nimage: shop/app\nservers:\n  web1:\n    host: " + server.Address +
-		"\n    user: " + account + "\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile +
+		"\n    user: " + account + "\n    port: " + strconv.Itoa(server.Port) + "\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + server.IdentityFile +
 		"\nservices:\n  web:\n    command: [/usr/bin/sleep, \"600\"]\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n      readiness_timeout: 30s\n"
 }
+
+// findListener is the start of a shell text that runs in a test server. It
+// sets processes to the processes of the SSH server and listener to the one
+// that listens, which started first and so has the lowest identifier. A
+// listing of /proc is in the order of the text, where 1000 comes before 999,
+// and before OpenSSH 9.8 the processes of a connection have the name of the
+// listener.
+const findListener = `listener=; processes=(); for p in /proc/[0-9]*; do read -r n <"$p/comm" 2>/dev/null || continue; p=${p#/proc/}; ` +
+	`case $n in sshd|sshd-session|sshd-auth) processes+=("$p"); if [[ $n == sshd && ( -z $listener || $p -lt $listener ) ]]; then listener=$p; fi ;; esac; done; `
 
 // hostKeyOf returns the host key of a test server.
 func hostKeyOf(t *testing.T, server *testserver.Server) transport.HostKey {
@@ -122,6 +133,13 @@ func changedFiles(before, after map[string]string) []string {
 	return changed
 }
 
+// prettyName returns the name that the system of a test server states. An
+// update of the base image changes the one of Ubuntu.
+func prettyName(ctx context.Context, t *testing.T, server *testserver.Server) string {
+	t.Helper()
+	return strings.TrimSpace(server.Exec(ctx, t, "bash", "-c", `. /etc/os-release && printf '%s\n' "$PRETTY_NAME"`))
+}
+
 // server check and server setup against a test server whose account is
 // not root: Docker Engine 29.10.2 on Debian 13, the account in the group
 // of the Docker socket, no state directory, a rule of sudo that asks the
@@ -177,6 +195,15 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 			t.Errorf("%s on the server: got %s, want it absent", path, found)
 		}
 	}
+	// The system and the end of the package version of each distribution.
+	system, packaged := "Debian GNU/Linux 13 (trixie) (distribution \"debian\", version \"13\")", "debian.13~trixie"
+	switch server.Distribution {
+	case testserver.Ubuntu2404:
+		system, packaged = prettyName(ctx, t, server)+" (distribution \"ubuntu\", version \"24.04\")", "ubuntu.24.04~noble"
+	case testserver.Ubuntu2604:
+		system, packaged = prettyName(ctx, t, server)+" (distribution \"ubuntu\", version \"26.04\")", "ubuntu.26.04~resolute"
+	case testserver.Debian13:
+	}
 	lateScript := script.SetupScript(script.NewSetupSteps(script.SetupDirectory, script.SetupVersion)).Text()
 
 	t.Run("check_of_a_server_that_is_not_set_up", func(t *testing.T) {
@@ -185,10 +212,10 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		for _, want := range []string{
 			"web1 (" + server.Account + "@" + server.Address + ", port " + strconv.Itoa(server.Port) + ", SSH profile isolated)\n",
 			"    pass     ssh.sessions\n        observed:     the server permitted 10 of 10 sessions on one connection\n",
-			"    pass     platform.os\n        observed:     Linux, Debian GNU/Linux 13 (trixie) (distribution \"debian\", version \"13\"), a distribution of Tier 1\n",
-			"    pass     docker.engine\n        observed:     Docker Engine " + testserver.EngineNewest + " answers for the account; access to the engine as the account deploy is equivalent to root on the server\n",
+			"    pass     platform.os\n        observed:     Linux, " + system + ", a distribution of Tier 1\n",
+			"    pass     docker.engine\n        observed:     Docker Engine " + server.EngineVersion + " answers for the account; access to the engine as the account deploy is equivalent to root on the server\n",
 			"    pass     docker.mode\n        observed:     Docker Engine, not in rootless mode\n",
-			"    pass     docker.package\n        observed:     docker-ce 5:" + testserver.EngineNewest + "-1~debian.13~trixie, the package of the repository of Docker; a package source names the repository of Docker (download.docker.com)\n",
+			"    pass     docker.package\n        observed:     docker-ce 5:" + server.EngineVersion + "-1~" + packaged + ", the package of the repository of Docker; a package source names the repository of Docker (download.docker.com)\n",
 			"    fail     state.directory\n        observed:     the state directory /var/lib/starshift does not exist on web1\n",
 			// The data directory of the engine lies on a file system of
 			// 512 MiB (case HST-044-17).
@@ -332,7 +359,7 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("host key of the inner SSH service: got error %v, want a key", err)
 		}
-		jump := server.Account + "@" + server.Address + ":" + strconv.Itoa(server.Port)
+		jump := server.Account + "@" + net.JoinHostPort(server.Address, strconv.Itoa(server.Port))
 		configuration := strings.Replace(serverProject(server, "registry.example.com", server.Account),
 			"    host: "+server.Address+"\n    user: "+server.Account+"\n    port: "+strconv.Itoa(server.Port)+"\n",
 			"    host: "+inner.Address+"\n    user: "+server.Account+"\n    port: "+strconv.Itoa(inner.Port)+"\n    jump: "+jump+"\n", 1)
@@ -343,7 +370,7 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		got := behind.run(invocation{args: []string{"server", "trust", "--fingerprint", hostKeyOf(t, server).Fingerprint() + "," + key.Fingerprint()}, clock: true}) //nolint:contextcheck // An invocation begins with a context of its own.
 		recorded, _ := behind.projectFile()
 		lookup := "[" + server.Address + "]:" + strconv.Itoa(server.Port)
-		identifier := server.Address + "_" + strconv.Itoa(server.Port) + "__127.0.0.2_2401"
+		identifier := routeName(server.Address) + "_" + strconv.Itoa(server.Port) + "__127.0.0.2_2401"
 		if want := knownHostsLine(lookup, hostKeyOf(t, server), "web1") + knownHostsLine(identifier, key, "web1"); got.class != exit.Success || recorded != want {
 			t.Fatalf("server trust: got the exit class %d and the project file %q, want 0 and %q\nstandard error: %s", got.class, recorded, want, got.stderr)
 		}
@@ -428,7 +455,7 @@ func TestIntegrationServerCheckAndSetup(t *testing.T) {
 		// The SSH service reads its configuration again at SIGHUP. The
 		// connections of the next invocation are subject to it.
 		server.Exec(ctx, t, "sed", "-i", "s/^MaxSessions 10$/MaxSessions 9/", "/etc/ssh/sshd_config")
-		server.Exec(ctx, t, "bash", "-c", `for p in /proc/[0-9]*; do read -r n <"$p/comm" 2>/dev/null || continue; if [[ $n == sshd ]]; then kill -HUP "${p#/proc/}"; break; fi; done`)
+		server.Exec(ctx, t, "bash", "-c", findListener+`kill -HUP "$listener"`)
 		deadline := time.Now().Add(time.Minute)
 		var got result
 		for {
@@ -746,7 +773,7 @@ func TestIntegrationFreshServerToFirstDeployment(t *testing.T) {
 	// Two entries of the inventory that reach the one server report one
 	// engine identity: nothing is changed on any server (HST-035).
 	single := serverProject(server, registry.Address, testserver.Administrator)
-	entry := "  web1:\n    host: " + server.Address + "\n    user: root\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile + "\n"
+	entry := "  web1:\n    host: " + server.Address + "\n    user: root\n    port: " + strconv.Itoa(server.Port) + "\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + server.IdentityFile + "\n"
 	// The second entry names the server by another name of its address,
 	// so that the configuration holds two different entries.
 	other := strings.NewReplacer("web1", "web2", "host: "+server.Address, "host: localhost").Replace(entry)

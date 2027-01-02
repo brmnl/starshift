@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -39,8 +40,8 @@ func RegistryDockerfile(marker string) string {
 }
 
 // LocalImage builds an image of RegistryDockerfile on the machine for
-// linux/amd64, under the name <repository>:<tag>, and returns its image
-// ID as the local image store states it. The image and its name are
+// the architecture of the machine, under the name <repository>:<tag>, and
+// returns its image ID as the local image store states it. The image and its name are
 // removed when the test ends.
 func LocalImage(ctx context.Context, t *testing.T, repository, tag string) string {
 	t.Helper()
@@ -52,7 +53,7 @@ func LocalImage(ctx context.Context, t *testing.T, repository, tag string) strin
 	name := repository + ":" + tag
 	removeWhenDone(ctx, t, "image", "rm", "--force", "--", name)
 	if _, err := Create(ctx, t, buildTimeout, "buildx build", "--builder", "default", "--load", "--pull=false",
-		"--platform", "linux/amd64", "--provenance=false", "--tag", name, "--", directory); err != nil {
+		"--platform", "linux/"+runtime.GOARCH, "--provenance=false", "--tag", name, "--", directory); err != nil {
 		t.Fatalf("testserver: build the image %s: %v", name, err)
 	}
 	id, err := docker(ctx, commandTimeout, "image", "inspect", "--format", "{{.Id}}", "--", name)
@@ -63,9 +64,9 @@ func LocalImage(ctx context.Context, t *testing.T, repository, tag string) strin
 }
 
 // BuildLocal builds an image on the machine from a build context and a
-// Dockerfile, for linux/amd64 and under the name tag, with the default
-// builder and without a pull, and returns its image ID as the local image
-// store states it. The image and its name are removed when the test
+// Dockerfile, for the architecture of the machine and under the name tag,
+// with the default builder and without a pull, and returns its image ID as
+// the local image store states it. The image and its name are removed when the test
 // ends. A test of a deployment that builds uses it where the machine has
 // no Buildx of the minimum version of starshift.
 func BuildLocal(ctx context.Context, t *testing.T, contextDir, dockerfile, tag string) string {
@@ -81,7 +82,7 @@ func BuildLocalTo(ctx context.Context, t *testing.T, contextDir, dockerfile, tag
 	ProvideRegistryImage(ctx, t)
 	removeWhenDone(ctx, t, "image", "rm", "--force", "--", tag)
 	_, printed, err := createReporting(ctx, t, buildTimeout, "buildx build", "--builder", "default", "--load", "--pull=false", "--progress", "plain",
-		"--platform", "linux/amd64", "--provenance=false", "--file", dockerfile, "--tag", tag, "--", contextDir)
+		"--platform", "linux/"+runtime.GOARCH, "--provenance=false", "--file", dockerfile, "--tag", tag, "--", contextDir)
 	if err != nil {
 		t.Fatalf("testserver: build the image %s: %v", tag, err)
 	}
