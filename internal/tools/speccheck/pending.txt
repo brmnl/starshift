@@ -86,7 +86,7 @@ DST-001 partial
 DST-002 partial
 DST-003 partial
 DST-004
-DST-008
+DST-008 partial
 DST-009 partial
 DST-010 partial
 DST-011

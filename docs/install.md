@@ -1,13 +1,19 @@
 # Installing starshift
 
-`starshift` is one executable file per platform, released for Linux on amd64 and arm64 and for macOS on arm64 ([DST-001](spec/17-distribution-and-compatibility.md)). It needs no installation step of its own and no elevated rights when the target folder belongs to the user. On Windows, use the Linux binary in WSL2.
+`starshift` is one executable file per platform, released for Linux on amd64 and arm64 and for macOS on arm64 ([DST-001](spec/17-distribution-and-compatibility.md)). It needs no installation step of its own and no elevated rights when the target folder belongs to the user. On Windows, use the Linux binary in WSL2, as [wsl2.md](wsl2.md) describes.
 
-Two ways install it from a release of `github.com/brmnl/starshift`:
+These methods install it from a release of `github.com/brmnl/starshift`, in this order of preference ([DST-010](spec/17-distribution-and-compatibility.md)). Each installs the binary of the release unchanged. The platforms of a method are those of the operator machine, the machine that runs `starshift`; a method states nothing about servers, whose platforms the [compatibility matrix](compatibility.md) lists.
 
-1. The verified download of the release archive, below. It is the standard way on every platform.
-2. The install script `install.sh`, which every release carries. It performs the same download and checks in one command.
+| Method | Platforms of the operator machine |
+|---|---|
+| 1. [Verified download of the release archive](#verified-download-of-the-release-archive), the standard way on every platform | Linux on amd64 and arm64, macOS on arm64 |
+| 2. [The install script](#the-install-script) `install.sh`, which performs the same download and checks in one command | Linux on amd64 and arm64, macOS on arm64 |
+| 3. [Homebrew](#homebrew-on-macos) | macOS on arm64 |
+| 4. [The package `starshift-bin`](#arch-user-repository) of the Arch User Repository | Arch Linux on amd64 and arm64 |
+| 5. [The `.deb` packages](#debian-and-ubuntu-packages) of each release | Debian and Ubuntu on amd64 and arm64 |
+| 6. [The `.rpm` packages](#rpm-packages) of each release | Fedora and AlmaLinux on amd64 and arm64 |
 
-Package managers install it as well: Homebrew on macOS, the package `starshift-bin` of the Arch User Repository on Arch Linux, and the `.deb` and `.rpm` packages of each release ([DST-010](spec/17-distribution-and-compatibility.md)). The formula and `starshift-bin` follow each release without a pre-release identifier, once it is published.
+The formula of Homebrew and `starshift-bin` follow each release without a pre-release identifier, once it is published. The packages are files of the release itself. The source archive of each release, [last on this page](#building-from-the-source-archive), builds the program without a network.
 
 Whichever way, `starshift` does not update itself and never looks for a newer version ([DST-015](spec/17-distribution-and-compatibility.md)). In a CI pipeline, pin an exact version and verify it.
 
@@ -124,6 +130,54 @@ git clone https://aur.archlinux.org/starshift-bin.git
 cd starshift-bin
 makepkg --syncdeps --install
 ```
+
+## Debian and Ubuntu packages
+
+Every release carries the packages `starshift_<version>_amd64.deb` and `starshift_<version>_arm64.deb` ([DST-013](spec/17-distribution-and-compatibility.md)). `<version>` is written as in the tag, such as `1.5.0-rc.1`. A package carries no signature of its own: `checksums.txt`, which lists it, is signed. Verify the package as the archive, with steps 2 and 3 of the verified download, then install it with apt:
+
+```
+base=https://github.com/brmnl/starshift/releases/download/v<version>
+curl -fsSLO "$base/starshift_<version>_<arch>.deb"
+curl -fsSLO "$base/checksums.txt"
+curl -fsSLO "$base/checksums.txt.sigstore.json"
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json --certificate-identity https://github.com/brmnl/starshift/.github/workflows/release.yml@refs/tags/v<version> --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing checksums.txt
+sudo apt install ./starshift_<version>_<arch>.deb
+```
+
+In place of the commands `cosign` and `sha256sum`, the build provenance of the package can be verified:
+
+```
+gh attestation verify starshift_<version>_<arch>.deb --repo brmnl/starshift --signer-workflow brmnl/starshift/.github/workflows/release.yml --source-ref refs/tags/v<version>
+```
+
+The path that begins with `./` makes apt install the downloaded file. apt installs the OpenSSH client, on which the package depends, from the package sources of the system. The package installs `/usr/bin/starshift`, the completion scripts for Bash, Zsh and Fish, and the licence texts in `/usr/share/doc/starshift/copyright`. It runs no script at installation or removal, starts no service and adds no package source, so apt never updates it: an update is the installation of the package of a newer release, verified in the same way. `sudo apt remove starshift` removes it.
+
+## RPM packages
+
+Every release carries the packages `starshift-<version>-1.x86_64.rpm` and `starshift-<version>-1.aarch64.rpm` ([DST-042](spec/17-distribution-and-compatibility.md)). Verify the package as the archive, with steps 2 and 3 of the verified download, then install it with dnf:
+
+```
+base=https://github.com/brmnl/starshift/releases/download/v<version>
+curl -fsSLO "$base/starshift-<version>-1.<arch>.rpm"
+curl -fsSLO "$base/checksums.txt"
+curl -fsSLO "$base/checksums.txt.sigstore.json"
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json --certificate-identity https://github.com/brmnl/starshift/.github/workflows/release.yml@refs/tags/v<version> --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing checksums.txt
+sudo dnf install ./starshift-<version>-1.<arch>.rpm
+```
+
+`<arch>` is `x86_64` or `aarch64`. In place of the commands `cosign` and `sha256sum`, the build provenance of the package can be verified:
+
+```
+gh attestation verify starshift-<version>-1.<arch>.rpm --repo brmnl/starshift --signer-workflow brmnl/starshift/.github/workflows/release.yml --source-ref refs/tags/v<version>
+```
+
+The package carries no OpenPGP signature; `checksums.txt`, which lists it, is signed. dnf checks the digests of a package that its command line names and installs it without an OpenPGP signature; it states that it skipped the OpenPGP check for the package from `@commandline`. `rpm --install` of rpm 6, which the current release of Fedora ships, refuses a package without a signature, so use dnf. The package installs `/usr/bin/starshift`, the completion scripts for Bash, Zsh and Fish, and `LICENSE` and `NOTICE` in `/usr/share/licenses/starshift/`. It runs no script at installation or removal, starts no service and adds no package source: an update is the installation of the package of a newer release, verified in the same way. `sudo dnf remove starshift` removes it.
+
+### What the release pipeline tests of the packages
+
+Before a release is published, each package is checked against `checksums.txt`, installed, upgraded from a package of a lower version and removed, in containers of `debian:stable` and `ubuntu:latest` for the `.deb` packages and of `fedora:latest` and `almalinux:latest` for the `.rpm` packages, on amd64 and on arm64; after the removal no path of the package is left. These containers have no network, so the test installs the package without its dependency on the OpenSSH client, with `dpkg` and with `rpm` at the level of verification of dnf. The installation with `apt install` and `dnf install`, which fetches the dependency, is not tested yet.
 
 ## Building from the source archive
 
