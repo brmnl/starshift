@@ -83,7 +83,13 @@ func TestEngine(t *testing.T) {
 		{"an_older_minor_version", func(info *engine.Info) { info.Version = "29.4.2" }, []string{DockerVersion}, "29.8.2 or later"},
 		{"an_older_major_version", func(info *engine.Info) { info.Version = "28.0.4" }, []string{DockerVersion}, "28.0.4"},
 		{"a_version_that_is_none", func(info *engine.Info) { info.Version = "dev" }, []string{DockerVersion}, "dev"},
-		{"rootless_mode", func(info *engine.Info) { info.SecurityOptions = append(info.SecurityOptions, engine.SecurityRootless) }, []string{DockerMode}, "rootless"},
+		{"rootless_mode", func(info *engine.Info) { info.SecurityOptions = append(info.SecurityOptions, "name=rootless") }, []string{DockerMode}, "rootless"},
+		{"rootless_mode_with_an_added_key", func(info *engine.Info) {
+			info.SecurityOptions = append(info.SecurityOptions, "name=rootless,key=value")
+		}, []string{DockerMode}, "rootless"},
+		{"an_option_whose_name_begins_with_rootless", func(info *engine.Info) {
+			info.SecurityOptions = append(info.SecurityOptions, "name=rootless2,key=value")
+		}, nil, ""},
 		{"another_engine_with_a_compatible_interface", func(info *engine.Info) {
 			info.Platform, info.Components = "linux/amd64/fedora-43", []string{"Podman Engine", "Conmon", "OCI Runtime (crun)"}
 		}, []string{DockerMode}, "Podman Engine"},
@@ -91,7 +97,7 @@ func TestEngine(t *testing.T) {
 		{"an_engine_that_states_a_product_alone", func(info *engine.Info) { info.Components = nil }, []string{DockerMode}, "Docker Engine - Community"},
 		{"a_docker_engine_that_was_built_without_a_product_name", func(info *engine.Info) { info.Platform = "" }, nil, ""},
 		{"another_engine_in_rootless_mode", func(info *engine.Info) {
-			info.Components, info.SecurityOptions = []string{"Podman Engine"}, append(info.SecurityOptions, engine.SecurityRootless)
+			info.Components, info.SecurityOptions = []string{"Podman Engine"}, append(info.SecurityOptions, "name=rootless")
 		}, []string{DockerMode}, "Podman Engine"},
 		{"control_groups_version_1", func(info *engine.Info) { info.CgroupVersion = "1" }, []string{DockerCgroup}, "control groups"},
 		{"no_seccomp_support", func(info *engine.Info) { info.SecurityOptions = []string{"name=cgroupns"} }, []string{DockerSecurity}, "seccomp"},
@@ -127,15 +133,24 @@ func TestEngine(t *testing.T) {
 			}
 		})
 	}
-	t.Run("user_namespace_remapping_is_accepted_with_a_warning", func(t *testing.T) {
-		info := fit()
-		info.SecurityOptions = append(info.SecurityOptions, engine.SecurityUserNamespace)
-		findings := Engine("web1", info)
-		warned := slices.IndexFunc(findings, func(f Finding) bool { return f.ID == DockerUserNamespace })
-		if len(Blockers(findings)) != 0 || warned < 0 || findings[warned].Severity() != Warning {
-			t.Errorf("findings: got %+v, want no blocking finding and the warning %s", findings, DockerUserNamespace)
-		}
-	})
+	for _, tt := range []struct {
+		name, option string
+		warns        bool
+	}{
+		{"user_namespace_remapping_is_accepted_with_a_warning", "name=userns", true},
+		{"user_namespace_remapping_with_an_added_key", "name=userns,key=value", true},
+		{"an_option_whose_name_begins_with_userns", "name=userns2,key=value", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			info := fit()
+			info.SecurityOptions = append(info.SecurityOptions, tt.option)
+			findings := Engine("web1", info)
+			warned := slices.IndexFunc(findings, func(f Finding) bool { return f.ID == DockerUserNamespace })
+			if len(Blockers(findings)) != 0 || (warned >= 0) != tt.warns || tt.warns && findings[warned].Severity() != Warning {
+				t.Errorf("findings: got %+v, want no blocking finding, and the warning %s: %t", findings, DockerUserNamespace, tt.warns)
+			}
+		})
+	}
 }
 
 // The engine that answers is the engine of the server: its socket is a

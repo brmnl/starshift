@@ -81,7 +81,7 @@ func TestDeploy_ServerChecks(t *testing.T) {
 		},
 		{
 			name:  "rootless_mode",
-			shape: reported(func(info *engine.Info) { info.SecurityOptions = append(info.SecurityOptions, engine.SecurityRootless) }),
+			shape: reported(func(info *engine.Info) { info.SecurityOptions = append(info.SecurityOptions, "name=rootless") }),
 			code:  exit.DockerMode, names: "rootless mode",
 		},
 		{

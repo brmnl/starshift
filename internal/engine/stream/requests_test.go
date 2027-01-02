@@ -373,7 +373,7 @@ func TestInfo_Answer(t *testing.T) {
 				`"registry.example.com:5000":{"Name":"registry.example.com:5000","Mirrors":[],"Secure":false,"Official":false}},"Mirrors":[]}}`,
 			want: engine.Info{
 				ID: "79614034-fe43-4574-b05a-0f31ecab2640", Version: "29.8.2", Name: "web2", Kernel: "6.8.0", CgroupVersion: "1",
-				SecurityOptions: []string{engine.SecuritySeccompBuiltin, engine.SecurityUserNamespace, "name=cgroupns"}, Swarm: "active",
+				SecurityOptions: []string{engine.SecuritySeccompBuiltin, "name=userns", "name=cgroupns"}, Swarm: "active",
 				InsecureRegistries: []string{"10.1.0.0/16", "127.0.0.0/8", "::1/128", "registry.example.com:5000"},
 			},
 		},

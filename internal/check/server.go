@@ -94,7 +94,7 @@ func Engine(server string, info engine.Info) []Finding {
 		findings = append(findings, fail(DockerMode, server,
 			"the engine that answers for "+server+" does not name itself as Docker Engine: it is "+found+", and Docker Engine lists the component "+strconv.Quote(engine.ComponentEngine),
 			product, "install Docker Engine on the server; another engine with a compatible API is not supported"))
-	case slices.Contains(info.SecurityOptions, engine.SecurityRootless):
+	case info.HasSecurityFeature(engine.SecurityRootless):
 		findings = append(findings, fail(DockerMode, server,
 			"the engine of "+server+" runs in rootless mode", product,
 			"run Docker Engine as the system service of the server; rootless mode is not supported"))
@@ -127,7 +127,7 @@ func Engine(server string, info engine.Info) []Finding {
 		findings = append(findings, pass(DockerSwarm, server, "swarm mode is inactive", "an engine whose swarm mode is inactive"))
 	}
 
-	if slices.Contains(info.SecurityOptions, engine.SecurityUserNamespace) {
+	if info.HasSecurityFeature(engine.SecurityUserNamespace) {
 		findings = append(findings, Finding{
 			ID: DockerUserNamespace, Result: Warn, Server: server,
 			Observed: "the engine of " + server + " remaps user namespaces; this arrangement is not tested",
