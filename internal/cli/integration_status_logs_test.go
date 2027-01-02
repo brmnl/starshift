@@ -180,7 +180,7 @@ func statusAndLogs(t *testing.T, project *deployProject) {
 			t.Fatalf("document of status: got %d servers, %d problems and the state %q, want 2, none and uniform", len(doc.Servers), len(doc.Problems), doc.Releases.State)
 		}
 		server := doc.Servers[0]
-		if server.Reachability != "reachable" || server.EngineVersion != testserver.EngineMinimum || server.Lock.State != "free" || server.Ingress.State != "not installed" || server.Release.Current != release || server.Drift.State != "none" {
+		if server.Reachability != "reachable" || server.EngineVersion != first.EngineVersion || server.Lock.State != "free" || server.Ingress.State != "not installed" || server.Release.Current != release || server.Drift.State != "none" {
 			t.Errorf("server web1: got %+v, want it reachable with its engine version, a free lock, no ingress, the release and no drift", server)
 		}
 		web := server.Services[0]
@@ -403,9 +403,9 @@ func statusAndLogs(t *testing.T, project *deployProject) {
 		case <-time.After(2 * time.Minute):
 			t.Fatalf("followed logs: got no line within 2m, want one")
 		}
-		// The listener of the SSH server is its first process; every other
-		// process of the SSH server serves a connection.
-		first.Exec(ctx, t, "bash", "-c", `listener=; for p in /proc/[0-9]*; do read -r n <"$p/comm" 2>/dev/null || continue; case $n in sshd|sshd-session|sshd-auth) if [[ -z $listener && $n == sshd ]]; then listener=${p#/proc/}; else kill -KILL "${p#/proc/}"; fi ;; esac; done`)
+		// Every process of the SSH server except the listener serves a
+		// connection.
+		first.Exec(ctx, t, "bash", "-c", findListener+`for p in "${processes[@]}"; do if [[ $p != "$listener" ]]; then kill -KILL "$p" 2>/dev/null || :; fi; done`)
 		var got result
 		select {
 		case got = <-done:

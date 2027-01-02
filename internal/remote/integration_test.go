@@ -1057,8 +1057,14 @@ func (w *world) testServers(t *testing.T) {
 			t.Fatalf("%s: versions of the programs: got the status %d, want 0", name, status)
 		}
 		t.Logf("%s: %s", name, strings.ReplaceAll(strings.TrimSpace(tools), "\n", "; "))
-		if !strings.Contains(tools, "GNU coreutils") || !strings.Contains(tools, "util-linux") {
-			t.Errorf("%s: got the programs %q, want GNU coreutils and the flock of util-linux", name, tools)
+		// Ubuntu 26.04 ships the core utilities of uutils, whose sync
+		// refuses a name that is no valid text (F-3203).
+		utilities, named := "GNU coreutils", "accepted"
+		if w.servers[0].Distribution == testserver.Ubuntu2604 {
+			utilities, named = "uutils coreutils", "refused"
+		}
+		if !strings.Contains(tools, utilities) || !strings.Contains(tools, "util-linux") {
+			t.Errorf("%s: got the programs %q, want %s and the flock of util-linux", name, tools, utilities)
 		}
 		for line := range strings.SplitSeq(tools, "\n") {
 			if host, ok := strings.CutPrefix(line, "host "); ok && strings.HasPrefix(host, "starshift-test-") {
@@ -1069,7 +1075,7 @@ func (w *world) testServers(t *testing.T) {
 		// The two behaviours in which the utilities of the machines of the
 		// local tests differ from GNU coreutils.
 		facts, status := probe(ctx, t, p.connection, factsProbe, framed(p.root, "caf\xc3"))
-		if want := "mkdir 2770\nsync-name accepted\nsync-directory accepted\n"; status != 0 || facts != want {
+		if want := "mkdir 2770\nsync-name " + named + "\nsync-directory accepted\n"; status != 0 || facts != want {
 			t.Errorf("%s: mkdir and sync: got %q with the status %d, want %q", name, facts, status, want)
 		}
 	}

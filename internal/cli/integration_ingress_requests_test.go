@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"regexp"
 	"runtime"
@@ -360,7 +361,12 @@ func (p *webProject) secondProject(ctx context.Context, t *testing.T, deploy fun
 			t.Fatalf("access log of %s: got %q, want one entry", plainHost, reduced)
 		}
 		_, request = parse(reduced[0])
-		masked := sent.local[:strings.LastIndex(sent.local, ".")] + ".0"
+		client := netip.MustParseAddr(sent.local)
+		kept := 48
+		if client.Is4() {
+			kept = 24
+		}
+		masked := netip.PrefixFrom(client, kept).Masked().Addr().String()
 		if request["remote_ip"] != masked || strings.Contains(reduced[0], "xyz") || strings.Contains(reduced[0], `"`+sent.local+`"`) || !strings.Contains(reduced[0], "the-agent") {
 			t.Errorf("entry of %s: got %s, want the address %s, the user agent and no query", plainHost, reduced[0], masked)
 		}

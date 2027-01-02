@@ -27,6 +27,11 @@ ADD --checksum=sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170
     --chmod=0644 \
     https://download.docker.com/linux/debian/gpg /etc/apt/keyrings/docker.asc
 
+# A name that cannot be resolved or a mirror that does not answer for a
+# moment does not end the build: apt tries again, each time after a longer
+# wait.
+RUN printf 'Acquire::Retries "8";\n' > /etc/apt/apt.conf.d/80-retries
+
 # Bash, flock of util-linux and the core utilities are part of the base
 # image: GNU coreutils, and on Ubuntu 26.04 those of uutils (F-757).
 # The package of the OpenSSH server generates host keys when it is

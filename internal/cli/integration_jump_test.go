@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"net"
 	"os"
 	"slices"
 	"strconv"
@@ -32,6 +33,12 @@ func deployedImages(ctx context.Context, t *testing.T, server *testserver.Server
 	return strings.Join(images, " ")
 }
 
+// routeName returns an address as the identifier of a route behind it
+// writes it: a hyphen takes the place of each colon.
+func routeName(address string) string {
+	return strings.ReplaceAll(address, ":", "-")
+}
+
 // commandsBehindAJumpServer runs every command that connects to servers on
 // a server behind a jump server, except server trust and server check, which
 // TestIntegrationServerCheckAndSetup runs, and a deployment without a
@@ -53,7 +60,7 @@ func commandsBehindAJumpServer(t *testing.T, project *deployProject) {
 	port := strconv.Itoa(server.Port)
 	shape := deployShape{command: `[/usr/bin/sh, -c, "echo web-started; exec /usr/bin/sleep 600"]`}
 	direct := "    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + port + "\n"
-	behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + server.Address + ":" + port + "\n"
+	behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + net.JoinHostPort(server.Address, port) + "\n"
 	configuration := project.configuration(shape)
 	if strings.Count(configuration, direct) != 1 {
 		t.Fatalf("configuration: got %q, want the first test server once", configuration)
@@ -62,7 +69,7 @@ func commandsBehindAJumpServer(t *testing.T, project *deployProject) {
 	configuration = strings.Replace(configuration, "project: shop\n", "project: behind\n", 1)
 	s := newSite(t, map[string]string{
 		"starshift.yaml":         configuration,
-		".starshift/known_hosts": project.known + knownHostsLine(server.Address+"_"+port+"__127.0.0.2_2402", key, "web1"),
+		".starshift/known_hosts": project.known + knownHostsLine(routeName(server.Address)+"_"+port+"__127.0.0.2_2402", key, "web1"),
 	}, nil)
 	s.env["PATH"] = os.Getenv("PATH")
 	s.env["STARSHIFT_SSH_PROFILE"] = "isolated"

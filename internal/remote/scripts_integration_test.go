@@ -13,10 +13,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brmnl/starshift/internal/lock"
 	"github.com/brmnl/starshift/internal/script"
 	"github.com/brmnl/starshift/internal/state"
+	"github.com/brmnl/starshift/internal/testserver"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -289,7 +291,17 @@ func (w *world) testHostileNames(t *testing.T) {
 			directory := services + "/" + value
 			path := directory + "/" + value
 			content := "content of " + value + "\n"
-			if err := guard.MakeDir(ctx, directory); err != nil {
+			err := guard.MakeDir(ctx, directory)
+			if w.servers[0].Distribution == testserver.Ubuntu2604 && !utf8.ValidString(value) {
+				// The sync of this distribution refuses a name that is no
+				// valid text (F-3203), and the script says that it failed.
+				var failed *script.FailedError
+				if !errors.As(err, &failed) || failed.Stage == script.StageShell {
+					t.Errorf("MakeDir with a name that is no valid text: got %v, want the failure of a utility", err)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("MakeDir: got %v, want no error", err)
 			}
 			if err := guard.WriteFile(ctx, path, []byte(content)); err != nil {

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -142,7 +143,7 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 	marker := strings.ToLower(rand.Text())
 	configuration := "version: 1\nproject: shelf\nimage: shelf/app\n" +
 		"registry:\n  transfer:\n    port: " + strconv.Itoa(port) + "\n    image: " + testserver.RegistryImage() + "\n" +
-		"servers:\n  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
+		"servers:\n  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
 		"services:\n  web:\n    servers: [web1]\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n      readiness_timeout: 30s\n"
 	s := newSite(t, map[string]string{
 		"starshift.yaml":         configuration,
@@ -482,13 +483,13 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		}
 		sshPort := strconv.Itoa(server.Port)
 		direct := "    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + sshPort + "\n"
-		behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + server.Address + ":" + sshPort + "\n"
+		behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + net.JoinHostPort(server.Address, sshPort) + "\n"
 		if strings.Count(configuration, direct) != 1 {
 			t.Fatalf("configuration: got %q, want the test server once", configuration)
 		}
 		s.write(s.project, "starshift.yaml", strings.Replace(configuration, direct, behind, 1))
 		s.write(s.project, ".starshift/known_hosts", knownHostsLine("["+server.Address+"]:"+sshPort, key, "web1")+
-			knownHostsLine(server.Address+"_"+sshPort+"__127.0.0.2_2403", innerHostKey, "web1"))
+			knownHostsLine(routeName(server.Address)+"_"+sshPort+"__127.0.0.2_2403", innerHostKey, "web1"))
 		// A new commit makes an image that the server does not hold.
 		s.write(s.project, "Dockerfile", testserver.RegistryDockerfile(strings.ToLower(rand.Text())))
 		commitAll(ctx, t, s.project)

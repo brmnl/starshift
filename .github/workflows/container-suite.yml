@@ -1,0 +1,87 @@
+# Container suite (docs/spec/17-distribution-and-compatibility.md, DST-019):
+# the integration tests against test servers in containers. Each server has
+# the packages, the shell and the utilities of a Tier 1 distribution, an SSH
+# server and a Docker Engine of its own. A job covers one architecture, one
+# distribution, one version of Docker Engine and one network of the servers.
+# It builds the image of the ingress from the folder caddy/ of the commit.
+#
+# The release workflow can call this workflow. It also runs once a week, on
+# request, and for a pull request that changes the suite. A pull request
+# runs a part of the matrix: both architectures with every distribution, and
+# each version of the engine and each network at least once. Every other
+# start runs the complete matrix of 36 jobs.
+#
+# The test servers are privileged containers on the runner, which GitHub
+# discards after the job. A job connects only to GitHub, the container
+# registries and the registries of the packages.
+name: container-suite
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 3 * * 6"
+  pull_request:
+    paths:
+      - ".github/workflows/container-suite.yml"
+      - "internal/tools/containersuite/**"
+      - "internal/testserver/**"
+      - "internal/cli/integration_families_test.go"
+      - "internal/script/userspace_integration_test.go"
+
+permissions: {}
+
+# For a run that another workflow started, github.workflow is the name of that
+# workflow, so the two do not cancel each other.
+concurrency:
+  group: container-suite-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  servers:
+    name: container suite (${{ matrix.runner }}, ${{ matrix.distribution }}, ${{ matrix.engine }}, ${{ matrix.network }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # The six jobs of a pull request, or the product of the four lists.
+      matrix: >-
+        ${{ fromJSON(github.event_name == 'pull_request'
+        && '{"include": [
+        {"runner": "ubuntu-latest", "distribution": "debian-13", "engine": "minimum", "network": "dual-stack"},
+        {"runner": "ubuntu-latest", "distribution": "ubuntu-24.04", "engine": "newest", "network": "ipv6"},
+        {"runner": "ubuntu-latest", "distribution": "ubuntu-26.04", "engine": "minimum", "network": "ipv4"},
+        {"runner": "ubuntu-26.04-arm", "distribution": "debian-13", "engine": "newest", "network": "ipv6"},
+        {"runner": "ubuntu-26.04-arm", "distribution": "ubuntu-24.04", "engine": "minimum", "network": "dual-stack"},
+        {"runner": "ubuntu-26.04-arm", "distribution": "ubuntu-26.04", "engine": "newest", "network": "ipv6"}]}'
+        || '{"runner": ["ubuntu-latest", "ubuntu-26.04-arm"],
+        "distribution": ["debian-13", "ubuntu-24.04", "ubuntu-26.04"],
+        "engine": ["minimum", "newest"],
+        "network": ["ipv4", "ipv6", "dual-stack"]}') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the image of the ingress
+        run: make ingress-image
+      - name: Run the suite
+        env:
+          DISTRIBUTION: ${{ matrix.distribution }}
+          ENGINE: ${{ matrix.engine }}
+          NETWORK: ${{ matrix.network }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/container-suite"
+          make container-suite SUITE_LOGS="$RUNNER_TEMP/container-suite"
+      - name: Keep the output of each test
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-suite-${{ matrix.runner }}-${{ matrix.distribution }}-${{ matrix.engine }}-${{ matrix.network }}
+          path: ${{ runner.temp }}/container-suite/
+          if-no-files-found: ignore
+          retention-days: 30

@@ -64,7 +64,7 @@ func (r *Registry) PublishLocal(ctx context.Context, t *testing.T, image, reposi
 }
 
 // NetworkAddress returns the IPv4 address of the test server on its
-// network. A test reaches a port that a container of the server publishes
+// network, or its IPv6 address where the network has IPv6 only. A test reaches a port that a container of the server publishes
 // at this address, from the machine on which the test server runs: the
 // engine of the machine routes the address to the server, and nothing of
 // it is published on the machine.
@@ -76,8 +76,10 @@ func (s *Server) NetworkAddress(ctx context.Context, t *testing.T) string {
 			return address.String()
 		}
 	}
-	t.Fatalf("testserver: read the address of the test server: got %q, want an IPv4 address", addresses)
-	return ""
+	if len(addresses) == 0 {
+		t.Fatalf("testserver: read the address of the test server: got none, want one")
+	}
+	return addresses[0].String()
 }
 
 // NetworkAddresses returns the addresses of the test server on its

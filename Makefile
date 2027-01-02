@@ -213,20 +213,22 @@ integration-others:
 integration-long:
 	go test -race -tags integration -count=1 -timeout 40m $(INTEGRATION_LONG)
 
-# The container suite (DST-019): the platforms that a test server can have.
-# DISTRIBUTION is debian-13, ubuntu-24.04 or ubuntu-26.04, ENGINE is minimum
-# or newest, and NETWORK is ipv4, ipv6 (IPv6 only) or dual-stack; each can be
-# "all", which is the default. Today the suite holds the test of the test
-# server itself. Needs Docker.
-DISTRIBUTION ?= all
-ENGINE       ?= all
-NETWORK      ?= all
+# The container suite (DST-019): the integration tests on test servers with
+# the userspace of each Tier 1 distribution. DISTRIBUTION is debian-13,
+# ubuntu-24.04 or ubuntu-26.04, ENGINE is minimum or newest, and NETWORK is
+# ipv4, ipv6 (IPv6 only) or dual-stack; each can be "all", which is the
+# default. The platforms run one after the other, and on each up to
+# SUITE_PARALLEL tests run side by side. SUITE_LOGS names an existing folder
+# for the output of each test. A test that is skipped fails the suite. Needs
+# Docker and builds the image of the ingress.
+DISTRIBUTION   ?= all
+ENGINE         ?= all
+NETWORK        ?= all
+SUITE_PARALLEL ?= 3
+SUITE_LOGS     ?=
 .PHONY: container-suite
-container-suite: export STARSHIFT_SUITE_DISTRIBUTION := $(DISTRIBUTION)
-container-suite: export STARSHIFT_SUITE_ENGINE := $(ENGINE)
-container-suite: export STARSHIFT_SUITE_NETWORK := $(NETWORK)
-container-suite:
-	go test -race -tags integration -count=1 -timeout 40m -run '^TestPlatform$$' -v ./internal/testserver
+container-suite: ingress-image
+	STARSHIFT_INGRESS_IMAGE="$(INGRESS_IMAGE)" go run ./internal/tools/containersuite -distribution "$(DISTRIBUTION)" -engine "$(ENGINE)" -network "$(NETWORK)" -parallel "$(SUITE_PARALLEL)" -logs "$(SUITE_LOGS)"
 
 # The host suite (DST-019). It DESTROYS the Docker Engine of its server,
 # which is a hosted runner or a disposable virtual machine, never a machine

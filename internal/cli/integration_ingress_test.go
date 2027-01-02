@@ -97,8 +97,9 @@ func hostBuild(ctx context.Context, t *testing.T, limit time.Duration, args ...s
 }
 
 // startWebShop starts the fixture. image is the image of the ingress on
-// the machine.
-func startWebShop(ctx context.Context, t *testing.T, image string) *webProject {
+// the machine. networks states the networks of the two servers, in their
+// order; without it they have the network of every test server.
+func startWebShop(ctx context.Context, t *testing.T, image string, networks ...testserver.Network) *webProject {
 	t.Helper()
 	project := &webProject{}
 	// Registered first, and so run last: nothing of the fixture is left.
@@ -135,9 +136,13 @@ func startWebShop(ctx context.Context, t *testing.T, image string) *webProject {
 			t.Logf("no container, network, volume or image of %s is left", strings.Join(names, ", "))
 		}
 	})
-	first := testserver.Start(ctx, t, testserver.EngineMinimum)
+	reachable := make([][]testserver.Option, 2)
+	for index, network := range networks {
+		reachable[index] = []testserver.Option{testserver.Reachable(network)}
+	}
+	first := testserver.Start(ctx, t, testserver.EngineMinimum, reachable[0]...)
 	project.servers = append(project.servers, first)
-	second := testserver.Start(ctx, t, testserver.EngineNewest)
+	second := testserver.Start(ctx, t, testserver.EngineNewest, reachable[1]...)
 	project.servers = append(project.servers, second)
 	project.registry = testserver.StartRegistry(ctx, t, first, second)
 	for index, server := range project.servers {
@@ -417,6 +422,11 @@ type load struct {
 }
 
 func (p *webProject) startLoad(ctx context.Context) *load {
+	return p.startLoadFor(ctx, webHost)
+}
+
+// startLoadFor is startLoad for the service of another host name.
+func (p *webProject) startLoadFor(ctx context.Context, host string) *load {
 	ctx, stop := context.WithCancel(ctx)
 	l := &load{stop: stop, releases: map[string]int{}}
 	kept := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 8}}
@@ -439,7 +449,7 @@ func (p *webProject) startLoad(ctx context.Context) *load {
 			requests.Go(func() {
 				// A request that was sent is completed after the load
 				// was stopped.
-				status, release, err := p.request(context.WithoutCancel(ctx), client, 0, webHost)
+				status, release, err := p.request(context.WithoutCancel(ctx), client, 0, host)
 				l.sent.Add(1)
 				l.mu.Lock()
 				defer l.mu.Unlock()

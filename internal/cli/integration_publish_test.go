@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,7 +37,7 @@ func publishingSite(ctx context.Context, t *testing.T) (*site, *testserver.Serve
 	configuration := "version: 1\nproject: shelf\nimage: " + registry.Address + "/shelf/app\n" +
 		"registry:\n  username: " + registry.Username + "\n  password: {secret: registry_password}\n" +
 		"secrets:\n  registry_password: {environment: SHELF_REGISTRY_PASSWORD}\n" +
-		"servers:\n  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
+		"servers:\n  web1:\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + server.IdentityFile + "\n" +
 		"services:\n  web:\n    servers: [web1]\n    stop_timeout: 2s\n    health:\n      stable_period: 2s\n      readiness_timeout: 30s\n" +
 		"hooks:\n"
 	for _, point := range []string{"pre-build", "post-build", "pre-deploy", "pre-switch", "pre-batch", "post-batch", "post-deploy", "on-failure", "finally"} {
