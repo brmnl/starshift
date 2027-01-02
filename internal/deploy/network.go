@@ -10,6 +10,7 @@ import (
 	"github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -69,11 +70,12 @@ type Networks struct {
 	// Listed holds every network of the server, for the comparison with the
 	// external networks of a service (NET-024).
 	Listed []engine.Network
-	// Findings holds what the comparison of the networks with their
-	// options gave (NET-003), and the finding name.collision for an
-	// object that has the name of the default network without the labels
-	// of the project and environment (NET-002). Such an object is never
-	// used, changed or removed.
+	// Findings holds what the comparison of the default network, of the
+	// ingress network of the project and environment and of the edge
+	// network with their options gave (NET-003), and the finding
+	// name.collision for an object that has the name of the default
+	// network without the labels of the project and environment (NET-002).
+	// Such an object is never used, changed or removed.
 	Findings []check.Finding
 }
 
@@ -97,16 +99,24 @@ func (s *Server) Networks(ctx context.Context, namespace state.Namespace, ipv6 b
 	found := Networks{Listed: listed}
 	name := DefaultNetwork(namespace)
 	for _, network := range listed {
-		if network.Name != name {
+		owned := check.Owned(network.Labels, namespace.Project(), namespace.Environment())
+		switch {
+		case network.Name == ingress.EdgeNetwork && network.Labels[ingress.LabelComponent] == ingress.ComponentIngress:
+			found.Findings = append(found.Findings, check.Network(s.Name, check.EdgeNetwork, network, ipv6)...)
+			continue
+		case network.Name == ingress.NetworkName(namespace) && owned:
+			found.Findings = append(found.Findings, check.Network(s.Name, check.IngressNetwork, network, ipv6)...)
+			continue
+		case network.Name != name:
 			continue
 		}
-		if !check.Owned(network.Labels, namespace.Project(), namespace.Environment()) {
+		if !owned {
 			found.Findings = append(found.Findings, check.Collision(s.Name, "network", name, network.Labels, namespace.Project(), namespace.Environment()))
 			continue
 		}
 		held := network
 		found.Default = &held
-		found.Findings = append(found.Findings, check.DefaultNetwork(s.Name, network, ipv6)...)
+		found.Findings = append(found.Findings, check.Network(s.Name, check.DefaultNetwork, network, ipv6)...)
 	}
 	return found, nil
 }

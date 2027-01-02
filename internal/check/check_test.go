@@ -418,7 +418,7 @@ func TestNetworks(t *testing.T) {
 			network.Subnets = slices.Clone(wanted.Subnets)
 			tt.change(&network)
 			got := map[string]Severity{}
-			for _, finding := range DefaultNetwork("web1", network, tt.ipv6) {
+			for _, finding := range Network("web1", DefaultNetwork, network, tt.ipv6) {
 				got[finding.ID] = finding.Severity()
 				if !strings.Contains(finding.Remediation, "starshift remove") {
 					t.Errorf("remedy of %s: got %q, want the removal of what uses the network", finding.ID, finding.Remediation)
@@ -449,6 +449,56 @@ func TestNetworks(t *testing.T) {
 			t.Errorf("Owned: got another answer than the labels give")
 		}
 	})
+}
+
+// The edge network and an ingress network are compared with the options of
+// their own kind.
+//
+// Spec: NET-003, NET-029
+func TestNetworks_OfTheIngress(t *testing.T) {
+	edge := engine.Network{
+		Name: "starshift-edge", Driver: "bridge", IPv6: true, Subnets: []string{"10.0.1.0/24", "fd00::/64"},
+		GatewayModeIPv4: engine.GatewayNAT, GatewayModeIPv6: engine.GatewayNAT,
+	}
+	inner := engine.Network{Name: "shop-production-ingress", Driver: "bridge", Internal: true, IPv6: true, Subnets: []string{"10.0.2.0/24", "fd01::/64"}}
+	tests := []struct {
+		name   string
+		kind   NetworkKind
+		change func(n *engine.Network)
+		id     string
+		want   Severity
+		remedy string
+	}{
+		{name: "edge_with_its_options", kind: EdgeNetwork},
+		{name: "edge_with_another_gateway_mode", kind: EdgeNetwork, change: func(n *engine.Network) { n.GatewayModeIPv6 = "routed" }, id: NetGatewayMode, want: Blocking, remedy: "starshift ingress remove"},
+		{name: "edge_without_ipv6", kind: EdgeNetwork, change: func(n *engine.Network) { n.IPv6, n.Subnets = false, n.Subnets[:1] }, id: NetIPv6Mismatch, want: Warning, remedy: "starshift ingress remove"},
+		{name: "edge_that_is_internal", kind: EdgeNetwork, change: func(n *engine.Network) { n.Internal = true }, id: NetOptionsDiffer, want: Warning, remedy: "starshift ingress remove"},
+		{name: "ingress_with_its_options", kind: IngressNetwork},
+		{name: "ingress_that_is_not_internal", kind: IngressNetwork, change: func(n *engine.Network) { n.Internal = false }, id: NetIngressNotInternal, want: Blocking, remedy: "starshift remove"},
+		{name: "ingress_without_ipv6", kind: IngressNetwork, change: func(n *engine.Network) { n.IPv6, n.Subnets = false, n.Subnets[:1] }, id: NetIPv6Mismatch, want: Warning, remedy: "starshift remove"},
+		{name: "ingress_with_a_gateway_mode", kind: IngressNetwork, change: func(n *engine.Network) { n.GatewayModeIPv4 = engine.GatewayNAT }, id: NetOptionsDiffer, want: Warning, remedy: "starshift remove"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			network := edge
+			if tt.kind == IngressNetwork {
+				network = inner
+			}
+			if tt.change != nil {
+				tt.change(&network)
+			}
+			findings := Network("web1", tt.kind, network, true)
+			if tt.id == "" {
+				if len(findings) != 0 {
+					t.Errorf("findings: got %+v, want none", findings)
+				}
+				return
+			}
+			if len(findings) != 1 || findings[0].ID != tt.id || findings[0].Severity() != tt.want || !strings.Contains(findings[0].Remediation, tt.remedy) {
+				t.Errorf("findings: got %+v, want %s with the severity %s and the remedy %q", findings, tt.id, tt.want, tt.remedy)
+			}
+		})
+	}
 }
 
 // The findings of a server follow from what was read of it, in the order

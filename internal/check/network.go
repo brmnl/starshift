@@ -39,16 +39,44 @@ func Owned(labels map[string]string, project, environment string) bool {
 	return labels[labelProject] == project && labels[labelEnvironment] == environment
 }
 
-// DefaultNetwork compares the default network of a project and
-// environment, which carries its labels, with the options that
-// docs/spec/11-networking.md, NET-001, states for it (NET-003). ipv6
-// states that the server has IPv6. A network is never created again or
-// changed: the remedy is to remove what uses it and to create it anew.
+// NetworkKind is a kind of network that starshift creates
+// (docs/spec/11-networking.md, NET-001).
+type NetworkKind int
+
+// The kinds of network: the default network and the ingress network of a
+// project and environment, and the edge network of the ingress.
+const (
+	DefaultNetwork NetworkKind = iota
+	IngressNetwork
+	EdgeNetwork
+)
+
+// expected states what a network of the kind is.
+func (k NetworkKind) expected() string {
+	const subnets = "one /24 IPv4 subnet and, on a server with IPv6, one /64 IPv6 subnet"
+	if k == IngressNetwork {
+		return "an internal bridge network without a stated gateway mode, with " + subnets
+	}
+	return "a bridge network that is not internal, with the gateway mode nat for both address families, " + subnets
+}
+
+// remedy states how a network of the kind is created anew.
+func (k NetworkKind) remedy() string {
+	if k == EdgeNetwork {
+		return "remove the ingress with starshift ingress remove and deploy again, so that the network is created anew; a network is never changed"
+	}
+	return "remove what uses the network with starshift remove and deploy again, so that the network is created anew; a network is never changed"
+}
+
+// Network compares a network of starshift, which carries the labels of
+// its owner, with the options that docs/spec/11-networking.md, NET-001,
+// states for its kind (NET-003). ipv6 states that the server has IPv6. A
+// network is never created again or changed: the remedy is to remove what
+// uses it and to create it anew.
 //
 // It returns no finding for a network that has its options.
-func DefaultNetwork(server string, network engine.Network, ipv6 bool) []Finding {
-	const expected = "a bridge network that is not internal, with one /24 IPv4 subnet, the gateway mode nat for both address families and, on a server with IPv6, one /64 IPv6 subnet"
-	remedy := "remove what uses the network with starshift remove and deploy again, so that the network is created anew; a network is never changed"
+func Network(server string, kind NetworkKind, network engine.Network, ipv6 bool) []Finding {
+	expected, remedy := kind.expected(), kind.remedy()
 	var findings []Finding
 
 	var modes []string
@@ -57,7 +85,11 @@ func DefaultNetwork(server string, network engine.Network, ipv6 bool) []Finding 
 			modes = append(modes, mode+" for "+family[0])
 		}
 	}
-	if len(modes) > 0 {
+	if kind == IngressNetwork && !network.Internal {
+		findings = append(findings, fail(NetIngressNotInternal, server,
+			"the ingress network "+network.Name+" on "+server+" is not internal", expected, remedy))
+	}
+	if kind != IngressNetwork && len(modes) > 0 {
 		findings = append(findings, fail(NetGatewayMode, server,
 			"the network "+network.Name+" on "+server+" has the gateway mode "+strings.Join(modes, " and ")+", and nat is needed", expected, remedy))
 	}
@@ -73,10 +105,13 @@ func DefaultNetwork(server string, network engine.Network, ipv6 bool) []Finding 
 	if network.Driver != "" && network.Driver != "bridge" {
 		differs = append(differs, "the driver is "+network.Driver)
 	}
-	if network.Internal {
+	if kind != IngressNetwork && network.Internal {
 		differs = append(differs, "the network is internal")
 	}
-	if network.GatewayModeIPv4 == "" || network.GatewayModeIPv6 == "" {
+	switch stated := network.GatewayModeIPv4 != "" || network.GatewayModeIPv6 != ""; {
+	case kind == IngressNetwork && stated:
+		differs = append(differs, "it states a gateway mode")
+	case kind != IngressNetwork && (network.GatewayModeIPv4 == "" || network.GatewayModeIPv6 == ""):
 		differs = append(differs, "it states no gateway mode for an address family, so that the default of the daemon applies")
 	}
 	if len(network.Subnets) > 0 && !hasPrefix(network.Subnets, false, 24) {

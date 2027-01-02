@@ -23,6 +23,7 @@ import (
 func notBuiltCommands() map[string]string {
 	return map[string]string{
 		"ingress hash-password": "TLS-020",
+		"ingress remove":        "ING-046",
 		"ingress setup":         "ING-041",
 		"ingress upgrade":       "ING-042",
 		"lock unfreeze":         "STA-018",
