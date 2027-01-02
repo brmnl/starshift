@@ -27,9 +27,10 @@ func networkMembers() map[string][]string {
 }
 
 // networkPlaces returns the packages of the product that may open a
-// connection themselves. SEC-020 allows two purposes: the local registry
-// on loopback addresses, and the resolution of the host names of routes
-// through the resolver of the operator machine. Every other connection is
+// connection themselves. SEC-020 allows three purposes: the local registry
+// on loopback addresses, the resolution of the host names of routes
+// through the resolver of the operator machine, and the connections to the
+// addresses of a host name whose certificate is pending. Every other connection is
 // opened by the OpenSSH client and by Docker.
 func networkPlaces() []place {
 	return []place{
@@ -42,6 +43,11 @@ func networkPlaces() []place {
 			pkg: "internal/lookup",
 			reason: "SEC-020, row \"Resolution of the host names of routes with tls: auto\": the checks of TLS-006 ask the resolver of the operator machine for the addresses of a host name; " +
 				"the package looks up names and opens no connection to an address",
+		},
+		{
+			pkg: "internal/dial",
+			reason: "SEC-020, row \"TCP connections to the ports 80 and 443 of the addresses of a host name\": the warning about a pending certificate (TLS-005) states whether the operator machine reaches them; " +
+				"the package opens a connection and closes it without sending or reading a byte",
 		},
 	}
 }

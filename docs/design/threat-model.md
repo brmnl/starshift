@@ -241,7 +241,7 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 | T-45 | A port other than the HTTP, HTTPS and metrics ports, or the administration endpoint, is reachable from outside | Network access to the server | ING-005, ING-009, NET-016, TLS-031 | P7; cases of ING-005 and NET-016 | Limit 10 |
 | T-46 | A request for an unknown host name reaches a service or causes a certificate to be issued | Network access to the ingress | ING-026; the global option `on_demand_tls` is refused (ING-013) | Cases of ING-026 | None stated |
 | T-47 | Passwords of basic authentication are guessed | Network access to a route | Only hashes are accepted and delivered (TLS-019) | Cases of TLS-019 | Failed attempts are not limited (TLS-019) |
-| T-48 | `starshift`, or a component on its behalf, connects to a destination outside the stated purposes | An error in `starshift`, or a hostile component | SEC-020, CLI-038, DST-015 | P11 | The connections of declared commands, builds and applications are outside SEC-020. A name server that the operator machine asks learns the host names of routes with `tls: auto` (TLS-006) |
+| T-48 | `starshift`, or a component on its behalf, connects to a destination outside the stated purposes | An error in `starshift`, or a hostile component | SEC-020, CLI-038, DST-015 | P11 | The connections of declared commands, builds and applications are outside SEC-020. A name server that the operator machine asks learns the host names of routes with `tls: auto` (TLS-006). A machine that a DNS record names in error receives an empty TCP connection while the certificate is pending (TLS-005) |
 
 ### 5.7 Registries and images (B9, B10, B13)
 

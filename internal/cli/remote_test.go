@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/dial"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/lookup"
@@ -1014,6 +1015,7 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 	if inv.hooks.lookup == nil {
 		inv.hooks.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, lookup.ErrNoRecord }
 	}
+	inv.hooks.connect = func(context.Context, netip.AddrPort) error { return dial.ErrRefused }
 	held := make(chan *heldLimit, 1)
 	if in.limitHeld {
 		if at(whenClientHangs) {

@@ -91,7 +91,7 @@ func (d *deployment) provideStateful(ctx context.Context, sites []*site) bool {
 	for index, s := range sites {
 		if errs[index] != nil {
 			provided = false
-			d.close(s, reports[index], errs[index])
+			d.close(ctx, s, reports[index], errs[index])
 		} else {
 			d.keepStateful(s, reports[index].Stateful)
 		}

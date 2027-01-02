@@ -63,6 +63,9 @@ type frameHooks struct {
 	// lookup, when set, takes the place of the resolver of the operator
 	// machine for the host names of routes: a test asks no name server.
 	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	// connect, when set, takes the place of the TCP connections to the
+	// addresses of a host name whose certificate is pending.
+	connect func(ctx context.Context, to netip.AddrPort) error
 }
 
 // ending is the state of the end of one invocation. The frame, which

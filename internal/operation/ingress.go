@@ -52,6 +52,10 @@ type Ingress struct {
 	// an error that wraps lookup.ErrNoRecord for a name without a record.
 	// Nil means the resolver of the machine; a test gives its own.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	// Connect opens a TCP connection from the operator machine and closes
+	// it at once, for the warning about a certificate that is still
+	// pending (TLS-005). Nil means dial.Open; a test gives its own.
+	Connect func(ctx context.Context, to netip.AddrPort) error
 }
 
 // edge is what an operation holds about the ingress of one server.
