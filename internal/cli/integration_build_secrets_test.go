@@ -16,12 +16,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/localdocker"
+	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/testserver"
 )
 
@@ -34,14 +36,16 @@ import (
 // value that the second step prints is replaced in the standard error,
 // and no value is in the JSON document, in the local log file of the
 // operation or in another file of the operator machine (cases IMG-014-1,
-// IMG-014-2, SCT-028).
+// IMG-014-2, SCT-028). The log file holds the output of the build, also
+// with --quiet, with the printed value replaced and no form of it that
+// the filter recognises (case CLI-035-1).
 //
 // The build runs through the frame hook build, which starts the build of
 // internal/localdocker as the command does: the machine of the tests may
 // hold a Buildx that is older than the minimum of IMG-046, which the
 // command checks before it builds.
 //
-// Spec: IMG-014, SCT-028, SCT-030
+// Spec: CLI-035, IMG-014, SCT-028, SCT-030
 func TestIntegrationBuildSecrets(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -86,12 +90,14 @@ func TestIntegrationBuildSecrets(t *testing.T) {
 
 	t.Run("read_and_kept_nowhere", func(t *testing.T) {
 		removeImage(repository + ":checked-1")
-		got := s.run(invocation{args: []string{"build", "--output", "json"}, env: map[string]string{"STARSHIFT_VERSION": "checked-1"}, clock: true, build: build}) //nolint:contextcheck // An invocation has a context of its own.
+		logFile := filepath.Join(s.home, "checked-1.jsonl")
+		got := s.run(invocation{args: []string{"build", "--output", "json", "--quiet", "--log-file", logFile}, env: map[string]string{"STARSHIFT_VERSION": "checked-1"}, clock: true, build: build}) //nolint:contextcheck // An invocation has a context of its own.
 		t.Logf("build: exit class %d\nstandard output:\n%s\nstandard error:\n%s", got.class, got.stdout, got.stderr)
 		if got.class != exit.Success {
 			t.Fatalf("build: got the exit class %d and the code %q, want 0\nstandard error: %s", got.class, codeOf(got.err), got.stderr)
 		}
 		clean(t, got)
+		checkBuildLog(t, logFile, []string{"docker info "}, value)
 		history := dockerOutput(ctx, t, "image", "history", "--no-trunc", "--format", "{{.CreatedBy}}", "--", repository+":checked-1")
 		inspected := dockerOutput(ctx, t, "image", "inspect", "--", repository+":checked-1")
 		if strings.Contains(history, value) || strings.Contains(inspected, value) {
@@ -126,7 +132,8 @@ func TestIntegrationBuildSecrets(t *testing.T) {
 			t.Fatalf("write the Dockerfile: %v", err)
 		}
 		removeImage(repository + ":copied-1")
-		got := s.run(invocation{args: []string{"build"}, env: map[string]string{"STARSHIFT_VERSION": "copied-1"}, clock: true, build: build}) //nolint:contextcheck // An invocation has a context of its own.
+		logFile := filepath.Join(s.home, "copied-1.jsonl")
+		got := s.run(invocation{args: []string{"build", "--log-file", logFile}, env: map[string]string{"STARSHIFT_VERSION": "copied-1"}, clock: true, build: build}) //nolint:contextcheck // An invocation has a context of its own.
 		if got.class != exit.Success {
 			t.Fatalf("build: got the exit class %d and the code %q, want 0\nstandard error: %s", got.class, codeOf(got.err), got.stderr)
 		}
@@ -151,6 +158,14 @@ func TestIntegrationBuildSecrets(t *testing.T) {
 					t.Errorf("log file %s: got the value of the build secret, want none", file)
 				}
 			}
+		}
+		// The log holds the line that printed the value, with the value
+		// replaced, and no form of it that the filter recognises.
+		checkBuildLog(t, logFile, []string{"docker info "}, value)
+		if steps := stepOf(readLog(t, logFile), output.StepBuildImage); !slices.ContainsFunc(steps, func(step string) bool {
+			return strings.HasPrefix(step, "step.output ") && strings.Contains(step, "[redacted]")
+		}) {
+			t.Errorf("output of the build in the operation log: got %q, want the printed value replaced", steps)
 		}
 		held := dockerOutput(ctx, t, "container", "run", "--rm", "--pull", "never", "--entrypoint", "cat", "--", repository+":copied-1", "/app/.npmrc")
 		if held != value {

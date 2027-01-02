@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/brmnl/starshift/internal/secret"
 )
@@ -134,5 +135,85 @@ func TestClient_Build_NoSecrets(t *testing.T) {
 		if strings.HasPrefix(variable, secretVariablePrefix) {
 			t.Errorf("environment: got %q, want no variable of a build secret", variable)
 		}
+	}
+}
+
+// recorded is a Recorder of a test, which keeps what it receives.
+type recorded struct {
+	mu      sync.Mutex
+	entries []string
+}
+
+func (r *recorded) Started(command []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = append(r.entries, "started: "+strings.Join(command, " "))
+}
+
+func (r *recorded) Ended(command []string, outcome string, spent time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if spent < 0 {
+		outcome += " after a negative time"
+	}
+	r.entries = append(r.entries, "ended: "+strings.Join(command, " ")+": "+outcome)
+}
+
+func (r *recorded) taken() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.entries)
+}
+
+// Every start of the program reaches the recorder of the Client, with its
+// argument list and how it ended: a build, a push and a command that
+// fails among them. The recorder never receives the environment, which
+// carries the values of the build secrets and the Docker configuration
+// directory of a push, and a Client without a recorder records nothing.
+//
+// Spec: CLI-035, SCT-030
+func TestClient_Recording(t *testing.T) {
+	const value = "npm-token-value-7f3a9c"
+	request := buildRequestOf(t, []BuildSecret{{Name: "npm_token", Sealed: secret.New([]byte(value))}})
+	build := strings.Join(request.arguments(), " ")
+	f := newFake(t, map[string]reply{
+		build:                                  {Stderr: "#1 DONE 0.1s\n"},
+		"image push -- " + transferTag:         {Stdout: "1.0: digest: " + firstDigest + " size: 528\n"},
+		"image tag -- sha256:1 " + transferTag: {Stderr: "Error response from daemon: No such image: sha256:1\n", Status: 1},
+	}, testTimeout)
+	plain := f.client
+	record := &recorded{}
+	client := f.client.Recording(record)
+	if _, err := client.Build(context.Background(), request, StoreContainerd); err != nil {
+		t.Fatalf("Build: got error %v, want none", err)
+	}
+	if _, err := client.Push(context.Background(), transferTag, "/runtime/docker-x", "desktop"); err != nil {
+		t.Fatalf("Push: got error %v, want none", err)
+	}
+	if err := client.TagImage(context.Background(), "sha256:1", transferTag); err == nil {
+		t.Fatalf("TagImage: got no error, want the failure of the program")
+	}
+	want := []string{
+		"started: docker " + build,
+		"ended: docker " + build + ": exit status 0",
+		"started: docker image push -- " + transferTag,
+		"ended: docker image push -- " + transferTag + ": exit status 0",
+		"started: docker image tag -- sha256:1 " + transferTag,
+		`ended: docker image tag -- sha256:1 ` + transferTag + `: exit status 1: "Error response from daemon: No such image: sha256:1"`,
+	}
+	got := record.taken()
+	if !slices.Equal(got, want) {
+		t.Errorf("recorded:\n got %q\nwant %q", got, want)
+	}
+	for _, entry := range got {
+		if strings.Contains(entry, value) || strings.Contains(entry, "/runtime/docker-x") {
+			t.Errorf("recorded %q: got a value of the environment, want the argument list alone", entry)
+		}
+	}
+	if _, err := plain.Push(context.Background(), transferTag, "", ""); err != nil {
+		t.Fatalf("Push without a recorder: got error %v, want none", err)
+	}
+	if after := record.taken(); len(after) != len(want) {
+		t.Errorf("recorded after a start by the Client without a recorder: got %d entries, want %d", len(after), len(want))
 	}
 }

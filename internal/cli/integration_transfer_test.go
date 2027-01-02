@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"os"
@@ -123,7 +124,10 @@ func (o *ownRegistries) left(ctx context.Context, t *testing.T) []string {
 // minimum of IMG-046: the build itself is then made by the test, from the
 // snapshot that starshift prepared, through the frame hook build.
 //
-// Spec: IMG-011, IMG-032, IMG-033, IMG-034, IMG-035, IMG-037, IMG-042, SEC-021, SEC-026, HST-016, REL-011, REL-012
+// The log file of the deployment holds the output of the build and each
+// command of the local registry (CLI-035).
+//
+// Spec: CLI-035, IMG-011, IMG-032, IMG-033, IMG-034, IMG-035, IMG-037, IMG-042, SEC-021, SEC-026, HST-016, REL-011, REL-012
 func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -157,15 +161,36 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		if request.Labels["org.opencontainers.image.version"] == "" || request.Labels["org.opencontainers.image.revision"] == "" {
 			return "", fmt.Errorf("the build has the labels %v, want the version and the revision", request.Labels)
 		}
-		built = testserver.BuildLocal(ctx, t, request.Context, request.Dockerfile, request.Tag)
+		built = testserver.BuildLocalTo(ctx, t, request.Context, request.Dockerfile, request.Tag, request.Output)
 		return built, nil
 	}
 
-	got := s.run(invocation{args: []string{"deploy"}, clock: true, build: build})
+	logFile := filepath.Join(s.home, "deploy.jsonl")
+	got := s.run(invocation{args: []string{"deploy", "--log-file", logFile}, clock: true, build: build})
 	if got.class != exit.Success {
 		t.Fatalf("deploy: got the exit class %d and the code %q, want 0\nstandard output: %s\nstandard error: %s", got.class, codeOf(got.err), got.stdout, got.stderr)
 	}
 	t.Logf("deploy: exit class %d\nstandard output:\n%s\nstandard error:\n%s", got.class, got.stdout, got.stderr)
+	// The log holds the output of the build and each command of the local
+	// registry: the credential of the invocation reaches the registry
+	// through the standard input and the push through a temporary Docker
+	// configuration directory, and no argument holds it (CLI-035).
+	registry := "127.0.0.1:" + strconv.Itoa(port)
+	checkBuildLog(t, logFile, []string{
+		"docker container create --name starshift-transfer-",
+		"docker container cp -- - starshift-transfer-",
+		"docker container start -- starshift-transfer-",
+		"docker image tag -- sha256:",
+		"docker image push -- " + registry + "/shelf/app:",
+		"docker container restart --timeout 10 -- starshift-transfer-",
+		"docker container rm --force --volumes -- starshift-transfer-",
+	})
+	// The Docker configuration of a push holds the credential as the
+	// base64 encoding of "starshift:<credential>", whose start does not
+	// depend on the credential.
+	if content, err := os.ReadFile(logFile); err != nil || strings.Contains(string(content), base64.StdEncoding.EncodeToString([]byte("starshift:"))[:12]) { //nolint:gosec // A file of the test.
+		t.Errorf("operation log: got the error %v or the start of the encoded credential of the local registry, want neither", err)
+	}
 	if len(contexts) != 1 || strings.HasPrefix(contexts[0], s.project) {
 		t.Errorf("build context: got %q, want one directory outside the work tree: the snapshot", contexts)
 	}

@@ -335,7 +335,7 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `type` | String | Event type |
 | `level` | `debug`, `info`, `warn`, `error` | Level of the event |
 | `operation` | String | Operation identifier; for commands that only read, an identifier of the invocation |
-| `phase`, `server`, `service`, `release`, `step` | String or `null` | Scope of the event. Step names include `connect`, `take_lock`, `release_lock`, `check_server`, `pull_image`, `create_network`, `create_volume`, `create_container`, `copy_secrets`, `start_container`, `wait_ready`, `run_task`, `apply_route`, `remove_route`, `wait_certificate`, `drain`, `stop_container`, `remove_container`, `remove_image`, `write_record` and `run_hook` |
+| `phase`, `server`, `service`, `release`, `step` | String or `null` | Scope of the event. Step names include `connect`, `take_lock`, `release_lock`, `check_server`, `pull_image`, `create_network`, `create_volume`, `create_container`, `copy_secrets`, `start_container`, `wait_ready`, `run_task`, `apply_route`, `remove_route`, `wait_certificate`, `drain`, `stop_container`, `remove_container`, `remove_image`, `write_record`, `run_hook` and, on the operator machine, `build_image`, whose output is the output of the build |
 | `elapsed_ms` | Integer | Time since the start of the invocation |
 | `message` | String | Text for a person |
 | `data` | Object | Further members that depend on the type. The members that the second table names for a type are present in every event of the type, with `null` where one has no value |
@@ -356,7 +356,7 @@ Every JSON document and every JSON-lines stream shall carry a schema identifier 
 | `notice` | A notice was shown, such as the targets of the command or its plan; the text is the `message` | None |
 | `warning` | A warning was raised | `code` |
 | `error` | An error was raised | The structured error (CLI-030) |
-| `debug` | Detail for diagnosis: a request to the Docker Engine, a command that was run, a diagnostic of a connection | Not specified |
+| `debug` | Detail for diagnosis: a request to the Docker Engine, a command that was run and, in a second event, how it ended, a diagnostic of a connection | Not specified |
 | `operation.finished` | Last line. Its `message` holds the final summary (CLI-020) | `outcome`, `exit_class`, `state_after`, `duration_ms`, `omitted_events` (CLI-035) |
 
 ### CLI-026 Redaction in all output

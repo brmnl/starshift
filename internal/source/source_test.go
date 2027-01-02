@@ -6,7 +6,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // repository creates a Git work tree with one commit of the files, with
@@ -114,6 +117,64 @@ func TestSnapshot(t *testing.T) {
 	}
 	if _, err := git.WorkTree(t.Context(), t.TempDir()); !errors.Is(err, ErrNoWorkTree) {
 		t.Errorf("WorkTree outside a work tree: got %v, want %v", err, ErrNoWorkTree)
+	}
+}
+
+// recorded is a Recorder of a test, which keeps what it receives.
+type recorded struct {
+	mu      sync.Mutex
+	entries []string
+}
+
+func (r *recorded) Started(command []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = append(r.entries, "started: "+strings.Join(command, " "))
+}
+
+func (r *recorded) Ended(command []string, outcome string, _ time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = append(r.entries, "ended: "+strings.Join(command, " ")+": "+outcome)
+}
+
+// Every start of git reaches the recorder, with its argument list and how
+// it ended, the archive of a snapshot and a command that fails among
+// them; a Git without a recorder records nothing.
+//
+// Spec: CLI-035
+func TestGit_Recording(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, map[string]string{"Dockerfile": "FROM scratch\n"})
+	plain, err := Find(getenv(t))
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	record := &recorded{}
+	git := plain.Recording(record)
+	commit, err := git.Commit(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if err := git.Snapshot(t.Context(), dir, commit, t.TempDir()); err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if _, err := git.WorkTree(t.Context(), t.TempDir()); !errors.Is(err, ErrNoWorkTree) {
+		t.Fatalf("WorkTree outside a work tree: got %v, want %v", err, ErrNoWorkTree)
+	}
+	if _, err := plain.Commit(t.Context(), dir); err != nil {
+		t.Fatalf("Commit without a recorder: %v", err)
+	}
+	options := "git -C " + dir + " -c core.fsmonitor=false -c core.quotePath=false "
+	got := record.entries
+	want := []string{
+		"started: " + options + "rev-parse --verify --end-of-options HEAD^{commit}",
+		"ended: " + options + "rev-parse --verify --end-of-options HEAD^{commit}: exit status 0",
+		"started: " + options + "archive --format=tar --end-of-options " + commit,
+		"ended: " + options + "archive --format=tar --end-of-options " + commit + ": exit status 0",
+	}
+	if len(got) != 6 || !slices.Equal(got[:4], want) || !strings.HasPrefix(got[4], "started: git -C ") || !strings.HasSuffix(got[5], "rev-parse --is-inside-work-tree --show-toplevel: exit status 128") {
+		t.Errorf("recorded:\n got %q\nwant %q, then the start and the failure of rev-parse outside a work tree", got, want)
 	}
 }
 

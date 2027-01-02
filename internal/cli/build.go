@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	checks "github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/config"
@@ -585,10 +586,13 @@ func present(dir, path string) error {
 }
 
 // build builds the project image from the prepared source with the build
-// secrets and returns its image ID (IMG-013, IMG-014, IMG-023). What the
-// build prints passes the filter of the known secret values on its way to
-// the standard error, and so does the cause of a failure (SCT-028).
-func (p *publisher) build(ctx context.Context, src prepared, runtime string, secrets []localdocker.BuildSecret, known *secret.Set) (string, error) {
+// secrets and returns its image ID (IMG-013, IMG-014, IMG-023). The build
+// is the step build_image. What it prints passes the filter of the known
+// secret values and becomes the lines of output of the step, which the
+// presentation shows as its verbosity states and writes to the operation
+// log at every verbosity; so does the cause of a failure
+// (docs/spec/15-cli-and-output.md, CLI-035; SCT-028).
+func (p *publisher) build(ctx context.Context, events *output.Run, src prepared, runtime string, secrets []localdocker.BuildSecret, known *secret.Set) (string, error) {
 	contextDir := filepath.Join(src.dir, p.plan.context)
 	dockerfile := filepath.Join(contextDir, p.plan.dockerfile)
 	// The paths come from the configuration: they are local to the folder
@@ -631,8 +635,13 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string, sec
 	if known == nil {
 		known = &secret.Set{}
 	}
-	filtered := secret.NewFilter(p.a.inv.Stderr, known)
+	place := output.Place{Phase: output.PhaseBuild}
+	lines := output.NewLines(func(line string) {
+		events.Emit(output.StepOutput{Place: place, Step: output.StepBuildImage, Line: line})
+	})
+	filtered := secret.NewFilter(lines, known)
 	request.Output = filtered
+	events.Emit(output.StepStarted{Place: place, Step: output.StepBuildImage})
 	var id string
 	var err error
 	if p.a.inv.hooks.build != nil {
@@ -640,9 +649,15 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string, sec
 	} else {
 		id, err = p.docker.Build(ctx, request, p.info.Engine.Store)
 	}
-	// What the filter holds back is written; a failure of the standard
-	// error is noted there.
+	// What the filter holds back is written, and then the last line that
+	// has no line break. The lines never fail a write.
 	_ = filtered.Close()
+	lines.Flush()
+	finished := output.StepFinished{Place: place, Step: output.StepBuildImage, State: output.StateDone}
+	if err != nil {
+		finished.State = output.StateFailed
+	}
+	events.Emit(finished)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", err
@@ -658,6 +673,45 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string, sec
 	return id, nil
 }
 
+// commandLog records each command of the docker program and of git on the
+// operator machine, with its end, in the events of the invocation, which
+// write it to the operation log (docs/spec/15-cli-and-output.md, CLI-025,
+// CLI-035). The arguments hold no secret value: a build secret reaches
+// the program in its environment, and the credentials of a registry in a
+// temporary Docker configuration directory or through the standard
+// input. Every argument and the outcome pass the filter of the known
+// secret values all the same (SCT-028).
+type commandLog struct {
+	events *output.Run
+	known  *secret.Set
+}
+
+var (
+	_ localdocker.Recorder = commandLog{}
+	_ worktree.Recorder    = commandLog{}
+)
+
+// Started records the start of a command.
+func (c commandLog) Started(command []string) {
+	c.events.Emit(output.CommandRun{Arguments: c.filtered(command)})
+}
+
+// Ended records the end of a command.
+func (c commandLog) Ended(command []string, outcome string, spent time.Duration) {
+	c.events.Emit(output.CommandEnded{Arguments: c.filtered(command), Outcome: redactor(c.known)(outcome), Duration: spent})
+}
+
+// filtered returns the arguments with every known form of a secret value
+// replaced.
+func (c commandLog) filtered(command []string) []string {
+	redact := redactor(c.known)
+	arguments := make([]string, len(command))
+	for i, argument := range command {
+		arguments[i] = redact(argument)
+	}
+	return arguments
+}
+
 // publish checks the prerequisites, and then builds, checks and publishes
 // the project image, and returns it with its version. The phases build,
 // check and publish are reported. The entries of pre-build run once the
@@ -666,10 +720,17 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string, sec
 // IMG-024).
 func (p *publisher) publish(ctx context.Context, s *session) error {
 	operation, resolver, events := s.operation, s.resolver, s.presentation
+	// Every command of the docker program from here on is recorded,
+	// that of the build, of the publication and of the local registry
+	// among them, and every command of git that prepares the source
+	// (CLI-035).
+	recorder := commandLog{events: events, known: s.known}
+	p.docker = p.docker.Recording(recorder)
 	s.at = string(output.PhaseValidate)
 	if err := p.check(ctx); err != nil {
 		return err
 	}
+	p.git = p.git.Recording(recorder)
 	s.at = string(output.PhaseBuild)
 	runtime := p.r.runtimeDir
 	events.Emit(output.PhaseStarted{Phase: output.PhaseBuild})
@@ -697,7 +758,7 @@ func (p *publisher) publish(ctx context.Context, s *session) error {
 	}
 	var secrets []localdocker.BuildSecret
 	if secrets, err = p.before(ctx, s); err == nil {
-		p.result.imageID, err = p.build(ctx, src, runtime, secrets, s.known)
+		p.result.imageID, err = p.build(ctx, events, src, runtime, secrets, s.known)
 	}
 	if err != nil {
 		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateFailed})
@@ -725,7 +786,7 @@ func (p *publisher) publish(ctx context.Context, s *session) error {
 		}
 	} else if p.command != commandBuild {
 		var pushed transfer.Pushed
-		pushed, err = p.deliver(ctx, operation, runtime, id, src.version)
+		pushed, err = p.deliver(ctx, operation, runtime, id, src.version, s.known)
 		p.result.images = []operations.Image{{Services: p.plan.services, Reference: pushed.Reference, Registry: transfer.Registry(p.plan.port)}}
 		if err == nil {
 			s.hooks.Built(pushed.Reference, pushed.Digest, p.platforms())
@@ -937,9 +998,16 @@ func (p *publisher) publishFailed(ctx context.Context, err error) error {
 	}
 }
 
+// localRegistryCredential names the credential of the local registry
+// among the known secret values. The name of a secret of the
+// configuration has no space, so it names no such secret.
+const localRegistryCredential = "the credential of the local registry" //nolint:gosec // The text names the credential and holds no value of it.
+
 // deliver starts the local registry, pushes the image and seals the
-// registry (IMG-033).
-func (p *publisher) deliver(ctx context.Context, operation, runtime, id, version string) (transfer.Pushed, error) {
+// registry (IMG-033). The credential of the invocation joins the known
+// secret values, so that no output that the invocation relays or records
+// shows it in a form that the filter knows (SCT-028).
+func (p *publisher) deliver(ctx context.Context, operation, runtime, id, version string, known *secret.Set) (transfer.Pushed, error) {
 	failed := func(err error) (transfer.Pushed, error) {
 		if ctx.Err() != nil {
 			return transfer.Pushed{}, err
@@ -957,6 +1025,10 @@ func (p *publisher) deliver(ctx context.Context, operation, runtime, id, version
 		return failed(err)
 	}
 	p.result.registry = registry
+	if known != nil {
+		_, credential := registry.Credentials()
+		known.Add(localRegistryCredential, credential)
+	}
 	pushed, err := registry.Push(ctx, id, p.plan.repository, version)
 	if err != nil {
 		return failed(err)

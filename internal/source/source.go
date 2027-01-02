@@ -84,6 +84,8 @@ type Git struct {
 	// directories holds the absolute entries of the search path.
 	directories []string
 	env         []string
+	// recorder receives every start and end, or is nil.
+	recorder Recorder
 }
 
 // Find looks the git program up in the absolute entries of the search
@@ -182,10 +184,12 @@ func (g Git) runWith(ctx context.Context, dir string, stdin []byte, arguments []
 	return stdout.data, nil
 }
 
-// start starts a command as a child process of the invocation. The
-// caller calls forget once the process has been collected.
-func (g Git) start(ctx context.Context, cmd *exec.Cmd) (forget func(), err error) {
-	forget, err = stop.Start(ctx, func() (*os.Process, error) {
+// start starts a command as a child process of the invocation and hands
+// its start to the recorder. The caller calls forget once the process has
+// been collected, which hands its end to the recorder.
+func (g Git) start(ctx context.Context, cmd *exec.Cmd) (func(), error) {
+	record := g.record(append([]string{Program}, cmd.Args[1:]...))
+	collected, err := stop.Start(ctx, func() (*os.Process, error) {
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
@@ -193,11 +197,56 @@ func (g Git) start(ctx context.Context, cmd *exec.Cmd) (forget func(), err error
 	})
 	if err != nil {
 		if errors.Is(err, stop.ErrEnded) {
+			record("not started: the invocation has ended")
 			return nil, err
 		}
-		return nil, &CommandError{Command: "git", Message: "the program could not be started: " + strconv.Quote(err.Error())}
+		message := "the program could not be started: " + strconv.Quote(err.Error())
+		record("not started: " + message)
+		return nil, &CommandError{Command: "git", Message: message}
 	}
-	return forget, nil
+	return func() {
+		collected()
+		outcome := "ended"
+		if cmd.ProcessState != nil {
+			outcome = cmd.ProcessState.String()
+		}
+		record(outcome)
+	}, nil
+}
+
+// Recorder receives each start of git and its end, so that the
+// invocation records every command that it ran in its operation log
+// (docs/spec/15-cli-and-output.md, CLI-035). It receives the argument
+// list alone. A Recorder is called from the goroutine that called the
+// method of Git.
+type Recorder interface {
+	// Started is called before the program starts, with the program name
+	// and its arguments.
+	Started(command []string)
+	// Ended is called once the program has ended, or could not be
+	// started, with the same command, how it ended in words and the
+	// time since it was started.
+	Ended(command []string, outcome string, spent time.Duration)
+}
+
+// Recording returns a copy of g that hands every start of git and its end
+// to the recorder.
+func (g Git) Recording(recorder Recorder) Git {
+	g.recorder = recorder
+	return g
+}
+
+// record hands the start of a command to the recorder and returns the
+// function that hands on its end. Without a recorder both do nothing.
+func (g Git) record(command []string) func(outcome string) {
+	if g.recorder == nil {
+		return func(string) {}
+	}
+	started := time.Now()
+	g.recorder.Started(command)
+	return func(outcome string) {
+		g.recorder.Ended(command, outcome, time.Since(started))
+	}
 }
 
 // WorkTree returns the top directory of the Git work tree that holds dir.

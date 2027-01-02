@@ -1,86 +1,15 @@
 package hook
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"os"
-	"strings"
 	"syscall"
 	"time"
-	"unicode/utf8"
 )
-
-// maxLine is the largest line that is handed on as one line: 64 KiB. A
-// longer line is handed on in parts of at most this length, so that an
-// entry that writes no line break does not fill the memory.
-const maxLine = 64 << 10
 
 // readSize is the number of bytes that one read of the output takes.
 const readSize = 32 << 10
-
-// lines is a writer that divides what is written to it into lines and
-// hands each line to emit, without its line break. A line ends with a
-// line feed; a carriage return directly before it belongs to the line
-// break. Bytes that are no valid UTF-8 are replaced by the replacement
-// character (HKS-022). A Write never fails.
-type lines struct {
-	emit func(line string)
-	// pending holds the start of a line whose end has not arrived.
-	pending []byte
-}
-
-// Write takes the next part of the output.
-func (l *lines) Write(p []byte) (int, error) {
-	rest := p
-	for len(rest) > 0 {
-		end := bytes.IndexByte(rest, '\n')
-		if end < 0 {
-			l.pending = append(l.pending, rest...)
-			l.parts()
-			break
-		}
-		l.pending = append(l.pending, rest[:end]...)
-		l.pending = bytes.TrimSuffix(l.pending, []byte("\r"))
-		l.whole()
-		rest = rest[end+1:]
-	}
-	return len(p), nil
-}
-
-// parts hands on the start of the pending bytes while they are longer
-// than a line may be. A part ends before a character that the limit
-// would divide.
-func (l *lines) parts() {
-	for len(l.pending) > maxLine {
-		end := maxLine
-		for start := maxLine - 1; start > maxLine-utf8.UTFMax; start-- {
-			if utf8.RuneStart(l.pending[start]) {
-				if !utf8.FullRune(l.pending[start:maxLine]) {
-					end = start
-				}
-				break
-			}
-		}
-		l.emit(strings.ToValidUTF8(string(l.pending[:end]), "\uFFFD"))
-		l.pending = l.pending[:copy(l.pending, l.pending[end:])]
-	}
-}
-
-// whole hands on the pending bytes as a complete line.
-func (l *lines) whole() {
-	l.parts()
-	l.emit(strings.ToValidUTF8(string(l.pending), "\uFFFD"))
-	l.pending = l.pending[:0]
-}
-
-// flush hands on what follows the last line break: output that does not
-// end with a line break is a line all the same.
-func (l *lines) flush() {
-	if len(l.pending) > 0 {
-		l.whole()
-	}
-}
 
 // relay copies the output of an entry from its pipe to the writer until
 // every process that holds the output has closed it, or until interrupt
