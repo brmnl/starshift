@@ -20,6 +20,18 @@ COSIGN_VERSION := 3.1.7
 COSIGN_FILE := cosign-$(shell go env GOOS)-$(shell go env GOARCH)
 COSIGN      := bin/cosign-$(COSIGN_VERSION)
 
+# nFPM, with which "release dist" builds the .deb and .rpm packages of a
+# release (DST-013, DST-042), is the released binary of this version for
+# Linux on amd64 or arm64, verified against the checksums in
+# tools/nfpm-checksums.txt, which are those of the checksum file of the
+# release. To change the version, change it here and replace that file with
+# the lines of the Linux archives of the new release.
+NFPM_VERSION := 2.49.2
+
+NFPM_ARCH    := $(patsubst amd64,x86_64,$(shell go env GOARCH))
+NFPM_ARCHIVE := nfpm_$(NFPM_VERSION)_Linux_$(NFPM_ARCH).tar.gz
+NFPM         := bin/nfpm-$(NFPM_VERSION)
+
 # The other tools are pinned in tools/go.mod and run through "go tool".
 TOOL := go tool -modfile=tools/go.mod
 
@@ -226,6 +238,23 @@ $(COSIGN): tools/cosign-checksums.txt
 	mv bin/.download-cosign/$(COSIGN_FILE) $@
 	rm -rf bin/.download-cosign
 	ln -sf $(notdir $@) bin/cosign
+
+# nFPM for the release pipeline, as bin/nfpm. It runs on Linux only.
+.PHONY: nfpm
+nfpm: $(NFPM)
+
+$(NFPM): tools/nfpm-checksums.txt
+	rm -rf bin/.download-nfpm
+	mkdir -p bin/.download-nfpm
+	curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+		--output bin/.download-nfpm/$(NFPM_ARCHIVE) \
+		https://github.com/goreleaser/nfpm/releases/download/v$(NFPM_VERSION)/$(NFPM_ARCHIVE)
+	cd bin/.download-nfpm && sha256sum --check --strict --ignore-missing ../../tools/nfpm-checksums.txt
+	tar -xzf bin/.download-nfpm/$(NFPM_ARCHIVE) -C bin/.download-nfpm nfpm
+	mv bin/.download-nfpm/nfpm $@
+	touch $@
+	rm -rf bin/.download-nfpm
+	ln -sf $(notdir $@) bin/nfpm
 
 $(GOLANGCI_LINT): tools/golangci-lint-checksums.txt
 	rm -rf bin/.download
