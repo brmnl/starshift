@@ -40,6 +40,31 @@ type Config struct {
 	LogMaxFiles int
 	// AccessLog is the setting ingress.access_log (TLS-028).
 	AccessLog bool
+	// Limits are the timeouts and the limit for clients (TLS-024).
+	Limits ClientLimits
+}
+
+// ClientLimits are the limits that the ingress sets for the connections
+// of clients (docs/spec/07-tls-and-request-handling.md, TLS-024). A
+// duration of zero turns its limit off.
+type ClientLimits struct {
+	// ReadHeader is the longest time to receive the header of a request,
+	// ReadBodyIdle the longest pause of a client in a request body,
+	// WriteIdle the longest pause in which a client accepts nothing of a
+	// response, and Idle the longest time a connection without a request
+	// stays open.
+	ReadHeader   time.Duration
+	ReadBodyIdle time.Duration
+	WriteIdle    time.Duration
+	Idle         time.Duration
+	// MaxHeaderSize is the largest request header in bytes.
+	MaxHeaderSize int64
+}
+
+// DefaultLimits returns the limits of an ingress whose configuration sets
+// none.
+func DefaultLimits() ClientLimits {
+	return ClientLimits{ReadHeader: time.Minute, ReadBodyIdle: time.Minute, WriteIdle: time.Minute, Idle: 5 * time.Minute, MaxHeaderSize: 16 << 10}
 }
 
 // Defaults returns the settings of an ingress that a configuration
@@ -48,6 +73,7 @@ func Defaults() Config {
 	return Config{
 		Publish: true, Bind: "public", HTTPPort: 80, HTTPSPort: 443, HTTP3: true,
 		StopTimeout: 30 * time.Second, LogLevel: "info", LogMaxSize: 20 << 20, LogMaxFiles: 5, AccessLog: true,
+		Limits: DefaultLimits(),
 	}
 }
 
@@ -62,11 +88,6 @@ func unapplied() [][3]string {
 		{"snippets", "", "ING-013: operator-defined snippets"},
 		{"acme", "", "TLS-004: the settings of the issuer"},
 		{"trusted_proxies", "", "TLS-018: trusted proxies"},
-		{"timeouts.read_header", "1m", "TLS-024: the timeouts for clients"},
-		{"timeouts.read_body_idle", "1m", "TLS-024: the timeouts for clients"},
-		{"timeouts.write_idle", "1m", "TLS-024: the timeouts for clients"},
-		{"timeouts.idle", "5m", "TLS-024: the timeouts for clients"},
-		{"max_header_size", "16KiB", "TLS-024: the limit of the request headers"},
 		{"metrics.enabled", "false", "TLS-031: metrics"},
 	}
 }
@@ -154,13 +175,20 @@ func ConfigOf(document *config.Node) (settings Config, unsupported []string, err
 		}
 		settings.Bind = strings.Join(addresses, ",")
 	}
-	if text := word("stop_timeout"); text != "" {
-		d, parseErr := duration.Parse(text)
-		if parseErr != nil {
-			fail("stop_timeout", parseErr)
+	period := func(key string, target *time.Duration) {
+		if text := word(key); text != "" {
+			d, parseErr := duration.Parse(text)
+			if parseErr != nil {
+				fail(key, parseErr)
+			}
+			*target = d
 		}
-		settings.StopTimeout = d
 	}
+	period("stop_timeout", &settings.StopTimeout)
+	period("timeouts.read_header", &settings.Limits.ReadHeader)
+	period("timeouts.read_body_idle", &settings.Limits.ReadBodyIdle)
+	period("timeouts.write_idle", &settings.Limits.WriteIdle)
+	period("timeouts.idle", &settings.Limits.Idle)
 	bytesOf := func(key string, target *int64) {
 		if text := word(key); text != "" {
 			bytes, parseErr := size.Parse(text)
@@ -172,6 +200,7 @@ func ConfigOf(document *config.Node) (settings Config, unsupported []string, err
 	}
 	bytesOf("mem_limit", &settings.MemLimit)
 	bytesOf("log_max_size", &settings.LogMaxSize)
+	bytesOf("max_header_size", &settings.Limits.MaxHeaderSize)
 	if level := word("log_level"); level != "" {
 		settings.LogLevel = level
 	}

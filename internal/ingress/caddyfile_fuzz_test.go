@@ -297,7 +297,8 @@ func (r fuzzedRoute) wantedSite(t *testing.T, httpsPublished int) []segment {
 func (r fuzzedRoute) wantedMain() []segment {
 	options := []segment{
 		s("persist_config off"), s("auto_https disable_redirects"), s("skip_install_trust"),
-		s("servers", s("protocols h1 h2 h3"), s("strict_sni_host on")),
+		s("servers", s("protocols h1 h2 h3"), s("strict_sni_host on"),
+			s("timeouts", s("read_header 1m0s"), s("read_body_idle 1m0s"), s("write_idle 1m0s"), s("idle 5m0s")), s("max_header_size 16384")),
 	}
 	if r.level != "info" {
 		options = append(options, s("log", s("level "+strings.ToUpper(r.level))))

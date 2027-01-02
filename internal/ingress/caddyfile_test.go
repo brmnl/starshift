@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brmnl/starshift/internal/state"
 )
@@ -94,6 +95,33 @@ func TestMainFile(t *testing.T) {
 	golden(t, "main_without_http3.caddy", quiet)
 	if !strings.Contains(quiet, "\t\tprotocols h1 h2\n") || !strings.Contains(quiet, "\t\tlevel WARN\n") {
 		t.Errorf("main file without HTTP/3 and with the level warn: got %s", quiet)
+	}
+}
+
+// Every limit for clients is written, also a default and also for the
+// settings of an earlier version, which hold none. A limit that is turned
+// off is a negative duration, because Caddy replaces a zero by its own
+// default (F-2951).
+//
+// Spec: TLS-024
+func TestMainFile_ClientLimits(t *testing.T) {
+	defaults := DefaultLimits()
+	tests := []struct {
+		name   string
+		limits *ClientLimits
+		want   string
+	}{
+		{"earlier_version", nil, "read_header 1m0s read_body_idle 1m0s write_idle 1m0s idle 5m0s } max_header_size 16384"},
+		{"defaults", &defaults, "read_header 1m0s read_body_idle 1m0s write_idle 1m0s idle 5m0s } max_header_size 16384"},
+		{"limits_turned_off", &ClientLimits{Idle: 30 * time.Second, MaxHeaderSize: 1 << 20}, "read_header -1s read_body_idle -1s write_idle -1s idle 30s } max_header_size 1048576"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := strings.Join(strings.Fields(MainFile(1, Settings{Limits: tt.limits})), " ")
+			if !strings.Contains(got, "timeouts { "+tt.want+" }") {
+				t.Errorf("main file: got %s, want the limits %q", got, tt.want)
+			}
+		})
 	}
 }
 

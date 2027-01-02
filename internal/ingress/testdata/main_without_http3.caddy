@@ -6,6 +6,13 @@
 	servers {
 		protocols h1 h2
 		strict_sni_host on
+		timeouts {
+			read_header 1m0s
+			read_body_idle 1m0s
+			write_idle 1m0s
+			idle 5m0s
+		}
+		max_header_size 16384
 	}
 	log {
 		level WARN

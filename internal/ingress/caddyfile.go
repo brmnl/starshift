@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/brmnl/starshift/internal/state"
 )
@@ -102,6 +103,7 @@ func mainFile(n state.Generation, settings Settings, acme *ACME) string {
 		b.WriteString("\t\tprotocols h1 h2\n")
 	}
 	b.WriteString("\t\tstrict_sni_host on\n")
+	b.WriteString(clientLimits(settings.ClientLimits()))
 	b.WriteString("\t}\n")
 	if level := strings.ToUpper(settings.LogLevel); level != "" && level != "INFO" {
 		b.WriteString("\tlog {\n\t\tlevel " + level + "\n\t}\n")
@@ -336,4 +338,25 @@ func handler(app string, h handled) string {
 	b.WriteString("\t\t\t}\n")
 	b.WriteString("\t\t}\n")
 	return b.String()
+}
+
+// clientLimits returns the timeouts and the limit for clients of the
+// server options (TLS-024). Every value is written, also a default, so
+// that another version of Caddy does not change it. Caddy puts its own
+// default in the place of a zero, and a negative duration turns a limit
+// off (F-2951).
+func clientLimits(limits ClientLimits) string {
+	written := func(d time.Duration) string {
+		if d <= 0 {
+			return "-1s"
+		}
+		return d.String()
+	}
+	return "\t\ttimeouts {\n" +
+		"\t\t\tread_header " + written(limits.ReadHeader) + "\n" +
+		"\t\t\tread_body_idle " + written(limits.ReadBodyIdle) + "\n" +
+		"\t\t\twrite_idle " + written(limits.WriteIdle) + "\n" +
+		"\t\t\tidle " + written(limits.Idle) + "\n" +
+		"\t\t}\n" +
+		"\t\tmax_header_size " + strconv.FormatInt(limits.MaxHeaderSize, 10) + "\n"
 }

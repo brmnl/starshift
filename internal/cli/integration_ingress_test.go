@@ -454,6 +454,43 @@ func (l *load) end() (sent int64, failures []string, releases map[string]int) {
 	return l.sent.Load(), l.failures, l.releases
 }
 
+// connected opens a connection to the HTTP port of a server and sends a
+// text on it.
+func (p *webProject) connected(ctx context.Context, t *testing.T, server int, text string) net.Conn {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(p.addresses[server], "80"))
+	if err != nil {
+		t.Fatalf("connection to the ingress: got %v, want none", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := conn.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if _, err := io.WriteString(conn, text); err != nil {
+		t.Fatalf("write to the ingress: got %v, want none", err)
+	}
+	return conn
+}
+
+// closedAfter sends a text to the ingress of a server and returns the time
+// after which the ingress closed the connection.
+func (p *webProject) closedAfter(ctx context.Context, t *testing.T, server int, text string) time.Duration {
+	t.Helper()
+	conn := p.connected(ctx, t, server, text)
+	start := time.Now()
+	_, _ = io.Copy(io.Discard, conn)
+	return time.Since(start)
+}
+
+// answerTo sends a text to the ingress of a server and returns the first
+// bytes of its answer.
+func (p *webProject) answerTo(ctx context.Context, t *testing.T, server int, text string) string {
+	t.Helper()
+	answer := make([]byte, 64)
+	n, _ := io.ReadFull(p.connected(ctx, t, server, text), answer)
+	return string(answer[:n])
+}
+
 // eventStream is one server-sent event stream through the ingress.
 type eventStream struct {
 	cancel context.CancelFunc
@@ -971,7 +1008,7 @@ func TestIntegrationIngress(t *testing.T) {
 				t.Fatalf("MkdirAll: %v", err)
 			}
 		}
-		fixed := project.configuration(webShape{servers: []string{"web2"}, more: "ingress:\n  image: " + recorded + "\n"})
+		fixed := project.configuration(webShape{servers: []string{"web2"}, more: "ingress:\n  image: " + recorded + "\n  timeouts: {read_header: 3s, idle: 2s, write_idle: 0s}\n  max_header_size: 4KiB\n"})
 		for name, content := range map[string]string{"starshift.yaml": fixed, ".starshift/known_hosts": project.known} {
 			if err := os.WriteFile(filepath.Join(dir, "project", name), []byte(content), 0o600); err != nil {
 				t.Fatalf("WriteFile: %v", err)
@@ -997,6 +1034,18 @@ func TestIntegrationIngress(t *testing.T) {
 		if leftover := strings.TrimSpace(second.Docker(ctx, t, "container", "ls", "--all", "--filter", "name=starshift-ingress-helper", "--format", "{{.Names}}")); leftover != "" {
 			t.Errorf("helper container of web2: got %q, want none left", leftover)
 		}
+		// The limits for clients are in effect: the ingress closes a
+		// connection that is left without a request and one whose header
+		// does not arrive, and refuses a header above the limit (TLS-024).
+		if closed := project.closedAfter(ctx, t, 1, "GET /release HTTP/1.1\r\nHost: "+webHost+"\r\n\r\n"); closed < time.Second || closed > 10*time.Second {
+			t.Errorf("connection without a further request: got it closed after %s, want about 2s", closed)
+		}
+		if closed := project.closedAfter(ctx, t, 1, "GET /release HTTP/1.1\r\nHost: "); closed < 2*time.Second || closed > 11*time.Second {
+			t.Errorf("connection with an incomplete header: got it closed after %s, want about 3s", closed)
+		}
+		if answer := project.answerTo(ctx, t, 1, "GET /release HTTP/1.1\r\nHost: "+webHost+"\r\nX-Long: "+strings.Repeat("a", 32<<10)+"\r\n\r\n"); !strings.HasPrefix(answer, "HTTP/1.1 431 ") {
+			t.Errorf("request with a header of 32 KiB: got the answer %.60q, want the status 431", answer)
+		}
 	})
 
 	// The repair of a container that inherited a label, for a service with
@@ -1010,6 +1059,18 @@ func TestIntegrationIngress(t *testing.T) {
 	// server (TLS-003, TLS-005, TLS-015).
 	t.Run("automatic_certificate", func(t *testing.T) {
 		acme, issuer := project.startACME(ctx, t, first)
+		// The ingress of an earlier version has no limits for clients in
+		// its settings and in its configuration. The next change of the
+		// configuration writes them, with a reload under load (TLS-024).
+		const files = "/var/lib/starshift/ingress"
+		generation := strings.Trim(strings.Fields(first.Exec(ctx, t, "head", "-n", "1", files+"/live.caddy"))[3], ";")
+		first.Exec(ctx, t, "sed", "-i", `/^  "client_limits": {$/,/^  },$/d`, files+"/gen/"+generation+"/settings.json")
+		first.Exec(ctx, t, "sed", "-i", `/^\t\ttimeouts {$/,/^\t\t}$/d; /^\t\tmax_header_size /d`, files+"/live.caddy", files+"/gen/"+generation+"/Caddyfile")
+		if text := first.Exec(ctx, t, "cat", files+"/gen/"+generation+"/settings.json", files+"/live.caddy", files+"/gen/"+generation+"/Caddyfile"); strings.Contains(text, "client_limits") || strings.Contains(text, "read_header") || strings.Contains(text, "max_header_size") {
+			t.Fatalf("files of the ingress of an earlier version: got %s, want no limits for clients", text)
+		}
+		first.Docker(ctx, t, "container", "exec", "starshift-ingress", "caddy", "reload", "--config", "/etc/caddy/gen/"+generation+"/Caddyfile", "--adapter", "caddyfile")
+		requests := project.startLoad(ctx)
 		secure := project.site(t, webShape{more: "  secure:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n" +
 			"    stop_timeout: 2s\n    health:\n      path: /ready\n    routes:\n      - hosts: [" + autoHost + "]\n" +
 			"  cache:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n    stop_timeout: 2s\n"})
@@ -1023,6 +1084,24 @@ func TestIntegrationIngress(t *testing.T) {
 		}})
 		if strings.Contains(got.stderr, "tls.dns") || strings.Contains(got.stderr, "tls.challenge_ports") {
 			t.Errorf("standard error:\n%s\nwant no finding about the host name: its record points to the server", got.stderr)
+		}
+		// A reload can close a new connection without an answer, which is
+		// an open issue of Caddy (known issue 1, F-311 to F-314). Every
+		// other failure, and more than a few of these, is one of the
+		// change.
+		sent, failures, _ := requests.end()
+		closed := 0
+		for _, failure := range failures {
+			if strings.HasSuffix(failure, "EOF") || strings.HasSuffix(failure, "connection reset by peer") {
+				closed++
+			}
+		}
+		t.Logf("requests during the change of the limits: %d sent, %d closed without an answer", sent, closed)
+		if closed != len(failures) || closed > 3 || sent < 50 {
+			t.Errorf("requests during the change of the limits: got %d failed of %d, want at least 50, and at most 3 of them closed without an answer: %v", len(failures), sent, failures[:min(len(failures), 5)])
+		}
+		if text := first.Exec(ctx, t, "cat", files+"/live.caddy"); !strings.Contains(text, "\t\t\tread_body_idle 1m0s\n") || !strings.Contains(text, "\t\tmax_header_size 16384\n") {
+			t.Errorf("live configuration after the change: got %s, want the default limits written", text)
 		}
 		if strings.Contains(got.stderr, "tls.certificate_pending") {
 			t.Errorf("standard error:\n%s\nwant no pending certificate: the ACME test server issues one within the wait", got.stderr)

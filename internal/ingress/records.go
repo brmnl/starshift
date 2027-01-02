@@ -82,6 +82,9 @@ type Settings struct {
 	// the access log off for every project on the server. Nil, as in the
 	// settings of an earlier version, means true.
 	AccessLog *bool `json:"access_log"`
+	// Limits are the timeouts and the limit for clients (TLS-024). Nil, as in the settings of an earlier
+	// version, means the defaults.
+	Limits *ClientLimits `json:"client_limits"`
 	// Operation is the operation that wrote the settings.
 	Operation string `json:"operation"`
 }
@@ -91,6 +94,61 @@ func (s Settings) Encode() ([]byte, error) { return encode(s) }
 
 // AccessLogs reports whether the ingress writes access logs (TLS-028).
 func (s Settings) AccessLogs() bool { return s.AccessLog == nil || *s.AccessLog }
+
+// limitsRecord is the form of ClientLimits in settings.json: each
+// duration as a text, as the stop timeout.
+type limitsRecord struct {
+	ReadHeader    string `json:"read_header"`
+	ReadBodyIdle  string `json:"read_body_idle"`
+	WriteIdle     string `json:"write_idle"`
+	Idle          string `json:"idle"`
+	MaxHeaderSize int64  `json:"max_header_size"`
+}
+
+// MarshalJSON writes the limits in the form of settings.json.
+func (l ClientLimits) MarshalJSON() ([]byte, error) {
+	return json.Marshal(limitsRecord{
+		ReadHeader: l.ReadHeader.String(), ReadBodyIdle: l.ReadBodyIdle.String(),
+		WriteIdle: l.WriteIdle.String(), Idle: l.Idle.String(), MaxHeaderSize: l.MaxHeaderSize,
+	})
+}
+
+// UnmarshalJSON reads the limits in the form of settings.json. A duration
+// that is missing, malformed or negative is an error, and so is a size
+// that is not positive.
+func (l *ClientLimits) UnmarshalJSON(data []byte) error {
+	var record limitsRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return err
+	}
+	read := ClientLimits{MaxHeaderSize: record.MaxHeaderSize}
+	if read.MaxHeaderSize <= 0 {
+		return errors.New("the largest request header is not positive")
+	}
+	for _, field := range []struct {
+		text   string
+		target *time.Duration
+	}{{record.ReadHeader, &read.ReadHeader}, {record.ReadBodyIdle, &read.ReadBodyIdle}, {record.WriteIdle, &read.WriteIdle}, {record.Idle, &read.Idle}} {
+		d, err := time.ParseDuration(field.text)
+		if err != nil {
+			return err
+		}
+		if d < 0 {
+			return errors.New("a timeout is negative")
+		}
+		*field.target = d
+	}
+	*l = read
+	return nil
+}
+
+// ClientLimits returns the limits for clients (TLS-024).
+func (s Settings) ClientLimits() ClientLimits {
+	if s.Limits == nil {
+		return DefaultLimits()
+	}
+	return *s.Limits
+}
 
 // Stop returns the stop timeout.
 func (s Settings) Stop() time.Duration {
