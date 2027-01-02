@@ -290,10 +290,16 @@ func (r *run) notStopped(c subject, err error) *exit.StructuredError {
 		Scope:    r.scope(),
 		Cause:    err.Error(),
 		Observed: fmt.Sprintf("the service is recorded as stopped on purpose, and its container %q may still run", c.name),
-		Next: []exit.Action{
-			{Action: "see what the server holds", Command: "starshift status"},
-			{Action: "complete the stop", Command: "starshift service stop " + r.target.Name},
-		},
+		Next:     r.stopAgain(),
+	}
+}
+
+// stopAgain returns the next actions after a stop that is recorded and
+// not complete.
+func (r *run) stopAgain() []exit.Action {
+	return []exit.Action{
+		{Action: "see what the server holds", Command: "starshift status"},
+		{Action: "complete the stop", Command: "starshift service stop " + r.target.Name},
 	}
 }
 

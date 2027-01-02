@@ -336,8 +336,8 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    ContainerNotStopped,
-			Classes: []Class{Failed},
-			Meaning: "The container of a service that is stopped on purpose could not be stopped. The service stays recorded as stopped",
+			Classes: []Class{Failed, Partial},
+			Meaning: "The container of a service that is stopped on purpose could not be stopped. The service stays recorded as stopped. The class is 5 when its routes answer 503 by then",
 			Next:    "Run `starshift service stop` again; `starshift status` shows the service as running while stopped until then",
 		},
 		{
@@ -468,8 +468,8 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    IngAdminExposed,
-			Classes: []Class{Failed, Refused},
-			Meaning: "The ingress container of a server has a binding that refers to the port of the administration endpoint of Caddy. The endpoint must stay inside the container. A new ingress container that shows it is removed",
+			Classes: []Class{Failed, Refused, Partial},
+			Meaning: "The ingress container of a server has a binding that refers to the port of the administration endpoint of Caddy. The endpoint must stay inside the container. A new ingress container that shows it is removed. The class is 5 when the operation had already changed something on the server",
 			Next:    "Run `starshift ingress setup`, which replaces the ingress container",
 		},
 		{
@@ -540,8 +540,8 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    IngressChangeRejected,
-			Classes: []Class{Failed},
-			Meaning: "Caddy rejected a change of the ingress configuration, at the check or when it loaded. What is being served is unchanged, and the generation was discarded",
+			Classes: []Class{Failed, Partial},
+			Meaning: "Caddy rejected a change of the ingress configuration, at the check or when it loaded. What is being served is unchanged, and the generation was discarded. The class is 5 when `service stop` has recorded the service as stopped and its container keeps serving",
 			Next:    "Correct what the message of Caddy names, then run the command again",
 		},
 		{
@@ -660,8 +660,8 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    NetBindingMismatch,
-			Classes: []Class{Failed, Refused},
-			Meaning: "The port bindings that the Docker Engine reports for a new container differ from the expected ones. A new ingress container that shows the difference is removed",
+			Classes: []Class{Failed, Refused, Partial},
+			Meaning: "The port bindings that the Docker Engine reports for a new container differ from the expected ones. A new ingress container that shows the difference is removed. The class is 5 when the operation had already changed something on the server",
 			Next:    "Free the ports on the server, or change the bindings in the configuration, then run the command again",
 		},
 		{

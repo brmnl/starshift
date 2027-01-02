@@ -1062,7 +1062,7 @@ func TestStop(t *testing.T) {
 			before := w.record().Container
 			var out Outcome
 			var err error
-			took := w.elapsed(func() { out, err = w.direct(1).Stop(t.Context(), w.target()) })
+			took := w.elapsed(func() { out, err = w.direct(1).Stop(t.Context(), w.target(), drainTimeout) })
 			if err != nil {
 				t.Fatalf("Stop: got %v, want no error", err)
 			}
@@ -1112,7 +1112,7 @@ func TestStop_ServiceThatIsNotDeployed(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t)
 			tt.setup(w)
-			out, err := w.direct(1).Stop(t.Context(), w.target())
+			out, err := w.direct(1).Stop(t.Context(), w.target(), drainTimeout)
 			reported := structured(t, err)
 			if reported.Class != exit.Refused || reported.Code != exit.ServiceNotDeployed || out.Changed {
 				t.Errorf("error: got class %d and code %s with outcome %+v, want class 4, %s and nothing changed", reported.Class, reported.Code, out, exit.ServiceNotDeployed)
@@ -1474,7 +1474,7 @@ func TestStop_ContainerThatCannotBeStopped(t *testing.T) {
 	server := w.direct(1)
 	server.Engine = answers{Engine: w.server, killErr: map[string]error{engine.SignalKill: &engine.ResponseError{Status: 500, Message: "cannot kill container"}}}
 
-	out, err := server.Stop(t.Context(), w.target())
+	out, err := server.Stop(t.Context(), w.target(), drainTimeout)
 	reported := structured(t, err)
 	if reported.Class != exit.Failed || reported.Code != exit.ContainerNotStopped || !strings.Contains(reported.Observed, current.Name) {
 		t.Errorf("error: got class %d, code %s and observed state %q, want class 1, %s and the container", reported.Class, reported.Code, reported.Observed, exit.ContainerNotStopped)
@@ -1488,7 +1488,7 @@ func TestStop_ContainerThatCannotBeStopped(t *testing.T) {
 	if inspected := w.inspect(current.ID); inspected.State != engine.StateRunning || inspected.RestartPolicy != engine.RestartNo {
 		t.Errorf("container: got state %s and restart policy %q, want it running with the policy %q", inspected.State, inspected.RestartPolicy, engine.RestartNo)
 	}
-	out, err = w.direct(2).Stop(t.Context(), w.target())
+	out, err = w.direct(2).Stop(t.Context(), w.target(), drainTimeout)
 	if err != nil || out.Action != ActionStop || w.inspect(current.ID).State != engine.StateExited {
 		t.Errorf("stop run again: got %+v and %v, want the stop completed", out, err)
 	}

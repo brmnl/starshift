@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
@@ -465,7 +466,12 @@ func (r *run) takeOut(ctx context.Context, obs *observation, release string) err
 // container is then stopped and kept, so that its log stays readable. It
 // stays the current container. A run that finds the service recorded as
 // stopped performs what is missing.
-func (s *Server) Stop(ctx context.Context, target Target) (Outcome, error) {
+//
+// drain is the drain timeout of the service, for a service with a route:
+// the time that the requests to its container have to end after its routes
+// answer 503 (docs/spec/06-ingress.md, ING-032). No record holds it, so
+// the caller takes it from the configuration.
+func (s *Server) Stop(ctx context.Context, target Target, drain time.Duration) (Outcome, error) {
 	r, err := s.begin(target, "")
 	if err != nil {
 		return Outcome{}, err
@@ -476,7 +482,7 @@ func (s *Server) Stop(ctx context.Context, target Target) (Outcome, error) {
 	if routed, err := r.routedBefore(ctx); err != nil {
 		return r.out, err
 	} else if routed {
-		return r.stopRouted(ctx)
+		return r.stopRouted(ctx, drain)
 	}
 	// Step 1: observe and clear.
 	obs, err := r.observe(ctx)

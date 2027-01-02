@@ -39,7 +39,7 @@ func stopFirstRoutedNew(ctx context.Context, w *world, s *Server) (Outcome, erro
 
 // stopRouted is the procedure Stop of the service.
 func stopService(ctx context.Context, w *world, s *Server) (Outcome, error) {
-	return s.Stop(ctx, w.target())
+	return s.Stop(ctx, w.target(), drainTimeout)
 }
 
 // stoppedRouted is the state of a service with a route that was stopped
@@ -282,6 +282,127 @@ func TestScenario_RoutesWithdrawnStoppedAndStopFirst(t *testing.T) {
 			steps := explore(t, s, sample())
 			t.Logf("boundaries of the run without an interruption: %s", steps)
 		})
+	}
+}
+
+// The requests to the container of a service that is stopped have the drain
+// timeout that the caller gives, which is that of the service.
+//
+// Spec: SVC-052, ING-032
+func TestStop_DrainsForTheTimeoutOfTheService(t *testing.T) {
+	scripttest.Require(t)
+	tests := []struct {
+		name  string
+		drain time.Duration
+		// held is the time for which the requests stay; zero means until
+		// the end of the test.
+		held, least, most time.Duration
+	}{
+		{name: "requests_that_end", drain: time.Minute, held: 40 * time.Second, least: 40 * time.Second, most: 50 * time.Second},
+		// SVC-052-7.
+		{name: "requests_that_outlast_a_short_timeout", drain: 5 * time.Second, least: 5 * time.Second, most: 15 * time.Second},
+		{name: "no_drain", drain: 0, most: 5 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newRoutedWorld(t)
+			servingRouted(w)
+			kept := w.record().Container
+			w.caddy.Hold(app, serviceName, aliasOf(w.target(), kept.Name), 1, tt.held)
+			s := w.direct(1)
+			var signalled time.Time
+			s.Engine = hooked{Engine: s.Engine, before: func(op, id string) {
+				if strings.HasPrefix(op, "ContainerKill") && id == kept.ID && signalled.IsZero() {
+					signalled = w.clock.Now()
+				}
+			}}
+			s.Ingress.Engine = s.Engine
+			begin := w.clock.Now()
+			out, err := s.Stop(t.Context(), w.target(), tt.drain)
+			if err != nil || out.Result != state.ResultStopped {
+				t.Fatalf("Stop: got the result %q and the error %v, want stopped and no error", out.Result, err)
+			}
+			if signalled.IsZero() {
+				t.Fatal("container: got no stop signal, want one after the drain")
+			}
+			if waited := signalled.Sub(begin); waited < tt.least || waited > tt.most {
+				t.Errorf("time until the stop signal: got %s, want %s to %s", waited, tt.least, tt.most)
+			}
+		})
+	}
+}
+
+// Routes that cannot be changed leave the container running and serving,
+// while the service is recorded as stopped on purpose. That is the exit
+// class 5, and the next stop completes the work (SVC-052-4).
+//
+// Spec: SVC-052, CLI-029
+func TestStop_RoutesThatCannotBeChanged(t *testing.T) {
+	scripttest.Require(t)
+	t.Parallel()
+	w := newRoutedWorld(t)
+	servingRouted(w)
+	kept := w.record().Container
+	live := w.live()
+	w.caddy.Reject = func(string) string { return "the configuration is refused by the test" }
+	out, err := stopService(t.Context(), w, w.direct(1))
+	reported := structured(t, err)
+	if reported.Class != exit.Partial || reported.Code != exit.IngressChangeRejected {
+		t.Errorf("error: got the class %d and the code %q, want 5 and %q", reported.Class, reported.Code, exit.IngressChangeRejected)
+	}
+	if last := reported.Next[len(reported.Next)-1].Command; last != "starshift service stop "+serviceName {
+		t.Errorf("next action: got %q, want the stop again", last)
+	}
+	if out.Result == state.ResultStopped {
+		t.Error("result: got stopped, want a stop that is not complete")
+	}
+	if got := w.inspect(kept.ID).State; got != engine.StateRunning {
+		t.Errorf("container: got the state %s, want it running", got)
+	}
+	if entry, found := w.entry(); !found || entry.Stopped || w.live() != live {
+		t.Errorf("routes: got the entry %+v in the generation %d, want them forwarding in %d", entry, w.live(), live)
+	}
+	if got := w.record().Wanted; got != state.WantedStopped {
+		t.Errorf("record: got wanted %s, want stopped", got)
+	}
+
+	w.caddy.Reject = nil
+	w.unlock()
+	out, err = stopService(t.Context(), w, w.direct(2))
+	if err != nil || out.Action != ActionStop || out.Result != state.ResultStopped {
+		t.Errorf("stop run again: got %+v and the error %v, want the stop completed", out, err)
+	}
+	if entry, found := w.entry(); !found || !entry.Stopped || w.inspect(kept.ID).State != engine.StateExited {
+		t.Errorf("after the second stop: got the entry %+v and the container %s, want 503 and exited", entry, w.inspect(kept.ID).State)
+	}
+}
+
+// A container that cannot be stopped after its routes answer 503 leaves
+// the stop half done, which is the exit class 5 (SVC-052-8).
+//
+// Spec: SVC-052, CLI-029
+func TestStop_RoutedContainerThatCannotBeStopped(t *testing.T) {
+	scripttest.Require(t)
+	t.Parallel()
+	w := newRoutedWorld(t)
+	servingRouted(w)
+	kept := w.record().Container
+	s := w.direct(1)
+	refused := &engine.ResponseError{Status: 500, Message: "cannot kill container"}
+	s.Engine = answers{Engine: w.server, killErr: map[string]error{engine.SignalTerminate: refused, engine.SignalKill: refused}}
+	out, err := stopService(t.Context(), w, s)
+	reported := structured(t, err)
+	if reported.Class != exit.Partial || reported.Code != exit.ContainerNotStopped {
+		t.Errorf("error: got the class %d and the code %q, want 5 and %q", reported.Class, reported.Code, exit.ContainerNotStopped)
+	}
+	if !strings.Contains(reported.Observed, kept.Name) || !strings.Contains(reported.Observed, "503") || out.Result == state.ResultStopped {
+		t.Errorf("error: got the observed state %q and the result %q, want the container, the answer 503 and no result stopped", reported.Observed, out.Result)
+	}
+	w.unlock()
+	out, err = stopService(t.Context(), w, w.direct(2))
+	if err != nil || out.Result != state.ResultStopped || w.inspect(kept.ID).State != engine.StateExited {
+		t.Errorf("stop run again: got %+v and the error %v, want the stop completed", out, err)
 	}
 }
 

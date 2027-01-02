@@ -101,11 +101,6 @@ func (r *run) awaitCertificates(ctx context.Context, before *view, definition De
 	}
 }
 
-// stopDrain is the drain timeout of a stop: the default of
-// deploy.drain_timeout (docs/spec/04-deployment-and-releases.md, REL-009).
-// The procedure Stop receives no definition of the service.
-const stopDrain = 30 * time.Second
-
 // routedBefore reports whether the live generation of the ingress holds
 // an entry for the service: the service had a route on the server, and
 // the entry defines its current container until an activation drops it
@@ -614,8 +609,11 @@ func (r *run) keepStoppedRouted(ctx context.Context, obs *observation, definitio
 // 5.6, steps 2 to 4; docs/spec/06-ingress.md, ING-024): the record is
 // written with wanted stopped, an activation marks the entry as stopped
 // so that its routes answer 503 while the entry keeps its upstream, the
-// requests in flight drain, and the container is stopped and kept.
-func (r *run) stopRouted(ctx context.Context) (Outcome, error) {
+// requests in flight drain for at most drain, and the container is
+// stopped and kept. Where the routes cannot be changed, the container
+// keeps serving although the service is recorded as stopped, which is the
+// exit class 5 (docs/spec/08-services.md, SVC-052).
+func (r *run) stopRouted(ctx context.Context, drain time.Duration) (Outcome, error) {
 	obs, err := r.observeRouted(ctx, true)
 	if err != nil {
 		return r.out, err
@@ -624,7 +622,7 @@ func (r *run) stopRouted(ctx context.Context) (Outcome, error) {
 		return r.out, r.notDeployed()
 	}
 	r.release = obs.record.Release
-	if err := r.clearRouted(ctx, obs, 0); err != nil {
+	if err := r.clearRouted(ctx, obs, drain); err != nil {
 		return r.out, r.leftoverStays(obs, err)
 	}
 	r.out.Action = ActionUnchanged
@@ -644,20 +642,27 @@ func (r *run) stopRouted(ctx context.Context) (Outcome, error) {
 		if err != nil {
 			var failedStep *failure
 			if errors.As(err, &failedStep) {
-				return r.out, r.failed(failedStep, exit.Failed, "the service is recorded as stopped on purpose, and its routes still forward", r.again())
+				return r.out, r.failed(failedStep, exit.Partial, "the service is recorded as stopped on purpose, its routes were not changed, and "+obs.serving(), r.stopAgain())
 			}
 			return r.out, err
 		}
 	}
 	if obs.current != nil {
 		if runs(obs.current.State) {
-			if err := r.drainContainer(ctx, obs, ingressOf(obs), *obs.current, stopDrain); err != nil {
+			if err := r.drainContainer(ctx, obs, ingressOf(obs), *obs.current, drain); err != nil {
 				return r.out, err
 			}
 		}
 		changed, err := r.halt(ctx, subjectOf(*obs.current))
 		if changed {
 			r.out.Action = ActionStop
+		}
+		var left *exit.StructuredError
+		if errors.As(err, &left) && obs.view.has {
+			// The routes answer 503 by now: what is served has changed, and
+			// the stop is not complete.
+			left.Class = exit.Partial
+			left.Observed += "; its routes answer 503"
 		}
 		if err != nil {
 			return r.out, err

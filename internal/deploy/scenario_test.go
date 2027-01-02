@@ -47,7 +47,7 @@ func deployOld(ctx context.Context, w *world, s *Server) (Outcome, error) {
 
 // stop and remove are the procedures Stop and Remove.
 func stop(ctx context.Context, w *world, s *Server) (Outcome, error) {
-	return s.Stop(ctx, w.target())
+	return s.Stop(ctx, w.target(), drainTimeout)
 }
 
 func remove(ctx context.Context, w *world, s *Server) (Outcome, error) {
