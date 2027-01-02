@@ -114,6 +114,12 @@ func (d *deployment) settles() []exit.Action {
 			{Action: "run the command again: it lists what is left", Command: d.command()},
 		}
 	}
+	if d.recovery != nil {
+		return []exit.Action{
+			{Action: "see what the server holds", Command: "starshift status"},
+			{Action: "run the command again: it settles what is left", Command: d.command()},
+		}
+	}
 	if d.rollback != nil {
 		return []exit.Action{
 			{Action: "see what the server holds", Command: "starshift status"},
@@ -403,6 +409,8 @@ func (d *deployment) halted() *exit.StructuredError {
 	}
 	observed := "servers whose work was ended: " + none(ended) + "; servers that were not started: " + none(unstarted)
 	switch {
+	case d.recovery != nil:
+		observed += "; what is being served did not change"
 	case d.haltPhase == output.PhaseFinalise:
 		observed += "; every server in the rollout serves the release, and a later step was not begun"
 	case reached:
@@ -470,6 +478,9 @@ func (d *deployment) decided() string {
 // completed states that the change of the operation is complete on every
 // targeted server.
 func (d *deployment) completed() string {
+	if d.recovery != nil {
+		return "the outcome of every hook entry is recorded on every targeted server"
+	}
 	if d.remove != nil || d.prune != nil {
 		return "the " + d.noun() + " is complete on every targeted server"
 	}

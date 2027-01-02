@@ -111,6 +111,12 @@ func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
 			exit.LiveWithFailures, exit.OutputNotWritten, "the clean-up is complete on every targeted server (web1)",
 		},
 		{
+			"recover", "recover", func(a *app) finished {
+				return a.recovered(operations.RecoverResult{Result: result(exit.Success, output.ServerSucceeded)})
+			},
+			exit.LiveWithFailures, exit.OutputNotWritten, "the outcome of every hook entry is recorded on every targeted server (web1)",
+		},
+		{
 			"build", "build", func(*app) finished {
 				return finished{
 					final:    output.Final{},

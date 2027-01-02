@@ -187,8 +187,12 @@ func openEntries(ctx context.Context, reader deploy.Reader, namespace state.Name
 				return nil, fmt.Errorf("read the gate %s: %w", file, err)
 			}
 			gate, err := state.DecodeGate(file, data)
-			if err != nil {
+			if err != nil || (!place.stateful && gate.Subject != subject) {
 				open = append(open, entry)
+				continue
+			}
+			if gate.Completed {
+				// Every entry of the release or update is completed.
 				continue
 			}
 			for _, recorded := range gate.Entries {

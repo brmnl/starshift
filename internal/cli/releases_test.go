@@ -747,6 +747,19 @@ func TestReleases_OneRelease(t *testing.T) {
 			wantStdout:    []string{"  pre-switch entries: unknown; their record cannot be read, so every entry counts as started with an outcome that is not known\n"},
 		},
 		{
+			// The answer of the operator for a record that could not be
+			// read names no entry and holds for all of them.
+			name: "pre_switch_entries_completed_as_a_whole",
+			hosts: map[string]standInHost{
+				addressWeb1: {State: withFiles(recordedState(t, p, q), map[string]string{"projects/myapp/default/hooks/" + releaseQ + ".json": `{"format": 1, "subject": "` + releaseQ + `", "servers": ["web1"], "entries": [], "completed": true}`})},
+			},
+			in:            invocation{args: []string{"releases", "--servers", "web1", releaseQ}},
+			wantContacted: []string{addressWeb1},
+			wantState:     state.EnvironmentUniform,
+			wantCurrent:   []string{releaseQ},
+			wantStdout:    []string{"  pre-switch entries: every entry is recorded as completed, as the operator stated\n"},
+		},
+		{
 			name: "release_without_pre_switch_entries",
 			hosts: map[string]standInHost{
 				addressWeb1: recording(t, p, q),

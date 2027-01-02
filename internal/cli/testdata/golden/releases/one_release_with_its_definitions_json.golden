@@ -156,7 +156,8 @@ exit class: 0
               "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
               "time": "2026-12-29T14:30:33Z"
             }
-          ]
+          ],
+          "all_completed": false
         }
       },
       {
@@ -318,7 +319,8 @@ exit class: 0
               "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
               "time": "2026-12-29T14:30:33Z"
             }
-          ]
+          ],
+          "all_completed": false
         }
       },
       {
@@ -326,7 +328,8 @@ exit class: 0
         "records": [],
         "pre_switch": {
           "record": "none",
-          "entries": []
+          "entries": [],
+          "all_completed": false
         }
       }
     ]

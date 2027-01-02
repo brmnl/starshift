@@ -398,6 +398,7 @@ func failures() []failure {
 		{name: "run_detached", args: []string{"run", "migrate", "--detach"}, wantCode: "run.not_built"},
 		{name: "run_without_a_task_or_a_service", args: []string{"run"}, wantCode: "usage.missing_argument"},
 		{name: "rollback_with_a_dry_run", args: []string{"rollback", "--dry-run"}, wantCode: "rollback.not_built"},
+		{name: "recover_without_an_option", args: []string{"recover"}, wantCode: "recover.not_built"},
 		{name: "remove_with_a_skipped_hook", args: []string{"remove", "--skip-hook", "finally"}, wantCode: "remove.not_built"},
 		{name: "prune_with_a_skipped_hook", args: []string{"prune", "--skip-hook", "finally"}, wantCode: "prune.not_built"},
 		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},

@@ -130,6 +130,9 @@ func checkReleaseLimit(value string) string {
 type gateReading struct {
 	record  gateRecord
 	entries []state.GateEntry
+	// completed states that every entry of the release is completed,
+	// whatever its name.
+	completed bool
 }
 
 // serverRecords is the work of releases on one server.
@@ -357,7 +360,7 @@ func readGate(ctx context.Context, reader script.Reader, namespace state.Namespa
 	// A record that cannot be parsed, and one of another release, is no
 	// error of the read: it is what the server records.
 	if gate, decodeErr := state.DecodeGate(file, data); decodeErr == nil && gate.Subject == release {
-		return gateReading{record: gateReadable, entries: gate.Entries}, nil
+		return gateReading{record: gateReadable, entries: gate.Entries, completed: gate.Completed}, nil
 	}
 	return gateReading{record: gateUnreadable}, nil
 }

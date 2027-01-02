@@ -1,0 +1,104 @@
+$ starshift releases --servers web1 20261229-143015-3f9a1c2b --output json
+exit class: 0
+--- standard output ---
+{
+  "schema": "releases/v1",
+  "tool_version": "1.4.2",
+  "command": "releases",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "succeeded",
+  "exit_class": 0,
+  "warnings": [],
+  "errors": [],
+  "log_file": null,
+  "state": "uniform",
+  "recorded": 2,
+  "limit": null,
+  "releases": [
+    {
+      "release": "20261229-143015-3f9a1c2b",
+      "version": "4f2a91c",
+      "kind": "deploy",
+      "created_at": "2026-12-29T14:30:20Z",
+      "operator": "ana@laptop",
+      "current_on": [
+        "web1"
+      ],
+      "pending_on": [],
+      "failed_on": [],
+      "succeeded_earlier_on": [],
+      "limited_to_services": false
+    }
+  ],
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "current_release": "20261229-143015-3f9a1c2b",
+      "previous_release": "20261220-101500-9b8c7d6e",
+      "records": 2,
+      "pending": [],
+      "unreadable_records": []
+    }
+  ],
+  "detail": {
+    "release": "20261229-143015-3f9a1c2b",
+    "servers": [
+      {
+        "name": "web1",
+        "records": [
+          {
+            "seq": 2,
+            "kind": "deploy",
+            "status": "succeeded",
+            "reason": null,
+            "version": "4f2a91c",
+            "manifest_hash": "sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+            "scope_all": true,
+            "scope_services": [],
+            "previous_release": "20261220-101500-9b8c7d6e",
+            "operation": "3f9a1c2b5d6e7f8091a2b3c4d5e6f708",
+            "operator": "ana@laptop",
+            "tool_version": "1.4.2",
+            "created_at": "2026-12-29T14:30:20Z",
+            "finished_at": "2026-12-29T14:31:00Z",
+            "error": null,
+            "services": [
+              {
+                "name": "web",
+                "image": "registry.example.com/myapp/web@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "start-first",
+                "result": "done",
+                "definition": null
+              },
+              {
+                "name": "worker",
+                "image": "registry.example.com/myapp/worker@sha256:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "platform": "linux/amd64",
+                "definition_hash": "1:3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b3f9a1c2b",
+                "mode": "stop-first",
+                "result": "done",
+                "definition": null
+              }
+            ]
+          }
+        ],
+        "pre_switch": {
+          "record": "readable",
+          "entries": [],
+          "all_completed": true
+        }
+      }
+    ]
+  }
+}
+--- standard error ---
+Reading the release records of the project myapp, environment default, on 1 server: web1.
+--- no .starshift/known_hosts ---

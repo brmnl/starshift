@@ -149,6 +149,8 @@ func (d *deployment) noun() string {
 		return "removal"
 	case d.prune != nil:
 		return "clean-up"
+	case d.recovery != nil:
+		return "recovery"
 	case d.rollback != nil:
 		return "rollback"
 	}
@@ -165,6 +167,8 @@ func (d *deployment) command() string {
 		return "starshift remove"
 	case d.prune != nil:
 		return "starshift prune"
+	case d.recovery != nil:
+		return "starshift recover --hooks " + string(d.recovery.Hooks)
 	case d.rollback == nil:
 		return "starshift deploy"
 	case d.reversal != nil:
@@ -180,7 +184,7 @@ func (d *deployment) command() string {
 // a rollback proposes itself, with the identifier of its target. The
 // error of a deployment is returned as it is.
 func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
-	if d.rollback == nil && d.task == nil && d.remove == nil && d.prune == nil {
+	if d.rollback == nil && d.task == nil && d.remove == nil && d.prune == nil && d.recovery == nil {
 		return e
 	}
 	reported := *e
@@ -198,6 +202,9 @@ func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
 	}
 	if d.prune != nil {
 		words = strings.NewReplacer("deploy again", "run the clean-up again", "limit the deployment", "limit the clean-up")
+	}
+	if d.recovery != nil {
+		words = strings.NewReplacer("deploy again", "run the command again", "limit the deployment", "limit the command")
 	}
 	for i, next := range reported.Next {
 		switch {

@@ -321,6 +321,16 @@ func TestRetain(t *testing.T) {
 		w.putGate(release, state.EntryCompleted)
 	}
 	w.putGate(earlier(9), state.EntryStarted)
+	// The record that every entry of a release is completed goes as well.
+	whole, err := w.namespace.ReleaseGateFile(earlier(4))
+	if err != nil {
+		t.Fatalf("ReleaseGateFile: got %v, want no error", err)
+	}
+	content, err := state.Gate{Format: state.Format, Subject: earlier(4), Servers: []string{serverName}, Entries: []state.GateEntry{}, Completed: true}.Encode()
+	if err != nil {
+		t.Fatalf("encode the gate: got %v, want no error", err)
+	}
+	w.server.Files().WriteFile(t, whole, content)
 	w.putGate(earlier(8), "")
 	if _, err := w.direct(4).Retain(t.Context(), w.namespace, Retention{Releases: 1}); err != nil {
 		t.Fatalf("retention of the gates: got %v, want no error", err)

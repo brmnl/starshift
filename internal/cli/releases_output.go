@@ -237,6 +237,10 @@ type gateEntryEntry struct {
 type preSwitchEntry struct {
 	Record  gateRecord       `json:"record"`
 	Entries []gateEntryEntry `json:"entries"`
+	// AllCompleted states that every entry of the release is recorded as
+	// completed, whatever its name: the answer of the operator for a
+	// record that could not be read.
+	AllCompleted bool `json:"all_completed"`
 }
 
 // detailServerEntry is one selected server in the detail of a release.
@@ -448,7 +452,7 @@ func recordEntryOf(record state.Release, definitions bool) recordEntry {
 // preSwitchOf returns what a server records of the pre-switch entries of
 // the release as a document writes it.
 func preSwitchOf(gate gateReading) *preSwitchEntry {
-	entry := &preSwitchEntry{Record: gate.record, Entries: make([]gateEntryEntry, 0, len(gate.entries))}
+	entry := &preSwitchEntry{Record: gate.record, Entries: make([]gateEntryEntry, 0, len(gate.entries)), AllCompleted: gate.completed}
 	for _, recorded := range gate.entries {
 		entry.Entries = append(entry.Entries, gateEntryEntry{
 			Name: recorded.Name, State: entryState(recorded.State), Where: recorded.Where, Run: recorded.Run,
@@ -674,6 +678,8 @@ func writeGate(p *printer, gate gateReading) {
 	switch {
 	case gate.record == gateUnreadable:
 		p.printf("  pre-switch entries: %s; their record cannot be read, so every entry counts as started with an outcome that is not known\n", output.Unknown)
+	case gate.completed:
+		p.printf("  pre-switch entries: every entry is recorded as completed, as the operator stated\n")
 	case len(gate.entries) == 0:
 		p.printf("  pre-switch entries: none recorded\n")
 	default:
