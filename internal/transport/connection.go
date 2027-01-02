@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,9 @@ import (
 )
 
 const (
+	// maxThroughFirstJump is the number of connections that are being
+	// established through one first jump server at the same time.
+	maxThroughFirstJump = 4
 	// MaxSessions is the number of sessions that can be open at the same
 	// time on the shared connection of one server.
 	MaxSessions = 8
@@ -131,6 +135,8 @@ type Connection struct {
 	pid     int
 	address netip.Addr
 	hostKey VerifiedKey
+	// jumps holds what the client reported about each jump server.
+	jumps []PassedHop
 
 	// places holds one entry for each open session.
 	places chan struct{}
@@ -169,6 +175,25 @@ func (c *Connection) Address() (netip.Addr, bool) {
 // client did not report the key.
 func (c *Connection) HostKey() (VerifiedKey, bool) {
 	return c.hostKey, c.hostKey.Fingerprint != ""
+}
+
+// PassedHop is a jump server through which a connection was established.
+type PassedHop struct {
+	// Host is the address of the jump server as the configuration names it.
+	Host string
+	// Port and Account are those that the client used. The port is zero and
+	// the account empty when the client did not report them.
+	Port    int
+	Account string
+	// Key is the host key that the client accepted, with the trust source
+	// that holds it. It is empty when the client did not report the key.
+	Key VerifiedKey
+}
+
+// Jumps returns the jump servers of the connection in the order in which
+// they are traversed. It is empty for a server that is reached directly.
+func (c *Connection) Jumps() []PassedHop {
+	return slices.Clone(c.jumps)
 }
 
 // Lost returns a channel that is closed when the connection has ended by
@@ -389,7 +414,7 @@ func (d *Dialer) establish(ctx context.Context, target Target, server Server, gl
 	}
 	text, err := d.runMaster(ctx, target, server, name, global)
 	if err == nil {
-		connection, err := d.adopt(background, server, name, text)
+		connection, err := d.adopt(background, server, name, text, hopTexts{})
 		if err == nil {
 			return connection, nil
 		}
@@ -447,7 +472,7 @@ func (d *Dialer) establishChain(ctx context.Context, target Target, server Serve
 	defer cancel()
 	text, err := d.runChain(limited, len(server.Jump), name, append([]string{optionVerbose}, d.masterArguments(server, name, global)...), d.environment.Client(target.Agent, false), true)
 	if err == nil {
-		connection, err := d.adopt(background, server, name, text.own)
+		connection, err := d.adopt(background, server, name, text.own, text.hops)
 		if err == nil {
 			return connection, nil
 		}
@@ -584,7 +609,7 @@ func (d *Dialer) watchMaster(ctx context.Context, cancel context.CancelCauseFunc
 
 // adopt takes the master that a client left in the background: it reads
 // the process of the master, and starts the goroutine that checks it.
-func (d *Dialer) adopt(ctx context.Context, server Server, name string, text clientText) (*Connection, error) {
+func (d *Dialer) adopt(ctx context.Context, server Server, name string, text clientText, before hopTexts) (*Connection, error) {
 	pid, err := d.checkMaster(ctx, name, server.destination())
 	if err != nil {
 		return nil, err
@@ -619,15 +644,32 @@ func (d *Dialer) adopt(ctx context.Context, server Server, name string, text cli
 	if address, ok := text.address(); ok && text.reached(debugEstablished) {
 		connection.address = address
 	}
-	if presented, found, ok := text.verifiedKey(); ok {
-		connection.hostKey = VerifiedKey{PresentedKey: presented}
-		if found.file != "" {
-			connection.hostKey.Source = d.trust.source(found.file)
-			connection.hostKey.Line = found.line
+	connection.hostKey = d.acceptedKey(text)
+	for i, jump := range server.Jump {
+		passed := before.of[i].lastClient()
+		_, port := passed.endpoint()
+		hop := PassedHop{Host: jump.Host, Account: passed.account(), Key: d.acceptedKey(passed)}
+		if number, err := strconv.Atoi(port); err == nil {
+			hop.Port = number
 		}
+		connection.jumps = append(connection.jumps, hop)
 	}
 	connection.work.Go(func() { connection.keepAlive(ctx) })
 	return connection, nil
+}
+
+// acceptedKey returns the host key that a client states to have accepted,
+// with the trust source that holds it.
+func (d *Dialer) acceptedKey(text clientText) VerifiedKey {
+	presented, found, ok := text.verifiedKey()
+	if !ok {
+		return VerifiedKey{}
+	}
+	key := VerifiedKey{PresentedKey: presented}
+	if found.file != "" {
+		key.Source, key.Line = d.trust.source(found.file), found.line
+	}
+	return key
 }
 
 // discard removes what a failed attempt left: a master, when one runs

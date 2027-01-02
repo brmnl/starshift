@@ -350,6 +350,15 @@ func TestIdentities(t *testing.T) {
 			}
 		}
 	})
+	// Case HST-035-3: two routes lead to one machine.
+	t.Run("duplicate_behind_jump_servers", func(t *testing.T) {
+		same := []Engines{{Server: "a", Address: "10.0.2.15", Route: "ops@one.example.com", ID: "a"}, {Server: "b", Address: "10.0.2.15", Route: "ops@two.example.com:2200", ID: "a"}}
+		findings, _ := Identities(same, nil)
+		blocking := Blockers(findings)
+		if want := "a (10.0.2.15, through ops@one.example.com), b (10.0.2.15, through ops@two.example.com:2200)"; len(blocking) != 1 || !strings.Contains(blocking[0].Observed, want) {
+			t.Fatalf("got %+v, want one finding with %q", blocking, want)
+		}
+	})
 	t.Run("duplicate", func(t *testing.T) {
 		same := []Engines{servers[0], {Server: "web2", Address: "192.0.2.12", ID: "a"}, servers[2]}
 		findings, record := Identities(same, map[string]string{"web1": "a"})

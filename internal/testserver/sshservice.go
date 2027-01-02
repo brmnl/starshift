@@ -29,7 +29,8 @@ type SSHService struct {
 
 // StartSSHService starts a further SSH server inside the test server. It
 // has the configuration of the SSH server of the image, and the given
-// lines take precedence over it. It ends with the test server.
+// lines take precedence over it. It ends with the test that started it, so
+// that a later test finds the SSH server of the test server alone.
 func (s *Server) StartSSHService(ctx context.Context, t *testing.T, address string, port int, lines ...string) *SSHService {
 	t.Helper()
 	service := &SSHService{Address: address, Port: port, server: s, directory: "/run/sshd-" + strconv.Itoa(port)}
@@ -55,6 +56,7 @@ func (s *Server) StartSSHService(ctx context.Context, t *testing.T, address stri
 	}
 	s.ExecInput(ctx, t, configuration.String(), "install", "--mode", "0600", "--", "/dev/stdin", service.directory+"/config")
 	s.Exec(ctx, t, "/usr/sbin/sshd", "-f", service.directory+"/config", "-E", service.directory+"/log")
+	t.Cleanup(func() { service.signal(context.WithoutCancel(ctx), t, "KILL") })
 	return service
 }
 
@@ -69,5 +71,11 @@ func (s *SSHService) Log(ctx context.Context, t *testing.T) string {
 // accepted and never answered.
 func (s *SSHService) Freeze(ctx context.Context, t *testing.T) {
 	t.Helper()
-	s.server.Exec(ctx, t, "kill", "-STOP", strings.TrimSpace(s.server.Exec(ctx, t, "cat", "--", s.directory+"/pid")))
+	s.signal(ctx, t, "STOP")
+}
+
+// signal sends a signal to the process of the service that listens.
+func (s *SSHService) signal(ctx context.Context, t *testing.T, name string) {
+	t.Helper()
+	s.server.Exec(ctx, t, "kill", "-"+name, strings.TrimSpace(s.server.Exec(ctx, t, "cat", "--", s.directory+"/pid")))
 }

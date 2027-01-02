@@ -72,7 +72,7 @@ func byHand(ctx context.Context, t *testing.T, server *testserver.Server, argume
 // "logs.no_container", "logs.connection_lost" and "usage.follow_limit".
 //
 // Spec: OPR-001, OPR-002, OPR-003, OPR-004, OPR-005, OPR-006, OPR-007, OPR-008, OPR-010, OPR-012, OPR-013, OPR-014
-// Spec: OPR-016, OPR-017, OPR-018, OPR-019, OPR-020, OPR-021, CLI-007, CLI-009, CLI-032
+// Spec: OPR-016, OPR-017, OPR-018, OPR-019, OPR-020, OPR-021, CLI-007, CLI-009, CLI-032, HST-015
 //
 // The removal and the clean-up run on the same test servers after them,
 // because they delete what the others look at, and one set of test servers
@@ -89,6 +89,8 @@ func TestIntegrationStatusLogsAndRemove(t *testing.T) {
 	t.Run("status_and_logs", func(t *testing.T) { statusAndLogs(t, project) })
 	t.Run("remove", func(t *testing.T) { removeAll(t, project, packageDir) })
 	t.Run("prune", func(t *testing.T) { pruneAll(t, project) })
+	// Case HST-015-9.
+	t.Run("behind_a_jump_server", func(t *testing.T) { commandsBehindAJumpServer(t, project) })
 }
 
 // statusAndLogs runs the cases of status and logs on servers on which

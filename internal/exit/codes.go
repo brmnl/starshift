@@ -127,7 +127,6 @@ const (
 	SSHIdentitySecretUnsupported    Code = "ssh.identity_secret_unsupported" //nolint:gosec // The value is an error code and no credential.
 	SSHIdentityUnusable             Code = "ssh.identity_unusable"
 	SSHImplicitRoot                 Code = "ssh.implicit_root"
-	SSHJumpUnsupported              Code = "ssh.jump_unsupported"
 	SSHNameTemporary                Code = "ssh.name_temporary"
 	SSHNameUnresolved               Code = "ssh.name_unresolved"
 	SSHRefused                      Code = "ssh.refused"
@@ -1075,12 +1074,6 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "With the operator profile, the account for a server or a jump server would be `root`, and the configuration does not name `root` for it. No connection to it was attempted",
 			Next:    "Name the account under `user` of the server, or before the address of the jump server under `jump`",
-		},
-		{
-			Code:    SSHJumpUnsupported,
-			Classes: []Class{Refused},
-			Meaning: "A server is reached through jump servers, which this version of `starshift` does not support. No connection to the server was attempted",
-			Next:    "Leave the server out with `--servers`, or reach it directly",
 		},
 		{
 			Code:    SSHNameTemporary,

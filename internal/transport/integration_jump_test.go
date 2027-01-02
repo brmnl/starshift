@@ -156,6 +156,21 @@ func (w *world) testJumpServers(t *testing.T) {
 	if log := r.last.Log(ctx, t); !strings.Contains(log, "Starting session") {
 		t.Errorf("log of the server: got\n%s\nwant the session of the command", log)
 	}
+	// The client states the account and the accepted key of each jump
+	// server.
+	passed := connection.Jumps()
+	if len(passed) != 2 {
+		t.Fatalf("jump servers: got %+v, want 2", passed)
+	}
+	for i, hop := range passed {
+		key, err := ParseHostKey(strings.Fields(r.keys[i])[0], strings.Fields(r.keys[i])[1])
+		if err != nil {
+			t.Fatalf("host key of the hop %d: %v", i+1, err)
+		}
+		if hop.Account != w.server.Account || hop.Port != r.server.Jump[i].Port || hop.Key.Fingerprint != key.Fingerprint() || hop.Key.Source != sourceProject || hop.Key.Line != i+1 {
+			t.Errorf("jump server %d: got %+v, want the account %s, the port %d and the key %s of the line %d", i+1, hop, w.server.Account, r.server.Jump[i].Port, key.Fingerprint(), i+1)
+		}
+	}
 	// The client moves to the background by a further process, so those of
 	// the jump servers are not below the master. They are found by their
 	// working directory, which is the runtime directory.

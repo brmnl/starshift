@@ -68,6 +68,9 @@ type Link struct {
 	// where the client reported none. IPv6 states its address family.
 	Address string
 	IPv6    bool
+	// Jumps holds the jump servers of the connection in the order in which
+	// they are traversed. It is empty for a server that is reached directly.
+	Jumps []Jump
 	// Client is the version of the OpenSSH client.
 	Client string
 	// KeyType and KeyFingerprint describe the host key that the client
@@ -83,6 +86,48 @@ type Link struct {
 	IdentityFile string
 	// Err is the error for which no connection was established, or nil.
 	Err *exit.StructuredError
+}
+
+// Jump is what a command knows about a jump server of its connection.
+type Jump struct {
+	// Host is the address of the jump server as the configuration names
+	// it. Port and Account are those that the client reported, and zero
+	// and empty where it reported none.
+	Host    string
+	Port    int
+	Account string
+	// KeyType to KeyLine describe the accepted host key as in Link.
+	KeyType        string
+	KeyFingerprint string
+	KeySource      string
+	KeyLine        int
+}
+
+// String names the jump server with its port and its account.
+func (j Jump) String() string {
+	text := j.Host
+	if j.Port != 0 {
+		text += ", port " + strconv.Itoa(j.Port)
+	}
+	if j.Account == "" {
+		return text + " (the client did not report the account)"
+	}
+	return text + " as the account " + j.Account
+}
+
+// acceptedKey states an accepted host key and its trust source.
+func acceptedKey(keyType, fingerprint, source string, line int) string {
+	if fingerprint == "" {
+		return "the client verified the host key and did not report it"
+	}
+	key := keyType + " " + fingerprint
+	switch {
+	case source != "" && line > 0:
+		key += ", trusted by " + source + ", line " + strconv.Itoa(line)
+	case source != "":
+		key += ", trusted by " + source
+	}
+	return key
 }
 
 // Examined is everything that "server check" establishes about one
@@ -300,8 +345,19 @@ func connectionItems(e Examined) []Finding {
 			account += ", " + name
 		}
 	}
+	way := "without a jump server"
+	if len(link.Jumps) > 0 {
+		names := make([]string, 0, len(link.Jumps))
+		for _, jump := range link.Jumps {
+			names = append(names, jump.String())
+		}
+		way = "through the jump server " + names[0]
+		if len(names) > 1 {
+			way = "through the jump servers " + strings.Join(names, ", then ") + ","
+		}
+	}
 	findings = append(findings, pass(SSHConnection, server,
-		"connected without a jump server to "+where+" with the OpenSSH client "+link.Client+", as "+account, expectedConnection))
+		"connected "+way+" to "+where+" with the OpenSSH client "+link.Client+", as "+account, expectedConnection))
 
 	switch {
 	case e.SurveyErr != nil && link.Account == "root":
@@ -314,21 +370,18 @@ func connectionItems(e Examined) []Finding {
 		findings = append(findings, pass(SSHRootAccount, server, "the account on the server is "+accountOf(e)+", not root", expectedAccount))
 	}
 
-	key := "the client verified the host key and did not report it"
-	if link.KeyFingerprint != "" {
-		key = link.KeyType + " " + link.KeyFingerprint
-		switch {
-		case link.KeySource != "" && link.KeyLine > 0:
-			key += ", trusted by " + link.KeySource + ", line " + strconv.Itoa(link.KeyLine)
-		case link.KeySource != "":
-			key += ", trusted by " + link.KeySource
-		}
+	key := acceptedKey(link.KeyType, link.KeyFingerprint, link.KeySource, link.KeyLine)
+	for _, jump := range link.Jumps {
+		key += "; the jump server " + jump.Host + ": " + acceptedKey(jump.KeyType, jump.KeyFingerprint, jump.KeySource, jump.KeyLine)
 	}
 	findings = append(findings, pass(SSHHostKey, server, key, expectedHostKey))
 
 	login := "public key authentication succeeded; the identity used is not reported"
 	if link.IdentityFile != "" {
 		login = "public key authentication succeeded with the identity file " + link.IdentityFile + " alone; its type and fingerprint are not reported by this version"
+	}
+	if len(link.Jumps) > 0 {
+		login += "; so it did on each jump server of the route"
 	}
 	findings = append(findings, pass(SSHAuthentication, server, login, expectedLogin))
 

@@ -202,6 +202,37 @@ func (t clientText) endpoint() (host, port string) {
 	return "", ""
 }
 
+// account returns the account of the connection, from the same debug line
+// as endpoint. It is empty when the client wrote no such line,
+// and for an account with a character that is not printable.
+func (t clientText) account() string {
+	for _, line := range t.debug {
+		rest, ok := strings.CutPrefix(line, debugAuthenticating)
+		if !ok {
+			continue
+		}
+		_, quoted, _ := strings.Cut(rest, " as '")
+		account, closed := strings.CutSuffix(strings.TrimRight(quoted, "\r\n"), "'")
+		if closed && !strings.ContainsFunc(account, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return account
+		}
+	}
+	return ""
+}
+
+// lastClient returns the text from the last client on that began to
+// authenticate. The text of the first hop can hold further clients before
+// it: those of jump servers that the SSH configuration of the operator
+// names.
+func (t clientText) lastClient() clientText {
+	for i := len(t.debug) - 1; i >= 0; i-- {
+		if strings.HasPrefix(t.debug[i], debugAuthenticating) {
+			return clientText{messages: t.messages, debug: t.debug[i:]}
+		}
+	}
+	return t
+}
+
 // changedName returns the lookup name of a changed host key, from the
 // message "Host key for <name> has changed and you have requested strict
 // checking."
@@ -377,6 +408,9 @@ type HostKeyOffer struct {
 	// Hop is the position on the route of the hop that presented the keys,
 	// from 0. It is 0 for a server that is reached directly.
 	Hop int
+	// Attempts is the number of connections that were attempted. It is set
+	// with an error as well, and 0 when none was started.
+	Attempts int
 	// Name is the lookup name under which the client looks the host key of
 	// the hop up, and under which a key is recorded: the address, or
 	// "[address]:port" for a port other than 22, or the route identifier
@@ -444,13 +478,14 @@ func (d *Dialer) FetchHopKeys(ctx context.Context, target Target, index int) (Ho
 	offer := HostKeyOffer{Server: entry.Name, Hop: index}
 	for _, algorithms := range keyAlgorithms() {
 		var fetched *fetchedKey
-		_, err := d.retry(ctx, entry, func(ctx context.Context) *failure {
+		attempts, err := d.retry(ctx, entry, func(ctx context.Context) *failure {
 			var failed *failure
 			fetched, failed = d.fetch(ctx, h, file, algorithms, target.Agent)
 			return failed
 		})
+		offer.Attempts += attempts
 		if err != nil {
-			return HostKeyOffer{}, err
+			return HostKeyOffer{Attempts: offer.Attempts}, err
 		}
 		if fetched == nil {
 			// The hop has no key of this group.

@@ -442,6 +442,9 @@ type Engines struct {
 	// which the invocation reaches it.
 	Server  string
 	Address string
+	// Route names the jump servers through which the invocation reaches the
+	// server. It is empty for a server that is reached directly.
+	Route string
 	// ID is the identity that the engine of the server reports.
 	ID string
 }
@@ -474,7 +477,11 @@ func Identities(servers []Engines, recorded map[string]string) (findings []Findi
 			shared[server.ID] = true
 			var names []string
 			for _, other := range others {
-				names = append(names, other.Server+" ("+other.Address+")")
+				at := other.Address
+				if other.Route != "" {
+					at += ", through " + other.Route
+				}
+				names = append(names, other.Server+" ("+at+")")
 			}
 			findings = append(findings, fail(DockerIdentity, server.Server,
 				"the servers "+strings.Join(names, ", ")+" report the same engine identity "+server.ID+

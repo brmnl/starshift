@@ -1,0 +1,77 @@
+$ starshift lock status --servers web1,tools --output json
+exit class: 1
+--- standard output ---
+{
+  "schema": "lock-status/v1",
+  "tool_version": "1.4.2",
+  "command": "lock status",
+  "project": "myapp",
+  "environment": "default",
+  "operation": null,
+  "started_at": "2026-12-29T10:15:02Z",
+  "finished_at": "2026-12-29T10:15:03Z",
+  "duration_ms": 1500,
+  "outcome": "failed",
+  "exit_class": 1,
+  "warnings": [],
+  "errors": [
+    {
+      "class": 4,
+      "code": "ssh.host_key_unknown",
+      "message": "the host key of the jump server bastion.example.com of the server tools is not known",
+      "scope": {
+        "server": "tools",
+        "service": null,
+        "release": null,
+        "operation": null,
+        "phase": null
+      },
+      "cause": "the jump server bastion.example.com of the server tools, hop 1 of 2 at bastion.example.com port 22, presented a host key whose fingerprint the OpenSSH client did not report, and none of the trust sources of the isolated profile holds it: the project file .starshift/known_hosts",
+      "observed": {
+        "summary": "the connection was ended before authentication and was not tried again; no server was changed"
+      },
+      "next": [
+        {
+          "action": "obtain the fingerprint of the host key through a trusted channel and compare it with the one shown, which is only what the network presented; then record the key",
+          "command": "starshift server trust --servers tools"
+        }
+      ]
+    }
+  ],
+  "log_file": null,
+  "servers": [
+    {
+      "name": "web1",
+      "outcome": "succeeded",
+      "lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      },
+      "server_wide_lock": {
+        "state": "free",
+        "holder_record": "none",
+        "holder": null,
+        "eviction": null,
+        "freeze": null
+      }
+    },
+    {
+      "name": "tools",
+      "outcome": "failed",
+      "lock": null,
+      "server_wide_lock": null
+    }
+  ]
+}
+--- standard error ---
+Reading the locks of the project myapp, environment default, on 2 servers: web1, tools.
+Error: the host key of the jump server bastion.example.com of the server tools is not known (ssh.host_key_unknown)
+  Scope:     server tools
+  Cause:     the jump server bastion.example.com of the server tools, hop 1 of 2 at bastion.example.com port 22, presented a host key whose fingerprint the OpenSSH client did not report, and none of the trust sources of the isolated profile holds it: the project file .starshift/known_hosts
+  Observed:  the connection was ended before authentication and was not tried again; no server was changed
+  Next:      obtain the fingerprint of the host key through a trusted channel and compare it with the one shown, which is only what the network presented; then record the key
+               starshift server trust --servers tools
+--- no .starshift/known_hosts ---

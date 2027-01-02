@@ -549,6 +549,77 @@ func TestConnectAll_Limit(t *testing.T) {
 	}
 }
 
+// Spec: HST-039
+func TestConnectAll_LimitOfAFirstJumpServer(t *testing.T) {
+	jump := func(int) []Hop { return []Hop{{Host: "one", User: "ops"}} }
+	tests := []struct {
+		name     string
+		parallel int
+		// route returns the jump servers of a server.
+		route    func(server int) []Hop
+		min, max int
+	}{
+		// Case HST-039-2.
+		{name: "one_first_jump_server", route: jump, min: 2, max: 4},
+		{name: "lower_connect_parallel", parallel: 2, route: jump, min: 2, max: 2},
+		{name: "higher_connect_parallel", parallel: 12, route: jump, min: 2, max: 4},
+		{
+			// One jump server, written in two ways and followed by another.
+			name: "one_first_jump_server_in_several_routes",
+			route: func(server int) []Hop {
+				return [][]Hop{{{Host: "one", User: "ops"}}, {{Host: "ONE", User: "ops", Port: 22}}, {{Host: "one", User: "ops"}, {Host: "two", User: "ops"}}}[server%3]
+			},
+			min: 2, max: 4,
+		},
+		{
+			// Two jump servers have their own places, and the limit for all
+			// servers holds beside them.
+			name: "two_first_jump_servers",
+			route: func(server int) []Hop {
+				return []Hop{{Host: []string{"one", "two"}[server%2], User: "ops"}}
+			},
+			min: 5, max: 8,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			servers := exampleServers(12)
+			targets := make([]Target, 0, len(servers))
+			for i := range servers {
+				servers[i].Jump = test.route(i)
+				targets = append(targets, Target{Server: servers[i].Name})
+			}
+			f := newFake(t, behaviour{Hold: 400}, Settings{ConnectParallel: test.parallel}, servers)
+			for i, result := range f.dialer.ConnectAll(context.Background(), targets) {
+				if result.Err != nil {
+					t.Fatalf("result %d: got the error %v, want a connection", i+1, result.Err)
+				}
+				f.note(result.Connection)
+			}
+			if got := f.highest(); got < test.min || got > test.max {
+				t.Errorf("connections established at the same time: got at most %d, want %d to %d", got, test.min, test.max)
+			}
+		})
+	}
+
+	t.Run("end_while_waiting", func(t *testing.T) {
+		server := twoJumps()[0]
+		f := newFake(t, behaviour{}, Settings{ConnectParallel: 1}, []Server{server})
+		leave, entered := f.dialer.enterEstablishment(context.Background(), server)
+		if !entered {
+			t.Fatal("first place: got none, want one")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		result := f.dialer.ConnectAll(ctx, []Target{{Server: server.Name}})[0]
+		if result.Err == nil || result.Attempts != 0 {
+			t.Errorf("result: got the error %v after %d attempts, want an error after none", result.Err, result.Attempts)
+		}
+		leave()
+		f.connect(server.Name)
+	})
+}
+
 // Spec: HST-042
 func TestConnectAll_OneResultPerServer(t *testing.T) {
 	servers := exampleServers(5)

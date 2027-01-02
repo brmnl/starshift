@@ -91,6 +91,9 @@ type standInHost struct {
 	// Log is what the client writes in place of a key, with its messages
 	// of a failure.
 	Log string `json:"log"`
+	// RelayDenied makes the host, as a jump server, refuse to relay a
+	// connection.
+	RelayDenied bool `json:"relay_denied"`
 	// Hang makes the client stay until it is killed. While it stays, it
 	// holds the lock of a file of its own, and it tells a test that
 	// listens that it has been started.
@@ -213,7 +216,7 @@ func standIn() {
 	text := fmt.Sprintf("ssh: connect to host %s port %d: Connection refused\r\n", destination, max(host.Port, 22))
 	switch {
 	case !passed:
-		text = "kex_exchange_identification: Connection closed by remote host\r\nConnection closed by UNKNOWN port 65535\r\n"
+		text = standInClosedEcho
 	case known:
 		text = host.Log
 		if text == "" {
@@ -311,6 +314,10 @@ func configuredSection(host string, arguments []string) map[string]string {
 	return lines
 }
 
+// standInClosedEcho is what a client writes whose jump server did not
+// relay the connection.
+const standInClosedEcho = "kex_exchange_identification: Connection closed by remote host\r\nConnection closed by UNKNOWN port 65535\r\n"
+
 // standInJumps acts as the processes that a client starts for the jump
 // servers of its destination. Each jump server is passed only when a
 // known hosts file that the generated file names for it holds the key
@@ -330,7 +337,8 @@ func standInJumps(b standInBehaviour, arguments []string) (bool, string) {
 		if !known {
 			return false, log + "ssh: connect to host " + jump + " port 22: Connection refused\r\n"
 		}
-		log += "debug1: Remote protocol version 2.0, remote software version OpenSSH_10.2\r\n"
+		log += "debug1: Remote protocol version 2.0, remote software version OpenSSH_10.2\r\n" +
+			"debug1: Authenticating to " + jump + ":" + strconv.Itoa(max(configuredPort(jump, arguments), 22)) + " as '" + section["User"] + "'\r\n"
 		name := section["HostKeyAlias"]
 		if name == "" {
 			name = jump
@@ -347,6 +355,9 @@ func standInJumps(b standInBehaviour, arguments []string) (bool, string) {
 			return false, log + "No ED25519 host key is known for " + name + " and you have requested strict checking.\r\nHost key verification failed.\r\n"
 		}
 		log += "Authenticated to " + jump + " (via proxy) using \"publickey\".\r\n"
+		if host.RelayDenied {
+			return false, log + "channel 0: open failed: administratively prohibited: open failed\r\nstdio forwarding failed\r\n"
+		}
 	}
 	return true, log
 }

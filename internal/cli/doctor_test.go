@@ -734,6 +734,23 @@ func TestDoctor_Findings(t *testing.T) {
 			},
 		},
 		{
+			// Case OPR-024-13: the keys of the hops of a route are looked up under their
+			// route identifiers. The key of the server under its address is
+			// no key of the hop.
+			name:  "no_host_key_recorded_for_a_hop",
+			files: map[string]string{"starshift.yaml": behind("[ops@bastion.example.com, \"ops@10.0.0.5:2200\"]"), ".git/HEAD": "ref: refs/heads/main\n", ".starshift/known_hosts": knownHostsLine(addressBastion, hostKey(t, 3), "") + knownHostsLine(addressWeb1, hostKey(t, 1), "")},
+			want:  map[findingID]findingResult{findingKnownServers: findingWarn},
+			wantStdout: []string{
+				"no host key is recorded for: web1 (" + routeRelay + ", " + routeLong + ")\n",
+				"record the keys with starshift server trust --servers web1\n",
+			},
+		},
+		{
+			name:       "host_keys_recorded_for_every_hop",
+			files:      map[string]string{"starshift.yaml": behind("ops@bastion.example.com"), ".git/HEAD": "ref: refs/heads/main\n", ".starshift/known_hosts": knownHostsLine(addressBastion, hostKey(t, 3), "") + knownHostsLine(routeWeb1, hostKey(t, 1), "")},
+			wantStdout: []string{"a host key is recorded for every server that was checked: 1 server\n"},
+		},
+		{
 			// Case OPR-024-7: the key that the account has recorded does
 			// not count, and the exit class is 0.
 			name:  "host_key_recorded_for_the_account_only",
