@@ -220,6 +220,13 @@ The part "templates, aliases and `init`" has these steps, each one pull request.
 
 Two requirements of the same document come later. CFG-044, the origin of each value in `config show`, follows step 2, because it marks the lines of a rendered template; none of the three steps needs it, and CFG-029 stays `partial` until it exists (CFG-029-1). CFG-046, the published schema and `config schema`, goes with DST-036: the schema and the reference are generated from the same definitions, which need a description of every key first. HKS-021 belongs to the hooks.
 
+The published schema, CFG-044 and DST-036 are planned and not started. Their order is `config schema` first, because a file that `init` creates names the address of the schema, then `config show --provenance`, then the two references.
+
+- **Source.** The schema is generated from the forms of `internal/config` that the validator uses and from the table of built-in defaults; no second list of keys exists. Every row of the index gets a description, and a test fails for a key without one.
+- **Content.** The schema states closed sets of keys, types, short forms, allowed values, integer ranges and fixed defaults. A rule that exists only as a function, and a default that depends on another key, stand in the description: a pattern that is too narrow would reject a file that the validator accepts, which CFG-046 rules out.
+- **Files.** `config-v1.schema.json` lies in `docs/reference/schemas`, and the reference of the keys and that of the commands lie in `docs/reference`. Tests compare each with what the definitions generate and name a stale file (DST-036-1). The schema of a format version that is no longer read stays in the folder unchanged (DST-036-3).
+- **Release.** `internal/tools/release` copies every schema file of that folder into a release. To confirm before the first release: the release workflow runs the comparing tests before it publishes, and the address of CFG-046 answers only once a release exists that is not a pre-release.
+
 ## Work packages of proposal 0002
 
 [Proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is accepted. Its work is added here as packages. Each becomes one or more issues when it is taken up. The packages on the port and on the tests go with the milestones whose code they test; the release workflow and the packages go with M12 and the Release 1 tier. Where a part of a package depends on a remaining decision of the proposal, the package names the open decision, and that part waits for the answer.
