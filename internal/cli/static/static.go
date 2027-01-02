@@ -2,7 +2,7 @@
 // that only read or check and that contact no server, resolve no secret,
 // run no hook and write no file, except that init creates the starter
 // configuration. They are init, version, config validate, config show,
-// config render and completion, with the requests for completion
+// config render, config schema and completion, with the requests for completion
 // candidates that a completion script sends. The package also loads the effective configuration that
 // every other command starts from, which is static work as well.
 //

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -88,10 +89,25 @@ type rule struct {
 	hasEnum    bool
 	properties map[string]*rule
 	required   []string
+	// patterns holds the schemas of the members whose name matches.
+	patterns []patternRule
 	// additional states that an object may hold members that the schema
-	// does not declare.
+	// does not declare, and others is their schema where there is one.
 	additional bool
+	others     *rule
+	names      *rule
 	items      *rule
+	// anyOf holds schemas of which the value matches at least one.
+	anyOf   []*rule
+	pattern *regexp.Regexp
+	// limits holds the ends of ranges by their keyword.
+	limits map[string]*big.Rat
+}
+
+// patternRule is the schema of the members whose name matches a pattern.
+type patternRule struct {
+	name *regexp.Regexp
+	rule *rule
 }
 
 // NewValidator reads a schema. It fails for a keyword that this package
@@ -125,8 +141,14 @@ func newRule(decoded any, path string, isRoot bool) (*rule, error) {
 			if dialect, isText := value.(string); !isRoot || !isText || dialect != Dialect {
 				err = fmt.Errorf("%s: want %q, once, in the schema of the whole document", place, Dialect)
 			}
+		case "$id":
+			if _, err = text(value, place); err == nil && !isRoot {
+				err = fmt.Errorf("%s: want it once, in the schema of the whole document", place)
+			}
 		case "title", "description":
 			_, err = text(value, place)
+		case "default":
+			// A default states no rule about the value.
 		case "type":
 			r.types, err = typeNames(value, place)
 		case "format":
@@ -142,11 +164,24 @@ func newRule(decoded any, path string, isRoot bool) (*rule, error) {
 		case "required":
 			r.required, err = texts(value, place)
 		case "additionalProperties":
-			allowed, isBoolean := value.(bool)
-			if !isBoolean {
-				err = fmt.Errorf("%s: got %s, want true or false", place, describe(value))
+			if allowed, isBoolean := value.(bool); isBoolean {
+				r.additional = allowed
+			} else {
+				r.others, err = newRule(value, place, false)
 			}
-			r.additional = allowed
+		case "patternProperties":
+			r.patterns, err = patternProperties(value, place)
+		case "propertyNames":
+			r.names, err = newRule(value, place, false)
+		case "anyOf":
+			r.anyOf, err = alternatives(value, place)
+		case "pattern":
+			r.pattern, err = expression(value, place)
+		case "minimum", "maximum", "minItems", "maxItems", "minProperties", "maxProperties":
+			if r.limits == nil {
+				r.limits = map[string]*big.Rat{}
+			}
+			r.limits[keyword], err = limit(value, place)
 		case "items":
 			r.items, err = newRule(value, place, false)
 		default:
@@ -174,6 +209,65 @@ func properties(value any, path string) (map[string]*rule, error) {
 		rules[name] = r
 	}
 	return rules, nil
+}
+
+// patternProperties reads the schemas of the members of an object whose
+// names match a pattern.
+func patternProperties(value any, path string) ([]patternRule, error) {
+	rules, err := properties(value, path)
+	if err != nil {
+		return nil, err
+	}
+	var patterns []patternRule
+	for _, name := range slices.Sorted(maps.Keys(rules)) {
+		compiled, err := expression(name, path+"."+name)
+		if err != nil {
+			return nil, err
+		}
+		patterns = append(patterns, patternRule{name: compiled, rule: rules[name]})
+	}
+	return patterns, nil
+}
+
+// alternatives reads a list of schemas.
+func alternatives(value any, path string) ([]*rule, error) {
+	list, ok := value.([]any)
+	if !ok || len(list) == 0 {
+		return nil, fmt.Errorf("%s: got %s, want a list of one or more schemas", path, describe(value))
+	}
+	rules := make([]*rule, 0, len(list))
+	for i, element := range list {
+		r, err := newRule(element, fmt.Sprintf("%s[%d]", path, i), false)
+		if err != nil {
+			return nil, err
+		}
+		rules = append(rules, r)
+	}
+	return rules, nil
+}
+
+// expression reads a regular expression. The schema files use only what
+// the expressions of Go and those of JSON Schema have in common.
+func expression(value any, path string) (*regexp.Regexp, error) {
+	s, err := text(value, path)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := regexp.Compile(s)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return compiled, nil
+}
+
+// limit reads the end of a range.
+func limit(value any, path string) (*big.Rat, error) {
+	if number, ok := value.(json.Number); ok {
+		if r, ok := new(big.Rat).SetString(number.String()); ok {
+			return r, nil
+		}
+	}
+	return nil, fmt.Errorf("%s: got %s, want a number", path, describe(value))
 }
 
 // typeNames reads the value of the keyword type: one name or a list.
@@ -282,23 +376,55 @@ func (r *rule) check(value any, path string, closed bool, problems *[]string) {
 			report("got %q, want a timestamp in RFC 3339 form", s)
 		}
 	}
+	if len(r.anyOf) > 0 && !r.matchesAny(value, path, closed) {
+		report("got %s, which matches none of the %d schemas of anyOf", describe(value), len(r.anyOf))
+	}
+	if s, ok := value.(string); ok && r.pattern != nil && !r.pattern.MatchString(s) {
+		report("got %q, want a text that matches %s", s, r.pattern)
+	}
+	outside := func(what string, number *big.Rat, least, most string) {
+		if low := r.limits[least]; low != nil && number.Cmp(low) < 0 {
+			report("got %s %s, want %s or more", what, number.RatString(), low.RatString())
+		}
+		if high := r.limits[most]; high != nil && number.Cmp(high) > 0 {
+			report("got %s %s, want %s or less", what, number.RatString(), high.RatString())
+		}
+	}
 	switch v := value.(type) {
+	case json.Number:
+		if number, ok := new(big.Rat).SetString(v.String()); ok {
+			outside("the number", number, "minimum", "maximum")
+		}
 	case map[string]any:
+		outside("the number of members", new(big.Rat).SetInt64(int64(len(v))), "minProperties", "maxProperties")
 		for _, name := range r.required {
 			if _, present := v[name]; !present {
 				report("got no member %q, want it", name)
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
+			if r.names != nil {
+				r.names.check(name, path+"."+name+" (the name)", closed, problems)
+			}
 			member, declared := r.properties[name]
+			for _, p := range r.patterns {
+				if p.name.MatchString(name) {
+					p.rule.check(v[name], path+"."+name, closed, problems)
+					declared = true
+				}
+			}
 			switch {
-			case declared:
+			case member != nil:
 				member.check(v[name], path+"."+name, closed, problems)
+			case declared:
+			case r.others != nil:
+				r.others.check(v[name], path+"."+name, closed, problems)
 			case closed && r.properties != nil || !r.additional:
 				report("got the member %q, which the schema does not declare", name)
 			}
 		}
 	case []any:
+		outside("the number of elements", new(big.Rat).SetInt64(int64(len(v))), "minItems", "maxItems")
 		if r.items == nil {
 			return
 		}
@@ -306,6 +432,15 @@ func (r *rule) check(value any, path string, closed bool, problems *[]string) {
 			r.items.check(element, fmt.Sprintf("%s[%d]", path, i), closed, problems)
 		}
 	}
+}
+
+// matchesAny reports whether a value matches one of the schemas of anyOf.
+func (r *rule) matchesAny(value any, path string, closed bool) bool {
+	return slices.ContainsFunc(r.anyOf, func(alternative *rule) bool {
+		var problems []string
+		alternative.check(value, path, closed, &problems)
+		return len(problems) == 0
+	})
 }
 
 // hasType reports whether a decoded value has the JSON type of the name.

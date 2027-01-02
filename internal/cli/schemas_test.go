@@ -310,6 +310,10 @@ func checkDocument(t *testing.T, validators map[string]*jsonschema.Validator, go
 
 // schemaFileNames returns the names of the files in the folder of the
 // published schema files, in ascending order.
+//
+// The schemas of the configuration format lie in the same folder. They are
+// no schemas of a document of the program, and the package config tests
+// them.
 func schemaFileNames(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(schemaDirectory())
@@ -317,8 +321,11 @@ func schemaFileNames(t *testing.T) []string {
 		t.Fatalf("read the folder of the schema files: got error %v, want none", err)
 	}
 	var names []string
+	format := regexp.MustCompile(`^config-v[0-9]+\.schema\.json$`)
 	for _, entry := range entries {
-		names = append(names, entry.Name())
+		if !format.MatchString(entry.Name()) {
+			names = append(names, entry.Name())
+		}
 	}
 	return names
 }
@@ -936,9 +943,9 @@ func writtenDocuments(t *testing.T) []written {
 	asJSON := map[string]string{"STARSHIFT_OUTPUT": "json"}
 	inProject(t)
 	for _, args := range commandLines() {
-		// Help is text, config render prints a text of its own, and the typed --short takes precedence over JSON
+		// Help is text, config render and config schema print a text of their own, and the typed --short takes precedence over JSON
 		// output that only the variable selects.
-		if helpRequested(args) || slices.Contains(args, "--short") || slices.Contains(args, "render") {
+		if helpRequested(args) || slices.Contains(args, "--short") || slices.Contains(args, "render") || slices.Contains(args, "schema") {
 			continue
 		}
 		name := "starshift_" + strings.Join(args, "_")

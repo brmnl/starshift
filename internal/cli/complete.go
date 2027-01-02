@@ -116,6 +116,7 @@ func valueSources() map[string]static.Source {
 		optionHooks:           {Fixed: []string{string(audit.HooksCompleted), string(audit.HooksRerun)}},
 		optionTail:            {Fixed: []string{"all"}},
 		optionVersion:         none,
+		optionFormatVersion:   {Fixed: static.FormatVersions()},
 		optionRelease:         none,
 		optionSince:           none,
 		optionUntil:           none,

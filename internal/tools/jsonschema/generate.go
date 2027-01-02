@@ -3,9 +3,11 @@
 // repository use it, and the program does not.
 //
 // Generate derives the schema of a document from its Go type, and a
-// Validator checks a document against a schema file. Both know only the
-// keywords that these schemas need: type, enum, format, properties,
+// Validator checks a document against a schema file. Generate writes only
+// the keywords that these schemas need: type, enum, format, properties,
 // required, additionalProperties and items, with title and description. A
+// Validator knows in addition those of the schema of the configuration
+// format, which internal/config generates, and refuses every other one. A
 // schema without the keyword properties states nothing about the members
 // of an object.
 package jsonschema

@@ -29,6 +29,7 @@ const (
 	// placeholderStart starts a part that stands for a name, such as
 	// <name>.
 	placeholderStart = "<"
+	placeholderEnd   = ">"
 )
 
 // assembly builds a schema from the rows of the index.

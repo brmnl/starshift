@@ -811,7 +811,7 @@ func TestOverviewListsWhatIsAccepted(t *testing.T) {
 		{word: "config"},
 		{word: "validate"},
 		{word: "config render", wantListed: true, wantAccepted: true},
-		{word: "config schema"},
+		{word: "config schema", wantListed: true, wantAccepted: true},
 		{word: "config help"},
 		{word: "help"},
 		{word: "plan"},

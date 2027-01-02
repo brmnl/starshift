@@ -176,6 +176,7 @@ func commands() []command {
 		configValidateCommand(),
 		configShowCommand(),
 		configRenderCommand(),
+		configSchemaCommand(),
 		doctorCommand(),
 		removeCommand(),
 		pruneCommand(),

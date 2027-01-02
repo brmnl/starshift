@@ -80,7 +80,7 @@ func TestCompletion_Candidates(t *testing.T) {
 			wantDirective: directiveNoFiles,
 		},
 		{name: "first_word_after_a_global_option", words: []string{"--environment", "staging", "--quiet", "ver"}, want: []string{"version"}, wantDirective: directiveNoFiles},
-		{name: "subcommand", words: []string{"config", ""}, want: []string{"validate", "show", "render"}, wantDirective: directiveNoFiles},
+		{name: "subcommand", words: []string{"config", ""}, want: []string{"validate", "show", "render", "schema"}, wantDirective: directiveNoFiles},
 		{name: "subcommand_with_a_prefix", words: []string{"server", "s"}, want: []string{"setup"}, wantDirective: directiveNoFiles},
 		{name: "no_request_after_a_word_that_is_no_command", words: []string{"ship", ""}, wantDirective: directiveNoFiles},
 		{name: "no_command_within_a_word", words: []string{"Dep"}, wantDirective: directiveNoFiles},

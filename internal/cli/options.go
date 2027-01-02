@@ -167,6 +167,7 @@ func globalsByCommand() map[string][]string {
 		commandConfigValidate: {optionConfig, optionEnvironment, optionOutput},
 		commandConfigShow:     {optionConfig, optionEnvironment, optionServers, optionOutput},
 		commandConfigRender:   {optionConfig, optionOutput},
+		commandConfigSchema:   {optionOutput},
 		commandDoctor:         {optionConfig, optionEnvironment, optionOutput},
 		commandVersion:        {optionOutput},
 		commandCompletion:     {optionOutput},
