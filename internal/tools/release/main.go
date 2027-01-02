@@ -63,6 +63,12 @@ import (
 // repository is the source repository of starshift on GitHub.
 const repository = "brmnl/starshift"
 
+// rehearsalVersion is the version under which a rehearsal of the release
+// pipeline builds and tests the files of a commit (DST-009). No release
+// uses it: dist and check accept it, and notes, which only a release
+// runs, refuses it.
+const rehearsalVersion = "0.0.0"
+
 // releaseVersion is a version of a release without the leading "v": a
 // semantic version without build metadata, as internal/version accepts it
 // from a tag.

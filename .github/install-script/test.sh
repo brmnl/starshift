@@ -97,8 +97,7 @@ same() {
 	[ "$(cksum <"$1")" = "$(cksum <"$2")" ]
 }
 
-# A pre-release, such as a pre-release of the project or a rehearsal of the
-# release pipeline (DST-009), is never installed (DST-045): the script
+# A pre-release is never installed (DST-045): the script
 # refuses it as the latest release with the exit status 1 and as the pinned
 # version with the exit status 2, and installs nothing.
 case $version in

@@ -39,12 +39,13 @@
 # The pipeline is rehearsed without signing or publishing (DST-009): on a
 # pull request to the main branch that changes the files of the release,
 # and once a week on the main branch. A rehearsal builds the files of the
-# commit under the pre-release version 0.0.0-1.rehearsal.g<12 digits of the
-# commit>, which a tag in the checkout of the job "build" gives the Go
-# command; no tag of the repository is created. The pre-release 1 makes the
-# version newer than the version 0.0.0-0 from which the job "packages"
-# upgrades, for dpkg and for rpm as for Semantic Versioning, and the letter
-# g keeps the last identifier from being a number with a leading zero. Every
+# commit under the version 0.0.0, which no release uses: the job "tag"
+# refuses a tag v0.0.0. A tag in the checkout of the job "build" gives the
+# version to the Go command, and the binary records the commit as its
+# revision; no tag of the repository is created. 0.0.0 is newer than the
+# version 0.0.0-0 from which the job "packages" upgrades, and, having no
+# pre-release identifier, it is a version that the install script installs,
+# so the job "install-script" runs its full tests. Every
 # job runs except those that sign, attest and publish: each of them, and
 # every job that holds more than the permission to read the content, runs
 # only for a push of a tag v*, which the condition of the job states and a
@@ -132,13 +133,13 @@ jobs:
           commit=$(git rev-parse HEAD)
           case "$GITHUB_EVENT_NAME" in
             pull_request | schedule)
-              version="0.0.0-1.rehearsal.g${commit:0:12}"
+              version=0.0.0
               {
                 echo "version=$version"
-                echo "prerelease=true"
+                echo "prerelease=false"
                 echo "rehearsal=true"
               } >>"$GITHUB_OUTPUT"
-              echo "A rehearsal of the release $version of the commit $commit. No job signs, attests or publishes, and the release notes and the check for an existing release are skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "A rehearsal of the release pipeline with the version $version and the commit $commit. No job signs, attests or publishes, and the release notes and the check for an existing release are skipped." | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
               ;;
             push) ;;
@@ -155,6 +156,10 @@ jobs:
           semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
           if [ "v$version" != "$TAG" ] || ! [[ $version =~ $semver ]]; then
             echo "::error::The tag $TAG is no version of a release, such as v1.4.2 or v1.5.0-rc.1."
+            exit 1
+          fi
+          if [ "$version" = 0.0.0 ]; then
+            echo "::error::The version 0.0.0 is that of a rehearsal of the release pipeline, which no release uses."
             exit 1
           fi
           # The Go command records the version of a tag only for a major
@@ -311,12 +316,13 @@ jobs:
         run: |
           # The Go command records the version of a tag of the commit, the
           # highest where several name it, so the tags of a release on the
-          # same commit leave this checkout first. The tags stay in the
-          # checkout of this job: the job can push nothing.
+          # same commit leave this checkout first, and a tag v0.0.0 on
+          # another commit is replaced. The tags stay in the checkout of
+          # this job: the job can push nothing.
           for tag in $(git tag --points-at HEAD); do
             git tag --delete -- "$tag"
           done
-          git -c tag.gpgSign=false tag -- "v$VERSION" HEAD
+          git -c tag.gpgSign=false tag --force -- "v$VERSION" HEAD
           git tag --points-at HEAD
       - name: nFPM, verified against its recorded checksum
         run: |
@@ -669,8 +675,9 @@ jobs:
   # of the runner on macOS. The signature does not exist yet, so the script
   # checks the checksum only here; the job "install-script-signed" tests
   # the verification with cosign and with gh on the signed files. For a
-  # pre-release, and so in a rehearsal, the test shows instead that the
-  # script refuses the version and installs nothing (DST-045).
+  # pre-release the test shows instead that the script refuses the version
+  # and installs nothing (DST-045). A rehearsal, with the version 0.0.0,
+  # runs the full tests.
   install-script:
     name: install script (${{ matrix.platform }})
     needs: [tag, build]

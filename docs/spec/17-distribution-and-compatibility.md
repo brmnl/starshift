@@ -73,7 +73,7 @@ Why: a check against the repository alone accepts an archive of any other releas
 ### DST-009 Integrity of releases
 **Tier:** Core
 Artefacts shall be produced only by the release pipeline, from a tag of the repository `brmnl/starshift`, and images of the ingress only by the image pipeline, from a commit of its main branch (DST-044); none is built or uploaded by hand. A published artefact shall never be replaced, and a precise tag of the ingress image shall never be moved or deleted: a faulty release is marked as withdrawn in its release notes and followed by a new version, and a faulty image is withdrawn as DST-044 states. Every released version shall stay available for download, so that a version can be pinned. A version that is not meant for production use carries a pre-release identifier of Semantic Versioning, for example `1.5.0-rc.1`.
-The release pipeline is rehearsed without signing or publishing: on a pull request that changes it and once a week, it builds and tests the files of a commit under a pre-release version derived from the commit, and no job that signs, attests or publishes runs. A rehearsal needs no credential, holds no permission to write, creates no tag or release of the repository, and its files stay in the run; they are no artefacts.
+The release pipeline is rehearsed without signing or publishing: on a pull request that changes it and once a week, it builds and tests the files of a commit under the version `0.0.0`, which no release uses, and no job that signs, attests or publishes runs. The binaries of a rehearsal record the commit as their revision, and the release pipeline refuses a tag `v0.0.0`. A rehearsal needs no credential, holds no permission to write, creates no tag or release of the repository, and its files stay in the run; they are no artefacts.
 
 ### DST-043 The ingress image
 **Tier:** Core
@@ -207,7 +207,7 @@ Why: a person who installs with one command gets the checksum of DST-008 always,
 | A second run, and a run with the version pinned: up to date, nothing changed | The same |
 | An update of an older binary: a new file replaces it | The same |
 | A fresh installation from the signed files, once verified with `cosign` and once with `gh` | Linux amd64 and arm64 and macOS arm64 on the runners |
-| For a version with a pre-release identifier, which the script never installs, and in a rehearsal of the pipeline (DST-009), in place of the other rows: the script refuses the version as the latest release with exit status 1 and as `--version` with exit status 2, and installs nothing | Where each of the other rows runs |
+| For a version with a pre-release identifier, which the script never installs, in place of the other rows: the script refuses the version as the latest release with exit status 1 and as `--version` with exit status 2, and installs nothing | Where each of the other rows runs |
 
 ### DST-015 Explicit upgrades and no resident process
 **Tier:** Core
