@@ -446,6 +446,7 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 	server.IdentityFile = identityFile
 	server.Distribution = asked.distribution
 	server.fixedPort = asked.restartable
+	logWhenFailed(ctx, t, name)
 	t.Logf("testserver: %s with %s and Docker Engine %s answers on %s port %d", name, server.Distribution, server.EngineVersion, strings.Join(addresses, " and "), server.Port)
 	return server
 }

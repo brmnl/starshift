@@ -109,6 +109,7 @@ func TestStart(t *testing.T) {
 			if tc.root {
 				options = append(options, testserver.RootWithoutPassword())
 			}
+			before := time.Now()
 			server := testserver.Start(ctx, t, tc.engine, options...)
 			started.add(server.Name())
 			client := newClient(t, server)
@@ -121,6 +122,16 @@ func TestStart(t *testing.T) {
 			})
 			t.Run("Platform", func(t *testing.T) {
 				checkPlatform(ctx, t, server, client, testserver.Debian13, testserver.IPv4)
+			})
+			// The log shows the engine since the given moment, and the
+			// start of the engine is not in the log of a later one.
+			t.Run("Log", func(t *testing.T) {
+				if got := server.Log(ctx, before); !strings.Contains(got, "API listen on") {
+					t.Errorf("log since the start: got\n%s\nwant the message of the engine that its API listens", got)
+				}
+				if got := server.Log(ctx, time.Now()); strings.Contains(got, "API listen on") {
+					t.Errorf("log since now: got\n%s\nwant no message from the start of the engine", got)
+				}
 			})
 			t.Run("Root", func(t *testing.T) {
 				checkRoot(ctx, t, server, client, tc.root)

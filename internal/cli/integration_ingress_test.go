@@ -664,10 +664,18 @@ func TestIntegrationIngress(t *testing.T) {
 		t.Helper()
 		in.ingressRepository = repository
 		in.clock = true
-		got := s.run(in)
+		began := time.Now()
+		got := s.run(in) //nolint:contextcheck // An invocation has a context of its own.
+		took := time.Since(began)
 		// The transcript of the command, for the log of the test.
 		t.Logf("$ starshift %s\nexit status %d\nstandard output:\n%sstandard error:\n%s", strings.Join(in.args, " "), got.class, got.stdout, got.stderr)
 		if got.class != wantClass {
+			// The clock of the command is not that of the machine, so the
+			// time that it took is stated here. The log of each engine
+			// shows what the command waited for.
+			for _, server := range project.servers {
+				t.Logf("log of %s port %d since the start of the command, which took %s:\n%s", server.Address, server.Port, took, server.Log(ctx, began))
+			}
 			t.Fatalf("%v: got exit class %d, want %d\nstdout:\n%s\nstderr:\n%s", in.args, got.class, wantClass, got.stdout, got.stderr)
 		}
 		if wantCode != "" && !strings.Contains(got.stderr, "("+string(wantCode)+")") {
