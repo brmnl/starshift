@@ -202,7 +202,10 @@ func TestIntegrationInheritedLabels(t *testing.T) {
 	ctx := context.Background()
 	project := startShop(ctx, t)
 	server, registry := project.servers[0], project.registry
-	server.SetUp(ctx, t)
+	// The first creation of db takes the lock of every server.
+	for _, each := range project.servers {
+		each.SetUp(ctx, t)
+	}
 	server.Docker(ctx, t, "volume", "create", "elsewhere")
 	// kept describes the volumes of db and what each holds.
 	kept := func(t *testing.T) string {
