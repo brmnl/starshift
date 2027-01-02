@@ -1,0 +1,63 @@
+# Host suite (docs/spec/17-distribution-and-compatibility.md, DST-019): the
+# runner itself is the server. Each job builds what the suite needs, removes
+# the Docker Engine of the image, limits the SSH service of the runner to the
+# loopback addresses, adds two accounts with a key that it makes, and runs
+# internal/hostsuite, which installs the engine with "starshift server setup"
+# and deploys to the runner over SSH on 127.0.0.1.
+#
+# The release workflow can call this workflow. It also runs once a week, on
+# request, and for a pull request that changes the suite. A job changes
+# nothing outside its runner and connects only to GitHub, the package
+# sources, the repository of Docker and the container registries.
+name: host-suite
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 2"
+  pull_request:
+    paths:
+      - ".github/workflows/host-suite.yml"
+      - ".github/host-suite/**"
+      - "internal/hostsuite/**"
+
+permissions: {}
+
+jobs:
+  host:
+    name: host suite (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-latest
+          - ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check the scripts
+        run: shellcheck .github/host-suite/*.sh
+      - name: Build the program, the images and the key
+        run: .github/host-suite/build.sh "$RUNNER_TEMP/host-suite"
+      # The host key is read from the file of the server and not from a
+      # connection.
+      - name: Turn the runner into the server of the suite
+        run: |
+          cp /etc/ssh/ssh_host_ed25519_key.pub "$RUNNER_TEMP/host-suite/host_key.pub"
+          sudo env STARSHIFT_HOST_SUITE_DISPOSABLE=yes \
+            .github/host-suite/prepare-server.sh --loopback "$RUNNER_TEMP/host-suite/identity.pub"
+      - name: Run the host suite
+        env:
+          STARSHIFT_HOST_SUITE_DISPOSABLE: "yes"
+          STARSHIFT_HOST_SUITE_ADDRESS: 127.0.0.1
+          STARSHIFT_HOST_SUITE_PORT: "22"
+        run: STARSHIFT_HOST_SUITE_DIR="$RUNNER_TEMP/host-suite" make host-suite

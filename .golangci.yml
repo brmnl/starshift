@@ -1,9 +1,10 @@
 version: "2"
 
 run:
-  # Integration tests are checked as well.
+  # Integration tests and the host suite are checked as well.
   build-tags:
     - integration
+    - hostsuite
 
 linters:
   default: standard
