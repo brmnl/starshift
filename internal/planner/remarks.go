@@ -54,7 +54,7 @@ func unbuilt() []Unbuilt {
 		},
 		{
 			Feature: "builds", Milestone: "M10",
-			Detail: "the version is an existing one; nothing is built, checked or published",
+			Detail: "a deployment without --version builds, checks and publishes the project image before the plan is made, and the plan holds its release digest; an offline plan without --version is refused, and an image that a service builds with a key build of its own is not planned",
 		},
 		{
 			Feature: "removal of services that are no longer declared", Milestone: "Release 1",
