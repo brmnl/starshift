@@ -28,6 +28,7 @@ Test cases for the requirements of [07-tls-and-request-handling.md](../spec/07-t
 | TLS-006-3 | TLS-006 | A host name for which the server already holds a certificate: `deploy` makes no DNS check for that name. |
 | TLS-006-4 | TLS-006 | `ingress.https_port: 8443` in effect and a route with `tls: auto`: in the preflight phase `tls.challenge_ports` states that port 80 or 443 of the public address must be forwarded to the ingress. |
 | TLS-006-5 | TLS-006 | DNS validation and `ingress.publish: false` in effect on a server, and a new host name with `tls: auto`: the preflight phase of `deploy` does not report `tls.challenge_ports`. |
+| TLS-006-6 | TLS-006 | A name server that does not answer for a new host name with `tls: auto`: in the preflight phase of `deploy`, `tls.dns_unresolved` names the host name and the cause, no finding states anything about its records, and the deployment proceeds. |
 | TLS-007-1 | TLS-007 | A service placed on servers `s1` and `s2` with a route for `example.com` and no `tls` key: `config validate` ends with exit class 3, and the message names `example.com`, both servers and the three arrangements. |
 | TLS-007-2 | TLS-007 | The same service with `tls: "off"` on the route, with `mode: files`, or with `ingress.acme.dns` set: `config validate` ends with exit class 0. |
 | TLS-007-3 | TLS-007 | The same service placed on `s1` only: `config validate` ends with exit class 0. |

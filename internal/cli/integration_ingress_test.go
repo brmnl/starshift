@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1005,7 +1006,17 @@ func TestIntegrationIngress(t *testing.T) {
 		secure := project.site(t, webShape{more: "  secure:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n" +
 			"    stop_timeout: 2s\n    health:\n      path: /ready\n    routes:\n      - hosts: [" + autoHost + "]\n" +
 			"  cache:\n    image: " + project.registry.Address + "/shop/app:stream\n    servers: [web1]\n    port: 8080\n    stop_timeout: 2s\n"})
-		got := deploy(t, secure, exit.Success, "", invocation{args: []string{"deploy", "--version", "v2", "--yes", "-v"}, acme: acme})
+		got := deploy(t, secure, exit.Success, "", invocation{args: []string{"deploy", "--version", "v2", "--yes", "-v"}, acme: acme, lookup: func(_ context.Context, host string) ([]netip.Addr, error) {
+			// The name points to an address of an interface of the server,
+			// which the inventory does not hold (TLS-006).
+			if host == autoHost {
+				return []netip.Addr{netip.MustParseAddr(project.addresses[0])}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("192.0.2.1")}, nil
+		}})
+		if strings.Contains(got.stderr, "tls.dns") || strings.Contains(got.stderr, "tls.challenge_ports") {
+			t.Errorf("standard error:\n%s\nwant no finding about the host name: its record points to the server", got.stderr)
+		}
 		if strings.Contains(got.stderr, "tls.certificate_pending") {
 			t.Errorf("standard error:\n%s\nwant no pending certificate: the ACME test server issues one within the wait", got.stderr)
 		}

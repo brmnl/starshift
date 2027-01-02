@@ -113,6 +113,12 @@
 // their symbolic links, and ReadPaths drives it. It starts no program
 // besides the shell, reads no file and changes nothing.
 //
+// # The addresses of a server
+//
+// One further script prints the addresses that are assigned to the
+// interfaces of the server, and ReadAddresses drives it. It starts no
+// program and changes nothing.
+//
 // # The shell as root
 //
 // RootCommand is the one command line that raises rights: the shell of
@@ -179,7 +185,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners(), ServerPaths())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners(), ServerPaths(), ServerAddresses())
 }
 
 // changeScripts returns the scripts that change a file of the state
