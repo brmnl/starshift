@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/audit"
+	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/stop"
 )
@@ -410,4 +412,89 @@ func (w *world) answered(ctx context.Context) bool {
 		w.tb.Errorf("recover --hooks rerun: got the class %d with %q, want 0", result.Class, codes(result.Result))
 	}
 	return completed
+}
+
+// The plan of a deployment states for each pre-switch entry what the
+// targeted servers record of it for the release, over all of them, and
+// whether it runs: what completed on one server does not run again.
+//
+// Case REL-013-12.
+//
+// Spec: REL-013, HKS-015
+func TestDeploy_PlanStatesTheRecordedStateOfTheEntries(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, hooked(`pre-switch: [{name: a, run: "true"}, {name: b, run: "true"}, {name: c, run: "true"}, {name: d, run: "true"}]`))
+	w.putGate(web1, "a:completed:1", "b:failed:1", "d:skipped:1")
+	w.putGate(web2, "a:started:1", "b:started:1")
+	result, h, _ := w.deployHooked(t.Context(), 2, w.one(), nil)
+	if result.Class != exit.Success || result.Plan == nil {
+		t.Fatalf("deployment: got the class %d with %q, want 0 and a plan", result.Class, codes(result))
+	}
+	var recorded []string
+	for _, entry := range result.Plan.Hooks[0].Entries {
+		recorded = append(recorded, entry.Entry+":"+string(entry.Recorded))
+	}
+	if got, want := strings.Join(recorded, " "), "a:completed b:failed c:not_run d:not_run"; got != want {
+		t.Errorf("recorded states of the plan: got %q, want %q", got, want)
+	}
+	if got, want := h.results(), "a:already_completed b:succeeded c:succeeded d:succeeded"; got != want {
+		t.Errorf("entries that ran: got %q, want %q, as the plan states", got, want)
+	}
+}
+
+// The plan of a deployment and of a rollback that change nothing on any
+// targeted server lists the entries of the hook points that run then, and
+// no others.
+//
+// Spec: REL-013, HKS-004
+func TestPlan_HookPointsWithoutAChange(t *testing.T) {
+	t.Parallel()
+	var lines []string
+	for _, point := range []string{"pre-deploy", "pre-switch", "pre-batch", "post-batch", "post-deploy", "on-failure", "finally"} {
+		lines = append(lines, point+`: ["true"]`)
+	}
+	w := newWorld(t, hooked(lines...))
+	points := func(result Result) string {
+		if result.Class != exit.Success || result.Plan == nil {
+			t.Fatalf("got the class %d with %q, want 0 and a plan", result.Class, codes(result))
+		}
+		var names []string
+		for _, hook := range result.Plan.Hooks {
+			names = append(names, hook.Point)
+		}
+		return strings.Join(names, " ")
+	}
+	first, _, _ := w.deployHooked(t.Context(), 1, w.one(), nil)
+	if got, want := points(first), "pre-deploy pre-switch pre-batch post-batch post-deploy on-failure finally"; got != want {
+		t.Errorf("first deployment: got %q, want %q", got, want)
+	}
+	again, _, _ := w.deployHooked(t.Context(), 2, w.one(), nil)
+	back, _ := w.rollbackOnce(3, releaseOne, func(request *RollbackRequest) {
+		request.Hooks = w.hookRun(w.effective, "rollback", 3, &recorder{}, nil).hooks
+	})
+	for name, result := range map[string]Result{"deployment": again, "rollback": back} {
+		if got, want := points(result), "post-deploy on-failure finally"; result.Outcome != output.OutcomeUnchanged || got != want {
+			t.Errorf("%s without a change: got the outcome %s and %q, want unchanged and %q", name, result.Outcome, got, want)
+		}
+	}
+}
+
+// The recorded state of an entry whose outcome no targeted server holds is
+// unknown, and so is that of every entry of a gate that cannot be read. A
+// deployment is refused then, so only the function shows it.
+//
+// Spec: REL-013, HKS-015
+func TestRecorded_Unknown(t *testing.T) {
+	t.Parallel()
+	const file = "hooks/one.json"
+	started := state.Gate{Entries: []state.GateEntry{{Name: "migrate", State: state.EntryStarted, Operation: "1"}}}
+	for name, gates := range map[string]deploy.Gates{
+		"started":    {Files: []string{file}, Read: map[string]state.Gate{file: started}},
+		"unreadable": {Files: []string{file}, Unreadable: []string{file}},
+	} {
+		d := &deployment{sites: []*site{{}, {gates: gates}}}
+		if got := d.recorded(file, "migrate"); got != planner.RecordedUnknown || got.Runs() {
+			t.Errorf("%s: got %q, want unknown, which does not run", name, got)
+		}
+	}
 }

@@ -1023,6 +1023,12 @@ func (d *deployment) deploying(ctx context.Context) (computed, bool) {
 		d.fail(d.planning(err))
 		return computed{}, false
 	}
+	file, err := d.namespace.ReleaseGateFile(plan.Decision.Release)
+	if err != nil {
+		d.fail(d.internal(err))
+		return computed{}, false
+	}
+	plan.Record(func(entry string) planner.Recorded { return d.recorded(file, entry) })
 	return computed{plan: plan}, true
 }
 

@@ -222,6 +222,12 @@ type HookEntryDocument struct {
 	Server         *string  `json:"server"`
 	Secrets        []string `json:"secrets"`
 	ServiceSecrets []string `json:"service_secrets"`
+	// Recorded is what the targeted servers record of a pre-switch entry
+	// for the release: not_run, completed, failed or unknown. WouldRun
+	// states whether the deployment runs it. Both are null for an entry of
+	// another hook point and in an offline plan.
+	Recorded *string `json:"recorded"`
+	WouldRun *bool   `json:"would_run"`
 }
 
 // UnbuiltDocument names something that is not planned yet in the JSON
@@ -318,10 +324,15 @@ func (p *Plan) Document() Document {
 	for _, hook := range p.Hooks {
 		point := HookDocument{Point: hook.Point, Entries: len(hook.Entries), Declared: []HookEntryDocument{}}
 		for _, entry := range hook.Entries {
-			point.Declared = append(point.Declared, HookEntryDocument{
+			declared := HookEntryDocument{
 				Entry: entry.Entry, In: entry.In, Service: optional(entry.Service), Server: optional(entry.Server),
-				Secrets: list(entry.Secrets), ServiceSecrets: list(entry.FromService),
-			})
+				Secrets: list(entry.Secrets), ServiceSecrets: list(entry.FromService), Recorded: optional(string(entry.Recorded)),
+			}
+			if entry.Recorded != "" {
+				runs := entry.Recorded.Runs()
+				declared.WouldRun = &runs
+			}
+			point.Declared = append(point.Declared, declared)
 		}
 		doc.Hooks = append(doc.Hooks, point)
 	}

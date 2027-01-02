@@ -1319,7 +1319,11 @@ func (d *RollbackDraft) remarks(plan *Plan) {
 	}
 	// No entry of these hook points runs on a server (HKS-002), so the
 	// entries need no scope.
-	plan.Hooks = hooksOf(r.Effective, r.Inventory, inventory.Scope{}, rollbackHookPoints())
+	points := rollbackHookPoints()
+	if plan.Unchanged() {
+		points = unchangedHookPoints()
+	}
+	plan.Hooks = hooksOf(r.Effective, r.Inventory, inventory.Scope{}, points)
 	seen := map[string]bool{}
 	var names []string
 	members := map[string]Member{}

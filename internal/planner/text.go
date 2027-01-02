@@ -109,7 +109,7 @@ func (p *Plan) Text() string {
 	section("Warnings", warnings)
 	section("Notices", notes)
 	section("Safety exceptions", safety)
-	section("Hook entries, which would run", hookLines(p.Hooks))
+	section("Hook entries at the hook points that would run", hookLines(p.Hooks))
 	section("Not planned yet", later)
 	return b.String()
 }
