@@ -124,6 +124,8 @@ cross:
 	@echo "go vet for darwin/arm64, with and without the build tag integration"
 	@GOOS=darwin GOARCH=arm64 go vet ./...
 	@GOOS=darwin GOARCH=arm64 go vet -tags integration ./...
+	@echo "go vet of the host suite for darwin/arm64"
+	@GOOS=darwin GOARCH=arm64 go vet -tags integration,hostsuite ./internal/hostsuite
 
 # The image of the ingress for the architecture of this machine, under a
 # local name. Nothing is published. The measurement of the traffic switch
@@ -198,6 +200,15 @@ container-suite: export STARSHIFT_SUITE_ENGINE := $(ENGINE)
 container-suite: export STARSHIFT_SUITE_NETWORK := $(NETWORK)
 container-suite:
 	go test -race -tags integration -count=1 -timeout 40m -run '^TestPlatform$$' -v ./internal/testserver
+
+# The host suite (DST-019). It DESTROYS the Docker Engine of its server,
+# which is a hosted runner or a disposable virtual machine, never a machine
+# in use, and it refuses to start unless STARSHIFT_HOST_SUITE_DISPOSABLE is
+# "yes". CONTRIBUTING.md, section "Checks", states how the server is
+# prepared. .github/workflows/host-suite.yml runs this target.
+.PHONY: host-suite
+host-suite:
+	go test -race -tags integration,hostsuite -count=1 -timeout 40m -run '^TestHostSuite$$' -v ./internal/hostsuite
 
 # The complete matrix of interruptions: every kind of interruption at every
 # step boundary, for the procedures of a server and for the operations across
