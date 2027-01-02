@@ -61,6 +61,11 @@ func runCheck(ctx context.Context, out io.Writer, repo, version, dir string) err
 		return err
 	}
 	problems = append(problems, checkInstallScript(repo, filepath.Join(dir, assetsDir))...)
+	found, err := checkSourceArchive(ctx, repo, version, filepath.Join(dir, assetsDir))
+	if err != nil {
+		return fmt.Errorf("the check of the source archive: %w", err)
+	}
+	problems = append(problems, found...)
 	if _, err := io.WriteString(out, summary); err != nil {
 		return err
 	}
@@ -83,6 +88,7 @@ func checkAssets(ctx context.Context, assets fs.FS, version string, schemas []st
 			want = append(want, f.fileName(version, p), f.fileName(version, p)+".spdx.json")
 		}
 	}
+	want = append(want, sourceArchiveName(version))
 	want = append(want, schemas...)
 	want = append(want, installScript)
 	entries, err := fs.ReadDir(assets, ".")

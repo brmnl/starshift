@@ -22,6 +22,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 | Artefact | Content |
 |---|---|
 | `starshift_<version>_linux_amd64.tar.gz`, `starshift_<version>_linux_arm64.tar.gz`, `starshift_<version>_darwin_arm64.tar.gz` | The binary of the platform, the licence text and the notices file (DST-033), as the files `starshift`, `LICENSE` and `NOTICE` at the top level of the archive |
+| `starshift_<version>_source.tar.gz` | The source archive: every file of the repository at the tag, with the folder `vendor/` that `go mod vendor` writes for the module, in the folder `starshift-<version>/` of the archive. `go build -mod=vendor ./cmd/starshift` builds the program from it without a network; before a release is published, the release pipeline shows this in a container without network. It is built reproducibly as the archives are (DST-007). It holds no binary, so it has no software bill of materials of its own (DST-005); `vendor/modules.txt` lists its modules |
 | `install.sh` | The install script (DST-045) |
 | `checksums.txt` | SHA-256 checksums (DST-003) |
 | `checksums.txt.sigstore.json` | Signature bundle of `checksums.txt` (DST-004) |
@@ -34,7 +35,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 
 ### DST-003 Checksums
 **Tier:** Core
-`checksums.txt` shall contain one line for every archive, package, software bill of materials and schema file of the release and for the install script, in the format that `sha256sum` writes: the SHA-256 checksum in hexadecimal, two spaces and the file name.
+`checksums.txt` shall contain one line for every archive, package, software bill of materials and schema file of the release, for the source archive and for the install script, in the format that `sha256sum` writes: the SHA-256 checksum in hexadecimal, two spaces and the file name.
 
 ### DST-004 Signature
 **Tier:** Core
@@ -55,7 +56,7 @@ For every archive, package and software bill of materials, the release pipeline 
 
 ### DST-007 Reproducible-build check
 **Tier:** Release 1
-The content of a binary shall depend only on the source at the tag and on the version of the toolchain: no build time and no path of the build machine is embedded, and the version, commit and commit time that `starshift version` reports are derived from the tag. The archives, the bills of materials and `checksums.txt` shall depend on the same inputs only: every file in an archive has the commit time of the tag and the owner 0, and the files are in a fixed order. For every release, a separate job on a different build machine shall build the binaries and these files again from the tag; if the SHA-256 checksum of one of them differs, the release is not published. The documentation shall give the commands that rebuild a released binary from source and state that the result has the checksum of the released binary.
+The content of a binary shall depend only on the source at the tag and on the version of the toolchain: no build time and no path of the build machine is embedded, and the version, commit and commit time that `starshift version` reports are derived from the tag. The archives, the source archive (DST-002), the bills of materials and `checksums.txt` shall depend on the same inputs only: every file in an archive has the commit time of the tag and the owner 0, and the files are in a fixed order. For every release, a separate job on a different build machine shall build the binaries and these files again from the tag; if the SHA-256 checksum of one of them differs, the release is not published. The documentation shall give the commands that rebuild a released binary from source and state that the result has the checksum of the released binary.
 
 ### DST-008 Verification of a download
 **Tier:** Core

@@ -8,7 +8,8 @@
 # essential integration tests, the tests of SEC-027 on Linux and on macOS,
 # one hour of processor time of fuzzing of the configuration loader
 # (SEC-032), the tests of the artefacts on their platforms and in
-# containers, the installation, upgrade and removal of each package in
+# containers, the build of the program from the source archive in a
+# container without network (DST-002), the installation, upgrade and removal of each package in
 # containers of its distributions, and the tests of the install script
 # (DST-045) with the files of the release. Only when every job of the gate
 # has passed does it sign checksums.txt with Sigstore keyless signing under
@@ -532,6 +533,48 @@ jobs:
             echo "$package installs, upgrades from $older and is removed in $image." | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
+  # The source archive builds the program without a network (DST-002): it
+  # is unpacked, and "go build -mod=vendor ./cmd/starshift" runs in a
+  # container of the current stable release of Debian without network,
+  # with the Go toolchain of the runner mounted read-only, no module proxy
+  # and an empty module cache.
+  source:
+    name: source
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: Build the program from the source archive without a network
+        run: |
+          source="$RUNNER_TEMP/source"
+          mkdir "$source"
+          tar -xzf "$RUNNER_TEMP/release/assets/starshift_${VERSION}_source.tar.gz" -C "$source"
+          goroot=$(go env GOROOT)
+          docker pull --quiet debian:stable
+          docker image inspect --format '{{index .RepoDigests 0}}' debian:stable
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            --volume "$goroot:/usr/local/go:ro" --volume "$source:/source:ro" \
+            --env HOME=/tmp --env GOCACHE=/tmp/cache --env GOPATH=/tmp/gopath \
+            --env GOTOOLCHAIN=local --env GOPROXY=off --env GOFLAGS=-mod=vendor --env CGO_ENABLED=0 \
+            --workdir "/source/starshift-$VERSION" debian:stable \
+            sh -c '/usr/local/go/bin/go build -trimpath -o /tmp/starshift ./cmd/starshift && /tmp/starshift version'
+          echo "The program builds from starshift_${VERSION}_source.tar.gz in a container without network." | tee -a "$GITHUB_STEP_SUMMARY"
+
   # The checks and the unit tests of the tag on Linux, as "make check" runs
   # them, and the unit tests on macOS on the runner macos-latest (DST-020).
   # The vulnerability check uses the database of the day.
@@ -763,7 +806,7 @@ jobs:
   sign:
     name: sign
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [tag, settings, reproducible, artefacts, packages, checks, integration, security, fuzz, install-script]
+    needs: [tag, settings, reproducible, artefacts, packages, source, checks, integration, security, fuzz, install-script]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
