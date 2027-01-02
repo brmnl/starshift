@@ -256,19 +256,78 @@ func (d *RuntimeDir) Remove() error {
 	return err
 }
 
+// Abandon ends the use of the runtime directory at once, as Remove does,
+// except for the entries that keep accepts: those stay in the directory,
+// and everything else in it is deleted. The lock is given up, so a later
+// invocation finds the directory stale with the kept entries and calls
+// its leftover function with them (RemoveStaleRuntimeDirs). Without a
+// kept entry the directory is removed. An invocation that ends at once
+// calls it in place of Remove, so that a marker of what it leaves outside
+// the directory, such as a local registry, survives it
+// (docs/spec/03-build-and-images.md, IMG-037). A second call, and a call
+// after Remove, does nothing; it is safe for use by several goroutines.
+func (d *RuntimeDir) Abandon(keep func(name string) bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.lock == nil {
+		return nil
+	}
+	names, err := d.lock.Readdirnames(-1)
+	problems := []error{err}
+	kept := false
+	for _, name := range names {
+		if keep(name) {
+			kept = true
+			continue
+		}
+		problems = append(problems, d.root.RemoveAll(name))
+	}
+	problems = append(problems, d.root.Close())
+	if !kept {
+		problems = append(problems, d.parent.RemoveAll(d.name))
+	}
+	problems = append(problems, d.parent.Close(), d.lock.Close())
+	d.lock = nil
+	return errors.Join(problems...)
+}
+
+// Stale is a runtime directory that a killed invocation left, as the
+// leftover function of RemoveStaleRuntimeDirs sees it while the lock of
+// the directory is held.
+type Stale struct {
+	// Entries holds the names of the entries of the directory.
+	Entries []string
+	root    *os.Root
+}
+
+// ReadFile returns the first bytes of a file of the directory, at most
+// limit of them. The file is opened through a root of the directory.
+func (s Stale) ReadFile(name string, limit int64) ([]byte, error) {
+	if s.root == nil {
+		return nil, fs.ErrNotExist
+	}
+	file, err := s.root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	content, err := io.ReadAll(io.LimitReader(file, limit))
+	return content, errors.Join(err, file.Close())
+}
+
 // RemoveStaleRuntimeDirs deletes the runtime directories that killed
 // invocations of the same user left: those whose lock is free, which
 // means that the process that created them no longer exists. Static
 // commands do not call it.
 //
 // Before a directory is deleted, and while its lock is held, leftover is
-// called with the names of its entries, so that the caller removes what
+// called with the directory and the names of its entries, so that the
+// caller removes what
 // the killed invocation left outside the directory and the directory
 // names (docs/spec/03-build-and-images.md, IMG-037). When leftover
 // returns an error the directory stays, and a later invocation calls it
 // again; the error is returned. A nil leftover deletes every stale
 // directory.
-func RemoveStaleRuntimeDirs(env Environment, leftover func(entries []string) error) error {
+func RemoveStaleRuntimeDirs(env Environment, leftover func(stale Stale) error) error {
 	location, err := locateRuntime(env)
 	if err != nil {
 		return err
@@ -295,7 +354,7 @@ func RemoveStaleRuntimeDirs(env Environment, leftover func(entries []string) err
 // its lock, after leftover accepted its entries. The lock is held during
 // the removal, so an invocation that has just created a directory with
 // this name notices the removal.
-func removeIfStale(parent *os.Root, name string, leftover func([]string) error) error {
+func removeIfStale(parent *os.Root, name string, leftover func(Stale) error) error {
 	info, err := parent.Lstat(name)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -314,7 +373,7 @@ func removeIfStale(parent *os.Root, name string, leftover func([]string) error) 
 	if err == nil && free {
 		var same bool
 		if same, err = sameDirectory(parent, name, lock); err == nil && same {
-			err = leftoverOf(lock, leftover)
+			err = leftoverOf(parent, name, lock, leftover)
 			if err == nil {
 				err = parent.RemoveAll(name)
 			}
@@ -323,9 +382,9 @@ func removeIfStale(parent *os.Root, name string, leftover func([]string) error) 
 	return errors.Join(err, lock.Close())
 }
 
-// leftoverOf calls leftover with the names of the entries of an open
-// directory. A nil leftover accepts every directory.
-func leftoverOf(directory *os.File, leftover func([]string) error) error {
+// leftoverOf calls leftover with the stale directory name of parent,
+// which is open as directory. A nil leftover accepts every directory.
+func leftoverOf(parent *os.Root, name string, directory *os.File, leftover func(Stale) error) error {
 	if leftover == nil {
 		return nil
 	}
@@ -333,7 +392,12 @@ func leftoverOf(directory *os.File, leftover func([]string) error) error {
 	if err != nil {
 		return err
 	}
-	return leftover(names)
+	root, err := parent.OpenRoot(name)
+	if err != nil {
+		return err
+	}
+	err = leftover(Stale{Entries: names, root: root})
+	return errors.Join(err, root.Close())
 }
 
 // runtimeLocation is the folder in which runtime directories are created

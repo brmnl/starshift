@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -44,9 +46,13 @@ func freeLoopbackPort(t *testing.T) int {
 // listener on the server, and no file in the runtime directory. A local
 // registry that a killed invocation left, with its runtime directory,
 // stays through a command that uses no local registry and is removed by
-// the next deployment without a registry, which then proceeds.
+// the next deployment without a registry, which then proceeds; so is the
+// tag of its push in the local image store, where it still names the
+// image that the marker records. An invocation that is ended at once by
+// a second signal while its local registry runs keeps the marker, and the
+// next deployment removes that registry.
 //
-// Cases IMG-035-1, IMG-035-3, IMG-037-1, IMG-037-4, IMG-037-5.
+// Cases IMG-035-1, IMG-035-3, IMG-037-1, IMG-037-4 to IMG-037-7.
 //
 // The machine of the tests may hold a Buildx that is older than the
 // minimum of IMG-046: the build itself is then made by the test, from the
@@ -173,7 +179,16 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		if err := os.Mkdir(stale, 0o700); err != nil {
 			t.Fatalf("create the runtime directory of the killed invocation: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(stale, "transfer-"+operation), nil, 0o600); err != nil {
+		// It was killed between the tag of its push and the removal of the
+		// tag. The marker records that tag, and one that another party
+		// moved to another image since.
+		pushTag := "127.0.0.1:" + strconv.Itoa(port) + "/shelf/app:left-1"
+		movedTag := "127.0.0.1:" + strconv.Itoa(port) + "/shelf/app:moved-1"
+		t.Cleanup(func() { _, _ = dockerList(context.WithoutCancel(ctx), "image", "rm", "--", pushTag, movedTag) })
+		dockerOutput(ctx, t, "image", "tag", "--", built, pushTag)
+		dockerOutput(ctx, t, "image", "tag", "--", testserver.RegistryImage(), movedTag)
+		record := built + " " + pushTag + "\n" + built + " " + movedTag + "\n"
+		if err := os.WriteFile(filepath.Join(stale, "transfer-"+operation), []byte(record), 0o600); err != nil {
 			t.Fatalf("write the marker: %v", err)
 		}
 		// A command that uses no local registry leaves both.
@@ -191,16 +206,32 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		if err := os.WriteFile(other, []byte(testserver.RegistryDockerfile(strings.ToLower(rand.Text()))), 0o600); err != nil {
 			t.Fatalf("write the Dockerfile: %v", err)
 		}
+		// The leftovers are removed before the build, which then gives the
+		// name of the version to the new image.
+		var untagged, kept bool
 		rebuild := func(ctx context.Context, request buildRequest) (string, error) {
+			_, err := dockerList(ctx, "image", "inspect", "--", pushTag)
+			untagged = err != nil
+			id, err := dockerList(ctx, "image", "inspect", "--format", "{{.Id}}", "--", built)
+			kept = err == nil && id == built
 			return testserver.BuildLocal(ctx, t, request.Context, other, request.Tag), nil
 		}
 		got := s.run(invocation{args: []string{"deploy"}, clock: true, build: rebuild}) //nolint:contextcheck // An invocation has a context of its own.
 		if got.class != exit.Success {
 			t.Fatalf("deploy: got the exit class %d and the code %q, want 0\nstandard error: %s", got.class, codeOf(got.err), got.stderr)
 		}
+		if !untagged || !kept {
+			t.Errorf("before the build: got the tag of the push removed %t and its image kept %t, want both", untagged, kept)
+		}
 		t.Logf("deploy after a killed invocation: exit class %d\nstandard error:\n%s", got.class, got.stderr)
 		if !strings.Contains(got.stderr, "Removed the local registry "+left) {
 			t.Errorf("message: got %q, want the removal of %s", got.stderr, left)
+		}
+		if !strings.Contains(got.stderr, "Removed the tag "+pushTag+" from the local image store") {
+			t.Errorf("message: got %q, want the removal of the tag %s", got.stderr, pushTag)
+		}
+		if _, err := dockerList(ctx, "image", "inspect", "--", movedTag); err != nil {
+			t.Errorf("tag that names another image: got %v, want it kept", err)
 		}
 		if names := testserver.LocalContainers(ctx, t, "starshift-transfer-"); len(names) != 0 {
 			t.Errorf("local registries after the deployment: got %q, want none", names)
@@ -219,6 +250,78 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		}
 		if got, want := stableTags(second), stable+"sha256-"+digest; !slices.Equal(got, []string{want}) {
 			t.Errorf("stable tags of the second image of the version: got %q, want %s", got, want)
+		}
+	})
+	t.Run("second_signal_while_the_registry_runs", func(t *testing.T) {
+		// The invocation is ended at once by a second signal once its
+		// local registry exists: it cannot wait for the removal, so the
+		// registry stays, and so does the marker in its runtime directory
+		// (IMG-037).
+		t.Cleanup(func() {
+			for _, name := range testserver.LocalContainers(context.WithoutCancel(ctx), t, "starshift-transfer-") {
+				_, _ = dockerList(context.WithoutCancel(ctx), "container", "rm", "--force", "--", name)
+			}
+		})
+		other := filepath.Join(t.TempDir(), "Dockerfile")
+		if err := os.WriteFile(other, []byte(testserver.RegistryDockerfile(strings.ToLower(rand.Text()))), 0o600); err != nil {
+			t.Fatalf("write the Dockerfile: %v", err)
+		}
+		rebuild := func(ctx context.Context, request buildRequest) (string, error) {
+			return testserver.BuildLocal(ctx, t, request.Context, other, request.Tag), nil
+		}
+		ready := make(chan struct{})
+		watch, stopWatch := context.WithTimeout(ctx, 5*time.Minute)
+		defer stopWatch()
+		var watching sync.WaitGroup
+		watching.Go(func() {
+			// The marker names the container, which is created after it.
+			for {
+				if markers, _ := filepath.Glob(filepath.Join(s.runtime, "starshift", "*", "transfer-*")); len(markers) > 0 {
+					name := "starshift-transfer-" + strings.TrimPrefix(filepath.Base(markers[0]), "transfer-")
+					if found, err := dockerList(watch, "container", "ls", "--all", "--filter", "name=^"+name+"$", "--format", "{{.Names}}"); err == nil && found == name {
+						close(ready)
+						return
+					}
+				}
+				select {
+				case <-watch.Done():
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
+		})
+		got := s.run(invocation{args: []string{"deploy"}, clock: true, build: rebuild, //nolint:contextcheck // An invocation has a context of its own.
+			signals: &signalPlan{at: whenReady, send: []os.Signal{syscall.SIGINT, syscall.SIGINT}, ready: ready}})
+		stopWatch()
+		watching.Wait()
+		if got.class != exit.Interrupted || codeOf(got.err) != string(exit.InterruptedSignal) {
+			t.Fatalf("deploy: got the exit class %d and the code %q, want 130 and interrupted.signal\nstandard error: %s", got.class, codeOf(got.err), got.stderr)
+		}
+		left := s.leftovers()
+		if len(left) != 1 {
+			t.Fatalf("runtime directories after the end at once: got %q, want one", left)
+		}
+		entries, err := os.ReadDir(left[0])
+		if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), "transfer-") {
+			t.Fatalf("entries of the runtime directory after the end at once: got %v and %v, want the marker alone", entries, err)
+		}
+		registry := "starshift-transfer-" + strings.TrimPrefix(entries[0].Name(), "transfer-")
+		if names := testserver.LocalContainers(ctx, t, registry); len(names) != 1 {
+			t.Errorf("local registry after the end at once: got %q, want %s kept", names, registry)
+		}
+
+		again := s.run(invocation{args: []string{"deploy"}, clock: true, build: rebuild}) //nolint:contextcheck // An invocation has a context of its own.
+		if again.class != exit.Success {
+			t.Fatalf("deploy: got the exit class %d and the code %q, want 0\nstandard error: %s", again.class, codeOf(again.err), again.stderr)
+		}
+		if !strings.Contains(again.stderr, "Removed the local registry "+registry) {
+			t.Errorf("message: got %q, want the removal of %s", again.stderr, registry)
+		}
+		if names := testserver.LocalContainers(ctx, t, "starshift-transfer-"); len(names) != 0 {
+			t.Errorf("local registries after the deployment: got %q, want none", names)
+		}
+		if leftovers := s.leftovers(); len(leftovers) != 0 {
+			t.Errorf("after the run: got %q, want no runtime directory", leftovers)
 		}
 	})
 	t.Run("build_that_fails", func(t *testing.T) {

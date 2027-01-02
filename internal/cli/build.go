@@ -374,28 +374,39 @@ var errTransferLeft = errors.New("the directory names a local registry that its 
 // registry: only an invocation that uses the local registry removes the
 // registry, and the directory is the one proof that the invocation which
 // created the registry no longer runs (IMG-037).
-func keepTransfers(entries []string) error {
-	if len(transfer.Leftovers(entries)) > 0 {
+func keepTransfers(stale transport.Stale) error {
+	if len(transfer.Leftovers(stale.Entries)) > 0 {
 		return errTransferLeft
 	}
 	return nil
 }
 
 // removeLeftovers removes the local registries that killed invocations of
-// the user left on the operator machine, each with the runtime directory
-// that names it (IMG-037). A registry that cannot be removed stays with
-// its directory, and a later invocation tries again; the check of the
-// port reports it while it holds the port. A registry of another user is
-// not found: its runtime directory is private.
+// the user left on the operator machine, and the tags of their pushes in
+// the local image store, each with the runtime directory that names them
+// (IMG-037). A registry or a tag that cannot be removed stays with its
+// directory, and a later invocation tries again; the check of the port
+// reports a registry while it holds the port. A registry of another user
+// is not found: its runtime directory is private.
 func (p *publisher) removeLeftovers(ctx context.Context) {
 	environment := transport.NewEnvironment(p.a.inv.Getenv)
-	err := transport.RemoveStaleRuntimeDirs(environment, func(entries []string) error {
-		for _, operation := range transfer.Leftovers(entries) {
-			name := transfer.Name(operation)
-			if err := p.docker.RemoveContainer(ctx, name); err != nil {
-				return fmt.Errorf("remove the local registry %s: %w", name, err)
+	err := transport.RemoveStaleRuntimeDirs(environment, func(stale transport.Stale) error {
+		leftovers, err := transfer.ReadLeftovers(stale.Entries, stale.ReadFile)
+		if err != nil {
+			return err
+		}
+		for _, left := range leftovers {
+			cleaned, err := transfer.Clean(ctx, p.docker, left)
+			for _, tag := range cleaned.Untagged {
+				_ = p.a.messages.Notice("Removed the tag " + tag + " from the local image store, which the push of an earlier invocation left.")
 			}
-			_ = p.a.messages.Notice("Removed the local registry " + name + ", which an earlier invocation left when it was killed.")
+			for _, tag := range cleaned.Kept {
+				_ = p.a.messages.Notice("The tag " + tag + ", which the push of an earlier invocation left, stays in the local image store: it is the last name of its image, which starshift does not remove.")
+			}
+			if err != nil {
+				return err
+			}
+			_ = p.a.messages.Notice("Removed the local registry " + cleaned.Container + ", which an earlier invocation left when it was killed or ended at once.")
 		}
 		return nil
 	})

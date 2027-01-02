@@ -8,6 +8,7 @@ import (
 	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/inventory"
+	"github.com/brmnl/starshift/internal/transport"
 )
 
 // deployConfiguration is a project of two servers with two services that
@@ -331,7 +332,7 @@ func TestKeepTransfers(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if err := keepTransfers(test.entries); (err != nil) != test.kept {
+			if err := keepTransfers(transport.Stale{Entries: test.entries}); (err != nil) != test.kept {
 				t.Errorf("keepTransfers(%q): got %v, want the directory kept %t", test.entries, err, test.kept)
 			}
 		})
