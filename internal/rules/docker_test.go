@@ -64,10 +64,12 @@ func dockerFixtures() []place {
 
 // dockerPhrases returns the texts outside these places that begin with
 // the name of the docker program and start nothing, each with its
-// reason. There is none: the command doctor takes the name of the program
-// from the package of the operator machine.
+// reason. The command doctor is not among them: it takes the name of the
+// program from the package of the operator machine.
 func dockerPhrases() []phrase {
-	return nil
+	return []phrase{
+		{pkg: "internal/cli", start: "docker container stop ", reason: "the repair that the command status shows for a container with an inherited label: a person runs the command on the server, and starshift starts nothing (docs/spec/14-operations.md, OPR-004)"},
+	}
 }
 
 func dockerRule() rule {
