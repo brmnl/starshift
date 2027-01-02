@@ -258,6 +258,14 @@ type Engine interface {
 	// the given values, or every volume without labels (GET /volumes).
 	VolumeList(ctx context.Context, labels map[string]string) ([]Volume, error)
 
+	// VolumeSizes returns the size in bytes of every volume for which the
+	// engine reports one, by the name of the volume (GET /system/df with
+	// the type volume; F-2008). The engine reads every volume of the
+	// server for it, so the answer can take long and a caller sets a
+	// deadline of its own. A volume of a driver that reports no size is
+	// not in the answer.
+	VolumeSizes(ctx context.Context) (map[string]int64, error)
+
 	// VolumeRemove deletes a volume by its name (DELETE /volumes/{name};
 	// design, section 9.4). No other procedure sends this request (design,
 	// invariant 8). A volume that a container references, in whatever

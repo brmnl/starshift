@@ -410,6 +410,7 @@ func failures() []failure {
 		{name: "rollback_with_a_dry_run", args: []string{"rollback", "--dry-run"}, wantCode: "rollback.not_built"},
 		{name: "recover_without_an_option", args: []string{"recover"}, wantCode: "recover.not_built"},
 		{name: "remove_with_a_skipped_hook", args: []string{"remove", "--skip-hook", "finally"}, wantCode: "remove.not_built"},
+		{name: "volume_of_the_ingress", args: []string{"volume", "remove", "--ingress"}, wantCode: "volume.not_built"},
 		{name: "prune_with_a_skipped_hook", args: []string{"prune", "--skip-hook", "finally"}, wantCode: "prune.not_built"},
 		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},
@@ -844,7 +845,13 @@ func reportedWithAnEngine() map[exit.Code]string {
 	const withoutRegistry = "TestIntegrationDeployWithoutRegistry"
 	const withRegistry = "TestIntegrationDeployWithRegistry"
 	const statefulService = "TestIntegrationStatefulService"
+	const volumeRemove = "TestIntegrationVolumeRemove"
 	return map[exit.Code]string{
+		exit.VolumeBindMount:    volumeRemove,
+		exit.VolumeExternal:     volumeRemove,
+		exit.VolumeForeign:      volumeRemove,
+		exit.VolumeInUse:        volumeRemove,
+		exit.VolumeNotFound:     volumeRemove,
 		exit.StatusProblems:     statusAndLogs,
 		exit.LogsNoContainer:    statusAndLogs,
 		exit.LogsConnectionLost: statusAndLogs,
@@ -951,6 +958,13 @@ func notYetReachable() map[exit.Code]string {
 		// internal/operation reports the code for a clean-up on a server
 		// whose engine answers. The command prune reaches it.
 		exit.PruneDeletionFailed: "#98",
+		// internal/operation reports these codes when a server changes
+		// between the plan and the deletion of a volume, and when its
+		// engine refuses the deletion or does not answer it. The command
+		// volume remove reaches them.
+		exit.VolumeChanged:         "#98",
+		exit.VolumeDeletionFailed:  "#98",
+		exit.VolumeDeletionUnknown: "#98",
 		// internal/planner reports these codes for the plan of a
 		// rollback: the target that cannot be resolved, and the checks
 		// that precede every change. The command rollback reaches them.

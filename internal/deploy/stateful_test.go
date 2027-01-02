@@ -152,7 +152,7 @@ func TestDeployStateful_FirstCreation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VolumeInspect: got %v, want the volume", err)
 	}
-	if want := map[string]string{LabelProject: project, LabelEnvironment: environment, LabelOperation: operationOf(2)}; !mapsEqual(volume.Labels, want) {
+	if want := map[string]string{LabelProject: project, LabelEnvironment: environment, LabelOperation: operationOf(2), LabelCreated: "2026-12-29T14:30:15Z"}; !mapsEqual(volume.Labels, want) {
 		t.Errorf("labels of the volume: got %v, want %v", volume.Labels, want)
 	}
 

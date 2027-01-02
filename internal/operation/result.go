@@ -250,6 +250,11 @@ func (d *deployment) class() exit.Class {
 	if d.prune != nil {
 		return pruneClass(d.outcomes(), d.prune.begun, first, d.later, signal)
 	}
+	if d.volumes != nil && signal == 0 && first == exit.Partial {
+		// A server that was lost after its start entry, also where no
+		// deletion had been requested on it (DAT-040).
+		return exit.Partial
+	}
 	return classOf(d.outcomes(), d.changed, d.createdAny(), first, d.later, signal)
 }
 

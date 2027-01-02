@@ -57,6 +57,27 @@ func (e *Engine) VolumeList(ctx context.Context, labels map[string]string) ([]en
 	return volumes, nil
 }
 
+// VolumeSizes returns the size of every volume for which the engine
+// reports one. The engine states -1 for a volume without a size.
+func (e *Engine) VolumeSizes(ctx context.Context) (map[string]int64, error) {
+	ctx, c, err := e.begin(ctx, "VolumeSizes")
+	if err != nil {
+		return nil, err
+	}
+	defer c.end()
+	result, err := e.client.DiskUsage(ctx, client.DiskUsageOptions{Volumes: true, Verbose: true})
+	if err != nil {
+		return nil, c.fail(ctx, err)
+	}
+	sizes := make(map[string]int64, len(result.Volumes.Items))
+	for _, item := range result.Volumes.Items {
+		if item.UsageData != nil && item.UsageData.Size >= 0 {
+			sizes[item.Name] = item.UsageData.Size
+		}
+	}
+	return sizes, nil
+}
+
 // VolumeRemove deletes a volume by its name, without force.
 func (e *Engine) VolumeRemove(ctx context.Context, name string) error {
 	if name == "" {

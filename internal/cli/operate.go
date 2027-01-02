@@ -51,6 +51,9 @@ type operating struct {
 	// version and the services.
 	hooks     bool
 	variables hook.Variables
+	// offline states that the operation ends before it contacts a server:
+	// its refusal is already certain, and no connection is opened.
+	offline bool
 	// run runs the operation with what the invocation holds and returns
 	// how it ended.
 	run func(ctx context.Context, s *session) finished
@@ -239,9 +242,11 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 		}
 	}
 
-	contacts, err := r.connect(ctx)
-	if err != nil {
-		return fails(err, string(output.PhaseLock))
+	var contacts []*contact
+	if !work.offline {
+		if contacts, err = r.connect(ctx); err != nil {
+			return fails(err, string(output.PhaseLock))
+		}
 	}
 	reached := newReach(contacts)
 

@@ -114,6 +114,9 @@ func (d *deployment) settles() []exit.Action {
 			{Action: "run the command again: it lists what is left", Command: d.command()},
 		}
 	}
+	if d.volumes != nil {
+		return d.volumes.settles()
+	}
 	if d.recovery != nil {
 		return []exit.Action{
 			{Action: "see what the server holds", Command: "starshift status"},
@@ -315,7 +318,7 @@ func (d *deployment) startNotAppended(server string, err error) *exit.Structured
 		Class:    exit.Failed,
 		Code:     exit.AuditStartFailed,
 		Message:  "the start entry could not be appended to the audit log of " + server,
-		Scope:    exit.Scope{Server: server, Operation: d.request.Operation, Phase: string(output.PhaseLock)},
+		Scope:    exit.Scope{Server: server, Operation: d.request.Operation, Phase: string(d.phase)},
 		Cause:    err.Error(),
 		Observed: nothingChanged + "; the locks of the operation are released",
 		Next: []exit.Action{
@@ -481,7 +484,7 @@ func (d *deployment) completed() string {
 	if d.recovery != nil {
 		return "the outcome of every hook entry is recorded on every targeted server"
 	}
-	if d.remove != nil || d.prune != nil {
+	if d.remove != nil || d.prune != nil || d.volumes != nil {
 		return "the " + d.noun() + " is complete on every targeted server"
 	}
 	return "the release is live"

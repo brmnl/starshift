@@ -310,6 +310,10 @@ type site struct {
 	// lock began there.
 	audited bool
 	began   time.Time
+	// volumes holds what the entries of the audit log of the server name
+	// for "volume remove": in the start entry the volumes that are to be
+	// deleted, and in the end entry those that were.
+	volumes []string
 	// records is what the release records of the server state, and
 	// rollout the run of the release on the server, once it is opened.
 	// history holds every release record of the server, which only a
@@ -372,6 +376,9 @@ type deployment struct {
 	remove *RemoveRequest
 	// prune is the run of the command "prune", or nil. It shares the same.
 	prune *pruner
+	// volumes is the run of the command "volume remove", or nil. It
+	// shares the same.
+	volumes *volumeRemover
 	// recovery is the request of the command "recover", or nil. It shares
 	// with a deployment what a removal shares with it.
 	recovery  *RecoverRequest
@@ -1355,6 +1362,8 @@ func (d *deployment) kind() audit.Kind {
 		return audit.KindRemove
 	case d.prune != nil:
 		return audit.KindPrune
+	case d.volumes != nil:
+		return audit.KindVolumeRemove
 	case d.recovery != nil:
 		return audit.KindRecover
 	case d.rollback != nil:
@@ -1367,11 +1376,17 @@ func (d *deployment) kind() audit.Kind {
 // all of them, and appends the start entry to the audit log of each.
 func (d *deployment) lock(ctx context.Context) bool {
 	d.begins(output.PhaseLock)
+	return d.ends(d.taken(ctx) && d.started(ctx))
+}
+
+// taken reaches the servers, takes the lock on all of them or on none,
+// and reads their clocks.
+func (d *deployment) taken(ctx context.Context) bool {
 	if !d.connect(ctx) {
-		return d.ends(false)
+		return false
 	}
 	if d.stopped(ctx) {
-		return d.ends(false)
+		return false
 	}
 	for _, s := range d.sites {
 		d.emit(output.StepStarted{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepTakeLock})
@@ -1402,20 +1417,20 @@ func (d *deployment) lock(ctx context.Context) bool {
 		}
 	}
 	if set == nil {
-		return d.ends(false)
+		return false
 	}
 	d.set = set
 	for _, s := range d.sites {
 		guard, held := set.Guard(s.server.Name)
 		if !held {
 			d.fail(d.internal(&inputError{field: "locks", problem: "the lock of " + s.server.Name + " is missing"}))
-			return d.ends(false)
+			return false
 		}
 		s.guard, s.began = guard, d.clock.Now()
 		s.reached = d.reach(s, guard, guard)
 	}
 	if d.stopped(ctx) {
-		return d.ends(false)
+		return false
 	}
 
 	// The times of the records of a server come from the clock of that
@@ -1428,18 +1443,25 @@ func (d *deployment) lock(ctx context.Context) bool {
 			d.fail(d.clockNotRead(d.sites[index].server.Name, err))
 		}
 	}
-	if !read {
-		return d.ends(false)
-	}
+	return read
+}
 
+// started appends the start entry to the audit log of every server
+// whose lock the operation holds for its work.
+func (d *deployment) started(ctx context.Context) bool {
 	// The start entry is appended before the first change (STA-025). An
 	// append that has begun is finished whatever becomes of ctx.
 	work := context.WithoutCancel(ctx)
-	errs := each(d.sites, func(s *site) error {
-		return audit.Start(work, d.auditLog(s), d.entry(""))
+	sites := d.sites
+	if d.volumes != nil {
+		// A server on which nothing is left to delete gets no entry.
+		sites = slices.DeleteFunc(slices.Clone(sites), func(s *site) bool { return len(s.volumes) == 0 })
+	}
+	errs := each(sites, func(s *site) error {
+		return audit.Start(work, d.auditLog(s), d.entryOn(s))
 	})
 	appended := true
-	for index, s := range d.sites {
+	for index, s := range sites {
 		if errs[index] != nil {
 			appended = false
 			d.fail(d.startNotAppended(s.server.Name, errs[index]))
@@ -1447,7 +1469,7 @@ func (d *deployment) lock(ctx context.Context) bool {
 		}
 		s.audited = true
 	}
-	return d.ends(appended)
+	return appended
 }
 
 // readClock ties the clock of the procedures of a server to the clock of
@@ -1576,6 +1598,14 @@ func (d *deployment) entry(release string) audit.Operation {
 			entry.Task = definition.AdHoc
 		}
 	}
+	return entry
+}
+
+// entryOn returns what the entries of the operation in the audit log of a
+// server state, with the volumes that "volume remove" deletes there.
+func (d *deployment) entryOn(s *site) audit.Operation {
+	entry := d.entry("")
+	entry.Volumes = s.volumes
 	return entry
 }
 

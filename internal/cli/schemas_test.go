@@ -28,6 +28,7 @@ import (
 	"github.com/brmnl/starshift/internal/state"
 	"github.com/brmnl/starshift/internal/tools/jsonschema"
 	"github.com/brmnl/starshift/internal/version"
+	"github.com/brmnl/starshift/internal/volumes"
 )
 
 const (
@@ -138,7 +139,10 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, status := range planner.Statuses() {
 		planStates = append(planStates, string(status))
 	}
-	var objectKinds, removalScopes, pruneKinds []string
+	var objectKinds, removalScopes, pruneKinds, volumeStates []string
+	for _, state := range volumes.States() {
+		volumeStates = append(volumeStates, string(state))
+	}
 	for _, kind := range pruning.Kinds() {
 		pruneKinds = append(pruneKinds, string(kind))
 	}
@@ -150,6 +154,7 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	}
 	types := map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[pruning.Kind]():              jsonschema.Closed(pruneKinds...),
+		reflect.TypeFor[volumes.State]():             jsonschema.Closed(volumeStates...),
 		reflect.TypeFor[removal.Kind]():              jsonschema.Closed(objectKinds...),
 		reflect.TypeFor[operations.RemovalScope]():   jsonschema.Closed(removalScopes...),
 		reflect.TypeFor[planner.Action]():            jsonschema.Closed(actions...),
@@ -250,7 +255,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaOperation), string(operations.SchemaRemove), string(operations.SchemaPrune), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
+	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaOperation), string(operations.SchemaRemove), string(operations.SchemaPrune), string(operations.SchemaVolumeRemove), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -343,6 +348,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandRecover:        {"operation/v1"},
 		commandRemove:         {"remove/v1"},
 		commandPrune:          {"prune/v1"},
+		commandVolumeRemove:   {"volume-remove/v1"},
 		commandRun:            {"operation/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandStatus:         {"status/v1", "containers/v1"},
@@ -536,9 +542,11 @@ func checkConventions(t *testing.T, path string, schema map[string]any) {
 			if !slices.Contains(required, name) {
 				t.Errorf("%s: got a member that a document may leave out, want every member required", place)
 			}
-			integer := member["type"] == "integer"
+			// A size that the engine did not report is null.
+			kinds, _ := member["type"].([]any)
+			integer := member["type"] == "integer" || slices.Equal(kinds, []any{"integer", "null"})
 			if (strings.HasSuffix(name, "_ms") || strings.HasSuffix(name, "_bytes")) && !integer {
-				t.Errorf("%s: got the type %v, want an integer for a duration or a size", place, member["type"])
+				t.Errorf("%s: got the type %v, want an integer, or null where it can be unknown, for a duration or a size", place, member["type"])
 			}
 			checkConventions(t, place, member)
 		}
@@ -778,6 +786,7 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// beside it whether the command was a dry run, the lifecycle phases,
 	// and the servers with what was deleted and what remains (OPR-035).
 	further[operations.SchemaRemove] = []string{"dry_run", "phases", "hooks", "servers", "plan"}
+	further[operations.SchemaVolumeRemove] = []string{"dry_run", "phases", "hooks", "servers"}
 	further[operations.SchemaPrune] = []string{"dry_run", "phases", "hooks", "servers"}
 	// OPR-023 names the one member of the document of doctor, and its
 	// second table the members of a finding.
@@ -959,6 +968,7 @@ func writtenDocuments(t *testing.T) []written {
 	all = append(all, removeDocuments(t)...)
 	all = append(all, initDocuments(t)...)
 	all = append(all, pruneDocuments(t)...)
+	all = append(all, volumeRemoveDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{
 		{"version", "--output", "json"},

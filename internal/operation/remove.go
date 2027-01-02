@@ -903,7 +903,7 @@ func (d *deployment) closing(work context.Context) {
 	}
 	for at, err := range each(audited, func(s *site) error {
 		entry := audit.Result{Outcome: audit.Outcome(s.result.Outcome), ExitClass: class, Duration: max(now.Sub(s.began), 0), Error: d.code(s)}
-		return audit.End(work, d.auditLog(s), d.entry(""), entry)
+		return audit.End(work, d.auditLog(s), d.entryOn(s), entry)
 	}) {
 		if err != nil {
 			done = false

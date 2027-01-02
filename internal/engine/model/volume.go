@@ -13,6 +13,9 @@ type volume struct {
 	name   string
 	seq    int
 	labels map[string]string
+	// size is the number of bytes that the volume holds, or -1 where the
+	// daemon reports none.
+	size int64
 }
 
 // volumeInUse reports whether a container, in whatever state, references
@@ -87,6 +90,32 @@ func (s *Server) VolumeList(ctx context.Context, labels map[string]string) ([]en
 		volumes = append(volumes, engine.Volume{Name: v.name, Labels: copyLabels(v.labels)})
 	}
 	return volumes, nil
+}
+
+// SetVolumeSize sets the number of bytes that a volume holds. With -1 the
+// daemon reports no size for it.
+func (s *Server) SetVolumeSize(name string, size int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.volumes[name]; ok {
+		v.size = size
+	}
+}
+
+// VolumeSizes returns the size of every volume for which the daemon
+// reports one (F-2008).
+func (s *Server) VolumeSizes(ctx context.Context) (map[string]int64, error) {
+	if err := s.enter(ctx, "VolumeSizes"); err != nil {
+		return nil, err
+	}
+	defer s.mu.Unlock()
+	sizes := map[string]int64{}
+	for _, v := range s.volumes {
+		if v.size >= 0 {
+			sizes[v.name] = v.size
+		}
+	}
+	return sizes, nil
 }
 
 // VolumeRemove deletes a volume by its name, its only identifier (F-669).
