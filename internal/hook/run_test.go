@@ -390,13 +390,14 @@ func TestRunEntry_Timeout(t *testing.T) {
 		run  string
 	}{
 		{name: "one_process", run: "echo $$ >pids\necho ready\nexec sleep 600"},
-		{name: "waits_for_ever_for_a_background_process", run: "sleep 600 &\necho $! >>pids\necho $$ >>pids\necho ready\nwait"},
-		{name: "child_of_a_child", run: "echo $$ >>pids\nsh -c 'sleep 600 & echo $! >>pids; echo $$ >>pids; echo ready; wait' &\nwait"},
+		{name: "waits_for_ever_for_a_background_process", run: "echo $$ >>pids\n" + child + " &\nwait"},
+		{name: "child_of_a_child", run: "echo $$ >>pids\nsh -c 'echo $$ >>pids; ./child & wait' &\nwait"},
 		{name: "prints_without_end", run: "echo $$ >pids\necho ready\nwhile :; do echo more; done"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newProject(t)
+			writeFile(t, p.path("child"), []byte("#!/bin/sh\n"+child+"\n"), 0o700)
 			p.onLine("ready", p.byHand())
 			entry := local("slow", tt.run)
 			entry.Timeout = 5 * time.Second
@@ -553,7 +554,7 @@ func TestRunEntry_ChildOutlivesTheEntry(t *testing.T) {
 func TestRunEntry_ChildHoldsTheOutput(t *testing.T) {
 	p := newProject(t)
 	p.onLine("early", p.byHand())
-	result := runOne(t, p, local("leaves-a-writer", "(sleep 600; echo late) &\necho $! >pids\necho early"))
+	result := runOne(t, p, local("leaves-a-writer", "sh -c 'echo $$ >pids; echo early; exec sleep 600' &"))
 	wantStatus(t, result, StatusTimedOut)
 	if got, want := p.lines(), []string{"early"}; !slices.Equal(got, want) {
 		t.Errorf("output: got %q, want %q", got, want)
@@ -733,7 +734,7 @@ func TestRunPoint_CancelledDuringAnEntry(t *testing.T) {
 			p.onLine("ready", func() { cancel(tt.reason) })
 			entries := []Entry{
 				local("first", "echo first >>log"),
-				local("second", "sleep 600 &\necho $! >>pids\necho $$ >>pids\necho ready\nwait\necho after-the-wait >>log"),
+				local("second", "echo $$ >>pids\n"+child+" &\nwait\necho after-the-wait >>log"),
 				local("third", "echo third >>log"),
 			}
 			result := p.runner().RunPoint(ctx, PreDeploy, entries, known(p), place())
@@ -770,7 +771,7 @@ func TestRunEntry_ContextEnded(t *testing.T) {
 	for name, ctx := range map[string]context.Context{"deadline": limited, "cancellation": cancelled} {
 		t.Run(name, func(t *testing.T) {
 			p := newProject(t)
-			result := p.runner().RunEntry(ctx, Finally, local("notify", "echo ran >ran"), known(p), place())
+			result := p.runner().RunEntry(ctx, Finally, local("notify", "echo ran >ran"), known(p), place()) //nolint:contextcheck // The list of processes of a run that stands has a limit of its own.
 			wantStatus(t, result, StatusNotRun)
 			want := []output.Event{output.HookFinished{Place: place(), Point: "finally", Entry: "notify", State: output.StateFailed, Status: output.HookNotRun}}
 			if got := p.emitted(); p.exists("ran") || !reflect.DeepEqual(got, want) {
@@ -898,10 +899,9 @@ func TestRunPoint_InvocationEndsAtOnce(t *testing.T) {
 		cancel(&stop.EndError{Signal: stop.Interrupt})
 		control.EndAtOnce()
 	})
+	// Only the end at once ends the entry: no test waits for the kill
+	// delay of this runner.
 	r := p.runner()
-	// Only the end at once ends the entry: no test waits for this kill
-	// delay.
-	r.killDelay = never
 	entries := []Entry{
 		local("stubborn", "trap '' TERM\nsleep 600 &\necho $! >>pids\necho $$ >>pids\necho ready\nwait"),
 		local("later", "echo ran >ran"),

@@ -26,9 +26,10 @@ import (
 // SIGTERM, which wait for it.
 const testKillDelay = 50 * time.Millisecond
 
-// never is a time that no test waits for: a run that needed it would run
-// into the limit of the test.
-const never = time.Hour
+// standing is the kill delay of the other tests, which do not wait for
+// it. It is long enough for a loaded machine, and far below the limit of
+// the package.
+const standing = time.Minute
 
 // long is the timeout of an entry whose timeout no test waits for.
 const long = 10 * time.Minute
@@ -185,9 +186,63 @@ func (p *project) lines() []string {
 	return lines
 }
 
-// runner returns a runner of the project. Its kill delay never passes: an
-// entry that ends on SIGTERM has the time to do so on a loaded machine as
-// well, and is not ended by SIGKILL before it has written its last line.
+// child is a command of an entry that starts a process, which notes its
+// identifier, writes the line "ready" and never ends. The line comes from
+// the process itself, after it runs a program of its own. A shell that
+// starts a process holds SIGTERM back for a moment: when the signal
+// reaches the group then, the shell ends and the process, which did not
+// exist yet, lives on. So the line that lets a test end an entry never
+// comes from the shell that starts a process.
+const child = "sh -c 'echo $$ >>pids; echo ready; exec sleep 600'"
+
+// watchRun fails the test when it still runs shortly before the kill
+// delay of its runner has passed, and states the processes of the entries
+// then. Without it, a process that lives on after SIGTERM would only
+// appear as the limit of the package, without a word about the process.
+func (p *project) watchRun() {
+	done := make(chan struct{})
+	timer := time.AfterFunc(standing-standing/4, func() {
+		defer close(done)
+		p.t.Errorf("the test stands: an entry has not ended. Processes of the entries:\n%s", p.processes())
+	})
+	p.t.Cleanup(func() {
+		if !timer.Stop() {
+			<-done
+		}
+	})
+}
+
+// processes lists the children of the test, the processes that the
+// entries noted in the file pids, and every other process of their groups.
+func (p *project) processes() string {
+	ctx, cancel := context.WithTimeout(p.t.Context(), 5*time.Second)
+	defer cancel()
+	listed, err := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,args=").Output()
+	if err != nil {
+		return "the list of processes cannot be read: " + err.Error()
+	}
+	noted, _ := os.ReadFile(p.path("pids"))
+	own := strconv.Itoa(syscall.Getpgrp())
+	groups := map[string]bool{}
+	rows := strings.Split(strings.TrimSpace(string(listed)), "\n")
+	for _, row := range rows {
+		if fields := strings.Fields(row); len(fields) > 3 && fields[2] != own && (fields[1] == strconv.Itoa(os.Getpid()) || slices.Contains(strings.Fields(string(noted)), fields[0])) {
+			groups[fields[2]] = true
+		}
+	}
+	found := []string{"pid, parent, group, state, command"}
+	for _, row := range rows {
+		if fields := strings.Fields(row); len(fields) > 3 && groups[fields[2]] {
+			found = append(found, row)
+		}
+	}
+	return strings.Join(found, "\n")
+}
+
+// runner returns a runner of the project. No test waits for its kill
+// delay: an entry that ends on SIGTERM has the time to do so on a loaded
+// machine as well, and is not ended by SIGKILL before it has written its
+// last line.
 // A test of a process that ignores SIGTERM sets testKillDelay.
 func (p *project) runner() *Runner {
 	options := Options{
@@ -203,7 +258,8 @@ func (p *project) runner() *Runner {
 		options.Filter = func(out io.Writer) io.WriteCloser { return secret.NewFilter(out, p.known) }
 	}
 	r := New(options)
-	r.killDelay = never
+	r.killDelay = standing
+	p.watchRun()
 	if p.expired != nil {
 		r.after = func(timeout time.Duration) (<-chan time.Time, func()) {
 			p.mu.Lock()
