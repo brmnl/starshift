@@ -720,7 +720,13 @@ func shellPlaces() []place {
 // reports and that stay, each with its reason: a text that names a shell
 // and starts none, or a finding that waits for its fix. There is none.
 func shellPhrases() []phrase {
-	return nil
+	const shellOfAScript = "the name of a shell for which the command completion writes a completion script, " +
+		"which the person loads in that shell; starshift starts no shell for it (CLI-039)"
+	return []phrase{
+		{pkg: "internal/cli/static", start: "bash", reason: shellOfAScript},
+		{pkg: "internal/cli/static", start: "zsh", reason: shellOfAScript},
+		{pkg: "internal/cli/static", start: "fish", reason: shellOfAScript},
+	}
 }
 
 func shellRule() rule {

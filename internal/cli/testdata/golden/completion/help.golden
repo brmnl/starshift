@@ -1,0 +1,36 @@
+Print a completion script for a shell
+
+Usage:
+  starshift completion bash|zsh|fish
+
+Writes the completion script of bash, zsh or fish to standard output. With
+the script loaded, the shell completes commands and subcommands, the
+options of the command being typed, the fixed values of options such as
+text and json for --output, the names of environments, servers, services
+and tasks of the configuration file, and file paths for options that take
+a path. The configuration file is the one that --config on the command
+line or STARSHIFT_CONFIG names, otherwise the one in the current
+directory; a file that is missing or not valid gives no names. The script
+asks starshift for the candidates of each word, which contacts nothing,
+resolves no secret, runs no hook or alias, takes no lock and writes no
+file. The command changes no server and asks for no confirmation. It
+changes no start-up file of a shell: the examples show where to keep the
+script.
+
+Global options:
+  --output <text|json>  Accept text only: the result is the script itself, and there is no JSON form. Default: STARSHIFT_OUTPUT, otherwise text.
+  --verbose, -v         Show more detail; can be given twice. Default: off.
+  --quiet, -q           Show warnings and errors only. Default: off.
+  --no-color            Turn colour off. Default: off.
+  --help, -h            Print help. Default: off.
+
+Examples:
+  starshift completion bash > ~/.local/share/bash-completion/completions/starshift
+  starshift completion zsh > "${fpath[1]}/_starshift"
+  starshift completion fish > ~/.config/fish/completions/starshift.fish
+
+Exit classes:
+  0    The script was printed
+  2    The command line is not valid, or it names no shell or another shell
+  130  SIGINT ended the command
+  143  SIGTERM or SIGHUP ended the command

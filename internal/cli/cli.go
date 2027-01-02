@@ -158,6 +158,11 @@ func Run(ctx context.Context, inv Invocation) error {
 // run is the work of the invocation: it reads the command line and the
 // environment, runs the command and reports the result.
 func (a *app) run(ctx context.Context) error {
+	// A request for completion candidates is no command: it produces
+	// candidates and does nothing else (CLI-004, CLI-040).
+	if words, descriptions, requested := completionRequest(a.inv.Args); requested {
+		return a.complete(ctx, words, descriptions)
+	}
 	return a.written(a.work(ctx))
 }
 

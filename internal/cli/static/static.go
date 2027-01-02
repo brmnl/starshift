@@ -1,8 +1,9 @@
 // Package static holds the static commands of starshift: the commands
 // that only read or check and that contact no server, resolve no secret,
 // run no hook and write no file, except that init creates the starter
-// configuration. They are init, version, config validate, config show and
-// config render. The package also loads the effective configuration that
+// configuration. They are init, version, config validate, config show,
+// config render and completion, with the requests for completion
+// candidates that a completion script sends. The package also loads the effective configuration that
 // every other command starts from, which is static work as well.
 //
 // The package is the place of this code so that the rule can be checked

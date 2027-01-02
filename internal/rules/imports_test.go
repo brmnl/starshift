@@ -61,10 +61,12 @@ func quietPackages() []quiet {
 			// package of the product.
 			forbidden: []string{"net", "net/", "os/exec", "os/signal", "plugin"},
 			permitted: []string{"net/netip"},
-			modules:   []string{"go.yaml.in/yaml/", "golang.org/x/term"},
+			modules:   []string{"go.yaml.in/yaml/", "golang.org/x/term", "github.com/spf13/cobra"},
 			reason: "a static command contacts no server, resolves no secret and runs no hook (rule 7; SEC-010): the package holds the code of the static commands, " +
 				"apart from the package of the command line, which holds the commands that contact servers; " +
-				"it reaches internal/config and internal/output, so what is allowed there is allowed here; the terminal library only reads whether a stream is a terminal",
+				"it reaches internal/config and internal/output, so what is allowed there is allowed here; the terminal library only reads whether a stream is a terminal; " +
+				"the command-line library writes the text of the completion scripts and names the words and the directives of a request for completion candidates (CLI-039, CLI-040), " +
+				"and it imports no package that starts a process or opens a connection",
 		},
 		{
 			pkg:       "internal/definition",

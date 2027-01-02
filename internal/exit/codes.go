@@ -1303,7 +1303,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    UsageMissingArgument,
 			Classes: []Class{Usage},
-			Meaning: "The command line lacks an argument that the command needs: the task or the service of `run`, or the command after `--` for a service",
+			Meaning: "The command line lacks an argument that the command needs: the task or the service of `run`, the command after `--` for a service, or the shell of `completion`",
 			Next:    "Add the argument; the help of the command shows its forms",
 		},
 		{

@@ -180,6 +180,7 @@ func commands() []command {
 		removeCommand(),
 		pruneCommand(),
 		versionCommand(),
+		completionCommand(),
 	}
 	accepted := globalsByCommand()
 	for i := range all {

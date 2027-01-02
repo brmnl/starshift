@@ -455,6 +455,7 @@ func staticCommandFiles() map[string]string {
 		commandConfigValidate: "config_validate.go",
 		commandConfigShow:     "config_show.go",
 		commandConfigRender:   "config_render.go",
+		commandCompletion:     "completion.go",
 	}
 }
 

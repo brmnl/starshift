@@ -800,32 +800,38 @@ func TestHelpListsWhatIsAccepted(t *testing.T) {
 func TestOverviewListsWhatIsAccepted(t *testing.T) {
 	overview := run(t, nil, "--help").stdout
 	tests := []struct {
-		word       string
-		wantListed bool
+		word         string
+		wantListed   bool
+		wantAccepted bool
 	}{
-		{word: "version", wantListed: true},
-		{word: "config validate", wantListed: true},
-		{word: "config show", wantListed: true},
-		{word: "show", wantListed: false},
-		{word: "config", wantListed: false},
-		{word: "validate", wantListed: false},
-		{word: "config render", wantListed: true},
-		{word: "config schema", wantListed: false},
-		{word: "config help", wantListed: false},
-		{word: "help", wantListed: false},
-		{word: "plan", wantListed: false},
-		{word: "completion", wantListed: false},
-		{word: "__complete", wantListed: false},
-		{word: "__completeNoDesc", wantListed: false},
+		{word: "version", wantListed: true, wantAccepted: true},
+		{word: "config validate", wantListed: true, wantAccepted: true},
+		{word: "config show", wantListed: true, wantAccepted: true},
+		{word: "show"},
+		{word: "config"},
+		{word: "validate"},
+		{word: "config render", wantListed: true, wantAccepted: true},
+		{word: "config schema"},
+		{word: "config help"},
+		{word: "help"},
+		{word: "plan"},
+		{word: "completion bash", wantListed: true, wantAccepted: true},
+		// The request for completion candidates is the one exception: it
+		// is accepted and listed nowhere.
+		{word: "__complete", wantAccepted: true},
+		{word: "__completeNoDesc", wantAccepted: true},
+		{word: "__completion"},
+		{word: "__Complete"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.word, func(t *testing.T) {
-			listed := strings.Contains(overview, "\n  "+tt.word+"  ")
+			listed := strings.Contains(overview, "\n  "+strings.Fields(tt.word)[0]+"  ") ||
+				strings.Contains(overview, "\n  "+tt.word+"  ")
 			// A command that has subcommands is no command on its own.
 			code := codeOf(run(t, nil, strings.Fields(tt.word)...).err)
 			accepted := code != "usage.unknown_command" && code != "usage.missing_command"
-			if listed != tt.wantListed || accepted != tt.wantListed {
-				t.Errorf("command %q: got listed %t and accepted %t, want both %t", tt.word, listed, accepted, tt.wantListed)
+			if listed != tt.wantListed || accepted != tt.wantAccepted {
+				t.Errorf("command %q: got listed %t and accepted %t, want listed %t and accepted %t", tt.word, listed, accepted, tt.wantListed, tt.wantAccepted)
 			}
 		})
 	}
@@ -914,7 +920,7 @@ func TestGlobalOptionTable(t *testing.T) {
 				// A command that needs an argument, or a name that the
 				// directory of the test does not give, is given one, so that its
 				// command line is complete.
-				needed := map[string][]string{commandRun: {"migrate"}, commandInit: {"--project", "app"}}[cmd.name]
+				needed := map[string][]string{commandRun: {"migrate"}, commandInit: {"--project", "app"}, commandCompletion: {"bash"}}[cmd.name]
 				after := run(t, nil, slices.Concat(cmd.words(), use(opt), needed)...)
 				before := run(t, nil, slices.Concat(use(opt), cmd.words(), needed)...)
 				for _, got := range []result{after, before} {

@@ -196,10 +196,14 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-039-1 | CLI-039 | With the Bash script loaded, completing `starshift dep` offers `deploy`. |
 | CLI-039-2 | CLI-039 | A configuration with the services `web` and `worker`: completing `starshift logs --services ` offers `web` and `worker`. |
 | CLI-039-3 | CLI-039 | `starshift completion powershell`: exit class 2. |
+| CLI-039-4 | CLI-039 | A configuration with the alias `ship` and two environments whose servers differ: completing `starshift ship ` offers nothing; `starshift deploy --servers ` offers the servers of both environments and `all`; with `--environment staging` before it, those of `staging` only. |
+| CLI-039-5 | CLI-039 | `starshift completion --output ` offers `text` alone, and `starshift status --output=j` offers `json`. |
 | CLI-040-1 | CLI-040 | A secret whose source is a command that creates a marker file: after completion candidates were produced for any command line, the marker file does not exist. |
 | CLI-040-2 | CLI-040 | Without a network connection, completing `starshift deploy --servers ` offers the server names of the inventory. |
 | CLI-040-3 | CLI-040 | A configuration file with a syntax error: completing `starshift logs --services ` offers no candidate and prints nothing. |
 | CLI-040-4 | CLI-040 | An empty local log directory is still empty after completion has run 10 times. |
+| CLI-040-5 | CLI-040 | A template file whose server name comes from a variable: completing `starshift status --servers ` offers the rendered name. A template whose variable is not set offers nothing and prints nothing. |
+| CLI-040-6 | CLI-040 | `STARSHIFT_OUTPUT=xml`: completing `starshift lock status --servers web` offers the servers, prints nothing to standard error and ends with exit class 0. |
 | CLI-041-1 | CLI-041 | In a directory without a configuration file and without a network connection, `starshift version` prints all lines; exit class 0. |
 | CLI-041-2 | CLI-041 | `starshift version --short`: standard output holds the version number and a line feed, and nothing else. |
 | CLI-041-3 | CLI-041 | `starshift version --output json` lists `status/v1` in `schemas`. |

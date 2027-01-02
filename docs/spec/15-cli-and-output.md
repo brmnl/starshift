@@ -525,19 +525,26 @@ At the start of every invocation that writes a local log file, `starshift` shall
 
 ### CLI-039 Shell completion
 **Tier:** Release 1
-`starshift completion <shell>` shall write a completion script for `bash`, `zsh` or `fish` to standard output; another name is a usage error with exit class 2. The command never changes a start-up file of a shell. With the script loaded, the shell shall complete what the table lists.
+`starshift completion <shell>` shall write a completion script for `bash`, `zsh` or `fish` to standard output; another name is a usage error with exit class 2. The command never changes a start-up file of a shell. With the script loaded, the shell shall complete what the table lists. The shell is named as it is typed, so `Bash` is another name (`usage.invalid_value`), and a command line without a shell is a usage error as well (`usage.missing_argument`).
 
 | Completed | Source |
 |---|---|
-| Command and subcommand names | The commands of CLI-042 |
-| Option names | The options of the command being typed, including the global options that apply to it |
-| Fixed values of options | For example `text` and `json` for `--output` |
-| Names of environments, servers, services and tasks | The local configuration file |
-| File paths | For options that take a path |
+| Command and subcommand names | The commands of CLI-042. After a first word that is no command, such as an alias, nothing is completed: an alias is not expanded for completion |
+| Option names | The options of the command being typed, including the global options that apply to it; before the command, the global options. An option that was typed and has no effect a second time is not offered again |
+| Fixed values of options | For example `text` and `json` for `--output`, only `text` where standard output is a payload (CLI-006), the hook points for `--skip-hook`, `completed` and `rerun` for `--hooks`, and `all` for `--tail` |
+| Names of environments, servers, services and tasks | The local configuration file: the one that `--config` on the command line being completed names, otherwise `STARSHIFT_CONFIG`, otherwise the file found in the current directory. Servers and services are those of the environment that `--environment` on that command line names, otherwise of the environment that the file gives without a selection (CFG-024), otherwise of every declared environment. A server name and a group name complete a term of `--servers`, an enabled service a term of `--services`, with `all` and after a comma, a plus sign or the hyphen of an exclusion; a stateful service completes `--update-stateful` and `--stateful`; a task or a service the argument of `run`, and a service the argument of `logs` |
+| File paths | For options that take a path, and for the arguments after `--` |
 
 ### CLI-040 Completion has no side effects
 **Tier:** Release 1
-Producing a completion script or completion candidates shall contact no server, registry or other network service, name resolution included; resolve no secret; run no hook, alias or other command of the configuration; take or inspect no lock; and write no file, log files and caches included. To produce candidates, `starshift` may read the local configuration file and render it if it is a template; when the file is missing, cannot be read or is invalid, completion offers no names from it and prints nothing to standard error. Candidates should be produced within `200ms` for a configuration file of `1 MiB`.
+Producing a completion script or completion candidates shall contact no server, registry or other network service, name resolution included; resolve no secret; run no hook, alias or other command of the configuration; take or inspect no lock; and write no file, log files and caches included. To produce candidates, `starshift` may read the local configuration file and render it if it is a template; when the file is missing, cannot be read or is invalid, completion offers no names from it and prints nothing to standard error. Candidates should be produced within `200ms` for a configuration file of `1 MiB`. The rules of the table complete this requirement.
+
+| Subject | Rule |
+|---|---|
+| Template file | Rendered for the names: its functions read only the environment variables that they name and run nothing ([01-configuration.md](01-configuration.md), CFG-020, CFG-021), so rendering has none of the effects above |
+| Invalid file | A file that cannot be found, read or rendered, or that fails the checks of its structure, gives no names at all. An environment whose effective configuration is not valid gives no names of servers, services and tasks; the names of the environments still complete `--environment` |
+| When the file is read | Only for a word that names something of the configuration: the names of commands, options and fixed values are produced without it |
+| The request for candidates | No command (CLI-004): it checks no variable of CLI-010, reads of them only `STARSHIFT_CONFIG`, and writes nothing to standard error in any case. A result that cannot be written to standard output ends it with exit class 1 and no message |
 
 ### CLI-041 The `version` command
 **Tier:** Core
