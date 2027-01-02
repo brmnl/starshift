@@ -1040,6 +1040,9 @@ func notYetReachable() map[exit.Code]string {
 		exit.ImagePlatformMismatch:  "#98",
 		exit.ImagePullFailed:        "#98",
 		exit.ImageReservedLabels:    "#98",
+		exit.NetExternalMissing:     "#98",
+		exit.NetExternalReserved:    "#98",
+		exit.NetExternalUnsupported: "#98",
 		exit.NetGatewayMode:         "#98",
 		exit.NetworkCreateFailed:    "#98",
 		// The codes of the shared ingress, which the same tests report:

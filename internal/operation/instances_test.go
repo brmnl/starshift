@@ -55,7 +55,13 @@ func beginsPhase(phase output.Phase) func(output.Event) bool {
 // invariants.
 func (w *world) placed(run int, server string, change func(*Request, fleet, *locks)) attempt {
 	w.tb.Helper()
-	w.effective, w.inventory = w.configured(databaseOn(server))
+	return w.placedAs(run, databaseOn(server), change)
+}
+
+// placedAs runs the deployment of placed with the given configuration.
+func (w *world) placedAs(run int, configuration string, change func(*Request, fleet, *locks)) attempt {
+	w.tb.Helper()
+	w.effective, w.inventory = w.configured(configuration)
 	if w.unwatched {
 		events, held := &recorder{}, &locks{}
 		request := w.request(run, versioned(versionOne), w.direct(), events)

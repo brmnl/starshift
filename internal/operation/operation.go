@@ -344,9 +344,9 @@ type site struct {
 	// networkMissing states that the server holds no default network of
 	// the project and environment: the prepare phase creates it.
 	networkMissing bool
-	// networks holds the names of all networks of the server, as the
-	// preflight phase listed them.
-	networks []string
+	// held holds every network of the server, as the preflight phase listed
+	// them.
+	held []engine.Network
 	// volumesMissing holds the application services of the run with a
 	// managed volume that the server lacks: the prepare phase creates
 	// those volumes.
@@ -1689,7 +1689,7 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	d.emit(output.ReleaseDecided{Release: plan.Decision.Release})
 	d.emit(under.notice())
 	d.warn(plan.Warnings)
-	if !d.checked(under) || !d.built(plan) || !d.routeHazard(ctx) {
+	if !d.checked(under) || !d.built(plan) || !d.externalNetworks() || !d.routeHazard(ctx) {
 		return d.ends(false)
 	}
 	// A stateful service is created for the first time only where no other

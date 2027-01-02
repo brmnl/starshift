@@ -62,7 +62,7 @@ func (d *deployment) storage(ctx context.Context) bool {
 		}
 		return errors.Join(failed...)
 	})
-	return d.answered(ctx, errs, output.PhasePreflight)
+	return d.answered(ctx, errs)
 }
 
 // warningSourceNotChecked is the code of the warning that the source of a

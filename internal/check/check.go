@@ -78,6 +78,9 @@ const (
 	NetIPv6RouteHazard     = "net.ipv6_route_hazard"
 	NetBindingMismatch     = "net.binding_mismatch"
 	NetIngressNotInternal  = "net.ingress_network_not_internal"
+	NetExternalMissing     = "net.external_network_missing"
+	NetExternalUnsupported = "net.external_network_unsupported"
+	NetExternalReserved    = "net.external_network_reserved"
 	// NetFirewallExperimental and NetFirewallNone are the findings of the
 	// firewall backend of the engine (docs/spec/11-networking.md,
 	// NET-032).
@@ -210,6 +213,12 @@ func (f Finding) Refusal() *exit.StructuredError {
 		e.Code = exit.NetIPv6RouteHazard
 	case NetBindingMismatch:
 		e.Code = exit.NetBindingMismatch
+	case NetExternalMissing:
+		e.Code = exit.NetExternalMissing
+	case NetExternalReserved:
+		e.Code = exit.NetExternalReserved
+	case NetExternalUnsupported:
+		e.Code = exit.NetExternalUnsupported
 	case NetIngressNotInternal:
 		e.Code = exit.NetIngressNetworkNotInternal
 	case IngNotRunning:

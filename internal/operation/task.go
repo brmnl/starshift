@@ -333,6 +333,9 @@ func (t *tasking) prepare(ctx context.Context) bool {
 			})
 		}
 	}
+	if !t.externalNetworks(ctx, rendered) {
+		return d.ends(false)
+	}
 	// The credentials of a registry that a server may have to contact for
 	// a pull, and the secrets of the containers, are resolved before the
 	// first change (SCT-013).

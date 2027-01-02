@@ -1393,7 +1393,7 @@ func situations() []situation {
 			_, err = e.NetworkCreate(w.request(t), engine.NetworkSpec{})
 			want(t, "NetworkCreate without a name", err, badRequest)
 			found, err := e.NetworkList(w.request(t), map[string]string{"dev.starshift.project": "shop"})
-			if err != nil || len(found) != 1 || found[0].ID != id || found[0].Name != "contract-net" || !found[0].Internal || found[0].Labels[label] != "yes" {
+			if err != nil || len(found) != 1 || found[0].ID != id || found[0].Name != "contract-net" || !found[0].Internal || found[0].Driver != "bridge" || found[0].Scope != "local" || found[0].Labels[label] != "yes" {
 				t.Errorf("NetworkList by a label: got %+v and %v, want the network with its properties", found, err)
 			}
 			none, err := e.NetworkList(w.request(t), map[string]string{"dev.starshift.project": "blog"})

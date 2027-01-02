@@ -328,11 +328,11 @@ func TestNetworkList_Answer(t *testing.T) {
 	got, err := s.engine().NetworkList(context.Background(), nil)
 	want := []engine.Network{
 		{
-			ID: otherID, Name: "sized", Labels: map[string]string{"dev.starshift.project": "shop"}, Internal: true, Driver: "bridge", IPv6: true,
+			ID: otherID, Name: "sized", Labels: map[string]string{"dev.starshift.project": "shop"}, Internal: true, Driver: "bridge", Scope: "local", IPv6: true,
 			Subnets: []string{"172.19.0.0/24", "fdae:e379:32aa::/64"}, GatewayModeIPv4: "nat", GatewayModeIPv6: "nat",
 		},
-		{ID: containerID, Name: "plain", Labels: map[string]string{}, Driver: "bridge", Subnets: []string{"172.18.0.0/16"}},
-		{ID: "7d84", Name: "none", Labels: map[string]string{}, Driver: "null"},
+		{ID: containerID, Name: "plain", Labels: map[string]string{}, Driver: "bridge", Scope: "local", Subnets: []string{"172.18.0.0/16"}},
+		{ID: "7d84", Name: "none", Labels: map[string]string{}, Driver: "null", Scope: "local"},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("NetworkList: got %+v and %v, want %+v", got, err, want)

@@ -105,7 +105,7 @@ func (s *Server) NetworkList(ctx context.Context, labels map[string]string) ([]e
 	for _, n := range found {
 		networks = append(networks, engine.Network{
 			ID: n.id, Name: n.name, Labels: copyLabels(n.labels), Internal: n.internal,
-			Driver: "bridge", IPv6: n.ipv6, Subnets: slices.Clone(n.subnets),
+			Driver: "bridge", Scope: "local", IPv6: n.ipv6, Subnets: slices.Clone(n.subnets),
 			// The options of a network state the gateway modes that the
 			// request named, for both address families also on a network
 			// without IPv6, and none where the request named none (F-559,

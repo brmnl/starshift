@@ -89,6 +89,9 @@ const (
 	MountSourceMissing              Code = "mount.source_missing"
 	NameCollision                   Code = "name.collision"
 	NetBindingMismatch              Code = "net.binding_mismatch"
+	NetExternalMissing              Code = "net.external_network_missing"
+	NetExternalReserved             Code = "net.external_network_reserved"
+	NetExternalUnsupported          Code = "net.external_network_unsupported"
 	NetGatewayMode                  Code = "net.gateway_mode"
 	NetIngressNetworkNotInternal    Code = "net.ingress_network_not_internal"
 	NetIPv6RouteHazard              Code = "net.ipv6_route_hazard"
@@ -716,6 +719,24 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused, Partial},
 			Meaning: "The port bindings that the Docker Engine reports for a new container differ from the expected ones. A new ingress container that shows the difference is removed. The class is 5 when the operation had already changed something on the server",
 			Next:    "Free the ports on the server, or change the bindings in the configuration, then run the command again",
+		},
+		{
+			Code:    NetExternalMissing,
+			Classes: []Class{Refused},
+			Meaning: "A network that a service names under `network.external` does not exist on a server of the service. `starshift` creates no external network. Nothing was changed on any server",
+			Next:    "Create the network on the server, or remove the entry from `network.external`, then run the command again",
+		},
+		{
+			Code:    NetExternalReserved,
+			Classes: []Class{Refused},
+			Meaning: "A network that a service names under `network.external` is the edge network or the ingress network of a project and environment. Only the ingress joins them, and through `routes` a service receives its requests. Nothing was changed on any server",
+			Next:    "Remove the entry from `network.external`, then run the command again",
+		},
+		{
+			Code:    NetExternalUnsupported,
+			Classes: []Class{Refused},
+			Meaning: "A network that a service names under `network.external` is no local network of the driver `bridge`. Nothing was changed on any server",
+			Next:    "Name a local network of the driver `bridge`, or remove the entry from `network.external`, then run the command again",
 		},
 		{
 			Code:    NetGatewayMode,

@@ -252,6 +252,8 @@ A service may be attached to networks that exist on the server; `starshift` shal
 | The network is not a local network of the `bridge` driver | `net.external_network_unsupported` | `blocking` |
 | The network is an ingress network of any project, or the edge network | `net.external_network_reserved` | `blocking` |
 
+The check covers every container that the operation would create, task containers included, and the networks of the definition from which that container is created, also where the definition comes from a record, as in a rollback. An ingress network and the edge network are recognised by their labels and their names. A container that the operation does not create is not checked.
+
 ### NET-025 Network settings that are refused
 **Tier:** Core
 A service shall accept no network settings other than `publish`, `network.aliases` and `network.external`. The keys below, and an unknown key under `network`, make the configuration invalid (exit class 3); the message names the key.
