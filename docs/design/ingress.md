@@ -390,7 +390,7 @@ The checks of ING-003 find a missing module before an image is used: `caddy list
 | G5 The same modules | the same job | `imagepipeline compare-programs` on the build information of both programs, and `go mod verify` and `sumcheck` for the module of `caddy/` |
 | G6 Authentic base images | `ci.yml`, job `G6 base images` | `base-images.sh` for a pull request that changes the build file or `caddy/buildkit.Dockerfile`: the digest of the image index that Docker Hub answers for each tag, the image of BuildKit among them (F-1266) |
 | G7 Identical build | `ci.yml`, jobs `G7 build` and `G7 identical build` | `build.sh` on `ubuntu-latest` and `ubuntu-26.04-arm`; the digests must be equal, and they are kept with the tree of `caddy/` as the artifact `ingress-tested` |
-| G8 Tests | `ci.yml` | `make check` in the jobs `check`, and the jobs `G8 ingress image` against the archive of G7 on each architecture |
+| G8 Tests | `ci.yml` | `make check` in the jobs `check`, `unit tests` and `long unit tests`, and the jobs `G8 ingress image` against the archive of G7 on each architecture |
 
 Where no pull request tested the tree of the content, the jobs `official`, `base-images`, `checks`, `identical`, `test` and `acceptance` of `ingress-image.yml` hold G4 to G8 for the image of the main branch.
 
