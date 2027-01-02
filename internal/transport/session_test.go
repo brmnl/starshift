@@ -272,9 +272,10 @@ func TestSession_Outcomes(t *testing.T) {
 		f := newFake(t, behaviour{}, Settings{}, exampleServers(1))
 		connection := f.connect("web1")
 		f.behave(behaviour{SessionHang: true})
+		// The time is taken first: the deadline counts from the next line on.
+		begin := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		defer cancel()
-		begin := time.Now()
 		session, err := connection.Start(ctx, remoteCommand(t))
 		if err != nil {
 			t.Fatalf("Start: got the error %v, want none", err)
