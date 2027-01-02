@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -394,5 +395,64 @@ func TestPlan_BatchesOfTheRollout(t *testing.T) {
 	}
 	if !slices.Equal(plan.Rollout, []string{"web1", "web2", "web3", "web4"}) {
 		t.Errorf("order of the servers: got %q, want the order of the inventory", plan.Rollout)
+	}
+}
+
+// Two services that both run on every server are rolled out one server at
+// a time, although one needs the other. Case REL-027-9.
+//
+// Spec: REL-010, REL-027
+func TestPlan_NeededServiceOnEveryServerInBatchesOfOne(t *testing.T) {
+	r := load(t, `version: 1
+project: shop
+servers:
+  app1: {host: 203.0.113.11}
+  app2: {host: 203.0.113.12}
+  app3: {host: 203.0.113.13}
+deploy: {batch_size: 1}
+services:
+  web: {servers: [app1, app2, app3], command: [bin/web]}
+  worker: {servers: [app1, app2, app3], command: [bin/worker], needs: [web]}
+`).request(t, nil, nil)
+	_, plan := planned(t, r)
+	if want := [][]string{{"app1"}, {"app2"}, {"app3"}}; !reflect.DeepEqual(plan.Batches.List, want) {
+		t.Errorf("batches: got %q, want %q", plan.Batches.List, want)
+	}
+}
+
+// A percentage of the servers that have a change can be smaller than a
+// group of the rollout: the batches then hold as many servers as the
+// group, and this is no error. Case REL-027-10.
+//
+// Spec: REL-010, REL-027
+func TestPlan_GroupLargerThanThePercentageOfTheChange(t *testing.T) {
+	var servers strings.Builder
+	var others []string
+	for number := 1; number <= 10; number++ {
+		name := "app" + strconv.Itoa(number)
+		servers.WriteString("  " + name + ": {host: 203.0.113." + strconv.Itoa(10+number) + "}\n")
+		if number > 2 {
+			others = append(others, name)
+		}
+	}
+	text := "version: 1\nproject: shop\nservers:\n" + servers.String() + `deploy: {batch_size: 20%}
+services:
+  web: {servers: [app1], command: [bin/web]}
+  worker: {servers: [app2], command: [bin/worker], needs: [web]}
+  api: {servers: [app2], command: [bin/api]}
+  mailer: {servers: [app1], command: [bin/mailer], needs: [api]}
+  cron: {servers: [` + strings.Join(others, ", ") + `], command: [bin/cron]}
+`
+	first := history(t, text)
+	r := newVersion(later(t, first, text, nil, nil))
+	_, plan := planned(t, r)
+	// The second version reached every server but the first three.
+	observed := deployed(r, plan)
+	for _, name := range []string{"app1", "app2", "app3"} {
+		observed[name] = first.Observed[name]
+	}
+	_, plan = planned(t, newVersion(later(t, Request{Observed: observed}, text, nil, nil)))
+	if want := [][]string{{"app1", "app2"}, {"app3"}}; !reflect.DeepEqual(plan.Batches.List, want) || plan.Batches.Size != 2 {
+		t.Errorf("batches: got %q of the size %d, want %q of the size 2, which is that of the group and not 20%% of the three servers", plan.Batches.List, plan.Batches.Size, want)
 	}
 }

@@ -237,7 +237,7 @@ func TestRollback_HookPoints(t *testing.T) {
 // names the hook point, the entry and its exit status. The locks are free
 // afterwards in every case.
 //
-// Spec: HKS-011, HKS-012, HKS-013, HKS-016
+// Spec: REL-028, HKS-011, HKS-012, HKS-013, HKS-016
 func TestDeploy_FailingEntry(t *testing.T) {
 	t.Parallel()
 	const fails = `{name: broken, run: "exit 3"}, {name: later, run: "true"}`
@@ -258,6 +258,7 @@ func TestDeploy_FailingEntry(t *testing.T) {
 			ending: "failed|1|pre-deploy|",
 		},
 		{
+			// Case REL-028-2.
 			name: "first_pre_batch", at: "pre-batch: [" + fails + "]", class: exit.Failed, code: "hook.failed/1",
 			outcomes: "web1:not_started web2:not_started web3:not_started", results: "broken:failed later:not_run",
 			ending: "failed|1|pre-batch|1",
@@ -268,11 +269,13 @@ func TestDeploy_FailingEntry(t *testing.T) {
 			ending: "partial|5|pre-batch|2",
 		},
 		{
+			// Case REL-028-3.
 			name: "first_post_batch", at: "post-batch: [" + fails + "]", class: exit.Partial, code: "hook.failed/5",
 			outcomes: "web1:succeeded web2:succeeded web3:not_started", results: "broken:failed later:not_run",
 			ending: "partial|5|post-batch|1",
 		},
 		{
+			// Case REL-028-4.
 			name: "last_post_batch", at: `post-batch: [{name: broken, run: "test $STARSHIFT_BATCH_INDEX = 1"}]`, class: exit.LiveWithFailures, code: "hook.failed/6",
 			outcomes: "web1:succeeded web2:succeeded web3:succeeded", results: "broken:succeeded broken:failed",
 			ending: "live_with_failures|6|post-batch|2",
@@ -343,9 +346,9 @@ func TestDeploy_LockDuringTheHookPoints(t *testing.T) {
 
 // After a batch in which a server failed, post-batch runs with the
 // servers by their outcome, and the failure of an entry is a warning that
-// leaves the error of the batch as the only one.
+// leaves the error of the batch as the only one. Case REL-027-8.
 //
-// Spec: HKS-012, HKS-017
+// Spec: REL-027, HKS-012, HKS-017
 func TestDeploy_PostBatchAfterAFailedBatch(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, hooked(
