@@ -85,7 +85,10 @@ jobs:
   check:
     name: check (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    # On the Ubuntu 26.04 runner the tests take longer than on 24.04
+    # (internal/operation about 630 s instead of 420 s), so the limit that
+    # guards against a hang is 30 minutes.
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
