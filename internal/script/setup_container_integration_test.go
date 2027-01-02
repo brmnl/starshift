@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brmnl/starshift/internal/testserver"
 )
 
 // The tests of the setup script run it on the distributions of Tier 1
@@ -147,12 +149,11 @@ func startSetupContainer(ctx context.Context, t *testing.T, image setupImage, op
 			t.Errorf("remove the container %s: got %v and %s, want it removed", c.name, err, out)
 		}
 	})
-	args := []string{"run", "--detach", "--init", "--name", c.name, "--hostname", c.name}
+	args := []string{"--detach", "--init", "--name", c.name, "--hostname", c.name}
 	args = append(args, options...)
 	args = append(args, "--", image.reference, "sleep", "86400")
-	out, err := dockerProgram(ctx, setupInstallTimeout, nil, args...)
-	if err != nil || out.status != 0 {
-		t.Fatalf("start a container of %s: got %v and %s, want it started", image.reference, err, out)
+	if _, err := testserver.Create(ctx, t, setupInstallTimeout, "run", args...); err != nil {
+		t.Fatalf("start a container of %s: got %v, want it started", image.reference, err)
 	}
 	c.run(ctx, "mkdir", "-p", "--", setupTestDir)
 	return c

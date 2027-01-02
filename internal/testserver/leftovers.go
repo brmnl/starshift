@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,20 +59,36 @@ var self struct { //nolint:gochecknoglobals // The lock belongs to the process a
 	owner *owner
 }
 
-// create runs a docker command that creates an object, with the label that
-// names this process after the words of the command, such as "network
-// create". The program inherits the lock: it goes on when the test process
+// namePrefixes returns the prefixes of the names that tests give to the
+// containers, volumes and networks that Create makes.
+func namePrefixes() []string {
+	return []string{namePrefix, "starshift-switchtest-", "starshift-setup-", "starshift-transfer-"}
+}
+
+// Create runs a docker command that creates an object on the machine of the
+// tests, with the label that names this process after the words of the
+// command, such as "network create", and returns its standard output. When
+// the process is killed, a later test process removes the object. The caller
+// still removes it when its test ends. The name of a container, a volume or
+// a network begins with one of namePrefixes; an image can have any name. The program inherits the lock: it goes on when the test process
 // is killed, and the object that it then creates must not appear after its
 // owner counts as ended. No other program inherits it.
-func create(ctx context.Context, t *testing.T, timeout time.Duration, command string, args ...string) error {
+func Create(ctx context.Context, t *testing.T, timeout time.Duration, command string, args ...string) (string, error) {
+	t.Helper()
+	stdout, _, err := createReporting(ctx, t, timeout, command, args...)
+	return stdout, err
+}
+
+// createReporting is Create for a command whose error output is needed,
+// such as the progress of a build.
+func createReporting(ctx context.Context, t *testing.T, timeout time.Duration, command string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	own, err := ownLock(ctx, t)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	words := append(strings.Fields(command), "--label", ownerLabel+"="+own.name)
-	_, _, err = runHolding(ctx, timeout, own.file, "", "docker", append(words, args...)...)
-	return err
+	return runHolding(ctx, timeout, own.file, "", "docker", append(words, args...)...)
 }
 
 // ownLock returns the locked file of this process. The first call creates
@@ -192,7 +209,7 @@ func sweepOwner(ctx context.Context, directory, name string) (removed []string, 
 		list, remove []string
 	}{
 		{name: "container", format: "{{.Names}}", list: []string{"--all"}, remove: []string{"--force", "--volumes"}},
-		{name: "image", format: "{{.Repository}}:{{.Tag}}"},
+		{name: "image", format: "{{.ID}}", list: []string{"--no-trunc"}},
 		{name: "volume", format: "{{.Name}}"},
 		{name: "network", format: "{{.Name}}"},
 	} {
@@ -202,12 +219,22 @@ func sweepOwner(ctx context.Context, directory, name string) (removed []string, 
 			failures = append(failures, err)
 			continue
 		}
-		for _, object := range strings.Fields(output) {
-			if !strings.HasPrefix(object, namePrefix) {
+		objects := strings.Fields(output)
+		slices.Sort(objects)
+		for _, object := range slices.Compact(objects) {
+			var err error
+			ours := func(prefix string) bool { return strings.HasPrefix(object, prefix) }
+			switch {
+			case kind.name == "image":
+				// The names of an image can be those that a program under
+				// test gives. Only the tests set the label.
+				err = removeImage(ctx, object)
+			case slices.ContainsFunc(namePrefixes(), ours):
+				_, err = docker(ctx, removeTimeout, slices.Concat([]string{kind.name, "rm"}, kind.remove, []string{"--", object})...)
+			default:
 				continue
 			}
-			remove := append([]string{kind.name, "rm"}, kind.remove...)
-			if _, err := docker(ctx, removeTimeout, append(remove, "--", object)...); err != nil {
+			if err != nil {
 				failures = append(failures, err)
 				continue
 			}
@@ -218,4 +245,33 @@ func sweepOwner(ctx context.Context, directory, name string) (removed []string, 
 		return removed, errors.Join(failures...)
 	}
 	return removed, os.Remove(path)
+}
+
+// removeImage removes an image with all its names, unless a container uses
+// it. The engine refuses to remove an image with several names by its
+// identifier, so the names go one by one, and the image with the last. No
+// removal is forced: the engine then refuses an image that a container has
+// begun to use meanwhile.
+func removeImage(ctx context.Context, id string) error {
+	users, err := docker(ctx, commandTimeout, "container", "ls", "--all", "--filter", "ancestor="+id, "--format", "{{.Names}}")
+	if err != nil {
+		return err
+	}
+	if names := strings.Fields(users); len(names) > 0 {
+		return fmt.Errorf("the image %s stays: the containers %s use it", id, strings.Join(names, ", "))
+	}
+	tags, err := docker(ctx, commandTimeout, "image", "inspect", "--format", "{{range .RepoTags}}{{println .}}{{end}}", "--", id)
+	if err != nil {
+		return err
+	}
+	names := strings.Fields(tags)
+	if len(names) == 0 {
+		names = []string{id}
+	}
+	for _, name := range names {
+		if _, err := docker(ctx, removeTimeout, "image", "rm", "--", name); err != nil {
+			return err
+		}
+	}
+	return nil
 }

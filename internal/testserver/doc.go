@@ -38,12 +38,20 @@
 // "starshift-test.owner", which names a file in the temporary directory
 // that the process holds locked until it ends. The next test process
 // removes the objects whose file exists and is not locked any more, before
-// it creates its first object.
+// it creates its first object. Tests of other packages create objects on the
+// machine with Create, for the same reason.
+//
+// An image is known by the label alone, because it can have the names that
+// a program under test gives. It stays while a container uses it. An image
+// that is built FROM a labelled one inherits the label and is removed with
+// it, and a container of such an image inherits it too.
 //
 // An object whose file does not exist stays, because nothing shows that its
 // owner has ended: the temporary directory was cleaned, or the tests ran
-// with another one. So do objects without the label: the images of
-// BuildLocal, and what versions of this package without the label left.
+// with another one. So do objects without the label: what versions of this
+// package without the label left, and what the program under test creates
+// itself, such as the container of the local registry, "starshift-transfer-"
+// with the identifier of the operation.
 // When no integration test runs on the machine, these commands list them,
 // and "docker <kind> rm" removes them by name, in this order:
 //

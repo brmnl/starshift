@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brmnl/starshift/internal/testserver"
 )
 
 const (
@@ -147,6 +149,9 @@ type server struct {
 	// target that the last load of each site replaced, by the name of the
 	// site.
 	replaced map[string]string
+	// create creates an object on the Docker Engine, with the label by
+	// which a later test process removes it when this one is killed.
+	create func(ctx context.Context, timeout time.Duration, command string, args ...string) (string, error)
 }
 
 // startServer creates the network and the ingress container, which serves
@@ -162,6 +167,9 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *ser
 	s := &server{
 		name: namePrefix + hex.EncodeToString(suffix), dir: t.TempDir(), program: t.TempDir(), records: t.TempDir(),
 		mechanism: m, dials: map[string]string{}, image: caddyImage, replaced: map[string]string{},
+		create: func(ctx context.Context, timeout time.Duration, command string, args ...string) (string, error) {
+			return testserver.Create(ctx, t, timeout, command, args...)
+		},
 	}
 
 	var err error
@@ -201,11 +209,11 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *ser
 		}
 	}
 
-	create := []string{"network", "create", "--label", componentLabel}
+	create := []string{"--label", componentLabel}
 	if ipv6 {
 		create = append(create, "--ipv6")
 	}
-	if _, err := docker(ctx, commandTimeout, append(create, "--", s.name)...); err != nil {
+	if _, err := s.create(ctx, commandTimeout, "network create", append(create, "--", s.name)...); err != nil {
 		t.Fatalf("create the network: %v", err)
 	}
 	t.Cleanup(func() {
@@ -226,7 +234,7 @@ func startServer(ctx context.Context, t *testing.T, ipv6 bool, m mechanism) *ser
 			t.Errorf("remove the ingress container: %v", err)
 		}
 	})
-	id, err := docker(ctx, commandTimeout, "run", "--detach",
+	id, err := s.create(ctx, commandTimeout, "run", "--detach",
 		"--name", s.name,
 		"--label", componentLabel,
 		"--network", s.name,
@@ -287,7 +295,7 @@ func buildApp(ctx context.Context, dir string) error {
 // alias on the network is its release identifier. The application is not
 // ready for the given time after its start.
 func (s *server) startApp(ctx context.Context, release string, startup time.Duration) error {
-	_, err := docker(ctx, commandTimeout, "run", "--detach",
+	_, err := s.create(ctx, commandTimeout, "run", "--detach",
 		"--name", s.name+"-"+release,
 		"--label", componentLabel,
 		"--network", s.name,

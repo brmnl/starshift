@@ -328,7 +328,7 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 
 	// The removals run in the reverse order: container, image, volume,
 	// network.
-	if err := create(ctx, t, commandTimeout, "network create", "--", name); err != nil {
+	if _, err := Create(ctx, t, commandTimeout, "network create", "--", name); err != nil {
 		t.Fatalf("testserver: create the network: %v", err)
 	}
 	removeWhenDone(ctx, t, "network", "rm", "--", name)
@@ -339,13 +339,13 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 	if asked.dataMegabytes > 0 {
 		dataDir = []string{"--tmpfs", engineDataDir + ":rw,exec,suid,dev,size=" + strconv.Itoa(asked.dataMegabytes) + "m"}
 	} else {
-		if err := create(ctx, t, commandTimeout, "volume create", "--", name); err != nil {
+		if _, err := Create(ctx, t, commandTimeout, "volume create", "--", name); err != nil {
 			t.Fatalf("testserver: create the volume: %v", err)
 		}
 		removeWhenDone(ctx, t, "volume", "rm", "--", name)
 	}
 
-	if err := create(ctx, t, buildTimeout, "build",
+	if _, err := Create(ctx, t, buildTimeout, "build",
 		"--progress", "plain",
 		"--build-arg", "ENGINE_VERSION="+engineVersion,
 		"--tag", name,
@@ -379,7 +379,7 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 	if asked.rootRule != "" {
 		run = append(run, "--env", rootRuleVariable+"="+asked.rootRule)
 	}
-	if err := create(ctx, t, commandTimeout, "run", append(run, "--", name)...); err != nil {
+	if _, err := Create(ctx, t, commandTimeout, "run", append(run, "--", name)...); err != nil {
 		t.Fatalf("testserver: start the container: %v", err)
 	}
 

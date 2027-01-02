@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brmnl/starshift/internal/testserver"
 )
 
 // imageConfig is what the Docker Engine reports of an image.
@@ -130,7 +132,7 @@ func TestIngressImage(t *testing.T) {
 	if err := os.Chmod(directory, 0o755); err != nil { //nolint:gosec // The user of the container reads the directory.
 		t.Fatal(err)
 	}
-	if _, err := docker(ctx, commandTimeout, "network", "create", "--internal", "--label", componentLabel, "--", name); err != nil {
+	if _, err := testserver.Create(ctx, t, commandTimeout, "network create", "--internal", "--label", componentLabel, "--", name); err != nil {
 		t.Fatalf("create the network: %v", err)
 	}
 	t.Cleanup(func() {
@@ -145,7 +147,7 @@ func TestIngressImage(t *testing.T) {
 			t.Errorf("remove the network: %v", err)
 		}
 	})
-	_, err = docker(ctx, commandTimeout, "run", "--detach",
+	_, err = testserver.Create(ctx, t, commandTimeout, "run", "--detach",
 		"--name", name,
 		"--label", componentLabel,
 		"--network", name,
