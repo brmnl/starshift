@@ -52,8 +52,15 @@ INGRESS_IMAGE ?= starshift-ingress:local
 # compatibility.md, DST-020), in the terms of Go.
 PLATFORMS := linux/amd64 linux/arm64 darwin/arm64
 
-.PHONY: check
-check: fmt-check lint test vuln modules speccheck cross
+# The parts of "make check" other than the unit tests. CI runs them in the
+# job "check", and the unit tests in the jobs "test" and "test-long", which
+# run at the same time on each architecture.
+CHECK_STATIC := fmt-check lint vuln modules speccheck cross
+
+.PHONY: check check-static
+check: $(CHECK_STATIC) test
+
+check-static: $(CHECK_STATIC)
 
 .PHONY: fmt-check
 fmt-check: $(GOLANGCI_LINT)
@@ -72,11 +79,31 @@ lint: $(GOLANGCI_LINT)
 # A package may take up to 20 minutes, above the default limit of go test:
 # the scenarios of internal/operation come close to that limit on a loaded
 # machine.
-.PHONY: test
+TEST_FLAGS := -race -timeout 20m
+
+# The packages of the module at the root whose unit tests take longest.
+# "make test" runs every package of both modules; CI runs the same tests in
+# two jobs: "make test-long" runs these packages, and "make test-rest" every
+# other package of both modules.
+TEST_LONG := ./internal/operation
+
+.PHONY: test test-long test-rest
 test:
 	@set -e; for module in $(MODULES); do \
-		echo "go -C $$module test -race -timeout 20m ./..."; \
-		go -C $$module test -race -timeout 20m ./...; \
+		echo "go -C $$module test $(TEST_FLAGS) ./..."; \
+		go -C $$module test $(TEST_FLAGS) ./...; \
+	done
+
+test-long:
+	go test $(TEST_FLAGS) $(TEST_LONG)
+
+test-rest: PACKAGES = $(filter-out $(shell go list $(TEST_LONG)),$(shell go list ./...))
+test-rest:
+	@echo "go test $(TEST_FLAGS), every package of the module at the root except $(TEST_LONG)"
+	@go test $(TEST_FLAGS) $(or $(PACKAGES),$(error no package found))
+	@set -e; for module in $(filter-out .,$(MODULES)); do \
+		echo "go -C $$module test $(TEST_FLAGS) ./..."; \
+		go -C $$module test $(TEST_FLAGS) ./...; \
 	done
 
 .PHONY: vuln

@@ -140,7 +140,7 @@ The [Command Line Interface Guidelines](https://clig.dev/) apply, in particular:
 
 ## Checks
 
-`make check` runs what the job `check` of CI runs. It runs each check for both Go modules: the module at the root and the module in `caddy/`. The second column gives the command for the root; for the second module the same command runs in the folder `caddy/`, with the linter configuration `caddy/.golangci.yml`.
+`make check` runs what three jobs of CI run together, at the same time, on amd64 and on arm64: the job `check` runs `make check-static`, every check of the table except the tests; the job `unit tests` runs `make test-rest`, the tests of both modules except the packages that take longest, which `TEST_LONG` in the `Makefile` names (today `internal/operation`); and the job `long unit tests` runs `make test-long`, the tests of those packages. The job `required` needs the three jobs. `make check` runs each check for both Go modules: the module at the root and the module in `caddy/`. The second column gives the command for the root; for the second module the same command runs in the folder `caddy/`, with the linter configuration `caddy/.golangci.yml`.
 
 | Check | Command | In `caddy/` |
 |---|---|---|

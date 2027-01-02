@@ -1,9 +1,10 @@
-# Runs the checks of "make check", the essential integration tests and the
-# gates G4 to G8 of the image of the ingress on every pull request and on the
-# main branch. Only the job "report of the gates" has a write permission: it
-# opens an issue for a failed gate of an update of Dependabot. The job
-# "required" is the one status check that the rules of the main branch need
-# to name.
+# Runs the checks of "make check", in three jobs on each architecture, the
+# essential integration tests and the gates G4 to G8 of the image of the
+# ingress on every pull request and on the main branch. Only the job "report
+# of the gates" has a write permission: it opens an issue for a failed gate
+# of an update of Dependabot. The job "required" is the one status check
+# that the rules of the main branch need to name; it needs every job of the
+# checks of "make check".
 #
 # The jobs run on the current stable versions of the runners: the label
 # ubuntu-latest on amd64, macos-latest on macOS, and ubuntu-26.04-arm on
@@ -82,13 +83,24 @@ jobs:
             echo "The pull request changes more than documentation: every job runs."
           fi
 
+  # The checks of "make check" run in three jobs on each architecture, at
+  # the same time, so that a pull request waits for the longest of them:
+  # "check" runs every check but the unit tests, "test" the unit tests of
+  # both modules except the packages that take longest, and "test-long"
+  # those packages. Together they run what "make check" runs, with the same
+  # flags. The limit of each job is about twice its duration on the runner
+  # of amd64 with an empty build cache, where internal/operation took about
+  # 630 s, internal/cli about 430 s and internal/deploy about 400 s. The
+  # limits of the two jobs of the unit tests lie above the limit of 20
+  # minutes of go test for a package, so that a test that hangs ends with
+  # the stacks of its goroutines. The lists of files in
+  # cache-dependency-path differ between the three jobs, so that each keeps
+  # a build cache of its own. Each job checks out the whole history, as the
+  # one job of the checks did before.
   check:
     name: check (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # On the Ubuntu 26.04 runner the tests take longer than on 24.04
-    # (internal/operation about 630 s instead of 420 s), so the limit that
-    # guards against a hang is 30 minutes.
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
     strategy:
@@ -105,6 +117,8 @@ jobs:
           persist-credentials: false
           # The base commit is needed to compare the list of requirements.
           fetch-depth: 0
+      # Both Go modules: the command-line tool and, in the folder caddy, the
+      # switch module with the program of the ingress image; and the tools.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -112,10 +126,8 @@ jobs:
             go.sum
             tools/go.sum
             caddy/go.sum
-      # Both Go modules: the command-line tool and, in the folder caddy, the
-      # switch module with the program of the ingress image.
-      - name: Checks
-        run: make check
+      - name: Checks other than the unit tests
+        run: make check-static
       - name: The list of incomplete requirements only shrinks
         if: github.event_name == 'pull_request'
         env:
@@ -125,6 +137,60 @@ jobs:
         run: |
           make build
           bin/starshift version
+
+  test:
+    name: unit tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 23
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            caddy/go.sum
+      - name: Unit tests except the packages that take longest
+        run: make test-rest
+
+  test-long:
+    name: long unit tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Unit tests of the packages that take longest
+        run: make test-long
 
   # The program and its unit tests on macOS on arm64, natively, within the
   # row of DST-020, on the runner macos-latest. The tests that run the fixed
@@ -277,7 +343,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The same cache as the job "check" on amd64.
+      # The same cache as the job "G8 ingress image" on amd64.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -565,7 +631,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [changes, check, macos, workflows, dependency-review, ingress-build, ingress-identical, ingress-official, ingress-base-images, ingress-image]
+    needs: [changes, check, test, test-long, macos, workflows, dependency-review, ingress-build, ingress-identical, ingress-official, ingress-base-images, ingress-image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

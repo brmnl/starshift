@@ -442,9 +442,10 @@ func TestRequiredChecks_ReportForEveryPullRequest(t *testing.T) {
 	// (docs/plans/0001-first-release.md, "Repository settings"), each with
 	// the job of the required check and the jobs that it needs: first the
 	// job from which it learns whether a pull request changes documentation
-	// only, then gates such as the one for macOS (DST-020).
+	// only, then gates: the three jobs that run the checks of "make check",
+	// and the one for macOS (DST-020).
 	requiredChecks := map[string][]string{
-		"ci.yml":        {"required", "changes", "check", "macos"},
+		"ci.yml":        {"required", "changes", "check", "test", "test-long", "macos"},
 		"pr-policy.yml": {"policy"},
 	}
 	for file, jobs := range requiredChecks {
