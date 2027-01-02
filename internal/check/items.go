@@ -2,7 +2,6 @@ package check
 
 import (
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -611,8 +610,8 @@ func dockerItems(e Examined) []Finding {
 
 	security := byID[DockerSecurity]
 	if !security.Blocking() {
-		apparmor := slices.Contains(info.SecurityOptions, engine.SecurityAppArmor)
-		selinux := slices.Contains(info.SecurityOptions, engine.SecuritySELinux)
+		apparmor := info.HasSecurityFeature(engine.SecurityAppArmor)
+		selinux := info.HasSecurityFeature(engine.SecuritySELinux)
 		security.Observed += "; AppArmor " + active(apparmor) + ", SELinux " + active(selinux)
 		switch {
 		case !apparmor && surveyed && tierOne(e.Survey.OSID, e.Survey.OSVersion):

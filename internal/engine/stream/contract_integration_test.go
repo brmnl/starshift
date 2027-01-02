@@ -639,7 +639,7 @@ func situations() []situation {
 			// F-950: the built-in seccomp profile, and neither rootless mode
 			// nor user namespace remapping.
 			if !slices.Contains(info.SecurityOptions, engine.SecuritySeccompBuiltin) ||
-				slices.Contains(info.SecurityOptions, engine.SecurityRootless) || slices.Contains(info.SecurityOptions, engine.SecurityUserNamespace) {
+				info.HasSecurityFeature(engine.SecurityRootless) || info.HasSecurityFeature(engine.SecurityUserNamespace) {
 				t.Errorf("Info: got the security options %q, want %q among them and neither %q nor %q",
 					info.SecurityOptions, engine.SecuritySeccompBuiltin, engine.SecurityRootless, engine.SecurityUserNamespace)
 			}

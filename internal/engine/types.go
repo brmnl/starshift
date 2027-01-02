@@ -49,6 +49,7 @@ type Info struct {
 	// each as the daemon writes it: "name=seccomp,profile=builtin" and
 	// "name=cgroupns" for a daemon with its default settings, and
 	// "name=userns" as well for one that remaps user namespaces (F-950).
+	// HasSecurityFeature looks one up by its name.
 	SecurityOptions []string
 	// Swarm is the state of the node in a swarm, "inactive" for a daemon
 	// that is no part of one.
@@ -102,24 +103,12 @@ type Info struct {
 // lists for itself in the answer to the request for the version (F-960).
 const ComponentEngine = "Engine"
 
-// The security options by which a daemon states that AppArmor and
-// SELinux are active (F-961).
+// The texts that the checks of a server compare as a whole (HST-033).
 const (
-	SecurityAppArmor = "name=apparmor"
-	SecuritySELinux  = "name=selinux"
-)
-
-// The security options that the checks of a server look for (HST-033).
-const (
-	// SecuritySeccompBuiltin is the option of a daemon whose built-in
-	// seccomp profile is active.
+	// SecuritySeccompBuiltin is the security option of a daemon whose
+	// built-in seccomp profile is active. The name alone is not enough:
+	// the requirement is the profile.
 	SecuritySeccompBuiltin = "name=seccomp,profile=builtin"
-	// SecurityUserNamespace is the option of a daemon that remaps user
-	// namespaces (F-950). SecurityRootless is the option that is taken
-	// for a daemon in rootless mode: no test and no source reading has
-	// established it (F-950).
-	SecurityRootless      = "name=rootless"
-	SecurityUserNamespace = "name=userns"
 	// SwarmInactive is the state of a node that is no part of a swarm.
 	SwarmInactive = "inactive"
 )

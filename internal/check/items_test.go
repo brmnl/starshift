@@ -29,7 +29,7 @@ func survey() script.Survey {
 func examined(t *testing.T) Examined {
 	t.Helper()
 	info := fit()
-	info.SecurityOptions = append(info.SecurityOptions, engine.SecurityAppArmor)
+	info.SecurityOptions = append(info.SecurityOptions, "name=apparmor")
 	e := Examined{
 		Asked:    true,
 		Link:     Link{Host: "192.0.2.11", Port: 22, Account: "deploy", Address: "192.0.2.11", Client: "9.9", KeyType: "ssh-ed25519", KeyFingerprint: "SHA256:abc", KeySource: "the project file", KeyLine: 1},
@@ -173,17 +173,33 @@ func TestItems_Results(t *testing.T) {
 		{"an_engine_that_names_no_data_directory", func(e *Examined) { e.SpaceAsked, e.FreeKiB, e.Info.DataRoot = false, 0, "" }, nil, "the free space on the file system of the data directory of Docker is not established: the engine did not name that directory"},
 		{"another_engine", func(e *Examined) { e.Info.Components = []string{"Podman Engine"} }, map[string]Result{DockerMode: Fail}, "Podman Engine"},
 		{"the_cgroupfs_driver", func(e *Examined) { e.Info.CgroupDriver = "cgroupfs" }, map[string]Result{DockerCgroup: Warn}, "outside Tier 1"},
+		{"apparmor_without_an_added_key", func(*Examined) {}, nil, "AppArmor active, SELinux not active"},
 		{"no_apparmor_on_a_tier_1_distribution", func(e *Examined) { e.Info.SecurityOptions = fit().SecurityOptions }, map[string]Result{DockerSecurity: Warn}, "Tier 1 requires AppArmor"},
+		// The option as Docker Engine 29.10.2 writes it (F-3000).
+		{"apparmor_with_an_added_key", func(e *Examined) {
+			e.Info.SecurityOptions = append([]string{"name=apparmor,profile=default"}, fit().SecurityOptions...)
+		}, nil, "AppArmor active, SELinux not active"},
+		{"an_option_whose_name_begins_with_apparmor", func(e *Examined) {
+			e.Info.SecurityOptions = append([]string{"name=apparmor2", "name=apparmor2,profile=default"}, fit().SecurityOptions...)
+		}, map[string]Result{DockerSecurity: Warn}, "AppArmor not active"},
 		{"selinux_outside_tier_1", func(e *Examined) {
 			e.Survey.OSID, e.Survey.OSVersion = "fedora", "43"
-			e.Info.SecurityOptions = append(fit().SecurityOptions, engine.SecuritySELinux)
+			e.Info.SecurityOptions = append(fit().SecurityOptions, "name=selinux")
 		}, map[string]Result{PlatformOS: Warn}, "AppArmor not active, SELinux active"},
+		{"selinux_with_an_added_key", func(e *Examined) {
+			e.Survey.OSID, e.Survey.OSVersion = "fedora", "43"
+			e.Info.SecurityOptions = append(fit().SecurityOptions, "name=selinux,key=value")
+		}, map[string]Result{PlatformOS: Warn}, "AppArmor not active, SELinux active"},
+		{"an_option_whose_name_begins_with_selinux", func(e *Examined) {
+			e.Survey.OSID, e.Survey.OSVersion = "fedora", "43"
+			e.Info.SecurityOptions = append(fit().SecurityOptions, "name=selinux2,key=value")
+		}, map[string]Result{PlatformOS: Warn, DockerSecurity: Warn}, "AppArmor not active, SELinux not active"},
 		{"neither_apparmor_nor_selinux", func(e *Examined) {
 			e.Survey.OSID, e.Survey.OSVersion = "fedora", "43"
 			e.Info.SecurityOptions = fit().SecurityOptions
 		}, map[string]Result{PlatformOS: Warn, DockerSecurity: Warn}, "without a mandatory access control profile"},
 		{"user_namespace_remapping", func(e *Examined) {
-			e.Info.SecurityOptions = append(e.Info.SecurityOptions, engine.SecurityUserNamespace)
+			e.Info.SecurityOptions = append(e.Info.SecurityOptions, "name=userns")
 		}, map[string]Result{DockerUserNamespace: Warn}, "remaps user namespaces"},
 		{"a_service_that_is_not_enabled", func(e *Examined) { e.Survey.StartAtBoot = false }, map[string]Result{DockerStartAtBoot: Warn}, "docker.service is not enabled"},
 		{"a_server_without_systemd", func(e *Examined) { e.Survey.Systemd = false }, map[string]Result{DockerStartAtBoot: Warn}, "does not run systemd"},
