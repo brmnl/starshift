@@ -1036,6 +1036,18 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "recorded": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "would_run": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -1044,7 +1056,9 @@
                     "service",
                     "server",
                     "secrets",
-                    "service_secrets"
+                    "service_secrets",
+                    "recorded",
+                    "would_run"
                   ],
                   "additionalProperties": true
                 }

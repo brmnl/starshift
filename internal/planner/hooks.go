@@ -41,6 +41,40 @@ type HookEntry struct {
 	// ascending order.
 	Secrets     []string
 	FromService []string
+	// Recorded is what the targeted servers record of a pre-switch entry
+	// for the release. It is empty for an entry of another hook point and
+	// in a plan that reads no gate.
+	Recorded Recorded
+}
+
+// Recorded is the recorded state of a pre-switch entry for a release, over
+// all targeted servers (docs/spec/13-hooks.md, HKS-015).
+type Recorded string
+
+// The recorded states. An entry that is recorded as completed does not run
+// again for the release, and while the outcome of one is unknown, the
+// deployment is refused.
+const (
+	RecordedNot       Recorded = "not_run"
+	RecordedCompleted Recorded = "completed"
+	RecordedFailed    Recorded = "failed"
+	RecordedUnknown   Recorded = "unknown"
+)
+
+// Runs reports whether a deployment runs an entry with the state.
+func (r Recorded) Runs() bool { return r == RecordedNot || r == RecordedFailed }
+
+// Record states in the plan what the targeted servers record of every
+// pre-switch entry for the release of the plan.
+func (p *Plan) Record(recorded func(entry string) Recorded) {
+	for _, hook := range p.Hooks {
+		if hook.Point != "pre-switch" {
+			continue
+		}
+		for i, entry := range hook.Entries {
+			hook.Entries[i].Recorded = recorded(entry.Entry)
+		}
+	}
 }
 
 // hooksOf returns the hook points among points that have entries, each
@@ -116,7 +150,18 @@ func (e HookEntry) line(point string) string {
 	if len(e.FromService) > 0 {
 		secrets += " (from " + e.Service + ": " + strings.Join(e.FromService, ", ") + ")"
 	}
-	return point + ": " + e.Entry + " " + where + "; " + secrets
+	line := point + ": " + e.Entry + " " + where + "; " + secrets
+	switch e.Recorded {
+	case RecordedNot:
+		line += "; no run is recorded for the release, so it runs"
+	case RecordedCompleted:
+		line += "; recorded as completed for the release, so it does not run again"
+	case RecordedFailed:
+		line += "; recorded as failed for the release, so it runs again"
+	case RecordedUnknown:
+		line += "; its outcome is unknown, so the deployment is refused"
+	}
+	return line
 }
 
 // hookLines returns the lines of the hook entries in the text of a plan.

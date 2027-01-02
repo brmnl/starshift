@@ -8,6 +8,7 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/hook"
 	"github.com/brmnl/starshift/internal/output"
+	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/state"
 )
 
@@ -40,6 +41,35 @@ func (d *deployment) outcome(file, name, operation string) string {
 		}
 	}
 	return end
+}
+
+// recorded returns what the targeted servers record of an entry for a
+// release: as completed where one of them records that, as unknown where
+// one records a start whose end none records or holds a gate that cannot
+// be read, and as failed where one records that.
+func (d *deployment) recorded(file, name string) planner.Recorded {
+	if d.outcome(file, name, "") == state.EntryCompleted {
+		return planner.RecordedCompleted
+	}
+	recorded := planner.RecordedNot
+	for _, s := range d.sites {
+		if slices.Contains(s.gates.Unreadable, file) {
+			return planner.RecordedUnknown
+		}
+		for _, entry := range s.gates.Read[file].Entries {
+			if entry.Name != name {
+				continue
+			}
+			// An entry that was skipped has not run.
+			switch {
+			case entry.State == state.EntryFailed, d.outcome(file, name, entry.Operation) == state.EntryFailed:
+				recorded = planner.RecordedFailed
+			case entry.State == state.EntryStarted:
+				return planner.RecordedUnknown
+			}
+		}
+	}
+	return recorded
 }
 
 // open describes the entries of a server whose outcome is not known: an

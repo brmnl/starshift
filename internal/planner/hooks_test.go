@@ -118,3 +118,39 @@ func TestPlan_BaseServiceOfAnEntry(t *testing.T) {
 		}
 	}
 }
+
+// The text and the JSON form of a plan state the recorded state of each
+// pre-switch entry and whether it runs, and nothing of it for the other
+// hook points and for a plan that read no gate.
+//
+// Spec: REL-013, HKS-015
+func TestPlan_RecordedStateOfTheEntries(t *testing.T) {
+	_, plan := planned(t, load(t, shopEntries).request(t, nil, nil))
+	states := map[string]Recorded{"migrate": RecordedCompleted, "pre-switch[2]": RecordedFailed, "local": RecordedUnknown}
+	for _, point := range plan.Document().Hooks {
+		for _, entry := range point.Declared {
+			if entry.Recorded != nil || entry.WouldRun != nil {
+				t.Errorf("%s without a gate: got %v and %v, want null", entry.Entry, entry.Recorded, entry.WouldRun)
+			}
+		}
+	}
+	plan.Record(func(entry string) Recorded { return states[entry] })
+	runs := map[string]bool{"migrate": false, "pre-switch[2]": true, "local": false}
+	for _, point := range plan.Document().Hooks {
+		for _, entry := range point.Declared {
+			want, is := states[entry.Entry]
+			switch {
+			case !is && (entry.Recorded != nil || entry.WouldRun != nil):
+				t.Errorf("%s: got a recorded state, want none", entry.Entry)
+			case is && (entry.Recorded == nil || *entry.Recorded != string(want) || entry.WouldRun == nil || *entry.WouldRun != runs[entry.Entry]):
+				t.Errorf("%s: got %+v, want %s and %t", entry.Entry, entry, want, runs[entry.Entry])
+			}
+		}
+	}
+	text := plan.Text()
+	for _, want := range []string{"so it does not run again\n", "recorded as failed for the release, so it runs again\n", "its outcome is unknown, so the deployment is refused\n"} {
+		if strings.Count(text, want) != 1 {
+			t.Errorf("text of the plan: got\n%s\nwant %q once", text, want)
+		}
+	}
+}

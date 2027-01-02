@@ -195,7 +195,7 @@ In the preflight phase, under the lock, `deploy` shall compute the plan from the
 | Records | Each server on which only the record of the release is written (REL-019) |
 | Order | The order of the servers and the batches (REL-027), and of the services on each server ([08-services.md](08-services.md), SVC-031) |
 | Accounts | The effective account on each server ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-005) |
-| Hook entries | The effective secrets of each entry, by name and never by value ([13-hooks.md](13-hooks.md), HKS-008) |
+| Hook entries | The entries of the hook points that run ([13-hooks.md](13-hooks.md), HKS-004), with the effective secrets of each, by name and never by value (HKS-008). For each `pre-switch` entry its recorded state for the release, `completed`, `failed`, `unknown` or `not_run`, over all targeted servers, and whether it runs (HKS-015) |
 | Interruptions | Each service that is replaced stop-first, and why; the notice for one that mounts a volume for writing ([08-services.md](08-services.md), SVC-024); each service without a route that runs twice during its replacement (REL-015) |
 | Safety | The exceptions to the default safety settings ([08-services.md](08-services.md), SVC-043) |
 | Warnings | An application service whose image declares a volume path that no volume covers ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-029). A run that targets a subset of the servers of the release: its `pre-switch` entries may run a second time ([13-hooks.md](13-hooks.md), HKS-015) |
