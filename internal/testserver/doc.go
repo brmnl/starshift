@@ -33,8 +33,27 @@
 //
 // Every object that a test server or a registry creates carries a name
 // that begins with "starshift-test-" and is removed when the test ends. A
-// test process that is killed removes nothing; what it leaves is found by
-// that prefix. The image of the registry is pulled once and stays on the
+// test process that is killed, or that go test ends at its time limit,
+// removes nothing. For that case every object also carries the label
+// "starshift-test.owner", which names a file in the temporary directory
+// that the process holds locked until it ends. The next test process
+// removes the objects whose file exists and is not locked any more, before
+// it creates its first object.
+//
+// An object whose file does not exist stays, because nothing shows that its
+// owner has ended: the temporary directory was cleaned, or the tests ran
+// with another one. So do objects without the label: the images of
+// BuildLocal, and what versions of this package without the label left.
+// When no integration test runs on the machine, these commands list them,
+// and "docker <kind> rm" removes them by name, in this order:
+//
+//	docker container ls --all --filter name=starshift-test-
+//	docker image ls "starshift-test-*"
+//	docker image ls "starshift-test-*/*"
+//	docker volume ls --filter name=starshift-test-
+//	docker network ls --filter name=starshift-test-
+//
+// The image of the registry is pulled once and stays on the
 // machine, as the base image of the test server does.
 //
 // All files of the package but this one carry the build tag "integration".

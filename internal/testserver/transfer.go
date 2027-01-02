@@ -41,7 +41,8 @@ func RegistryDockerfile(marker string) string {
 // LocalImage builds an image of RegistryDockerfile on the machine for
 // linux/amd64, under the name <repository>:<tag>, and returns its image
 // ID as the local image store states it. The image and its name are
-// removed when the test ends.
+// removed when the test ends. What a killed test leaves is removed later
+// only when the repository begins with "starshift-test-".
 func LocalImage(ctx context.Context, t *testing.T, repository, tag string) string {
 	t.Helper()
 	ProvideRegistryImage(ctx, t)
@@ -51,7 +52,7 @@ func LocalImage(ctx context.Context, t *testing.T, repository, tag string) strin
 	}
 	name := repository + ":" + tag
 	removeWhenDone(ctx, t, "image", "rm", "--force", "--", name)
-	if _, err := docker(ctx, buildTimeout, "buildx", "build", "--builder", "default", "--load", "--pull=false",
+	if err := create(ctx, t, buildTimeout, "buildx build", "--builder", "default", "--load", "--pull=false",
 		"--platform", "linux/amd64", "--provenance=false", "--tag", name, "--", directory); err != nil {
 		t.Fatalf("testserver: build the image %s: %v", name, err)
 	}

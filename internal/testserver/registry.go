@@ -141,7 +141,7 @@ func StartRegistry(ctx context.Context, t *testing.T, servers ...*Server) *Regis
 	// A start that fails can leave a container behind, so the removal is
 	// registered first. With --force it succeeds when no container exists.
 	removeWhenDone(ctx, t, "container", "rm", "--force", "--volumes", "--", name)
-	if _, err := docker(ctx, commandTimeout, "container", "create",
+	if err := create(ctx, t, commandTimeout, "container create",
 		"--name", name,
 		"--hostname", name,
 		"--pull", "never",

@@ -75,7 +75,7 @@ func StartLoopbackRegistry(ctx context.Context, t *testing.T, servers ...*Server
 	}
 	registry := &LoopbackRegistry{Address: "127.0.0.1:" + strconv.Itoa(port), Username: "tester", Password: password, name: name}
 	removeWhenDone(ctx, t, "container", "rm", "--force", "--volumes", "--", name)
-	if _, err := docker(ctx, commandTimeout, "container", "create",
+	if err := create(ctx, t, commandTimeout, "container create",
 		"--name", name,
 		"--pull", "never",
 		"--publish", registry.Address+":"+registryPort,
