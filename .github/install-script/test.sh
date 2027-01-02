@@ -1,7 +1,8 @@
 #!/bin/sh
 # Tests install.sh of a release with the files of that release (DST-045):
 # a fresh installation, a second run that finds it up to date, a run with
-# the version pinned, and the update of an older binary. The release
+# the version pinned, and the update of an older binary; for a pre-release,
+# that the script refuses it and installs nothing. The release
 # pipeline runs it in containers of the Linux userspaces of DST-020 and
 # natively on the runners, against "go run ./internal/tools/release serve"
 # on the loopback address, which stands in for GitHub.
@@ -95,6 +96,37 @@ inode() {
 same() {
 	[ "$(cksum <"$1")" = "$(cksum <"$2")" ]
 }
+
+# A pre-release, such as a pre-release of the project or a rehearsal of the
+# release pipeline (DST-009), is never installed (DST-045): the script
+# refuses it as the latest release with the exit status 1 and as the pinned
+# version with the exit status 2, and installs nothing.
+case $version in
+*-*)
+	for pinned in "" "$version"; do
+		status=0
+		if [ -z "$pinned" ]; then
+			echo "+ sh install.sh"
+			sh "$script" --base-url "$base" >"$work/out" 2>&1 || status=$?
+			want=1 text="which is no stable version"
+		else
+			echo "+ sh install.sh --version $pinned"
+			sh "$script" --base-url "$base" --version "$pinned" >"$work/out" 2>&1 || status=$?
+			want=2 text="is a pre-release"
+		fi
+		cat "$work/out"
+		if [ "$status" != "$want" ]; then
+			fail "install.sh ${pinned:+--version $pinned }ended with the exit status $status, not $want."
+		fi
+		holds "$text" || fail "install.sh did not refuse the pre-release $version."
+		if [ -e "$binary" ]; then
+			fail "install.sh installed the pre-release $version."
+		fi
+	done
+	echo "install.sh of $version on $(uname -s) $(uname -m) as account $(id -u): the pre-release is refused as the latest release and as the pinned version, and nothing is installed."
+	exit 0
+	;;
+esac
 
 # A fresh installation.
 if [ -e "$binary" ]; then

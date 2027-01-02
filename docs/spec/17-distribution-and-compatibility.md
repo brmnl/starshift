@@ -207,6 +207,7 @@ Why: a person who installs with one command gets the checksum of DST-008 always,
 | A second run, and a run with the version pinned: up to date, nothing changed | The same |
 | An update of an older binary: a new file replaces it | The same |
 | A fresh installation from the signed files, once verified with `cosign` and once with `gh` | Linux amd64 and arm64 and macOS arm64 on the runners |
+| For a version with a pre-release identifier, which the script never installs, and in a rehearsal of the pipeline (DST-009), in place of the other rows: the script refuses the version as the latest release with exit status 1 and as `--version` with exit status 2, and installs nothing | Where each of the other rows runs |
 
 ### DST-015 Explicit upgrades and no resident process
 **Tier:** Core

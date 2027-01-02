@@ -668,7 +668,9 @@ jobs:
   # in containers of the userspaces of Tier 1 (DST-020) and as the account
   # of the runner on macOS. The signature does not exist yet, so the script
   # checks the checksum only here; the job "install-script-signed" tests
-  # the verification with cosign and with gh on the signed files.
+  # the verification with cosign and with gh on the signed files. For a
+  # pre-release, and so in a rehearsal, the test shows instead that the
+  # script refuses the version and installs nothing (DST-045).
   install-script:
     name: install script (${{ matrix.platform }})
     needs: [tag, build]
