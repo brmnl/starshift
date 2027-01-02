@@ -77,22 +77,6 @@ hooks:
   "pre-build; touch marker-of-hook-point": []
 `
 
-// buildProgram builds the program as it is shipped and returns its path.
-// The test binary does not stand in for it: the race detector needs cgo,
-// and with cgo the C library of some systems asks the name service cache
-// daemon for the account, through a socket that the shipped program never
-// opens.
-func buildProgram(t *testing.T) string {
-	t.Helper()
-	binary := filepath.Join(t.TempDir(), "starshift")
-	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", binary, ".") //nolint:gosec // The program and its arguments are constants and a path of the test.
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build the program: got error %v, want none\n%s", err, out)
-	}
-	return binary
-}
-
 // traceProgram runs the program as a process of its own under a trace, in
 // a project that holds the given files, a file named as a secret source,
 // and with stand-ins for the programs that
