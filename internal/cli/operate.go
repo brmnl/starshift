@@ -209,7 +209,7 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 		return err
 	}
 	// From here on the events of the stop reach the presentation.
-	defer a.ending.present(presentation.Emit)()
+	defer a.ending.present(presentation)()
 
 	presentation.Emit(output.PhaseStarted{Phase: output.PhaseValidate})
 	presentation.Emit(output.PhaseFinished{Phase: output.PhaseValidate, State: output.StateDone})

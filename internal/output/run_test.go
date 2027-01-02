@@ -3,6 +3,7 @@ package output
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -746,6 +747,43 @@ func TestRun_SecondSignal(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The line of the end at once goes to the writer that is given for it, and
+// nothing of it to the standard error of the run, which is shut for the
+// command. The operation log records the signal. The line is also written
+// when the run has finished and the process ends at once all the same.
+//
+// Spec: CLI-033, CLI-025
+func TestRun_EmitLast(t *testing.T) {
+	for _, event := range []Event{SignalReceived{Signal: "SIGTERM", Count: 2}, StopLimitReached{Limit: time.Minute}} {
+		for _, finished := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%T_finished_%t", event, finished), func(t *testing.T) {
+				var stderr, past, log bytes.Buffer
+				run := NewRun(RunSetup{
+					Header: sampleHeader(), Settings: Settings{Level: Quiet, Progress: PlainLines}, Stderr: &stderr, Now: sampleStart,
+					Logs: []LogSink{{Name: "log", Writer: &log}},
+				})
+				if finished {
+					if _, err := run.Finish(Final{Class: exit.Success}); err != nil {
+						t.Fatalf("Finish: got error %v, want none", err)
+					}
+				}
+				stderr.Reset()
+				log.Reset()
+				run.EmitLast(event, &past)
+				if got := past.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "ending at once") || !strings.Contains(got, sampleOperation) {
+					t.Errorf("line of the end at once: got %q, want one line with the operation identifier", got)
+				}
+				if stderr.Len() != 0 {
+					t.Errorf("standard error of the run: got %q, want nothing", stderr.String())
+				}
+				if _, signal := event.(SignalReceived); signal && (log.Len() == 0) != finished {
+					t.Errorf("operation log: got %q, want the signal exactly before the end of the run", log.String())
+				}
+			})
+		}
 	}
 }
 

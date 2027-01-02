@@ -1355,12 +1355,16 @@ func TestSignal_SecondSignalEndsReleasesAtOnce(t *testing.T) {
 		args:    []string{"releases"},
 		env:     isolated(),
 		signals: &signalPlan{at: whenClientHangs, send: []os.Signal{syscall.SIGINT, syscall.SIGTERM}},
+		// The orderly stop cannot end before the second signal: it stays
+		// at its result until the run has returned.
+		stdoutBlocks: true,
 	})
 	if got.class != exit.Interrupted || codeOf(got.err) != string(exit.InterruptedSignal) {
 		t.Errorf("run: got the exit class %d and the code %q, want 130 and interrupted.signal", got.class, codeOf(got.err))
 	}
-	if got.stdout != "" {
-		t.Errorf("standard output: got %q, want nothing of an invocation that ended at once", got.stdout)
+	// The line of the second signal shows which of the two ended the run.
+	if want := "Reading the release records of the project myapp, environment default, on 1 server: web1.\n" + signalLine("SIGINT") + "SIGTERM received again: ending at once; the command changes no server; next: run the command again\n"; got.stderr != want {
+		t.Errorf("standard error:\n got %q\nwant %q", got.stderr, want)
 	}
 	if left := s.leftovers(); len(left) != 0 {
 		t.Errorf("after the run: got %q, want no runtime directory", left)

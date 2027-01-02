@@ -228,6 +228,30 @@ func (r *Run) Emit(e Event) {
 	r.showRaised(at)
 }
 
+// EmitLast takes the event that ends the invocation at once: a second
+// signal, or the limit of the orderly stop. Its line, and no other, is
+// written to w, because standard error is shut for the command by then,
+// and the event is recorded in the operation log. After Finish the line is
+// written as well: the process ends at once all the same.
+func (r *Run) EmitLast(e Event, w io.Writer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	stderr := r.stderr
+	r.stderr = w
+	defer func() { r.stderr = stderr }()
+	at := r.now()
+	if !r.finished {
+		r.show(r.apply(e, at), at)
+		return
+	}
+	switch e := e.(type) {
+	case SignalReceived:
+		r.show([]line{{always: true, after: signalText(e, r.header.Operation, true)}}, at)
+	case StopLimitReached:
+		r.show([]line{{always: true, after: stopLimitText(e, r.header.Operation, true)}}, at)
+	}
+}
+
 // Tick lets the time pass: live progress is redrawn with the elapsed
 // times, and with plain line output every step that has written no line
 // for 30s writes one. A command calls it about once a second while it

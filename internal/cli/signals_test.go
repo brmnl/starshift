@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 )
 
 // The tests of this file send signals to invocations through the channel
@@ -361,6 +362,92 @@ func TestSignal_EndAtOnce(t *testing.T) {
 			}
 			if _, exists := s.projectFile(); exists {
 				t.Errorf("project file: got one, want nothing recorded")
+			}
+		})
+	}
+}
+
+// heldLine is a standard error that keeps the line of the end at once
+// waiting until it is let go, as a slow terminal does.
+type heldLine struct {
+	lockedBuffer
+	held, release chan struct{}
+}
+
+func (h *heldLine) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "ending at once") {
+		close(h.held)
+		<-h.release
+	}
+	return h.lockedBuffer.Write(p)
+}
+
+// From the end at once on, nothing of the command is written, also what it
+// finishes while the line of that end is still being written. The line is
+// written past the closed streams, by the frame and by a presentation.
+//
+// Case CLI-033-4.
+//
+// Spec: CLI-033
+// Spec: CLI-032
+func TestSignal_NothingOfTheCommandAfterTheEndAtOnce(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		limit     bool
+		presented bool
+		want      string
+	}{
+		{name: "second_signal", want: "SIGTERM received again: ending at once; the command changes no server; next: run the command again\n"},
+		{name: "limit_of_the_orderly_stop", limit: true, want: "the orderly stop did not end within 60s: ending at once; the command changes no server; next: run the command again\n"},
+		{name: "second_signal_with_a_presentation", presented: true, want: "SIGTERM received again: ending at once; the state on servers can be incomplete; operation 0123456789abcdef; next: starshift status, starshift recover, or run the command again\n"},
+		{name: "limit_with_a_presentation", limit: true, presented: true, want: "the orderly stop did not end within 60s: ending at once; the state on servers can be incomplete; operation 0123456789abcdef; next: starshift status, starshift recover, or run the command again\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			limit, signals := make(chan time.Time), make(chan os.Signal, 1)
+			stdout := &lockedBuffer{}
+			stderr := &heldLine{held: make(chan struct{}), release: make(chan struct{})}
+			ended := make(chan struct{})
+			a := &app{inv: Invocation{
+				Stdout: stdout, Stderr: stderr, Signals: signals,
+				hooks: frameHooks{after: func(time.Duration) <-chan time.Time { return limit }, ended: func() { close(ended) }},
+			}}
+			a.guard()
+			err := a.supervise(t.Context(), func(ctx context.Context) error {
+				if tt.presented {
+					run := output.NewRun(output.RunSetup{
+						Header: output.Header{Operation: "0123456789abcdef"}, Stderr: a.inv.Stderr,
+						Settings: output.Settings{Progress: output.PlainLines},
+						Now:      func() time.Time { return time.Date(2026, 12, 29, 10, 15, 2, 0, time.UTC) },
+					})
+					defer a.ending.present(run)()
+				}
+				if !a.ending.enter() {
+					return errors.New("the work could not begin")
+				}
+				signals <- syscall.SIGINT
+				<-ctx.Done()
+				if tt.limit {
+					limit <- time.Time{}
+				} else {
+					signals <- syscall.SIGTERM
+				}
+				<-stderr.held
+				_, err := io.WriteString(a.inv.Stdout, "the report of the command\n")
+				close(stderr.release)
+				_, second := io.WriteString(a.inv.Stderr, "an error of the command\n")
+				return errors.Join(err, second)
+			})
+			<-ended
+			if got := exit.ClassOf(err); got != exit.Interrupted {
+				t.Errorf("supervise: got the exit class %d and the error %v, want 130", got, err)
+			}
+			if got := stdout.String(); got != "" {
+				t.Errorf("standard output: got %q, want nothing of the command after the end at once", got)
+			}
+			// A presentation starts each line with its time.
+			want := signalLine("SIGINT") + tt.want
+			if got := strings.ReplaceAll(stderr.String(), "2026-12-29T10:15:02Z ", ""); got != want {
+				t.Errorf("standard error:\n got %q\nwant %q", got, want)
 			}
 		})
 	}
