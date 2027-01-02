@@ -381,7 +381,7 @@ func (r *run) stopFirstRouted(ctx context.Context, obs *observation, service Ser
 	halt := ctx
 	work := context.WithoutCancel(ctx)
 	// Step 2: no other container writes to the storage of the service.
-	if err := r.exclusive(work, obs, definition, keep); err != nil {
+	if _, err := r.exclusive(work, obs, definition, keep); err != nil {
 		return r.out, err
 	}
 	if reason := halted(halt); reason != nil {

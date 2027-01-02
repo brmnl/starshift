@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/engine"
@@ -224,7 +223,7 @@ func (r *run) stopFirst(ctx context.Context, obs *observation, service Service) 
 	halt := ctx
 	ctx = context.WithoutCancel(ctx)
 	// Step 2: no other container writes to the storage of the service.
-	if err := r.exclusive(ctx, obs, definition, keep); err != nil {
+	if _, err := r.exclusive(ctx, obs, definition, keep); err != nil {
 		return r.out, err
 	}
 	// The work may have ended while the storage was checked: the point of
@@ -343,8 +342,10 @@ func secretWords(names []string) string {
 // The daemon excludes none (F-539). A container counts when it runs, is
 // paused or restarts. keep holds the identifiers of the containers that do
 // not count: the current container of the service, which the operation
-// replaces, and the leftovers that it removes first.
-func (r *run) exclusive(ctx context.Context, obs *observation, definition Definition, keep ...string) error {
+// replaces, and the leftovers that it removes first. It returns the sources
+// of other containers that were compared as they are written: the preflight
+// phase warns of them, and the check before the creation does not again.
+func (r *run) exclusive(ctx context.Context, obs *observation, definition Definition, keep ...string) ([]Uncompared, error) {
 	var guarded []engine.Mount
 	for _, mount := range definition.Mounts {
 		storage := mount.Type == engine.MountVolume || mount.Type == engine.MountBind
@@ -353,46 +354,33 @@ func (r *run) exclusive(ctx context.Context, obs *observation, definition Defini
 		}
 	}
 	if len(guarded) == 0 {
-		return nil
+		return nil, nil
 	}
 	listed, err := r.list(ctx, nil)
 	switch {
 	case err == nil:
 	case lostServer(err):
-		return r.unknown(stepObserve, err)
+		return nil, r.unknown(stepObserve, err)
 	default:
 		r.out.Result = state.ResultFailed
-		return r.notObserved(exit.Failed, err)
+		return nil, r.notObserved(exit.Failed, err)
 	}
-	for _, c := range listed {
-		if slices.Contains(keep, c.ID) || (!runs(c.State) && c.State != engine.StatePaused) {
-			continue
-		}
-		for _, used := range c.Mounts {
-			for _, mount := range guarded {
-				if used.ReadOnly || !sameStorage(mount, used) {
-					continue
-				}
-				r.out.Result = state.ResultFailed
-				which := "which"
-				if used.Source != mount.Source {
-					which = fmt.Sprintf("which overlaps %q, which", mount.Source)
-				}
-				return &exit.StructuredError{
-					Class:    exit.Failed,
-					Code:     exit.MountInUse,
-					Message:  "another container writes to storage of " + r.target.Name,
-					Scope:    r.scope(),
-					Cause:    fmt.Sprintf("the container %q has %q mounted for writing, %s the service mounts at %q without sharing it", c.Name, used.Source, which, mount.Target),
-					Observed: "nothing was changed for the service; " + obs.serving(),
-					Next: []exit.Action{
-						{Action: "stop the other container, or declare the mount as shared where the application allows it, then deploy again", Command: "starshift deploy"},
-					},
-				}
-			}
-		}
+	used, uncompared, err := r.conflictOf(ctx, guarded, listed, keep)
+	if err != nil || used == nil {
+		return uncompared, err
 	}
-	return nil
+	r.out.Result = state.ResultFailed
+	return nil, &exit.StructuredError{
+		Class:    exit.Failed,
+		Code:     exit.MountInUse,
+		Message:  "another container writes to storage of " + r.target.Name,
+		Scope:    r.scope(),
+		Cause:    used.words("service"),
+		Observed: "nothing was changed for the service; " + obs.serving(),
+		Next: []exit.Action{
+			{Action: "stop the other container, or declare the mount as shared where the application allows it, then deploy again", Command: "starshift deploy"},
+		},
+	}
 }
 
 // sameStorage reports whether two mounts use the same storage: the same
@@ -411,7 +399,7 @@ func sameStorage(a, b engine.Mount) bool {
 }
 
 // overlap reports whether one of two absolute paths contains the other.
-// Symbolic links are not resolved.
+// Their symbolic links were resolved before, where the server states them.
 func overlap(a, b string) bool {
 	a, b = path.Clean(a), path.Clean(b)
 	contains := func(outer, inner string) bool {

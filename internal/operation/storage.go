@@ -3,7 +3,10 @@ package operation
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/handoff"
@@ -32,25 +35,63 @@ func (d *deployment) storage(ctx context.Context) bool {
 		if err != nil {
 			return err
 		}
+		stateful := d.createdStateful(s)
+		for _, name := range slices.Sorted(maps.Keys(stateful)) {
+			d.unseen(output.Place{Phase: output.PhasePreflight, Server: s.server.Name, Service: name}, stateful[name].Unseen, stateful[name].Uncompared)
+		}
 		var failed []error
 		for _, service := range services {
 			if !slices.ContainsFunc(created, func(m planner.Member) bool { return m.Name == service.Name }) {
 				continue
 			}
-			missing, err := s.reached.CheckStorage(ctx, service)
+			found, err := s.reached.CheckStorage(ctx, service)
 			var lost *deploy.UnknownError
 			switch {
 			case errors.As(err, &lost):
 				return err
 			case err != nil:
 				failed = append(failed, err)
-			case len(missing) > 0:
-				s.volumesMissing = append(s.volumesMissing, service)
+			default:
+				d.unseen(output.Place{Phase: output.PhasePreflight, Server: s.server.Name, Service: service.Name}, found.Unseen, found.Uncompared)
+				if len(found.Missing) > 0 {
+					s.volumesMissing = append(s.volumesMissing, service)
+				}
 			}
 		}
 		return errors.Join(failed...)
 	})
 	return d.answered(ctx, errs, output.PhasePreflight)
+}
+
+// warningSourceNotChecked is the code of the warning that the source of a
+// bind mount could not be checked completely.
+const warningSourceNotChecked output.WarningCode = "mount.source_not_checked"
+
+// unseen warns of each source of a bind mount of which the account on the
+// server cannot see whether it exists or where it leads, and, once for the
+// service or the task, of the sources of other containers that the check
+// of exclusive use compared as they are written (DAT-028).
+func (d *deployment) unseen(place output.Place, sources []deploy.Unseen, others []deploy.Uncompared) {
+	warn := func(message string) {
+		d.emit(output.Warned{Place: place, Code: warningSourceNotChecked, Message: message})
+	}
+	for _, source := range sources {
+		if !source.Compared {
+			warn(fmt.Sprintf("it was not checked whether the path %q exists: the account on %s cannot see it", source.Source, place.Server))
+			continue
+		}
+		warn(fmt.Sprintf("the account on %s cannot see whether the path %q exists or where it leads; the check that no other container writes to it compared the path as it is written",
+			place.Server, source.Source))
+	}
+	if len(others) == 0 {
+		return
+	}
+	named := make([]string, 0, len(others))
+	for _, other := range others {
+		named = append(named, fmt.Sprintf("%q of the container %q", other.Source, other.Container))
+	}
+	warn(fmt.Sprintf("the check that no other container writes to the bind mounts of %s compared paths as they are written, because where they lead could not be resolved on %s: %s",
+		place.Service, place.Server, strings.Join(named, ", ")))
 }
 
 // provideVolumes creates the managed volumes of the application services

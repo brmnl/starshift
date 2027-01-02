@@ -222,6 +222,9 @@ type Server struct {
 	// (docs/spec/03-build-and-images.md, IMG-031). Nil means that no pull
 	// carries credentials.
 	Auth func(reference string) engine.RegistryAuth
+	// Paths looks the sources of bind mounts up on the server. Nil means
+	// that they are neither looked up nor resolved.
+	Paths Paths
 	// Ingress is the shared ingress of the server, and Wide its
 	// server-wide lock. A procedure needs both for a service with a
 	// route and for no other service.

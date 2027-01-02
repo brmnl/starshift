@@ -79,6 +79,7 @@ const (
 	LogsNoKeptTail                  Code = "logs.no_kept_tail"
 	LogsReadFailed                  Code = "logs.read_failed"
 	MountInUse                      Code = "mount.in_use"
+	MountSourceMissing              Code = "mount.source_missing"
 	NameCollision                   Code = "name.collision"
 	NetBindingMismatch              Code = "net.binding_mismatch"
 	NetGatewayMode                  Code = "net.gateway_mode"
@@ -632,6 +633,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused},
 			Meaning: "A container other than the current container of a service has a volume or a bind mount of that service mounted for writing, and the mount is not declared as shared. Nothing was changed for the service. The class is 4 when the check refused before anything was changed on the server",
 			Next:    "Stop the other container, or declare the mount as shared where the application allows it",
+		},
+		{
+			Code:    MountSourceMissing,
+			Classes: []Class{Failed, Refused},
+			Meaning: "The source of a bind mount does not exist on a server. Nothing creates it, and no container was created. The class is 4 when the check refused before anything was changed on the server",
+			Next:    "Create the directory or file on the server with the owner and the mode that the container needs, or correct the configuration",
 		},
 		{
 			Code:    NameCollision,

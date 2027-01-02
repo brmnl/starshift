@@ -530,6 +530,7 @@ func (t *tasking) start(ctx context.Context) {
 		if labels := t.started[index].ImageLabels; len(labels) > 0 {
 			d.emit(replacedLabels(place(s), t.started[index].Image, labels))
 		}
+		d.unseen(output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: t.place.Service}, t.started[index].Unseen, t.started[index].Uncompared)
 		if errs[index] == nil {
 			continue
 		}
