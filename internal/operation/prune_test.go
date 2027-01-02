@@ -1104,3 +1104,87 @@ type mute struct{ engine.Engine }
 func (m *mute) ExecCreate(context.Context, string, engine.ExecSpec) (string, error) {
 	return "", errStubborn
 }
+
+// The withdrawal of the route of a service dies at each of its changes on
+// one server, and the clean-up follows. While the ingress holds the entry
+// of the service, the container that its pointer file names stays and the
+// switch module forwards to it, although the record of the service can
+// name the new container already. Once the entry is gone, the container
+// that the record names stays. A service that is being replaced keeps both.
+// The next deployment completes the withdrawal, and leaves one container
+// (case OPR-036-10).
+//
+// Spec: OPR-036, OPR-037, ING-023, ING-047
+func TestPrune_RouteThatIsBeingWithdrawn(t *testing.T) {
+	t.Parallel()
+	const batches = "deploy:\n  batch_size: 1\n"
+	const route = "    routes:\n      - hosts: [shop.example.com]\n        tls: \"off\"\n"
+	for mode, key := range map[string]string{"start_first": "", "stop_first": "    replacement: stop-first\n"} {
+		routed := strings.Replace(routedShop, "    port: 8080\n", "    port: 8080\n"+key, 1) + batches
+		deployed := func(t *testing.T) *routedWorld {
+			t.Helper()
+			w := newRoutedWorldOf(t, routed, edgeRepository)
+			if first := w.attempt(t.Context(), 1, w.one(), plain(), shared); first.result.Class != exit.Success {
+				t.Fatalf("first deployment: got the class %d with %s, want 0", first.result.Class, codes(first.result))
+			}
+			w.reconfigure(strings.Replace(routed, route, "", 1))
+			return w
+		}
+		full := deployed(t)
+		for index, op := range full.attempt(t.Context(), 2, full.two(), plain(), shared).calls[web2] {
+			switch op {
+			case "state-write", "state-remove", "ContainerCreate", "ContainerStart", "ContainerKill", "ContainerRemove":
+			default:
+				continue
+			}
+			t.Run(fmt.Sprintf("%s_%s_%d", mode, op, index+1), func(t *testing.T) {
+				t.Parallel()
+				w := deployed(t)
+				w.attempt(t.Context(), 2, w.two(), at(fault.DeathAfter, web2, index+1), shared)
+				// The entry of the ingress decides which container is current,
+				// whatever the record names.
+				before := w.seen(web2)
+				site, _, err := w.edgeOf(web2).Site(t.Context(), before.Live, w.namespace)
+				if err != nil && before.State != ingress.Interrupted {
+					t.Fatalf("site of web2: got %v, want no error", err)
+				}
+				entry, held := site.Services[web]
+				alias := ""
+				if held && entry.Upstream != nil {
+					alias = w.pointerOf(web2)
+				}
+				forwarded := alias != "" && w.caddies[web2].Current("shop-default", web) == alias
+
+				result, _ := w.pruneOnce(3, nil)
+				if result.Class != exit.Success {
+					t.Fatalf("clean-up: got the exit class %d and %s, want 0", result.Class, codes(result.Result))
+				}
+				listed, err := w.servers[web2].ContainerList(t.Context(), map[string]string{deploy.LabelService: web})
+				if err != nil {
+					t.Fatalf("ContainerList: got %v, want no error", err)
+				}
+				if forwarded && !slices.ContainsFunc(listed, func(c engine.ContainerSummary) bool {
+					return strings.HasSuffix(c.Name, alias) && c.State == engine.StateRunning
+				}) {
+					t.Errorf("containers of web: got %+v, want %q, which the ingress forwards to, running", listed, alias)
+				}
+				if forwarded && w.caddies[web2].Current("shop-default", web) != alias {
+					t.Errorf("switch module: got %q, want it on %q", w.caddies[web2].Current("shop-default", web), alias)
+				}
+				if after := w.seen(web2); after.State != before.State || after.Live != before.Live || after.Container.ID != before.Container.ID {
+					t.Errorf("ingress: got %+v, want it untouched: %+v", after, before)
+				}
+
+				if again := w.attempt(t.Context(), 4, w.two(), plain(), shared); again.result.Class != exit.Success {
+					t.Fatalf("deployment after the clean-up: got the class %d with %s, want 0", again.result.Class, codes(again.result))
+				}
+				if got := w.serving(web2); strings.Count(got, web) != 1 {
+					t.Errorf("containers of web2 after the deployment: got %q, want one of web", got)
+				}
+				if site, found, err := w.edgeOf(web2).Site(t.Context(), w.seen(web2).Live, w.namespace); err != nil || found {
+					t.Errorf("site of web2: got %+v and %v, want none: the route is withdrawn", site, err)
+				}
+			})
+		}
+	}
+}
