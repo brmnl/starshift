@@ -716,11 +716,11 @@ func TestRemove_NamesOfTheRecords(t *testing.T) {
 }
 
 // statefulRecord writes the record of a stateful service db with a
-// running container on a server, as a later version of starshift leaves
+// running container on web1, as a later version of starshift leaves
 // it.
-func (w *world) statefulRecord(server string) string {
+func (w *world) statefulRecord() string {
 	w.tb.Helper()
-	id := w.container(server, engine.ContainerSpec{Name: "shop-default-db", Labels: shopLabels(deploy.LabelService, "db")}, true)
+	id := w.container(web1, engine.ContainerSpec{Name: "shop-default-db", Labels: shopLabels(deploy.LabelService, "db")}, true)
 	record := state.Stateful{
 		Format: state.Format, Service: "db", Wanted: state.WantedRunning,
 		Current:   state.Definition{Image: imageOne, DefinitionHash: "1:" + strings.Repeat("0", 64), Operation: operationOf(0), Operator: operator, Time: time.Date(2026, time.December, 29, 14, 0, 0, 0, time.UTC)},
@@ -734,7 +734,7 @@ func (w *world) statefulRecord(server string) string {
 	if err != nil {
 		w.tb.Fatalf("StatefulFile: got %v, want no error", err)
 	}
-	w.servers[server].Files().WriteFile(w.tb, file, content)
+	w.servers[web1].Files().WriteFile(w.tb, file, content)
 	return id
 }
 
@@ -742,11 +742,11 @@ func (w *world) statefulRecord(server string) string {
 // command does not name: its container and its record stay, and with
 // them the network, the release records and the images, and the result
 // says that the project and environment are still present on the server.
-// The removal of a stateful service is not built: naming one that a
-// server records is refused with nothing changed.
+// The word all with --services does not select the service, and --stateful
+// with the name of an application service is a usage error, whether the
+// configuration or a record states what the service is.
 //
-// Cases OPR-034-1, OPR-030-8 and OPR-030-11 as far as this version shows
-// them.
+// Cases OPR-034-1, OPR-030-8, OPR-030-11 and DAT-039-4.
 //
 // Spec: OPR-030, OPR-034, STA-006, DAT-039
 func TestRemove_StatefulService(t *testing.T) {
@@ -754,7 +754,7 @@ func TestRemove_StatefulService(t *testing.T) {
 	t.Run("not_named", func(t *testing.T) {
 		t.Parallel()
 		w := removalWorld(t)
-		db := w.statefulRecord(web1)
+		db := w.statefulRecord()
 		result, events := w.removeOnce(1, nil)
 		if result.Class != exit.Success {
 			t.Fatalf("removal: got the exit class %d with %v, want 0", result.Class, events.errorsOf())
@@ -774,35 +774,29 @@ func TestRemove_StatefulService(t *testing.T) {
 			t.Errorf("detail of %s: got %q, want the statement that the project and environment are still present", web1, detail)
 		}
 	})
-	for name, change := range map[string]func(*RemoveRequest){
-		"named_with_stateful": func(request *RemoveRequest) { request.Stateful = []string{"db"} },
-		"named_with_services": func(request *RemoveRequest) { request.Services = []string{"db"} },
-	} {
-		t.Run(name, func(t *testing.T) {
+	t.Run("all_services", func(t *testing.T) {
+		t.Parallel()
+		w := removalWorld(t)
+		db := w.statefulRecord()
+		result, events := w.removeOnce(1, func(request *RemoveRequest) { request.Services = []string{"all"} })
+		if got := w.holds(web1); result.Class != exit.Success || w.stateOf(web1, db) != engine.StateRunning || !strings.Contains(got, "file:stateful/db.json") || strings.Contains(got, web+":") {
+			t.Errorf("removal of all services: got the exit class %d with %v and %q, want web removed and db running with its record", result.Class, events.errorsOf(), got)
+		}
+	})
+	for name, configuration := range map[string]string{"application_service": shop, "application_service_not_declared": webOnly} {
+		t.Run(name+"_named_with_stateful", func(t *testing.T) {
 			t.Parallel()
 			w := removalWorld(t)
-			w.statefulRecord(web1)
 			before := w.holds(web1)
-			result, _ := w.removeOnce(1, change)
-			if got, want := codes(result.Result), "remove.not_built/4"; got != want || result.Class != exit.Refused {
-				t.Fatalf("removal: got %q with the exit class %d, want %q and 4", got, result.Class, want)
-			}
-			if cause := result.Errors[0].Cause; !strings.Contains(cause, "the stateful service db on "+web1) {
-				t.Errorf("error: got the cause %q, want the stateful service and its server", cause)
-			}
-			if got := w.holds(web1); got != before {
-				t.Errorf("what %s holds after the refusal: got %q, want %q", web1, got, before)
+			effective, inv := configured(t, configuration)
+			result, _ := w.removeOnce(1, func(request *RemoveRequest) {
+				request.Effective, request.Inventory, request.Stateful = effective, inv, []string{worker}
+			})
+			if got, want := codes(result.Result), "usage.invalid_value/2"; got != want || result.Class != exit.Usage || w.holds(web1) != before {
+				t.Errorf("removal: got %q with the exit class %d, want %q and 2 with nothing removed", got, result.Class, want)
 			}
 		})
 	}
-	t.Run("application_service_named_with_stateful", func(t *testing.T) {
-		t.Parallel()
-		w := removalWorld(t)
-		result, _ := w.removeOnce(1, func(request *RemoveRequest) { request.Stateful = []string{web} })
-		if got, want := codes(result.Result), "usage.invalid_value/2"; got != want || result.Class != exit.Usage {
-			t.Errorf("removal: got %q with the exit class %d, want %q and 2", got, result.Class, want)
-		}
-	})
 }
 
 // While a hook entry of the project and environment has an unknown

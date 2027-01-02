@@ -454,7 +454,7 @@ func TestPrune_StatefulService(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, shop)
 	w.seedPast(7)
-	db := w.statefulRecord(web1)
+	db := w.statefulRecord()
 	if err := w.servers[web1].ContainerKill(t.Context(), db, engine.SignalKill); err != nil {
 		t.Fatalf("ContainerKill: got %v, want no error", err)
 	}

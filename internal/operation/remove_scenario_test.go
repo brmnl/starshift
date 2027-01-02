@@ -62,11 +62,17 @@ func unappended(result Result) ([]string, bool) {
 // state. setup builds the state on new servers, and change changes the
 // request of every run, or is nil.
 func removalScenario(setup func(w *world), change func(*RemoveRequest)) fault.Scenario {
+	return removalScenarioOf(shop, setup, change)
+}
+
+// removalScenarioOf returns the scenario as removalScenario does, for a
+// configuration.
+func removalScenarioOf(text string, setup func(w *world), change func(*RemoveRequest)) fault.Scenario {
 	return fault.Scenario{
 		PerServer: true,
 		Setup: func(tb testing.TB) fault.Stage {
 			tb.Helper()
-			w := newWorld(tb, shop)
+			w := newWorld(tb, text)
 			setup(w)
 			held := &locks{}
 			return fault.Stage{

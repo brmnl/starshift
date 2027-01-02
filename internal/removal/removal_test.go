@@ -268,6 +268,90 @@ func TestCompute_StatefulServiceThatIsNotNamed(t *testing.T) {
 	}
 }
 
+// statefulService returns a stateful service with a record, whose image
+// no release record names, and its container.
+func statefulService() deploy.Surveyed {
+	return deploy.Surveyed{
+		Name: "db", Stateful: true, File: "projects/myapp/production/stateful/db.json",
+		Definition: &state.Stateful{Service: "db", Current: state.Definition{Image: "registry.example.com/postgres@sha256:2222222222222222222222222222222222222222222222222222222222222222"}},
+		Containers: []deploy.Held{held("myapp-production-db", "db", deploy.RoleCurrent, engine.StateRunning, engine.Mount{Type: engine.MountVolume, Source: "myapp-production-pgdata"})},
+	}
+}
+
+// A stateful service that the command line names is removed with its
+// container and its record, in both scopes, and its volume stays. In the
+// project scope nothing of the project and environment remains then
+// beside what no command may delete; the image that no release record
+// names is listed as kept. A pattern does not select a stateful service,
+// and one whose record cannot be read stays with the state around it.
+//
+// Spec: OPR-030, OPR-031, OPR-032, OPR-034, DAT-039
+func TestCompute_StatefulServiceThatIsNamed(t *testing.T) {
+	t.Parallel()
+	web := held("myapp-production-web-r1-k7q2", "web", deploy.RoleCurrent, engine.StateRunning)
+	db := statefulService()
+	observed := Observed{
+		Server:     "web-1",
+		Survey:     deploy.Survey{Services: []deploy.Surveyed{db, recorded("web", web)}},
+		History:    history("web"),
+		Networks:   []engine.Network{{ID: "net-1", Name: "myapp-production-default"}},
+		Volumes:    []engine.Volume{{Name: "myapp-production-pgdata", Labels: labelled()}},
+		Outside:    []engine.Container{{ID: db.Containers[0].ID, Name: "myapp-production-db", Networks: []engine.Attachment{{NetworkID: "net-1"}}}},
+		ImageStore: true,
+	}
+	named := []Selected{{Name: "db", Named: true}}
+	own := []string{"container myapp-production-db (db, current container)", "state projects/myapp/production/stateful/db.json (db, service record)"}
+
+	t.Run("project_scope", func(t *testing.T) {
+		t.Parallel()
+		plan := Compute(Request{Namespace: namespace(t), Services: named, Order: []string{"web", "db"}}, []Observed{observed})
+		server := plan.Servers[0]
+		got := lines(server)
+		if len(got) < 4 || !slices.Equal(got[2:4], own) || !server.Stateful("db") || server.Stateful("web") || server.Present {
+			t.Errorf("removed: got %q with present %t, want web and then %q, and nothing that remains", got, server.Present, own)
+		}
+		if len(server.Networks()) != 1 || len(server.Files()) == 0 || !slices.Equal(server.Effect, []string{"web", "db"}) {
+			t.Errorf("rest of the project: got the networks %v, the files %q and the effect %q, want the network and the state removed and both services stopped", server.Networks(), server.Files(), server.Effect)
+		}
+		if got := server.Directory(); got != "projects/myapp/production" {
+			t.Errorf("directory of the state: got %q, want it deleted with everything in it", got)
+		}
+		contains(t, "volume", keptLines(server), "volume myapp-production-pgdata: volume", commandVolume)
+		contains(t, "image", keptLines(server), "image registry.example.com/postgres@sha256:", ReasonImageNotNamed)
+		if !strings.Contains(plan.Text(), "Scope: the project and environment, with the stateful services db") {
+			t.Errorf("text of the plan: got %q, want the stateful service in the scope", plan.Text())
+		}
+	})
+	t.Run("service_scope", func(t *testing.T) {
+		t.Parallel()
+		server := Compute(Request{Namespace: namespace(t), ServiceScope: true, Services: named}, []Observed{observed}).Servers[0]
+		if got := lines(server); !slices.Equal(got, own) || !server.Stateful("db") {
+			t.Errorf("removed: got %q, want %q", got, own)
+		}
+		contains(t, "volume", keptLines(server), "volume myapp-production-pgdata: volume", commandVolume)
+	})
+	t.Run("selected_by_a_pattern", func(t *testing.T) {
+		t.Parallel()
+		server := Compute(Request{Namespace: namespace(t), ServiceScope: true, Services: []Selected{{Name: "db"}}}, []Observed{observed}).Servers[0]
+		if !server.Empty() {
+			t.Errorf("removed: got %q, want nothing", lines(server))
+		}
+		contains(t, "service", keptLines(server), "service db", ReasonStateful, commandStateful+"db")
+	})
+	t.Run("record_that_cannot_be_read", func(t *testing.T) {
+		t.Parallel()
+		broken := observed
+		unreadable := db
+		unreadable.Definition, unreadable.Unreadable = nil, &state.UnreadableError{File: db.File}
+		broken.Survey.Services = []deploy.Surveyed{unreadable, recorded("web", web)}
+		server := Compute(Request{Namespace: namespace(t), Services: named}, []Observed{broken}).Servers[0]
+		contains(t, "container", keptLines(server), "container myapp-production-db", ReasonUnreadable)
+		if !server.Present || len(server.Networks()) != 0 || len(server.Files()) != 0 || server.Directory() != "" || slices.Contains(server.Services(), "db") {
+			t.Errorf("plan: got %q with present %t, want db and the state around it kept", lines(server), server.Present)
+		}
+	})
+}
+
 // The service scope deletes the containers, the task containers and the
 // record of each named service, and nothing else: networks, images,
 // release records and every other service stay. A service that is named

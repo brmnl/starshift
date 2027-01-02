@@ -52,9 +52,6 @@ func (p Plan) heading() []string {
 		names = append(names, server.Name)
 	}
 	lines := []string{fmt.Sprintf("Removal from the project %s, environment %s, on %s: %s", p.Project, p.Environment, servers(len(names)), strings.Join(names, ", "))}
-	if !p.ServiceScope {
-		return append(lines, "Scope: the project and environment")
-	}
 	selected := make([]string, 0, len(p.Services))
 	for _, service := range p.Services {
 		name := service.Name
@@ -63,7 +60,14 @@ func (p Plan) heading() []string {
 		}
 		selected = append(selected, name)
 	}
-	return append(lines, "Scope: the services "+strings.Join(selected, ", "))
+	switch {
+	case p.ServiceScope:
+		return append(lines, "Scope: the services "+strings.Join(selected, ", "))
+	case len(selected) > 0:
+		return append(lines, "Scope: the project and environment, with the stateful services "+strings.Join(selected, ", "))
+	default:
+		return append(lines, "Scope: the project and environment")
+	}
 }
 
 // Lines returns the plan as the lines that a command prints: for each

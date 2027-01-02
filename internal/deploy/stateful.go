@@ -1108,3 +1108,79 @@ func (r *run) writeStateful(ctx context.Context, obs *statefulObservation, recor
 	r.out.Current = record.Container
 	return nil
 }
+
+// RemoveStateful removes a stateful service from the server (design,
+// section 5.6; docs/spec/09-stateful-services-and-storage.md, DAT-039), as
+// Remove does for an application service: the record is written with
+// wanted removed and without a container, the former current container is
+// retired, and the record is deleted. An update that is open ends with the
+// service. The command calls it only for a service that its command line
+// names (docs/spec/14-operations.md, OPR-030).
+//
+// The procedure removes no volume: what an anonymous volume holds belongs
+// to its container and goes with it, and every other volume and every
+// source of a bind mount stays. A service whose record cannot be read, or
+// is missing beside a container, is refused with nothing changed (design,
+// section 3.4). A service without a record and without a container is
+// removed already.
+func (s *Server) RemoveStateful(ctx context.Context, target Target) (Outcome, error) {
+	r, err := s.begin(target, "")
+	if err != nil {
+		return Outcome{}, err
+	}
+	// What the procedure has begun is completed whatever becomes of ctx.
+	ctx = context.WithoutCancel(ctx)
+	// Step 1: observe and clear.
+	obs, err := r.observeStateful(ctx)
+	switch {
+	case err != nil:
+		return r.out, err
+	case obs.unreadable != nil:
+		return r.out, fmt.Errorf("the record of %s on %s: %w", target.Name, s.Name, obs.unreadable)
+	case obs.record == nil && len(obs.others) > 0:
+		return r.out, &MissingRecordError{Server: s.Name, Service: target.Name, File: obs.file, Containers: len(obs.others)}
+	case obs.record == nil:
+		r.out.Action, r.out.Result = ActionUnchanged, state.ResultDone
+		return r.out, nil
+	}
+	r.out.Action = ActionRemove
+	for _, leftover := range obs.others {
+		if _, err := r.clear(ctx, subjectOf(leftover)); err != nil {
+			var notRemoved *failure
+			if !errors.As(err, &notRemoved) {
+				return r.out, err
+			}
+			r.out.Result = state.ResultFailed
+			return r.out, r.failed(notRemoved, exit.Failed, "nothing else was done for the service", removeFirst())
+		}
+		r.out.Cleared++
+	}
+	// Step 2: the record, without a container in the same write.
+	former := obs.current
+	if record := *obs.record; record.Wanted != state.WantedRemoved || record.Container != nil || record.Replacing || record.Updating {
+		record.Wanted = state.WantedRemoved
+		record.Container, record.Replacing = nil, false
+		record.Updating, record.Earlier, record.Returning = false, nil, nil
+		if err := r.writeStateful(ctx, obs, record); err != nil {
+			return r.out, err
+		}
+	}
+	// Step 4: retire the former current container.
+	if former != nil {
+		if err := r.retire(ctx, subjectOf(*former)); err != nil {
+			var notRemoved *failure
+			if !errors.As(err, &notRemoved) {
+				return r.out, err
+			}
+			r.out.Result = state.ResultFailed
+			observed := fmt.Sprintf("the service is recorded as removed; its container %q may still run", former.Name)
+			return r.out, r.failed(notRemoved, exit.Partial, observed, removeFirst())
+		}
+	}
+	// Step 5: delete the record.
+	if err := r.change(s.Directory.RemoveFile(ctx, obs.file)); err != nil {
+		return r.out, r.unknown(stepRecord, err)
+	}
+	r.out.Result = state.ResultDone
+	return r.out, nil
+}

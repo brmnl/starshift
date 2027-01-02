@@ -3,6 +3,7 @@ package operation
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -20,6 +21,7 @@ import (
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/removal"
+	"github.com/brmnl/starshift/internal/state"
 )
 
 // RemoveRequest is what the command "remove" is run from
@@ -280,7 +282,7 @@ func (r *removing) compute(ctx context.Context) (removal.Plan, bool) {
 	if !observed {
 		return removal.Plan{}, false
 	}
-	request, parts, err := r.selected(found)
+	request, err := r.selected(found)
 	if err != nil {
 		d.fail(d.refusal(err))
 		return removal.Plan{}, false
@@ -295,8 +297,7 @@ func (r *removing) compute(ctx context.Context) (removal.Plan, bool) {
 	if refused {
 		return removal.Plan{}, false
 	}
-	parts = append(parts, r.routes(request, found)...)
-	if len(parts) > 0 {
+	if parts := r.routes(request, found); len(parts) > 0 {
 		d.fail(r.notBuilt(parts))
 		return removal.Plan{}, false
 	}
@@ -304,9 +305,12 @@ func (r *removing) compute(ctx context.Context) (removal.Plan, bool) {
 	for _, server := range found {
 		views = append(views, server.observed)
 	}
+	// In the project scope the command acts on every service.
 	var names []string
 	for _, service := range request.Services {
-		names = append(names, service.Name)
+		if r.scoped {
+			names = append(names, service.Name)
+		}
 	}
 	d.services = names
 	return removal.Compute(request, views), true
@@ -354,7 +358,7 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 			}
 			if !seen[name] {
 				seen[name] = true
-				if routes := bytes.TrimSpace(service.Routes); len(routes) > 0 && string(routes) != "null" && string(routes) != "[]" {
+				if holdsRoutes(service.Routes) {
 					found.routed = append(found.routed, name)
 				}
 			}
@@ -441,36 +445,21 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 // selected evaluates the names of the command line against the
 // configuration and the records of the targeted servers
 // (docs/spec/15-cli-and-output.md, CLI-007), and returns what the plan is
-// computed for, with the parts that this version does not remove. The
-// error is the usage error of a name that neither the configuration nor
-// a record knows.
-func (r *removing) selected(found []held) (removal.Request, []string, error) {
-	d := r.d
+// computed for. The error is the usage error of a name that neither the
+// configuration nor a record knows, and that of an application service
+// which --stateful names.
+func (r *removing) selected(found []held) (removal.Request, error) {
 	inv := r.request.Inventory
-	request := removal.Request{Namespace: d.namespace, ServiceScope: r.scoped, Marks: map[string]removal.Mark{}}
+	request := removal.Request{Namespace: r.d.namespace, ServiceScope: r.scoped, Marks: map[string]removal.Mark{}}
 	var recorded []string
-	// stateful names the servers that hold the record of a stateful
-	// service, by the name of the service.
-	stateful := map[string][]string{}
 	for _, server := range found {
 		for _, name := range server.recorded {
 			if !slices.Contains(recorded, name) {
 				recorded = append(recorded, name)
 			}
 		}
-		for _, service := range server.observed.Survey.Services {
-			if service.Stateful {
-				stateful[service.Name] = append(stateful[service.Name], server.observed.Server)
-			}
-		}
 	}
 	slices.Sort(recorded)
-	var parts []string
-	named := func(name string) {
-		if servers := stateful[name]; len(servers) > 0 {
-			parts = append(parts, "the stateful service "+name+" on "+strings.Join(servers, ", ")+": the removal of a stateful service")
-		}
-	}
 	for _, service := range slices.Backward(inv.Services) {
 		request.Order = append(request.Order, service.Name)
 		if !service.Enabled {
@@ -484,46 +473,65 @@ func (r *removing) selected(found []held) (removal.Request, []string, error) {
 	}
 	if !r.scoped {
 		if len(r.request.Stateful) == 0 {
-			return request, nil, nil
+			return request, nil
 		}
 		selection, err := inv.SelectServices(r.request.Stateful, recorded)
 		if err != nil {
-			return request, nil, err
+			return request, err
 		}
 		for _, service := range selection.Services {
 			if !service.Stateful {
-				return request, nil, r.notStateful(service.Name)
+				return request, r.notStateful(service.Name)
 			}
-			named(service.Name)
+			request.Services = append(request.Services, removal.Selected{Name: service.Name, Named: true})
 		}
 		for _, name := range slices.Concat(selection.Disabled, selection.Undeclared) {
-			named(name)
+			if !recordedStateful(name, found) {
+				return request, r.notStateful(name)
+			}
+			request.Services = append(request.Services, removal.Selected{Name: name, Mark: request.Marks[name], Named: true})
 		}
-		return request, parts, nil
+		return request, nil
 	}
 	selection, err := inv.SelectServices(r.request.Services, recorded)
 	if err != nil {
-		return request, nil, err
+		return request, err
 	}
 	for _, service := range slices.Backward(selection.Services) {
-		switch {
-		case !service.Stateful:
-			request.Services = append(request.Services, removal.Selected{Name: service.Name})
-		case slices.Contains(selection.Named, service.Name):
-			// A stateful service is selected only by its name: the word
-			// all and a pattern do not select one (OPR-030).
-			named(service.Name)
+		// A stateful service is selected only by its name: the word all
+		// and a pattern do not select one (OPR-030).
+		named := slices.Contains(selection.Named, service.Name)
+		if named || !service.Stateful {
+			request.Services = append(request.Services, removal.Selected{Name: service.Name, Named: named})
 		}
 	}
 	for _, name := range selection.Disabled {
-		named(name)
-		request.Services = append(request.Services, removal.Selected{Name: name, Mark: removal.MarkDisabled})
+		request.Services = append(request.Services, removal.Selected{Name: name, Mark: removal.MarkDisabled, Named: true})
 	}
 	for _, name := range selection.Undeclared {
-		named(name)
-		request.Services = append(request.Services, removal.Selected{Name: name, Mark: removal.MarkNotDeclared})
+		request.Services = append(request.Services, removal.Selected{Name: name, Mark: removal.MarkNotDeclared, Named: true})
 	}
-	return request, parts, nil
+	return request, nil
+}
+
+// recordedStateful reports whether a record of a targeted server names a
+// service as a stateful service: its own record, or a release record.
+func recordedStateful(name string, found []held) bool {
+	return slices.ContainsFunc(found, func(server held) bool {
+		if service, held := server.observed.Survey.Service(name); held && service.Stateful {
+			return true
+		}
+		return slices.ContainsFunc(server.observed.History.Records, func(record state.Release) bool {
+			_, named := record.Stateful[name]
+			return named
+		})
+	})
+}
+
+// holdsRoutes reports whether the value of a record holds a route.
+func holdsRoutes(value json.RawMessage) bool {
+	routes := string(bytes.TrimSpace(value))
+	return routes != "" && routes != "null" && routes != "[]"
 }
 
 // routes names the services in scope whose routes this version does not
@@ -531,6 +539,12 @@ func (r *removing) selected(found []held) (removal.Request, []string, error) {
 func (r *removing) routes(request removal.Request, found []held) []string {
 	var parts []string
 	for _, server := range found {
+		for _, service := range server.observed.Survey.Services {
+			inScope := slices.ContainsFunc(request.Services, func(selected removal.Selected) bool { return selected.Named && selected.Name == service.Name })
+			if service.Definition != nil && holdsRoutes(service.Definition.Current.Routes) && inScope {
+				parts = append(parts, "the stateful service "+service.Name+" on "+server.observed.Server+" has routes in its record: the withdrawal of routes from the ingress")
+			}
+		}
 		for _, name := range server.routed {
 			service, held := server.observed.Survey.Service(name)
 			inScope := !r.scoped || slices.ContainsFunc(request.Services, func(selected removal.Selected) bool { return selected.Name == name })
@@ -560,7 +574,7 @@ func (r *removing) notBuilt(parts []string) *exit.StructuredError {
 }
 
 // notStateful returns the usage error of a name of --stateful that the
-// configuration declares as an application service.
+// configuration declares, or a record names, as an application service.
 func (r *removing) notStateful(name string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Usage,
@@ -675,7 +689,11 @@ func (r *removing) removeOn(ctx context.Context, s *site, planned removal.Server
 		}
 		at := output.Place{Phase: output.PhaseRollout, Server: name, Service: service}
 		d.emit(output.ServiceStarted{Place: at})
-		outcome, err := s.reached.Remove(ctx, deploy.Target{Namespace: d.namespace, Name: service})
+		remove := s.reached.Remove
+		if planned.Stateful(service) {
+			remove = s.reached.RemoveStateful
+		}
+		outcome, err := remove(ctx, deploy.Target{Namespace: d.namespace, Name: service})
 		touch(outcome.Changed)
 		tails = append(tails, outcome.KeptLogs...)
 		d.emit(output.ServiceFinished{Place: at, Outcome: serviceOutcome(outcome.Result)})
