@@ -74,7 +74,7 @@ func TestCompletion_Candidates(t *testing.T) {
 		{
 			name: "every_first_word", words: []string{""},
 			want: []string{
-				"init", "deploy", "rollback", "build", "status", "logs", "run", "releases", "recover", "lock", "volume", "server", "config",
+				"init", "deploy", "rollback", "build", "status", "logs", "run", "releases", "recover", "lock", "volume", "server", "ingress", "config",
 				"doctor", "remove", "prune", "version", "completion",
 			},
 			wantDirective: directiveNoFiles,

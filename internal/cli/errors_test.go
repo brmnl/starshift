@@ -856,6 +856,8 @@ func reportedWithAnEngine() map[exit.Code]string {
 		exit.LogsNoContainer:    statusAndLogs,
 		exit.LogsConnectionLost: statusAndLogs,
 		exit.UsageFollowLimit:   statusAndLogs,
+		// The server answers and has no ingress.
+		exit.IngressNotInstalled: "TestIntegrationIngress",
 		// A deployment that builds reports these codes once the docker
 		// program of the operator machine answers, or from the preflight
 		// phase on a server whose engine answers.

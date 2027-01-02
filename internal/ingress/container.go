@@ -149,6 +149,24 @@ func owned(c engine.ContainerSummary, component string) bool {
 	return c.Labels[LabelComponent] == component && c.Name == names[component] && !project && !environment
 }
 
+// Container returns the ingress container of the server, in whatever
+// state it is, or nil where the server has none. It reads only the list of
+// containers, so it needs no state directory.
+func (s *Server) Container(ctx context.Context) (*engine.ContainerSummary, error) {
+	ctx, cancel := s.deadline(ctx)
+	defer cancel()
+	listed, err := s.Engine.ContainerList(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range listed {
+		if owned(c, ComponentIngress) {
+			return &c, nil
+		}
+	}
+	return nil, nil
+}
+
 // Observe reads the state of the ingress of the server. It changes
 // nothing and needs no lock.
 func (s *Server) Observe(ctx context.Context) (Observed, error) {

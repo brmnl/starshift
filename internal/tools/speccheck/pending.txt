@@ -239,7 +239,6 @@ ING-035
 ING-036 partial
 ING-040 partial
 ING-041
-ING-045
 ING-047 partial
 ING-048 partial
 ING-049 partial

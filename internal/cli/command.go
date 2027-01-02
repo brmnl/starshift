@@ -55,10 +55,11 @@ func signalClasses(ended string) []classNote {
 // names one of its subcommands.
 func parentPurposes() map[string]string {
 	return map[string]string{
-		commandConfig: "Check and display the configuration",
-		commandLock:   "Show the locks of servers",
-		commandServer: "Check, prepare and trust servers",
-		commandVolume: "Delete volumes",
+		commandConfig:  "Check and display the configuration",
+		commandIngress: "Observe the shared ingress of servers",
+		commandLock:    "Show the locks of servers",
+		commandServer:  "Check, prepare and trust servers",
+		commandVolume:  "Delete volumes",
 	}
 }
 
@@ -175,6 +176,7 @@ func commands() []command {
 		serverCheckCommand(),
 		serverSetupCommand(),
 		serverTrustCommand(),
+		ingressLogsCommand(),
 		configValidateCommand(),
 		configShowCommand(),
 		configRenderCommand(),
