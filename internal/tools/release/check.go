@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"debug/buildinfo"
 	"debug/elf"
@@ -44,7 +45,7 @@ func darwinLibraries() []string {
 var checksumLine = regexp.MustCompile(`^([0-9a-f]{64})  ([^/\s][^/]*)$`)
 
 // runCheck checks the files of a release that dist wrote.
-func runCheck(out io.Writer, repo, version, dir string) error {
+func runCheck(ctx context.Context, out io.Writer, repo, version, dir string) error {
 	if err := checkVersion(version); err != nil {
 		return err
 	}
@@ -55,7 +56,7 @@ func runCheck(out io.Writer, repo, version, dir string) error {
 	if err != nil {
 		return err
 	}
-	problems, summary, err := checkAssets(os.DirFS(filepath.Join(dir, assetsDir)), version, schemas)
+	problems, summary, err := checkAssets(ctx, os.DirFS(filepath.Join(dir, assetsDir)), version, schemas)
 	if err != nil {
 		return err
 	}
@@ -66,13 +67,20 @@ func runCheck(out io.Writer, repo, version, dir string) error {
 }
 
 // checkAssets checks the files of a release in a folder and returns the
-// problems found and a summary of what was checked.
-func checkAssets(assets fs.FS, version string, schemas []string) ([]string, string, error) {
+// problems found and a summary of what was checked: the archives, the
+// packages and their bills of materials, the schema files and
+// checksums.txt.
+func checkAssets(ctx context.Context, assets fs.FS, version string, schemas []string) ([]string, string, error) {
 	var problems []string
 	var summary strings.Builder
 	want := []string{checksumFile}
 	for _, p := range platforms() {
 		want = append(want, p.archiveName(version), p.archiveName(version)+".spdx.json")
+	}
+	for _, p := range packagePlatforms() {
+		for _, f := range packageFormats() {
+			want = append(want, f.fileName(version, p), f.fileName(version, p)+".spdx.json")
+		}
 	}
 	want = append(want, schemas...)
 	entries, err := fs.ReadDir(assets, ".")
@@ -115,6 +123,9 @@ func checkAssets(assets fs.FS, version string, schemas []string) ([]string, stri
 		}
 		summary.WriteString(line)
 	}
+	found, lines := checkPackages(ctx, assets, version)
+	problems = append(problems, found...)
+	summary.WriteString(lines)
 	return problems, summary.String(), nil
 }
 

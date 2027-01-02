@@ -1,19 +1,30 @@
 # The release pipeline of starshift (docs/spec/17-distribution-and-
-# compatibility.md, DST-001 to DST-009). A tag v<version> on a commit of the
-# main branch starts it. It builds the archives of the platforms of DST-001,
+# compatibility.md, DST-001 to DST-009, DST-013, DST-042). A tag v<version>
+# on a commit of the main branch starts it. It builds the archives of the
+# platforms of DST-001, the .deb and .rpm packages of the Linux platforms,
 # their bills of materials and checksums.txt twice, on an amd64 runner and on
 # an arm64 runner, and continues only when both builds are the same bytes
 # (DST-007). It runs the gate on them: the checks and the unit tests, the
 # essential integration tests, the tests of SEC-027 on Linux and on macOS,
 # one hour of processor time of fuzzing of the configuration loader
-# (SEC-032), and the tests of the artefacts on their platforms and in
-# containers. Only when every job of the gate has passed does it sign
-# checksums.txt with Sigstore keyless signing under the identity of this
-# workflow at the tag (DST-004), attest the provenance of every archive and
-# bill of materials (DST-006), verify the downloaded files as DST-008 states
-# on each platform, and publish the release with its files. The release is
-# created as a draft with every file and published at the end; a published
-# release is never changed (DST-009).
+# (SEC-032), the tests of the artefacts on their platforms and in
+# containers, and the installation, upgrade and removal of each package in
+# containers of its distributions. Only when every job of the gate has
+# passed does it sign checksums.txt with Sigstore keyless signing under the
+# identity of this workflow at the tag (DST-004), attest the provenance of
+# every archive, package and bill of materials (DST-006), verify the
+# downloaded files as DST-008 states on each platform, and publish the
+# release with its files. The release is created as a draft with every file
+# and published at the end; a published release is never changed (DST-009),
+# and a repeated run publishes nothing twice: it attests only a file without
+# provenance and stops before it creates a release that exists.
+#
+# Every channel of a release follows one rule: it delivers only files that
+# the signed checksums.txt lists and checks them against it; it is attached
+# to the release only after the whole gate; it is installed and tested
+# before the release is published; it needs no credential but the token of
+# the run; and a repeated run publishes nothing twice. The packages are
+# files of the release and are published with it.
 #
 # Nothing is published before the settings of the repository that
 # docs/plans/0001-first-release.md lists for the release workflow are made:
@@ -26,7 +37,9 @@
 # database of Go, Docker Hub for the images of the tests, the package
 # repositories from which the images of the integration tests are built, and,
 # in the jobs "sign" and "verify", the signing and transparency services of
-# Sigstore. The only credential is the token of the run. No job uses a
+# Sigstore. The job "packages" runs its containers without network. cosign
+# and nFPM are released binaries from GitHub, checked against the checksums
+# in tools/. The only credential is the token of the run. No job uses a
 # cache.
 name: release
 
@@ -179,8 +192,12 @@ jobs:
           echo "The environment \"release\" admits deployments from the tags v* only."
 
   # The files of the release, built on two machines of different
-  # architectures. Each job builds every platform from the tag and checks
-  # the result (DST-001 to DST-005, DST-033).
+  # architectures. Each job builds every platform and the packages from the
+  # tag and checks the result (DST-001 to DST-005, DST-013, DST-033,
+  # DST-042). nFPM, which builds the packages, is the released binary of the
+  # Makefile for the runner, checked against tools/nfpm-checksums.txt. The
+  # folder upgrade holds the packages of the version 0.0.0-0, from which the
+  # job "packages" upgrades; they are compared as well, and never published.
   build:
     name: build (${{ matrix.builder }})
     needs: tag
@@ -208,8 +225,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: nFPM, verified against its recorded checksum
+        run: |
+          make nfpm
+          bin/nfpm --version
       - name: Build the files of the release
-        run: go run ./internal/tools/release dist -version "$VERSION" -out "$RUNNER_TEMP/release"
+        run: go run ./internal/tools/release dist -version "$VERSION" -out "$RUNNER_TEMP/release" -nfpm "$GITHUB_WORKSPACE/bin/nfpm"
       - name: Check the files of the release
         run: go run ./internal/tools/release check -version "$VERSION" -dir "$RUNNER_TEMP/release" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -340,6 +361,76 @@ jobs:
                 "$image" starshift $command
             done
             echo "::endgroup::"
+          done
+
+  # The packages on their architectures in the official container images of
+  # Debian 13 and Ubuntu 24.04 for .deb and of the current release of Fedora
+  # and AlmaLinux 10 for .rpm (DST-013, DST-042, DST-020): each is checked
+  # against checksums.txt, refused for the missing OpenSSH client alone,
+  # installed, upgraded from the package of the version 0.0.0-0 that the same
+  # build made, and removed; after the installation "starshift version" and
+  # the completion scripts work, and after the removal no path of the package
+  # is left (.github/release/package-test.sh). The containers have no
+  # network.
+  packages:
+    name: packages (${{ matrix.platform }})
+    needs: [tag, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-24.04
+            deb: amd64
+            rpm: x86_64
+          - platform: linux_arm64
+            runner: ubuntu-24.04-arm
+            deb: arm64
+            rpm: aarch64
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      DEB_ARCH: ${{ matrix.deb }}
+      RPM_ARCH: ${{ matrix.rpm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: Install, upgrade and remove each package
+        run: |
+          for test in deb:debian:13 deb:ubuntu:24.04 rpm:fedora:latest rpm:almalinux:10; do
+            format=${test%%:*}
+            image=${test#*:}
+            if [ "$format" = deb ]; then
+              package="starshift_${VERSION}_$DEB_ARCH.deb"
+              older="starshift_0.0.0-0_$DEB_ARCH.deb"
+              arch=$DEB_ARCH
+            else
+              package="starshift-$VERSION-1.$RPM_ARCH.rpm"
+              older="starshift-0.0.0-0-1.$RPM_ARCH.rpm"
+              arch=$RPM_ARCH
+            fi
+            echo "::group::$package in $image"
+            packages="$RUNNER_TEMP/packages-$format"
+            rm -rf "$packages"
+            mkdir "$packages"
+            cp "$RUNNER_TEMP/release/assets/checksums.txt" "$RUNNER_TEMP/release/assets/$package" \
+              "$RUNNER_TEMP/release/upgrade/$older" "$packages/"
+            docker pull --quiet "$image"
+            docker image inspect --format '{{index .RepoDigests 0}}' "$image"
+            docker run --rm --network none \
+              --volume "$packages:/packages:ro" \
+              --volume "$GITHUB_WORKSPACE/.github/release/package-test.sh:/package-test.sh:ro" \
+              "$image" bash /package-test.sh "$format" "$VERSION" "$arch"
+            echo "::endgroup::"
+            echo "$package installs, upgrades from $older and is removed in $image." | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
   # The checks and the unit tests of the tag on Linux, as "make check" runs
@@ -479,12 +570,14 @@ jobs:
 
   # After the whole gate: the signature of checksums.txt under the identity
   # of this workflow at the tag (DST-004) and the provenance of every
-  # archive and bill of materials (DST-006), each verified at once. The
-  # signature and the provenance enter the transparency log of Sigstore;
-  # the files are published by the job "publish" only.
+  # archive, package and bill of materials (DST-006), each verified at once.
+  # The signature and the provenance enter the transparency log of Sigstore;
+  # the files are published by the job "publish" only. A repeated run
+  # attests only the files that have no provenance of this workflow at the
+  # tag yet.
   sign:
     name: sign
-    needs: [tag, reproducible, artefacts, checks, integration, security, fuzz]
+    needs: [tag, reproducible, artefacts, packages, checks, integration, security, fuzz]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
@@ -538,17 +631,40 @@ jobs:
             exit 1
           fi
           echo "checksums.txt is signed by $identity." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The files without provenance
+        id: unattested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The archives, the packages and their bills of materials, with
+          # their lines of checksums.txt. A file that an earlier run of this
+          # workflow at the tag attested is not attested again.
+          cd "$RUNNER_TEMP/release/assets"
+          : >"$RUNNER_TEMP/unattested.txt"
+          for file in starshift_* starshift-*; do
+            if gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" >/dev/null 2>&1; then
+              echo "The provenance of $file exists from an earlier run."
+            else
+              awk -v f="$file" '$2 == f' checksums.txt >>"$RUNNER_TEMP/unattested.txt"
+            fi
+          done
+          cat "$RUNNER_TEMP/unattested.txt"
+          if [ -s "$RUNNER_TEMP/unattested.txt" ]; then
+            echo "some=true" >>"$GITHUB_OUTPUT"
+          fi
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.unattested.outputs.some == 'true'
         with:
-          subject-path: ${{ runner.temp }}/release/assets/starshift_*
+          subject-checksums: ${{ runner.temp }}/unattested.txt
           # Storage records exist for repositories of an organisation only.
           create-storage-record: false
-      - name: The provenance of every archive and bill of materials
+      - name: The provenance of every archive, package and bill of materials
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/release/assets"
-          for file in starshift_*; do
+          for file in starshift_* starshift-*; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" >/dev/null
             echo "The provenance of $file is attested."
@@ -563,7 +679,8 @@ jobs:
   # The documented verification of a download (DST-008) on each platform of
   # DST-001, on the files that are published: the signature of the checksum
   # file, the checksum of the archive, the provenance of the archive, and
-  # the binary of the archive.
+  # the binary of the archive; on Linux also the checksums and the
+  # provenance of the packages of the architecture (DST-013, DST-042).
   verify:
     name: verify (${{ matrix.platform }})
     needs: [tag, sign]
@@ -647,6 +764,22 @@ jobs:
             exit 1
           fi
           echo "The steps of DST-008 succeed for $archive on $RUNNER_OS." | tee -a "$GITHUB_STEP_SUMMARY"
+          # The packages of the architecture: step 3 with the package alone
+          # in the folder, and the provenance.
+          case "$PLATFORM" in
+            linux_amd64) packages=("starshift_${VERSION}_amd64.deb" "starshift-${VERSION}-1.x86_64.rpm") ;;
+            linux_arm64) packages=("starshift_${VERSION}_arm64.deb" "starshift-${VERSION}-1.aarch64.rpm") ;;
+            *) packages=() ;;
+          esac
+          for package in "${packages[@]}"; do
+            rm -rf one
+            mkdir one
+            cp checksums.txt "$package" one/
+            (cd one && sha256sum --check --ignore-missing checksums.txt)
+            gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" >/dev/null
+            echo "The package $package matches the signed checksums.txt and has its provenance." | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
   # Publishes the release: a draft with every file, checked against the
   # list of DST-002, then published. A published release is immutable.

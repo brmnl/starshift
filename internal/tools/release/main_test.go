@@ -41,7 +41,8 @@ func fakeRepository(t *testing.T, version string) string {
 		"go.mod": "module github.com/brmnl/starshift\n\ngo 1.24\n",
 		// A small program keeps the compression of the archives short
 		// under the race detector.
-		"cmd/starshift/main.go":         "package main\n\nimport \"syscall\"\n\nfunc main() { _, _ = syscall.Write(1, []byte(\"Version: test\\n\")) }\n",
+		// It writes a completion script for "completion <shell>".
+		"cmd/starshift/main.go":         "package main\n\nimport (\n\t\"os\"\n\t\"syscall\"\n)\n\nfunc main() {\n\tif len(os.Args) == 3 && os.Args[1] == \"completion\" {\n\t\t_, _ = syscall.Write(1, []byte(\"complete \"+os.Args[2]+\"\\n\"))\n\t\treturn\n\t}\n\t_, _ = syscall.Write(1, []byte(\"Version: test\\n\"))\n}\n",
 		"LICENSE":                       "Apache License\nVersion 2.0, January 2004\n",
 		"NOTICE":                        "StarShift\nCopyright 2026 The StarShift authors\n",
 		acceptedFile:                    "# No module.\n",
@@ -80,19 +81,20 @@ func TestDist(t *testing.T) {
 	const version = "0.3.1-rc.1"
 	repo := fakeRepository(t, version)
 	first, second := filepath.Join(t.TempDir(), "first"), filepath.Join(t.TempDir(), "second")
+	nfpm := fakeNFPMPath(t)
 	for _, dir := range []string{first, second} {
-		if err := runDist(t.Context(), io.Discard, repo, version, dir); err != nil {
+		if err := runDist(t.Context(), io.Discard, repo, version, dir, nfpm); err != nil {
 			t.Fatalf("runDist: got error %v, want none", err)
 		}
 	}
-	for _, sub := range []string{assetsDir, binariesDir} {
+	for _, sub := range []string{assetsDir, binariesDir, upgradeDir} {
 		got, want := treeSums(t, filepath.Join(second, sub)), treeSums(t, filepath.Join(first, sub))
 		if !slices.Equal(got, want) {
 			t.Errorf("%s of the second run: got\n%s\nwant the files of the first run\n%s", sub, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
 	var out bytes.Buffer
-	if err := runCheck(&out, repo, version, first); err != nil {
+	if err := runCheck(t.Context(), &out, repo, version, first); err != nil {
 		t.Fatalf("runCheck: got error %v and output\n%s\nwant none", err, out.String())
 	}
 	for _, p := range platforms() {
@@ -100,10 +102,24 @@ func TestDist(t *testing.T) {
 			t.Errorf("summary of the check: got\n%s\nwant a line for %s", out.String(), p)
 		}
 	}
+	for _, p := range packagePlatforms() {
+		for _, f := range packageFormats() {
+			if !strings.Contains(out.String(), f.fileName(version, p)+": ") {
+				t.Errorf("summary of the check: got\n%s\nwant a line for %s", out.String(), f.fileName(version, p))
+			}
+			if _, err := os.Stat(filepath.Join(first, upgradeDir, f.fileName(upgradeVersion, p))); err != nil {
+				t.Errorf("the package of %s from which the test upgrades: got error %v, want none", upgradeVersion, err)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(first, stagingDir)); err == nil {
+		t.Errorf("the folder %s: got it after dist, want none", stagingDir)
+	}
 
 	assets := filepath.Join(first, assetsDir)
 	schemas := []string{"a-v1.schema.json", "b-v1.schema.json"}
 	archive := platforms()[0].archiveName(version)
+	deb := formatDeb.fileName(version, packagePlatforms()[0])
 	tests := []struct {
 		name   string
 		change func(fstest.MapFS)
@@ -119,7 +135,24 @@ func TestDist(t *testing.T) {
 			},
 			// The damaged archive either fails to decompress or holds a
 			// damaged file; the checksum fails in both cases.
-			want: []string{"checksums.txt, line 5: " + archive + " has another checksum (DST-003)"},
+			want: []string{"checksums.txt, line 13: " + archive + " has another checksum (DST-003)"},
+		},
+		{
+			name: "changed_package",
+			change: func(tree fstest.MapFS) {
+				content := slices.Clone(tree[deb].Data)
+				content[len(content)/2] ^= 1
+				tree[deb] = &fstest.MapFile{Data: content}
+			},
+			want: []string{"checksums.txt, line 7: " + deb + " has another checksum (DST-003)"},
+		},
+		{
+			name:   "missing_package",
+			change: func(tree fstest.MapFS) { delete(tree, deb) },
+			want: []string{
+				"checksums.txt, line 7: " + deb + " cannot be read: open " + deb + ": file does not exist",
+				"the file " + deb + " is missing (DST-002)",
+			},
 		},
 		{
 			name:   "missing_file",
@@ -154,12 +187,18 @@ func TestDist(t *testing.T) {
 				tree[entry.Name()] = &fstest.MapFile{Data: content}
 			}
 			tt.change(tree)
-			problems, _, err := checkAssets(tree, version, schemas)
+			problems, _, err := checkAssets(t.Context(), tree, version, schemas)
 			if err != nil {
 				t.Fatalf("checkAssets: got error %v, want none", err)
 			}
 			got := slices.DeleteFunc(problems, func(p string) bool {
-				// A damaged archive may add problems of its content.
+				// A damaged archive or package may add problems of its
+				// content.
+				for _, f := range packageFormats() {
+					if strings.HasPrefix(p, f.fileName(version, platforms()[0])+": ") {
+						return true
+					}
+				}
 				return strings.HasPrefix(p, archive+": ")
 			})
 			slices.Sort(got)
@@ -239,13 +278,14 @@ func TestDist_RefusesAnotherSource(t *testing.T) {
 			version: "0.3.0", want: "the tag v0.3.0 names the commit",
 		},
 		{name: "no_version", prepare: func(*testing.T, string) {}, version: "v0.3.0", want: "is no version of a release"},
+		{name: "upgrade_version", prepare: func(*testing.T, string) {}, version: upgradeVersion, want: "is the version from which the package tests upgrade"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := fakeRepository(t, "0.3.0")
 			tt.prepare(t, repo)
 			out := filepath.Join(t.TempDir(), "out")
-			err := runDist(t.Context(), io.Discard, repo, tt.version, out)
+			err := runDist(t.Context(), io.Discard, repo, tt.version, out, fakeNFPMPath(t))
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("runDist: got error %v, want one that contains %q", err, tt.want)
 			}
