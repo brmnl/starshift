@@ -55,7 +55,7 @@ func (p *Plan) Text() string {
 	}
 	line("Servers: %s", strings.Join(shown, ", "))
 	if p.Options.LimitedToServers {
-		line("Not targeted: %s (limited with --servers; neither contacted nor changed)", orNone(p.Outside))
+		line("Not targeted: %s (limited with --servers; %s)", orNone(p.Outside), p.untouched())
 	}
 	line("Order of the servers: %s", strings.Join(p.Rollout, ", "))
 	p.batchText(line)

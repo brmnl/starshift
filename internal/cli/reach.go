@@ -30,6 +30,10 @@ import (
 // none.
 type reach struct {
 	contacts map[string]*contact
+	// further opens the connection to a server of the inventory that the
+	// command did not select, when the operation asks for it. It is nil
+	// for a command whose operation needs no such server.
+	further func(ctx context.Context, server inventory.Server) (*contact, error)
 
 	mu      sync.Mutex
 	links   map[string]operations.Link
@@ -51,8 +55,13 @@ func newReach(contacts []*contact) *reach {
 // Server returns the server as an operation reaches it. A server whose
 // connection was not opened is an error: the structured error of its
 // contact where it has one, which the operation reports as it is. It
-// sends no request: the first request of the operation does.
-func (r *reach) Server(_ context.Context, server inventory.Server) (operations.Link, error) {
+// sends no request: the first request of the operation does. For a server
+// that the command did not select it first opens the connection, where the
+// command permits it.
+func (r *reach) Server(ctx context.Context, server inventory.Server) (operations.Link, error) {
+	if err := r.extend(ctx, server); err != nil {
+		return operations.Link{}, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -84,6 +93,27 @@ func (r *reach) Server(_ context.Context, server inventory.Server) (operations.L
 	r.links[server.Name] = link
 	r.engines = append(r.engines, docker)
 	return link, nil
+}
+
+// extend opens the connection to a server that the command did not select.
+// The connections to several servers are opened at the same time, so the
+// reach is not locked meanwhile.
+func (r *reach) extend(ctx context.Context, server inventory.Server) error {
+	r.mu.Lock()
+	_, known := r.contacts[server.Name]
+	needed := !known && !r.closed && r.further != nil
+	r.mu.Unlock()
+	if !needed {
+		return nil
+	}
+	c, err := r.further(ctx, server)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.contacts[server.Name] = c
+	return nil
 }
 
 // close ends the engine streams of every server. The command calls it

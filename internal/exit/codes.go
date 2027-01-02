@@ -152,6 +152,7 @@ const (
 	ServiceDisabled                 Code = "service.disabled"
 	ServiceKindChanged              Code = "service.kind_changed"
 	ServiceNotDeployed              Code = "service.not_deployed"
+	ServiceOnAnotherServer          Code = "service.on_another_server"
 	SetupNotBuilt                   Code = "setup.not_built"
 	SetupOutcomeUnknown             Code = "setup.outcome_unknown"
 	SetupPlatformUnsupported        Code = "setup.platform_unsupported"
@@ -957,6 +958,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "A command for one service found no record of the service on a server: the service was never deployed there",
 			Next:    "Deploy the service with `starshift deploy`",
+		},
+		{
+			Code:    ServiceOnAnotherServer,
+			Classes: []Class{Refused},
+			Meaning: "A stateful service is to be created on a server for the first time, and another server of the inventory holds its container or its record. A stateful service has one instance, and `starshift` moves no data. Nothing was created on any server",
+			Next:    "Place the service on the server that the error names, or move it: back up its data, restore it on the new server, and remove the service from the former one with `starshift remove --servers <server> --services <service>`, which keeps its volumes",
 		},
 		{
 			Code:    SetupNotBuilt,

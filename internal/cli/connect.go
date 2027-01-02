@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,10 @@ type remote struct {
 	// servers holds the servers that the command acts on, in the order of
 	// the inventory.
 	servers []inventory.Server
+	// invalid holds, by its name, each server that the command did not
+	// select and whose values are not valid, with the error that says why.
+	// Such a server has no section in the generated configuration.
+	invalid map[string]*exit.StructuredError
 	// profile is the SSH profile in use, and client the version of the
 	// OpenSSH client.
 	profile transport.Profile
@@ -194,24 +199,17 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		effective:   loaded.Effective,
 		inventory:   inv,
 		servers:     servers,
+		invalid:     map[string]*exit.StructuredError{},
 		profile:     settings.Profile,
 		forget:      func() {},
 		sleep:       a.inv.Sleep,
 	}
 	reached := make([]transport.Server, 0, len(servers))
 	for _, server := range servers {
-		jumps := make([]transport.Hop, 0, len(server.Jump))
-		for _, hop := range server.Jump {
-			jumps = append(jumps, transport.Hop{Host: hop.Host, User: hop.User, Port: hop.Port})
-		}
-		reached = append(reached, transport.Server{
-			Name:         server.Name,
-			Host:         server.Host,
-			User:         server.User,
-			Port:         server.Port,
-			IdentityFile: server.Identity.File,
-			Jump:         jumps,
-		})
+		reached = append(reached, transportServer(server))
+	}
+	if a.line.command.name == commandDeploy {
+		reached = append(reached, r.further(settings)...)
 	}
 	configuration, err := transport.NewConfiguration(settings, reached)
 	if err != nil {
@@ -296,6 +294,44 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 		return abandon(fmt.Errorf("prepare the connections: %w", err))
 	}
 	return r, nil
+}
+
+// transportServer returns what the generated configuration states of a
+// server, its jump servers included.
+func transportServer(server inventory.Server) transport.Server {
+	jumps := make([]transport.Hop, 0, len(server.Jump))
+	for _, hop := range server.Jump {
+		jumps = append(jumps, transport.Hop{Host: hop.Host, User: hop.User, Port: hop.Port})
+	}
+	return transport.Server{
+		Jump:         jumps,
+		Name:         server.Name,
+		Host:         server.Host,
+		User:         server.User,
+		Port:         server.Port,
+		IdentityFile: server.Identity.File,
+	}
+}
+
+// further returns the servers of the inventory that the command did not
+// select, for a command that creates stateful services: a first creation
+// reaches them (DAT-044). They are contacted only then, so a server whose
+// values are not valid does not end the command here: its error is kept
+// and reported when the server is needed.
+func (r *remote) further(settings transport.Settings) []transport.Server {
+	var servers []transport.Server
+	for _, server := range r.inventory.Servers {
+		if slices.ContainsFunc(r.servers, func(selected inventory.Server) bool { return selected.Name == server.Name }) {
+			continue
+		}
+		entry := transportServer(server)
+		if _, err := transport.NewConfiguration(settings, []transport.Server{entry}); err != nil {
+			r.invalid[server.Name] = structured(err)
+			continue
+		}
+		servers = append(servers, entry)
+	}
+	return servers
 }
 
 // timeLimit returns the value of --timeout, or no limit without the
@@ -424,16 +460,25 @@ const (
 // marked as stopped. The connections belong to the dialer, which closes
 // them when the command closes its remote.
 func (r *remote) connect(ctx context.Context) ([]*contact, error) {
-	contacts := make([]*contact, len(r.servers))
+	return r.connectTo(ctx, r.servers)
+}
+
+// connectTo does for the given servers what connect does for the selected
+// ones.
+func (r *remote) connectTo(ctx context.Context, servers []inventory.Server) ([]*contact, error) {
+	contacts := make([]*contact, len(servers))
 	var checked []*contact
-	for i, server := range r.servers {
+	for i, server := range servers {
 		c := &contact{server: server}
 		contacts[i] = c
-		if server.Identity.Secret != "" {
+		switch refusal, invalid := r.invalid[server.Name]; {
+		case invalid:
+			c.err = refusal
+		case server.Identity.Secret != "":
 			c.err = secretIdentityUnsupported(server)
-			continue
+		default:
+			checked = append(checked, c)
 		}
-		checked = append(checked, c)
 	}
 
 	problems := make([]error, len(checked))

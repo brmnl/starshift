@@ -149,6 +149,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -386,14 +387,21 @@ type deployment struct {
 	namespace state.Namespace
 	sites     []*site
 	services  []string
-	// connected states that every targeted server was reached, and
-	// identified that the engine of each was asked and passed the checks
-	// that precede every other request. record holds the engine
+	// others holds the servers of the inventory that the operation does
+	// not target and whose lock it takes as well, because it creates a
+	// stateful service for the first time (DAT-044). Nothing on them is
+	// changed. They are given up when the service was created. joined
+	// says in words which creations need them, and unreleased holds the
+	// failures of giving them up.
+	others     []*site
+	joined     string
+	unreleased map[string]*lock.ReleaseError
+	// connected states that every targeted server was reached and passed
+	// the checks that precede every other request. record holds the engine
 	// identities that the project has no record of, by the name of their
 	// server.
-	connected  bool
-	identified bool
-	record     map[string]string
+	connected bool
+	record    map[string]string
 	// resolved states that the image set of the operation is fixed.
 	// sources holds the registry of every image of the set by its
 	// reference, and auths the credentials that were resolved for a
@@ -588,7 +596,7 @@ func (d *deployment) names() []string {
 
 // site returns the site of a server.
 func (d *deployment) site(name string) *site {
-	for _, s := range d.sites {
+	for _, s := range slices.Concat(d.sites, d.others) {
 		if s.server.Name == name {
 			return s
 		}
@@ -605,7 +613,7 @@ func (d *deployment) emit(e output.Event) {
 // of which the operation ended before its work was complete. The failure
 // of a later step is none: it changes no outcome (REL-031).
 func (d *deployment) fail(e *exit.StructuredError) {
-	e = d.worded(e)
+	e = d.beside(d.worded(e))
 	if e.Scope.Operation == "" {
 		e.Scope.Operation = d.request.Operation
 	}
@@ -701,6 +709,11 @@ func (d *deployment) run(ctx context.Context) {
 		if !d.checked(plan) || !d.built(plan.plan) {
 			return
 		}
+		// A first creation that another server refuses is refused before
+		// its plan is confirmed (DAT-044).
+		if first := d.creations(); !d.join(ctx, first) || !d.sole(ctx, first) {
+			return
+		}
 		if needed {
 			answer, err := d.request.Events.Confirm(ctx, handoff.Confirmation(impact, false), d.request.Answers)
 			if err != nil {
@@ -718,6 +731,8 @@ func (d *deployment) run(ctx context.Context) {
 			asked = true
 		}
 		shown = &plan
+	} else if first, read := d.foreseen(ctx); !read || !d.join(ctx, first) {
+		return
 	}
 	if !d.lock(ctx) {
 		return
@@ -744,13 +759,20 @@ func (d *deployment) connect(ctx context.Context) bool {
 	if d.connected {
 		return true
 	}
+	d.connected = d.contact(ctx, d.sites, d.registries())
+	return d.connected
+}
+
+// contact reaches the given servers, all at the same time, and checks
+// them. The engines are asked to contact the given registries.
+func (d *deployment) contact(ctx context.Context, sites []*site, registries []string) bool {
 	if d.stopped(ctx) {
 		return false
 	}
-	for _, s := range d.sites {
+	for _, s := range sites {
 		d.emit(output.StepStarted{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepConnect})
 	}
-	errs := each(d.sites, func(s *site) error {
+	errs := each(sites, func(s *site) error {
 		link, err := d.request.Servers.Server(ctx, s.server)
 		if err == nil && (link.Engine == nil || link.Runner == nil) {
 			err = &inputError{field: "servers", problem: "the engine or the runner of " + s.server.Name + " is missing"}
@@ -763,7 +785,7 @@ func (d *deployment) connect(ctx context.Context) bool {
 		return nil
 	})
 	reached := true
-	for index, s := range d.sites {
+	for index, s := range sites {
 		state := output.StateDone
 		if errs[index] != nil {
 			state, reached = output.StateFailed, false
@@ -775,7 +797,7 @@ func (d *deployment) connect(ctx context.Context) bool {
 		// server is reported as one that cannot be reached.
 		return false
 	}
-	for index, s := range d.sites {
+	for index, s := range sites {
 		if errs[index] != nil {
 			d.fail(d.unreachable(s.server.Name, errs[index]))
 		}
@@ -783,8 +805,7 @@ func (d *deployment) connect(ctx context.Context) bool {
 	// The engine of every server is asked first for what it reports
 	// about itself (HST-034), and the server is checked before it is
 	// observed and before its lock is taken (HST-033, HST-037).
-	d.connected = reached && d.identify(ctx) && d.inspect(ctx)
-	return d.connected
+	return reached && d.identify(ctx, sites, registries) && d.inspect(ctx, sites)
 }
 
 // reach returns a server as the run of a release reaches it, with the
@@ -1394,7 +1415,7 @@ func (d *deployment) taken(ctx context.Context) bool {
 	if d.stopped(ctx) {
 		return false
 	}
-	for _, s := range d.sites {
+	for _, s := range d.locked() {
 		d.emit(output.StepStarted{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepTakeLock})
 	}
 	set, failed := d.take(ctx)
@@ -1404,7 +1425,7 @@ func (d *deployment) taken(ctx context.Context) bool {
 			refused[failure.Server] = true
 		}
 	}
-	for _, s := range d.sites {
+	for _, s := range d.locked() {
 		finished := output.StepFinished{Place: output.Place{Phase: d.phase, Server: s.server.Name}, Step: output.StepTakeLock, State: output.StateDone}
 		switch {
 		case refused[s.server.Name]:
@@ -1426,7 +1447,7 @@ func (d *deployment) taken(ctx context.Context) bool {
 		return false
 	}
 	d.set = set
-	for _, s := range d.sites {
+	for _, s := range d.locked() {
 		guard, held := set.Guard(s.server.Name)
 		if !held {
 			d.fail(d.internal(&inputError{field: "locks", problem: "the lock of " + s.server.Name + " is missing"}))
@@ -1511,11 +1532,12 @@ func serverEpoch(ctx context.Context, runner script.Runner, clock deploy.Clock) 
 }
 
 // take takes the lock of the project and environment on every targeted
-// server. The locks do not end with ctx: they are held until the
+// server and on those of a first creation (DAT-044), in the order of the
+// inventory and all or none (STA-009). The locks do not end with ctx: they are held until the
 // operation releases them. Only the wait for a held lock ends with it.
 func (d *deployment) take(ctx context.Context) (*lock.Set, *lock.TakeError) {
-	servers := make([]lock.Server, 0, len(d.sites))
-	for _, s := range d.sites {
+	servers := make([]lock.Server, 0, len(d.sites)+len(d.others))
+	for _, s := range d.locked() {
 		servers = append(servers, lock.Server{Name: s.server.Name, Account: s.link.Account, Runner: s.link.Runner, Root: s.link.Root})
 	}
 	request := lock.Request{
@@ -1637,6 +1659,12 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	d.emit(under.notice())
 	d.warn(plan.Warnings)
 	if !d.checked(under) || !d.built(plan) {
+		return d.ends(false)
+	}
+	// A stateful service is created for the first time only where no other
+	// server of the inventory holds it: every one of them is locked and is
+	// searched now (DAT-044).
+	if !d.sole(ctx, d.creations()) {
 		return d.ends(false)
 	}
 	impact := under.impact()
@@ -1793,19 +1821,20 @@ func (d *deployment) prepare(ctx context.Context) bool {
 	if opened && !d.provideStateful(ctx, sites) {
 		opened = false
 	}
+	d.part(ctx)
 	if !opened {
 		d.notStarted(ctx, sites)
 	}
 	return d.ends(opened)
 }
 
-// held reports whether the operation still holds its lock on every
-// targeted server, before its first change. A lock that was lost before
+// held reports whether the operation still holds every lock that it took,
+// before its first change. A lock that was lost before
 // anything changed refuses the operation: no server is changed then
 // (docs/spec/05-state-locking-and-recovery.md, STA-012).
 func (d *deployment) held(ctx context.Context) bool {
 	all := true
-	for _, s := range d.sites {
+	for _, s := range d.locked() {
 		err := s.guard.Check(ctx)
 		if err == nil {
 			continue
@@ -2082,11 +2111,12 @@ func (d *deployment) end(ctx context.Context) Result {
 
 	// The locks are released whatever the outcome is; a failure is
 	// reported and does not replace the outcome (STA-011).
-	for _, s := range d.sites {
+	locked := d.locked()
+	for _, s := range locked {
 		d.emit(output.StepStarted{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock})
 	}
 	failures := d.release(work)
-	for _, s := range d.sites {
+	for _, s := range locked {
 		state := output.StateDone
 		switch {
 		case failures[s.server.Name] != nil:
@@ -2096,7 +2126,7 @@ func (d *deployment) end(ctx context.Context) Result {
 		}
 		d.emit(output.StepFinished{Place: output.Place{Phase: output.PhaseFinalise, Server: s.server.Name}, Step: output.StepReleaseLock, State: state})
 	}
-	for _, s := range d.sites {
+	for _, s := range locked {
 		if failure := failures[s.server.Name]; failure != nil {
 			done = false
 			d.notReleased(s.server.Name, failure, class)
@@ -2112,16 +2142,11 @@ func (d *deployment) end(ctx context.Context) Result {
 // their taking, and returns the failures by the name of their server.
 func (d *deployment) release(ctx context.Context) map[string]*lock.ReleaseError {
 	failures := map[string]*lock.ReleaseError{}
+	maps.Copy(failures, d.unreleased)
 	guards := d.set.Guards()
 	for _, guard := range slices.Backward(guards) {
-		err := guard.Release(ctx)
-		var failure *lock.ReleaseError
-		switch {
-		case err == nil:
-		case errors.As(err, &failure):
-			failures[guard.Server()] = failure
-		default:
-			failures[guard.Server()] = &lock.ReleaseError{Server: guard.Server(), Cause: err}
+		if err := guard.Release(ctx); err != nil {
+			failures[guard.Server()] = releaseError(guard.Server(), err)
 		}
 	}
 	return failures

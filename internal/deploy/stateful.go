@@ -313,6 +313,61 @@ func (s *Server) HoldsStateful(ctx context.Context, target Target) (image string
 	return "", obs.current != nil, nil
 }
 
+// FirstCreation reports whether a deployment would create a stateful
+// service on the server for the first time, from the configuration: the
+// server holds neither a record nor a container of it. It changes nothing
+// and needs no lock.
+func (s *Server) FirstCreation(ctx context.Context, target Target) (bool, error) {
+	if err := target.validate(); err != nil {
+		return false, err
+	}
+	r := &run{server: s, target: target}
+	obs, err := r.observeStateful(ctx)
+	if err != nil {
+		return false, err
+	}
+	decision, err := obs.decide(target, s.Name)
+	return err == nil && obs.application == "" && decision.action == ActionCreate, err
+}
+
+// Instance is what a server holds of a stateful service.
+type Instance struct {
+	// Containers holds the names of the containers of the service, in
+	// whatever state they are. A task container is none.
+	Containers []string
+	// Record states that the server holds a record of the service, also
+	// one that cannot be read or that states an unfinished removal.
+	Record bool
+}
+
+// Found reports whether the server holds a container or a record of the
+// service.
+func (i Instance) Found() bool { return i.Record || len(i.Containers) > 0 }
+
+// InstanceOf returns what the server holds of a stateful service
+// (docs/spec/09-stateful-services-and-storage.md, DAT-044). It changes
+// nothing. The answer stays true only while the caller holds the lock of
+// the server. An error means that the server could not be searched.
+func (s *Server) InstanceOf(ctx context.Context, target Target) (Instance, error) {
+	if err := target.validate(); err != nil {
+		return Instance{}, err
+	}
+	r := &run{server: s, target: target}
+	obs, err := r.observeStateful(ctx)
+	if err != nil {
+		return Instance{}, err
+	}
+	found := Instance{Record: obs.record != nil || obs.unreadable != nil}
+	if obs.current != nil {
+		found.Containers = append(found.Containers, obs.current.Name)
+	}
+	for _, other := range obs.others {
+		found.Containers = append(found.Containers, other.Name)
+	}
+	slices.Sort(found.Containers)
+	return found, nil
+}
+
 // observeStateful lists the containers of the service and reads its
 // record. It changes nothing.
 func (r *run) observeStateful(ctx context.Context) (*statefulObservation, error) {

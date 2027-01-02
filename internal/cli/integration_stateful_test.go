@@ -8,11 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/brmnl/starshift/internal/exit"
 	operations "github.com/brmnl/starshift/internal/operation"
+	"github.com/brmnl/starshift/internal/testserver"
+	"github.com/brmnl/starshift/internal/transport"
 )
 
 // statefulService returns the stateful service db of the project of the
@@ -33,17 +36,20 @@ func (p *deployProject) statefulService(tag, mode string) string {
 // registry that is stopped.
 //
 // Cases DAT-003-1, DAT-003-3, DAT-004-1, DAT-007-1, DAT-007-7, DAT-008-1,
-// DAT-022-1, DAT-022-2, DAT-030-1 and REL-023-1; and those of
+// DAT-022-1, DAT-022-2, DAT-030-1, DAT-044-1 and REL-023-1; and those of
 // mountedPaths.
 //
 // Spec: HKS-004, HKS-007
 // Spec: REL-023, DAT-001, DAT-003, DAT-004, DAT-007, DAT-008, DAT-022, IMG-029, SCT-016, SCT-026
-// Spec: DAT-024, DAT-025, DAT-027, DAT-028, DAT-030
+// Spec: DAT-024, DAT-025, DAT-027, DAT-028, DAT-030, DAT-044
 func TestIntegrationStatefulService(t *testing.T) {
 	ctx := context.Background()
 	project := startShop(ctx, t)
 	server, registry := project.servers[0], project.registry
+	// A first creation takes the lock of every server of the inventory, so
+	// that of web2 as well, which no service uses.
 	server.SetUp(ctx, t)
+	project.servers[1].SetUp(ctx, t)
 	digestOne := registry.Publish(ctx, t, "shop/data", "17", "LABEL data=1")
 	validators := schemaValidators(t)
 	shape := deployShape{more: project.statefulService("17", "one")}
@@ -93,9 +99,14 @@ func TestIntegrationStatefulService(t *testing.T) {
 	if after := server.Docker(ctx, t, "volume", "ls", "--quiet"); after != volumes {
 		t.Errorf("volumes after the refusal: got %q, want %q", after, volumes)
 	}
-	project.rewrite(t, s, shape)
-
+	// The first creation reaches web2, which the command does not select
+	// and no service uses, through a jump server.
+	inner := behindAJumpServer(ctx, t, project, s, shape, project.servers[1], "web2")
 	entry, _ := deploy(t, "v1")
+	if !strings.Contains(inner.Log(ctx, t), "Accepted publickey") {
+		t.Error("first creation: got no connection to web2 through the jump server, want one")
+	}
+	project.rewrite(t, s, shape)
 	if entry.Action != "create" || entry.Outcome == nil || *entry.Outcome != "done" {
 		t.Errorf("first deployment: got %+v, want db created", entry)
 	}
@@ -114,6 +125,17 @@ func TestIntegrationStatefulService(t *testing.T) {
 	if db, app := inspect(t, "{{.State.StartedAt}}"), strings.TrimSpace(server.Docker(ctx, t, "container", "inspect", "--format", "{{.Created}}", web)); db >= app {
 		t.Errorf("order: got db started at %s and web created at %s, want db first", db, app)
 	}
+
+	// The configuration places db on web2, and it exists on web1: nothing
+	// is created (case DAT-044-1).
+	project.rewrite(t, s, deployShape{more: strings.Replace(shape.more, "servers: [web1]", "servers: [web2]", 1)})
+	if got := s.run(invocation{args: []string{"deploy", "--version", "v1", "--yes", "--output", "json"}, clock: true}); got.class != exit.Refused || !strings.Contains(got.stdout, `"service.on_another_server"`) || !strings.Contains(got.stdout, "exists on web1 and is not created on web2") {
+		t.Errorf("db on another server: got the class %d, want 4 with service.on_another_server and both servers\nstandard output: %s\nstandard error: %s", got.class, got.stdout, got.stderr)
+	}
+	if left := shopObjects(ctx, t, project.servers[1]); strings.Contains(left, "json") || strings.Contains(left, "container:") || strings.Contains(left, "volume:") || strings.Contains(left, "network:") {
+		t.Errorf("web2 after the refusal: got %q, want nothing of the project", left)
+	}
+	project.rewrite(t, s, shape)
 
 	// The next version, with a changed definition and a tag that moved.
 	registry.Publish(ctx, t, "shop/data", "17", "LABEL data=2")
@@ -188,4 +210,34 @@ func TestIntegrationStatefulService(t *testing.T) {
 	if entry.Action != "create" || written(t) != data {
 		t.Errorf("deployment after the removal: got %+v, want db created on the kept volume with its data", entry)
 	}
+}
+
+// behindAJumpServer writes the configuration of a site in which one server
+// of the project is reached through its own SSH service as the jump server
+// and through a further service inside it, which it returns. The file of
+// the known host keys keeps the key of that route.
+func behindAJumpServer(ctx context.Context, t *testing.T, project *deployProject, s *site, shape deployShape, server *testserver.Server, name string) *testserver.SSHService {
+	t.Helper()
+	inner := server.StartSSHService(ctx, t, "127.0.0.2", 2402)
+	keyType, encoded, _ := strings.Cut(inner.HostKey, " ")
+	key, err := transport.ParseHostKey(keyType, encoded)
+	if err != nil {
+		t.Fatalf("host key of the inner SSH service: got error %v, want a key", err)
+	}
+	port := strconv.Itoa(server.Port)
+	direct := "    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + port + "\n"
+	behind := "    host: " + inner.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(inner.Port) + "\n    jump: " + server.Account + "@" + server.Address + ":" + port + "\n"
+	configuration := project.configuration(shape)
+	if strings.Count(configuration, direct) != 1 {
+		t.Fatalf("configuration: got %q, want the server %s once", configuration, name)
+	}
+	for file, content := range map[string]string{
+		"starshift.yaml":         strings.Replace(configuration, direct, behind, 1),
+		".starshift/known_hosts": project.known + knownHostsLine(server.Address+"_"+port+"__127.0.0.2_2402", key, name),
+	} {
+		if err := os.WriteFile(filepath.Join(s.project, file), []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: got error %v, want none", file, err)
+		}
+	}
+	return inner
 }

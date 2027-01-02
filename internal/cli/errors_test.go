@@ -871,6 +871,9 @@ func reportedWithAnEngine() map[exit.Code]string {
 		// A deployment reads what an image declares from a server whose
 		// engine holds it.
 		exit.VolumePathNotCovered: statefulService,
+		// A first creation searches the other servers of the inventory,
+		// whose engines answer.
+		exit.ServiceOnAnotherServer: statefulService,
 	}
 }
 

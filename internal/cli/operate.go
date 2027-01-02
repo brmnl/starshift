@@ -16,6 +16,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/hook"
+	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/lock"
 	operations "github.com/brmnl/starshift/internal/operation"
 	"github.com/brmnl/starshift/internal/output"
@@ -249,6 +250,15 @@ func (a *app) operate(ctx context.Context, r *remote, work operating) error {
 		}
 	}
 	reached := newReach(contacts)
+	if work.command == commandDeploy {
+		reached.further = func(ctx context.Context, server inventory.Server) (*contact, error) {
+			opened, err := r.connectTo(ctx, []inventory.Server{server})
+			if err != nil {
+				return nil, err
+			}
+			return opened[0], nil
+		}
+	}
 
 	engines, err := transport.NewProjectEngines(r.root)
 	if err != nil {
