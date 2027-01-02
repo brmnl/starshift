@@ -1001,11 +1001,59 @@
               },
               "entries": {
                 "type": "integer"
+              },
+              "declared": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "entry": {
+                      "type": "string"
+                    },
+                    "in": {
+                      "type": "string"
+                    },
+                    "service": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "server": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "secrets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "service_secrets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "in",
+                    "service",
+                    "server",
+                    "secrets",
+                    "service_secrets"
+                  ],
+                  "additionalProperties": true
+                }
               }
             },
             "required": [
               "point",
-              "entries"
+              "entries",
+              "declared"
             ],
             "additionalProperties": true
           }

@@ -613,3 +613,66 @@ func TestDeploy_FailingEntryAfterAStatefulServiceWasCreated(t *testing.T) {
 		t.Errorf("result: got the class %d, %q and db %q, want 5 with the error of the entry and db created", run.result.Class, codes(run.result), databaseResult(run.result))
 	}
 }
+
+// A second operation that starts while a hook entry runs has its own
+// operation identifier and shares no lock with the operation of the
+// entry: at pre-switch it is refused and names that operation as the
+// holder, and at post-deploy, where no lock is held, it takes the lock in
+// the normal way.
+//
+// Spec: STA-014, HKS-012
+func TestDeploy_OperationFromAnEntry(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, hooked(`pre-switch: [{name: migrate, run: "echo nested"}]`, `post-deploy: [{name: notify, run: "echo nested"}]`))
+	nested := map[string]Result{}
+	result, h, _ := w.deployHooked(t.Context(), 1, w.one(), func(_ *Request, h *hookRun) {
+		h.during = func(event output.Event) {
+			line, is := event.(output.HookOutput)
+			if !is || line.Line != "nested" {
+				return
+			}
+			events := &recorder{}
+			request := w.request(2+len(nested), w.one(), w.direct(), events)
+			request.Hooks = w.hookRun(w.effective, "deploy", 2+len(nested), events, nil).hooks
+			nested[line.Entry] = Deploy(t.Context(), request)
+		}
+	})
+	if result.Class != exit.Success || h.results() != "migrate:succeeded notify:succeeded" {
+		t.Fatalf("result: got the class %d with %q and %q, want 0 and both entries succeeded", result.Class, codes(result), h.results())
+	}
+	inner := nested["migrate"]
+	if inner.Class != exit.Refused || !strings.HasPrefix(codes(inner), "lock.held/4") {
+		t.Errorf("operation during pre-switch: got the class %d with %q, want 4 with lock.held", inner.Class, codes(inner))
+	}
+	for _, refusal := range inner.Errors {
+		if text := refusal.Message + " " + refusal.Cause; !strings.Contains(text, operationOf(1)) {
+			t.Errorf("operation during pre-switch: got %q, want it to name the operation %s as the holder", text, operationOf(1))
+		}
+	}
+	if after := nested["notify"]; after.Class != exit.Success || after.Outcome != output.OutcomeUnchanged {
+		t.Errorf("operation during post-deploy: got the class %d, the outcome %s and %q, want an unchanged deployment", after.Class, after.Outcome, codes(after))
+	}
+}
+
+// A declared secret that no consumer refers to is not resolved, so that
+// its command does not run, and the entry of post-deploy runs once (case
+// SEC-011-1).
+//
+// Spec: SEC-011, SCT-010, SCT-012
+func TestDeploy_UnusedSecretIsNotResolved(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, strings.Replace(hooked(`post-deploy: [{name: notify, run: "echo ran >>notes", secrets: [used]}]`),
+		"services:\n", "secrets:\n  used: {environment: USED}\n  unused: {command: \"exit 1\"}\nservices:\n", 1))
+	events, secrets := &recorder{}, &hookSecrets{values: map[string]string{"used": "value"}}
+	request := w.request(1, w.one(), w.direct(), events)
+	h := w.hookRun(w.effective, "deploy", 1, events, secrets)
+	request.Hooks, request.Secrets = h.hooks, secrets
+	result := Deploy(t.Context(), request)
+	h.hooks.Close(t.Context(), result.Ending())
+	if result.Class != exit.Success || fmt.Sprint(secrets.asked) != "[[used]]" {
+		t.Errorf("result: got the class %d with %q and the resolved secrets %v, want 0 and the secret of the entry alone", result.Class, codes(result), secrets.asked)
+	}
+	if got := h.notes(t); !slices.Equal(got, []string{"ran"}) {
+		t.Errorf("entry of post-deploy: got %q, want one run", got)
+	}
+}

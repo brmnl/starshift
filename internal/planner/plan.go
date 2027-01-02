@@ -256,14 +256,6 @@ type Safety struct {
 	Exceptions []string
 }
 
-// HookPoint is one hook point that has entries and would run.
-type HookPoint struct {
-	// Point is the name of the hook point.
-	Point string
-	// Entries is the number of its entries.
-	Entries int
-}
-
 // Unbuilt names something that a plan does not plan yet.
 type Unbuilt struct {
 	// Feature names it, and Milestone the milestone that builds it, or is

@@ -50,7 +50,7 @@ func unbuilt() []Unbuilt {
 		},
 		{
 			Feature: "hooks", Milestone: "M9",
-			Detail: "the hook points that have entries are listed; pre-switch entries with in: release do not run, and the plan states neither the secrets of an entry nor the recorded state of the pre-switch entries",
+			Detail: "the entries are listed with the names of their secrets; pre-switch entries with in: release do not run yet, and the plan does not state the recorded state of the pre-switch entries",
 		},
 		{
 			Feature: "builds", Milestone: "M10",
@@ -133,11 +133,7 @@ func (d *Draft) remarks(plan *Plan) {
 			Message:   "the run targets a subset of the servers; pre-switch entries that completed in a run on other servers only may run a second time, and the records of the entries on servers that this run does not target are not updated",
 		})
 	}
-	for _, point := range hookPoints() {
-		if entries := entriesOf(r.Effective.Document, point); entries > 0 {
-			plan.Hooks = append(plan.Hooks, HookPoint{Point: point, Entries: entries})
-		}
-	}
+	plan.Hooks = hooksOf(r.Effective, r.Inventory, r.Scope, hookPoints())
 	plan.NotPlanned = unbuilt()
 	for _, server := range plan.Servers {
 		plan.Notes = append(plan.Notes, emptyVolumes(server.Name, server.Stateful)...)

@@ -149,7 +149,7 @@ func (r *Rollback) Text() string {
 			line("  - %s", text)
 		}
 	}
-	var warnings, notes, safety, hooks, later []string
+	var warnings, notes, safety, later []string
 	for _, warning := range p.Warnings {
 		warnings = append(warnings, warning.Message)
 	}
@@ -163,9 +163,6 @@ func (r *Rollback) Text() string {
 		}
 		safety = append(safety, entry.Service+": "+exceptions)
 	}
-	for _, hook := range p.Hooks {
-		hooks = append(hooks, hook.Point+": "+counted(hook.Entries, "entry", "entries"))
-	}
 	for _, entry := range p.NotPlanned {
 		later = append(later, entry.Feature+" ("+entry.Milestone+"): "+entry.Detail)
 	}
@@ -173,7 +170,7 @@ func (r *Rollback) Text() string {
 	section("Warnings", warnings)
 	section("Notices", notes)
 	section("Safety exceptions", safety)
-	section("Hook points with entries, which would run", hooks)
+	section("Hook entries, which would run", hookLines(p.Hooks))
 	section("Not planned yet", later)
 	return b.String()
 }
