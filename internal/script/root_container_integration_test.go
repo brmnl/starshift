@@ -44,11 +44,14 @@ func (r accountRunner) Run(ctx context.Context, s Script, values []byte) (Output
 
 // listing returns the files of the container outside the directory of the
 // test, each with its time of change, its size, its mode and its owner,
-// so that a test finds what a program wrote.
+// so that a test finds what a program wrote. A directory has no size in
+// it: on btrfs the size depends on the entries of the layer of the
+// container, so that of / changes when /run is first written, although
+// nothing in / changed.
 func (c *setupContainer) listing(ctx context.Context) map[string]string {
 	c.t.Helper()
 	found := map[string]string{}
-	listed := c.sh(ctx, `find / -xdev -path "$1" -prune -o -printf '%p\t%T@ %s %m %u %g\n'`, setupTestDir)
+	listed := c.sh(ctx, `find / -xdev -path "$1" -prune -o -type d -printf '%p\t%T@ directory %m %u %g\n' -o -printf '%p\t%T@ %s %m %u %g\n'`, setupTestDir)
 	for line := range strings.SplitSeq(listed, "\n") {
 		if path, rest, ok := strings.Cut(line, "\t"); ok {
 			found[path] = rest
