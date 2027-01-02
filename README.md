@@ -11,6 +11,7 @@ In development. There is no release yet. The specification, its test cases and t
 | Where | What |
 |---|---|
 | [docs/](docs/README.md) | Index of the documents and their conventions |
+| [docs/install.md](docs/install.md) | Installation from a release: the verified download and the install script |
 | [docs/spec/](docs/spec/00-overview.md) | The specification: commands, configuration, output, guarantees and their limits |
 | [docs/cases/](docs/cases/) | Test cases, keyed to the requirements |
 | [docs/design/](docs/design/design.md) | How the engine achieves the specified behaviour |

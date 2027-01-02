@@ -48,6 +48,7 @@ func fakeRepository(t *testing.T, version string) string {
 		acceptedFile:                    "# No module.\n",
 		schemaDir + "/a-v1.schema.json": "{}\n",
 		schemaDir + "/b-v1.schema.json": "{\"b\": 1}\n",
+		installScript:                   "#!/bin/sh\nmain() {\n\t:\n}\n\nmain \"$@\"\n",
 	}
 	for name, content := range files {
 		file := filepath.Join(root, filepath.FromSlash(name))
@@ -75,7 +76,7 @@ func fakeRepository(t *testing.T, version string) string {
 // and they pass the check; a changed byte, a missing file and a further
 // file fail it.
 //
-// Spec: DST-001, DST-002, DST-003, DST-007
+// Spec: DST-001, DST-002, DST-003, DST-007, DST-045
 func TestDist(t *testing.T) {
 	toolsOrSkip(t)
 	const version = "0.3.1-rc.1"
@@ -135,7 +136,7 @@ func TestDist(t *testing.T) {
 			},
 			// The damaged archive either fails to decompress or holds a
 			// damaged file; the checksum fails in both cases.
-			want: []string{"checksums.txt, line 13: " + archive + " has another checksum (DST-003)"},
+			want: []string{"checksums.txt, line 14: " + archive + " has another checksum (DST-003)"},
 		},
 		{
 			name: "changed_package",
@@ -144,13 +145,13 @@ func TestDist(t *testing.T) {
 				content[len(content)/2] ^= 1
 				tree[deb] = &fstest.MapFile{Data: content}
 			},
-			want: []string{"checksums.txt, line 7: " + deb + " has another checksum (DST-003)"},
+			want: []string{"checksums.txt, line 8: " + deb + " has another checksum (DST-003)"},
 		},
 		{
 			name:   "missing_package",
 			change: func(tree fstest.MapFS) { delete(tree, deb) },
 			want: []string{
-				"checksums.txt, line 7: " + deb + " cannot be read: open " + deb + ": file does not exist",
+				"checksums.txt, line 8: " + deb + " cannot be read: open " + deb + ": file does not exist",
 				"the file " + deb + " is missing (DST-002)",
 			},
 		},
@@ -164,8 +165,8 @@ func TestDist(t *testing.T) {
 		},
 		{
 			name:   "further_file",
-			change: func(tree fstest.MapFS) { tree["install.sh"] = &fstest.MapFile{Data: []byte("#!/bin/sh\n")} },
-			want:   []string{"checksums.txt has no line for install.sh (DST-003)", "install.sh is no file of a release (DST-002)"},
+			change: func(tree fstest.MapFS) { tree["extra.txt"] = &fstest.MapFile{Data: []byte("extra\n")} },
+			want:   []string{"checksums.txt has no line for extra.txt (DST-003)", "extra.txt is no file of a release (DST-002)"},
 		},
 		{
 			name:   "signature_bundle",
@@ -615,5 +616,34 @@ func TestParseAccepted(t *testing.T) {
 	}
 	if _, err := parseAccepted("example.test/a MIT\n"); err == nil {
 		t.Errorf("parseAccepted of a short line: got no error, want one")
+	}
+}
+
+// The install script of a release is the file of the repository; another
+// content is a problem, and a missing file is one of checkAssets.
+//
+// Spec: DST-002, DST-045
+func TestCheckInstallScript(t *testing.T) {
+	t.Parallel()
+	repo, assets := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, installScript), []byte("#!/bin/sh\n"), 0o600); err != nil {
+		t.Fatalf("write: got error %v, want none", err)
+	}
+	if got := checkInstallScript(repo, assets); len(got) != 0 {
+		t.Errorf("missing file: got %q, want no problem", got)
+	}
+	for _, tt := range []struct {
+		content string
+		want    []string
+	}{
+		{content: "#!/bin/sh\n"},
+		{content: "#!/bin/sh\nexit 1\n", want: []string{"install.sh differs from the file of the repository (DST-045)"}},
+	} {
+		if err := os.WriteFile(filepath.Join(assets, installScript), []byte(tt.content), 0o600); err != nil {
+			t.Fatalf("write: got error %v, want none", err)
+		}
+		if got := checkInstallScript(repo, assets); !slices.Equal(got, tt.want) {
+			t.Errorf("content %q: got %q, want %q", tt.content, got, tt.want)
+		}
 	}
 }

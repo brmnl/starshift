@@ -1,13 +1,13 @@
 // Command release makes and checks the artefacts of a release of starshift
 // for the release workflow .github/workflows/release.yml
 // (docs/spec/17-distribution-and-compatibility.md, DST-001 to DST-007,
-// DST-013, DST-042 and
-// DST-033).
+// DST-013, DST-033, DST-042 and DST-045).
 //
 //	release dist -version <version> -out DIR -nfpm FILE [-repo DIR]
 //	release check -version <version> -dir DIR [-repo DIR]
 //	release starttime -binary FILE [-runs 20] [-limit 50ms]
 //	release notes -version <version> [-repo DIR]
+//	release serve -version <version> -dir DIR [-addr 127.0.0.1:0] [-limit 30m]
 //
 // "dist" builds the binaries of the platforms of DST-001 from the commit of
 // the tag v<version>, which is the commit of the clean working tree of the
@@ -16,7 +16,8 @@
 // and an RPM package for each Linux platform, built by the program nFPM
 // from the files of the archive and the completion scripts of the binary
 // (DST-013, DST-042), one bill of materials for each archive and package,
-// the schema files of the JSON documents, and checksums.txt. The binaries
+// the schema files of the JSON documents, the install script install.sh of
+// the repository (DST-045), and checksums.txt. The binaries
 // stay in DIR/binaries, and DIR/upgrade holds the packages of the version
 // 0.0.0-0, with which the package tests start an upgrade. The files depend
 // only on the source at the tag, on the version of the Go toolchain and on
@@ -24,7 +25,7 @@
 // (DST-007).
 //
 // "check" checks the files of DIR/assets against DST-001 to DST-005,
-// DST-013, DST-033 and DST-042: the set of files, the checksums, the content
+// DST-013, DST-033, DST-042 and DST-045: the set of files, the install script, the checksums, the content
 // of each archive, the size and the linked libraries of each binary, the
 // version that it records, and its bill of materials and its notices
 // against the modules that the binary records; and the content, the fields
@@ -35,6 +36,12 @@
 // "starttime" starts "starshift version" once without counting it and then
 // RUNS times, and fails when the median of the counted starts exceeds LIMIT
 // (DST-001).
+//
+// "serve" serves the files of a release in DIR on a loopback address as
+// GitHub serves the releases of the repository, with the release as the
+// latest one, and prints the base address that install.sh takes with
+// --base-url. The release pipeline tests the install script against it
+// (DST-045). It ends on SIGINT or SIGTERM, or after LIMIT.
 //
 // "notes" prints the release notes of a version: its section of
 // CHANGELOG.md and the values that the verification of DST-008 needs.
@@ -47,7 +54,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"regexp"
+	"syscall"
 	"time"
 )
 
@@ -86,6 +95,15 @@ func main() {
 		limit := flags.Duration("limit", 50*time.Millisecond, "the greatest median")
 		parse(flags)
 		err = runStartTime(ctx, os.Stdout, *binary, *runs, *limit)
+	case "serve":
+		version := flags.String("version", "", "the version of the release, without the leading v")
+		dir := flags.String("dir", "", "the folder that holds the files of the release")
+		addr := flags.String("addr", "127.0.0.1:0", "the loopback address and port to listen on")
+		limit := flags.Duration("limit", 30*time.Minute, "the longest time to serve")
+		parse(flags)
+		signals, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		err = runServe(signals, os.Stdout, *dir, *version, *addr, *limit)
+		stop()
 	case "notes":
 		version := flags.String("version", "", "the version of the release, without the leading v")
 		repo := flags.String("repo", ".", "the directory of the repository")
@@ -111,6 +129,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       release check -version V -dir DIR [-repo DIR]")
 	fmt.Fprintln(os.Stderr, "       release starttime -binary FILE [-runs N] [-limit D]")
 	fmt.Fprintln(os.Stderr, "       release notes -version V [-repo DIR]")
+	fmt.Fprintln(os.Stderr, "       release serve -version V -dir DIR [-addr HOST:PORT] [-limit D]")
 	os.Exit(2)
 }
 
