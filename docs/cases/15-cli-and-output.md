@@ -196,6 +196,8 @@ Test cases for the requirements of [../spec/15-cli-and-output.md](../spec/15-cli
 | CLI-039-1 | CLI-039 | With the Bash script loaded, completing `starshift dep` offers `deploy`. |
 | CLI-039-2 | CLI-039 | A configuration with the services `web` and `worker`: completing `starshift logs --services ` offers `web` and `worker`. |
 | CLI-039-3 | CLI-039 | `starshift completion powershell`: exit class 2. |
+| CLI-039-4 | CLI-039 | A configuration with the alias `ship` and two environments whose servers differ: completing `starshift ship ` offers nothing; `starshift deploy --servers ` offers the servers of both environments and `all`; with `--environment staging` before it, those of `staging` only. |
+| CLI-039-5 | CLI-039 | `starshift completion --output ` offers `text` alone, and `starshift status --output=j` offers `json`. |
 | CLI-040-1 | CLI-040 | A secret whose source is a command that creates a marker file: after completion candidates were produced for any command line, the marker file does not exist. |
 | CLI-040-2 | CLI-040 | Without a network connection, completing `starshift deploy --servers ` offers the server names of the inventory. |
 | CLI-040-3 | CLI-040 | A configuration file with a syntax error: completing `starshift logs --services ` offers no candidate and prints nothing. |
