@@ -48,43 +48,12 @@ func TestRemove_UsageErrors(t *testing.T) {
 	}
 }
 
-// What the command line or the configuration asks of a removal and this
-// version does not hold yet is refused before a server is contacted: the
-// option --skip-hook, and entries of the hook points on-failure and
-// finally, which the command would run.
+// The option --skip-hook, which this version does not hold yet, is
+// refused before a server is contacted, also for a dry run.
 //
-// Spec: OPR-030, HKS-004
+// Spec: OPR-030
 func TestRemove_NotBuilt(t *testing.T) {
-	tests := []struct {
-		name          string
-		configuration string
-		args          []string
-		wants         []string
-	}{
-		{"skipped_hook", removeConfiguration, []string{"remove", "--yes", "--skip-hook", "finally"}, []string{"--skip-hook"}},
-		{
-			"hook_entries", removeConfiguration + "hooks:\n  finally:\n    - run: echo done\n  on-failure:\n    - run: echo failed\n    - run: echo again\n",
-			[]string{"remove", "--yes"},
-			[]string{"the hook point on-failure has 2 entries", "the hook point finally has 1 entries"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := newSite(t, map[string]string{"starshift.yaml": tt.configuration}, nil)
-			got := s.run(invocation{args: tt.args})
-			if got.class != exit.Refused || codeOf(got.err) != string(exit.RemoveNotBuilt) || got.stdout != "" {
-				t.Fatalf("got the class %d, the code %q and the standard output %q, want 4, %s and no output\n%s", got.class, codeOf(got.err), got.stdout, exit.RemoveNotBuilt, got.stderr)
-			}
-			for _, want := range append(tt.wants, "no server was contacted") {
-				if !strings.Contains(got.stderr, want) {
-					t.Errorf("standard error: got no %q in %q", want, got.stderr)
-				}
-			}
-			if contacted := s.contacted(); len(contacted) != 0 {
-				t.Errorf("servers that were contacted: got %v, want none", contacted)
-			}
-		})
-	}
+	refusesSkipHook(t, "remove", exit.RemoveNotBuilt)
 }
 
 // The help of remove states that the command changes servers and asks

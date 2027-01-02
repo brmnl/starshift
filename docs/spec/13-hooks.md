@@ -116,7 +116,7 @@ An entry with `in: local` shall receive only the variables of the sources below 
 | `STARSHIFT_RELEASE` | Release identifier | From `pre-deploy` |
 | `STARSHIFT_PREVIOUS_RELEASE`, `STARSHIFT_PREVIOUS_VERSION` | The current release before the operation and its version, when they are the same on all targeted servers; empty on a first deployment and when the servers differ | From `pre-deploy` |
 | `STARSHIFT_SERVERS` | Names of the targeted servers, separated by commas | From `pre-deploy` |
-| `STARSHIFT_SERVICES` | Names of the services the operation acts on, separated by commas | From `pre-deploy` |
+| `STARSHIFT_SERVICES` | Names of the services the operation acts on, separated by commas. In `remove` they are the services of the objects that its impact plan deletes, and empty where it ended before it had a plan; in `prune` the value is empty | From `pre-deploy` |
 | `STARSHIFT_BATCH_INDEX`, `STARSHIFT_BATCH_COUNT`, `STARSHIFT_BATCH_SERVERS`, `STARSHIFT_BATCH_ADDRESSES`, `STARSHIFT_BATCH_OUTCOME`, `STARSHIFT_BATCH_SUCCEEDED`, `STARSHIFT_BATCH_FAILED`, `STARSHIFT_BATCH_UNKNOWN` | HKS-017 | `pre-batch`, `post-batch`; `on-failure` and `finally` after a failure within a batch |
 | `STARSHIFT_OUTCOME` | The `outcome` of the result of the command ([15-cli-and-output.md](15-cli-and-output.md), CLI-023) | `post-deploy` (`succeeded` or `unchanged`), `on-failure` (never one of these two), `finally` |
 | `STARSHIFT_EXIT_CODE` | The exit code with which the command will end, as far as it is known when the entry runs (HKS-013) | `on-failure`, `finally` |

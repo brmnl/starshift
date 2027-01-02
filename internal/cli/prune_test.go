@@ -1,6 +1,10 @@
 package cli
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -68,52 +72,98 @@ func TestNoCommandForSingleObjects(t *testing.T) {
 	}
 }
 
-// hookEntries are entries of the two hook points that prune runs.
-const hookEntries = "hooks:\n  finally:\n    - run: echo done\n  on-failure:\n    - run: echo failed\n"
+// hookNotes holds an entry at every hook point of a command that removes
+// objects and at one that such a command does not run. Each entry appends
+// what it received to the file notes.
+const hookNotes = "hooks:\n" +
+	"  post-deploy: [" + noteEntry + "]\n" +
+	"  on-failure: [" + noteEntry + "]\n" +
+	"  finally: [" + noteEntry + "]\n"
 
-// What the command line or the configuration asks of a clean-up and this
-// version does not hold yet is refused before a server is contacted: the
-// option --skip-hook, and entries of the hook points on-failure and
-// finally. A dry run runs no entry, so it is not refused for them.
+const noteEntry = `"echo \"$STARSHIFT_HOOK $STARSHIFT_COMMAND $STARSHIFT_OUTCOME $STARSHIFT_EXIT_CODE [$STARSHIFT_FAILED_PHASE] [$STARSHIFT_RELEASE$STARSHIFT_VERSION] [$STARSHIFT_SERVICES] $STARSHIFT_SERVERS\" >>notes"`
+
+// The option --skip-hook, which this version does not hold yet, is
+// refused before a server is contacted, also for a dry run.
 //
-// Spec: OPR-036, HKS-004
+// Spec: OPR-036
 func TestPrune_NotBuilt(t *testing.T) {
-	tests := []struct {
-		name          string
-		configuration string
-		args          []string
-		wants         []string
-	}{
-		{"skipped_hook", removeConfiguration, []string{"prune", "--yes", "--skip-hook", "finally"}, []string{"--skip-hook"}},
-		{"hook_entries", removeConfiguration + hookEntries, []string{"prune", "--yes"}, []string{"the hook point on-failure has 1 entries", "the hook point finally has 1 entries"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := newSite(t, map[string]string{"starshift.yaml": tt.configuration}, nil)
-			got := s.run(invocation{args: tt.args})
-			if got.class != exit.Refused || codeOf(got.err) != string(exit.PruneNotBuilt) || got.stdout != "" {
-				t.Fatalf("got the class %d, the code %q and the standard output %q, want 4, %s and no output\n%s", got.class, codeOf(got.err), got.stdout, exit.PruneNotBuilt, got.stderr)
+	refusesSkipHook(t, "prune", exit.PruneNotBuilt)
+}
+
+// refusesSkipHook runs a command with --skip-hook and expects the refusal
+// with the given code, no hook entry and no contacted server.
+func refusesSkipHook(t *testing.T, command string, code exit.Code) {
+	t.Helper()
+	for _, mode := range []string{"--yes", "--dry-run"} {
+		s := newSite(t, map[string]string{"starshift.yaml": removeConfiguration + hookNotes}, nil)
+		got := s.run(invocation{args: []string{command, mode, "--skip-hook", "finally"}, env: isolated()})
+		if got.class != exit.Refused || codeOf(got.err) != string(code) || got.stdout != "" {
+			t.Fatalf("%s: got the class %d, the code %q and the standard output %q, want 4, %s and no output\n%s", mode, got.class, codeOf(got.err), got.stdout, code, got.stderr)
+		}
+		for _, want := range []string{"--skip-hook: skipping hook entries", "no server was contacted"} {
+			if !strings.Contains(got.stderr, want) {
+				t.Errorf("%s: got no %q in %q", mode, want, got.stderr)
 			}
-			for _, want := range append(tt.wants, "no server was contacted") {
-				if !strings.Contains(got.stderr, want) {
-					t.Errorf("standard error: got no %q in %q", want, got.stderr)
+		}
+		if contacted := s.contacted(); len(contacted) != 0 || notesOf(t, s) != "" {
+			t.Errorf("%s: got the servers %v contacted and the notes %q, want neither", mode, contacted, notesOf(t, s))
+		}
+	}
+}
+
+// notesOf returns what the hook entries of a site wrote.
+func notesOf(t *testing.T, s *site) string {
+	t.Helper()
+	notes, err := os.ReadFile(filepath.Join(s.project, "notes"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("read the notes of the entries: got error %v, want none", err)
+	}
+	return string(notes)
+}
+
+// The commands prune and remove run the entries of on-failure and
+// finally, and no other hook point. They run after a refusal as well, and
+// their results are in the document. A dry run runs none.
+//
+// Spec: HKS-004, HKS-007, HKS-013, HKS-016, OPR-030, OPR-036, CLI-023
+func TestHookEntriesOfPruneAndRemove(t *testing.T) {
+	for _, command := range []string{"prune", "remove"} {
+		t.Run(command, func(t *testing.T) {
+			s := newSite(t, map[string]string{"starshift.yaml": removeConfiguration + hookNotes}, map[string]standInHost{
+				"192.0.2.11": refusing("192.0.2.11"), "192.0.2.12": refusing("192.0.2.12"),
+			})
+			s.env["PATH"] += string(os.PathListSeparator) + os.Getenv("PATH")
+			for _, mode := range []string{"--dry-run", "--yes"} {
+				got := s.run(invocation{args: []string{command, mode, "--output", "json"}, env: isolated()})
+				if got.class != exit.Refused || codeOf(got.err) != string(exit.SSHRefused) {
+					t.Fatalf("%s: got the class %d and the code %q, want 4 and %s\n%s", mode, got.class, codeOf(got.err), exit.SSHRefused, got.stderr)
+				}
+				entries, listed := decode(t, got.stdout)["hooks"].([]any)
+				if !listed {
+					t.Fatalf("%s: got no list of hook entries in %s", mode, got.stdout)
+				}
+				if mode == "--dry-run" {
+					if len(entries) != 0 || notesOf(t, s) != "" {
+						t.Errorf("dry run: got the entries %v and the notes %q, want none", entries, notesOf(t, s))
+					}
+					continue
+				}
+				want := "on-failure " + command + " refused 4 [lock] [] [] web1,web2\nfinally " + command + " refused 4 [lock] [] [] web1,web2\n"
+				if notes := notesOf(t, s); notes != want {
+					t.Errorf("entries that ran: got %q, want %q", notes, want)
+				}
+				if len(entries) != 2 {
+					t.Fatalf("document: got the entries %v, want two", entries)
+				}
+				for index, point := range []string{"on-failure", "finally"} {
+					if entry, _ := entries[index].(map[string]any); entry["hook_point"] != point || entry["status"] != "succeeded" {
+						t.Errorf("entry %d of the document: got %v, want that of %s with the status succeeded", index+1, entry, point)
+					}
 				}
 			}
-			if contacted := s.contacted(); len(contacted) != 0 {
-				t.Errorf("servers that were contacted: got %v, want none", contacted)
-			}
+			s.noStandInLeft()
 		})
 	}
-	t.Run("dry_run_with_hook_entries", func(t *testing.T) {
-		s := newSite(t, map[string]string{"starshift.yaml": removeConfiguration + hookEntries}, map[string]standInHost{
-			"192.0.2.11": refusing("192.0.2.11"), "192.0.2.12": refusing("192.0.2.12"),
-		})
-		got := s.run(invocation{args: []string{"prune", "--dry-run"}, env: isolated()})
-		if codeOf(got.err) != string(exit.SSHRefused) || len(s.contacted()) == 0 {
-			t.Errorf("got the code %q and the servers %v contacted, want %s from the servers", codeOf(got.err), s.contacted(), exit.SSHRefused)
-		}
-		s.noStandInLeft()
-	})
 }
 
 // The help of prune states that the command changes servers and asks for

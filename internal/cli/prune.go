@@ -61,9 +61,10 @@ func pruneCommand() command {
 			"what was deleted and what was not. The same command again lists what\n" +
 			"is left.\n" +
 			"\n" +
-			"The command runs no hook entry yet: --skip-hook, and a configuration with\n" +
-			"on-failure or finally entries without --dry-run, are refused before a\n" +
-			"server is contacted.",
+			"The entries of the hook points on-failure and finally run after\n" +
+			"everything else, when the lock is released. A dry run runs none. This\n" +
+			"version does not skip entries: --skip-hook is refused before a server\n" +
+			"is contacted.",
 		options: []option{
 			{name: optionDryRun, kind: kindSwitch, def: "off", meaning: "Print what would be deleted and change nothing"},
 			{name: optionSkipHook, kind: kindList, value: "hook point or entry", def: "none", meaning: "Skip those hook entries; may be repeated"},
@@ -79,7 +80,7 @@ func pruneCommand() command {
 			{class: exit.Failed, when: "A deletion failed, or a server was lost while the command deleted; the summary lists what was deleted and what was not; or the list of a dry run could not be written"},
 			{class: exit.Usage, when: "The command line or a selection is not valid"},
 			{class: exit.InvalidConfiguration, when: "The configuration file cannot be found or read, or it is not valid"},
-			{class: exit.Refused, when: "Refused before any change: a held lock, a freeze, a missing or declined confirmation, a server that cannot be reached or fails a check, or hook entries, which the command does not run yet"},
+			{class: exit.Refused, when: "Refused before any change: a held lock, a freeze, a missing or declined confirmation, a server that cannot be reached or fails a check, or --skip-hook, which this version does not hold yet"},
 			{class: exit.LiveWithFailures, when: "Everything listed was deleted, and a later step failed, such as an audit entry or writing the result"},
 		}, signalClasses("the clean-up before its work was complete")...),
 		documents: []output.Declaration{{
@@ -100,7 +101,7 @@ func pruneNotBuilt(parts []string) *exit.StructuredError {
 		Message:  "the clean-up needs what this version of starshift does not hold yet",
 		Cause:    strings.Join(parts, "; "),
 		Observed: "no server was contacted, and nothing was changed",
-		Next:     []exit.Action{{Action: "remove what the cause names from the command line or the configuration, or use a later version of starshift, then run the command again"}},
+		Next:     []exit.Action{{Action: "remove what the cause names from the command line, or use a later version of starshift, then run the command again"}},
 	}
 }
 
@@ -110,20 +111,17 @@ func runPrune(a *app, cmd *cobra.Command) error {
 		return err
 	}
 	if len(a.line.given[optionSkipHook]) > 0 {
-		return pruneNotBuilt([]string{"--" + optionSkipHook + ": hook entries"})
+		return pruneNotBuilt([]string{"--" + optionSkipHook + ": skipping hook entries"})
 	}
 	return a.withServers(cmd.Context(), func(ctx context.Context, r *remote) error {
-		// The command runs the entries of the hook points on-failure and
-		// finally, which is not built yet. A dry run runs none.
-		if parts := endEntries(r.effective); len(parts) > 0 && !dryRun {
-			return pruneNotBuilt(parts)
-		}
 		return a.operate(ctx, r, operating{
 			command: commandPrune,
 			skipped: []output.Phase{output.PhaseBuild, output.PhaseCheck, output.PhasePublish},
 			output:  true,
+			// A dry run runs no hook entry (docs/spec/13-hooks.md, HKS-004).
+			hooks: !dryRun,
 			run: func(ctx context.Context, s *session) finished {
-				return a.pruned(operations.Prune(ctx, operations.PruneRequest{
+				return a.pruned(s, operations.Prune(ctx, operations.PruneRequest{
 					Operation:   s.operation,
 					Effective:   r.effective,
 					Inventory:   r.inventory,
@@ -146,12 +144,15 @@ func runPrune(a *app, cmd *cobra.Command) error {
 // pruned returns how the command prune ended: with the list of a dry run
 // or, per server, what was deleted, what remains and what is kept, and
 // with the error that carries the exit class.
-func (a *app) pruned(result operations.PruneResult) finished {
+func (a *app) pruned(s *session, result operations.PruneResult) finished {
 	done := standingOf(result.Result, "the clean-up is complete", result.DryRun)
 	return finished{
 		standing: &done,
 		final:    result.Final(),
+		ending:   result.Ending(),
 		document: func(summary output.Summary) any {
+			// The hook entries ran after the operation.
+			result.Hooks = s.hooks.Results()
 			return operations.NewPruneDocument(a.inv.Build.Version, summary, result)
 		},
 		text: func(summary output.Summary) string {
