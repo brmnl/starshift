@@ -357,7 +357,7 @@ One run of the workflow `runner-probe` read the six runner labels on 31 December
 
 | Not shown | Needed by | Command |
 |---|---|---|
-| Whether root may open `/dev/kvm` on an amd64 runner, and whether an emulator is installed | Debian 13 job | `sudo sh -c 'exec 3<>/dev/kvm && echo opened'` ; `command -v qemu-system-x86_64 qemu-img` |
+| Whether root may open `/dev/kvm` on an amd64 runner, and whether an emulator is installed | Debian 13 job | `sudo sh -c 'test -c /dev/kvm && exec 3<>/dev/kvm && echo opened'` ; `command -v qemu-system-x86_64 qemu-img` |
 | The configuration of the SSH server of the Ubuntu images: authentication methods, `MaxSessions`, the files in `sshd_config.d` | Host suite | `sudo sshd -T` ; `ls -l /etc/ssh/sshd_config.d` |
 | The loaded AppArmor profiles | Host suite | `sudo aa-status` |
 | Whether ufw is active, and the loaded rules | Host suite | `sudo ufw status verbose` ; `sudo nft list ruleset` |

@@ -54,7 +54,7 @@ show nft list ruleset
 show sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding net.ipv4.tcp_migrate_req
 show modprobe sch_netem
 show grep -w sch_netem /proc/modules
-show bash -c 'exec 3<>/dev/kvm && echo "root opens /dev/kvm"'
+show bash -c 'test -c /dev/kvm && exec 3<>/dev/kvm && echo "root opens the device /dev/kvm"'
 show bash -c 'command -v qemu-system-x86_64 qemu-system-aarch64 qemu-img'
 show df -h -T / /var/lib
 show dpkg-query -W -f '${Package} ${Version} ${db:Status-Status}\n' 'docker*' 'containerd*' runc ufw apparmor openssh-server
