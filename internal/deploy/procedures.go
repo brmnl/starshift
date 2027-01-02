@@ -223,7 +223,7 @@ func (r *run) stopFirst(ctx context.Context, obs *observation, service Service) 
 	halt := ctx
 	ctx = context.WithoutCancel(ctx)
 	// Step 2: no other container writes to the storage of the service.
-	if err := r.exclusive(ctx, obs, definition, keep); err != nil {
+	if _, err := r.exclusive(ctx, obs, definition, keep); err != nil {
 		return r.out, err
 	}
 	// The work may have ended while the storage was checked: the point of
@@ -342,8 +342,10 @@ func secretWords(names []string) string {
 // The daemon excludes none (F-539). A container counts when it runs, is
 // paused or restarts. keep holds the identifiers of the containers that do
 // not count: the current container of the service, which the operation
-// replaces, and the leftovers that it removes first.
-func (r *run) exclusive(ctx context.Context, obs *observation, definition Definition, keep ...string) error {
+// replaces, and the leftovers that it removes first. It returns the sources
+// of other containers that were compared as they are written: the preflight
+// phase warns of them, and the check before the creation does not again.
+func (r *run) exclusive(ctx context.Context, obs *observation, definition Definition, keep ...string) ([]Uncompared, error) {
 	var guarded []engine.Mount
 	for _, mount := range definition.Mounts {
 		storage := mount.Type == engine.MountVolume || mount.Type == engine.MountBind
@@ -352,23 +354,23 @@ func (r *run) exclusive(ctx context.Context, obs *observation, definition Defini
 		}
 	}
 	if len(guarded) == 0 {
-		return nil
+		return nil, nil
 	}
 	listed, err := r.list(ctx, nil)
 	switch {
 	case err == nil:
 	case lostServer(err):
-		return r.unknown(stepObserve, err)
+		return nil, r.unknown(stepObserve, err)
 	default:
 		r.out.Result = state.ResultFailed
-		return r.notObserved(exit.Failed, err)
+		return nil, r.notObserved(exit.Failed, err)
 	}
-	used, err := r.conflictOf(ctx, guarded, listed, keep)
+	used, uncompared, err := r.conflictOf(ctx, guarded, listed, keep)
 	if err != nil || used == nil {
-		return err
+		return uncompared, err
 	}
 	r.out.Result = state.ResultFailed
-	return &exit.StructuredError{
+	return nil, &exit.StructuredError{
 		Class:    exit.Failed,
 		Code:     exit.MountInUse,
 		Message:  "another container writes to storage of " + r.target.Name,

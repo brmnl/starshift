@@ -160,7 +160,10 @@ type StatefulComparison struct {
 	// Unseen holds, for a creation, the sources of bind mounts of which
 	// the account on the server cannot see whether they exist or where
 	// they lead.
-	Unseen []string
+	Unseen []Unseen
+	// Uncompared holds, for a creation, the sources of other containers
+	// that the check of exclusive use compared as they are written.
+	Uncompared []Uncompared
 	// Leftovers is the number of leftovers of the service that the
 	// procedure removes first.
 	Leftovers int
@@ -590,7 +593,7 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 	for _, leftover := range obs.others {
 		leftovers = append(leftovers, leftover.ID)
 	}
-	if err := r.exclusive(ctx, &observation{}, definition, leftovers...); err != nil {
+	if c.Uncompared, err = r.exclusive(ctx, &observation{}, definition, leftovers...); err != nil {
 		return c, refused(err)
 	}
 	return c, nil
@@ -1026,7 +1029,7 @@ func (s *Server) DeployStateful(ctx context.Context, service StatefulService) (S
 	if _, err := r.sourcesOf(work, definition.Mounts); err != nil {
 		return fail(err)
 	}
-	if err := r.exclusive(work, &observation{}, definition); err != nil {
+	if _, err := r.exclusive(work, &observation{}, definition); err != nil {
 		return fail(err)
 	}
 	// The work may have ended while the checks were made: nothing is

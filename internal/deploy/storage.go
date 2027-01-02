@@ -26,7 +26,10 @@ type Storage struct {
 	Missing []string
 	// Unseen holds the sources of bind mounts of which the account on the
 	// server cannot see whether they exist or where they lead.
-	Unseen []string
+	Unseen []Unseen
+	// Uncompared holds the sources of other containers that the check of
+	// exclusive use compared as they are written.
+	Uncompared []Uncompared
 }
 
 // CheckStorage makes the checks of the storage of an application service
@@ -80,10 +83,11 @@ func (s *Server) CheckStorage(ctx context.Context, service Service) (Storage, er
 	for _, leftover := range obs.leftovers {
 		keep = append(keep, leftover.ID)
 	}
-	if err := r.exclusive(ctx, obs, service.Definition, keep...); err != nil {
+	uncompared, err := r.exclusive(ctx, obs, service.Definition, keep...)
+	if err != nil {
 		return Storage{}, r.storageFailed(err, exit.Refused)
 	}
-	return Storage{Missing: missing, Unseen: unseen}, nil
+	return Storage{Missing: missing, Unseen: unseen, Uncompared: uncompared}, nil
 }
 
 // ProvideVolumes creates the managed volumes of an application service

@@ -305,7 +305,10 @@ type TaskRun struct {
 	ImageLabels []string
 	// Unseen holds the sources of bind mounts of which the account on the
 	// server cannot see whether they exist or where they lead (DAT-028).
-	Unseen []string
+	Unseen []Unseen
+	// Uncompared holds the sources of other containers that the check of
+	// exclusive use compared as they are written (DAT-028).
+	Uncompared []Uncompared
 	// State is the state of the container as it was observed last.
 	State TaskState
 	// Outcome is the outcome of the task: audit.Started after StartTask,
@@ -435,7 +438,7 @@ func (s *Server) StartTask(ctx context.Context, task Task) (TaskRun, error) {
 	if earlier, runs := runningTask(tasks, task); runs {
 		return out, r.alreadyRunning(task.Name, earlier, "a further run of the task was refused")
 	}
-	if out.Unseen, err = r.storage(ctx, task, guarded, listed); err != nil {
+	if out.Unseen, out.Uncompared, err = r.storage(ctx, task, guarded, listed); err != nil {
 		return out, err
 	}
 	// The finished task containers beyond the limit are removed at the
@@ -723,8 +726,9 @@ func (t Task) guarded() []engine.Mount {
 // restarts has storage mounted for writing that the task would write to
 // as well (DAT-028). listed holds the containers of the whole server when
 // guarded is not empty. It returns the sources of bind mounts that could
-// not be checked completely.
-func (r *run) storage(ctx context.Context, task Task, guarded []engine.Mount, listed []engine.ContainerSummary) (unseen []string, err error) {
+// not be checked completely, and those of other containers that were
+// compared as they are written.
+func (r *run) storage(ctx context.Context, task Task, guarded []engine.Mount, listed []engine.ContainerSummary) (unseen []Unseen, uncompared []Uncompared, err error) {
 	var volumes []string
 	for _, mount := range task.Mounts {
 		if mount.Type == engine.MountVolume && mount.Source != "" {
@@ -738,13 +742,13 @@ func (r *run) storage(ctx context.Context, task Task, guarded []engine.Mount, li
 		switch {
 		case err == nil:
 		case lostServer(err):
-			return nil, r.unknown(stepObserve, err)
+			return nil, nil, r.unknown(stepObserve, err)
 		default:
-			return nil, r.notObserved(exit.Refused, err)
+			return nil, nil, r.notObserved(exit.Refused, err)
 		}
 		for _, name := range volumes {
 			if !slices.ContainsFunc(held, func(v engine.Volume) bool { return v.Name == name }) {
-				return nil, &exit.StructuredError{
+				return nil, nil, &exit.StructuredError{
 					Class:    exit.Refused,
 					Code:     exit.TaskStorageMissing,
 					Message:  "a volume of " + taskWords(task.Name, task.Target.Name) + " does not exist on " + r.server.Name,
@@ -762,15 +766,15 @@ func (r *run) storage(ctx context.Context, task Task, guarded []engine.Mount, li
 	if unseen, err = r.sourcesOf(ctx, task.Mounts); err != nil {
 		var missing *failure
 		if errors.As(err, &missing) {
-			return nil, r.sourceMissing(missing, exit.Refused, "no container was created")
+			return nil, nil, r.sourceMissing(missing, exit.Refused, "no container was created")
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	used, err := r.conflictOf(ctx, guarded, listed, nil)
+	used, uncompared, err := r.conflictOf(ctx, guarded, listed, nil)
 	if err != nil || used == nil {
-		return unseen, err
+		return unseen, uncompared, err
 	}
-	return nil, &exit.StructuredError{
+	return nil, nil, &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.TaskMountInUse,
 		Message:  "another container writes to storage of " + taskWords(task.Name, task.Target.Name),

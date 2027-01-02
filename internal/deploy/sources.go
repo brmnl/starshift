@@ -46,13 +46,32 @@ func (r *run) placesOf(ctx context.Context, mounts []engine.Mount) (places, erro
 	return read, nil
 }
 
+// Unseen is the source of a bind mount of a service or a task that could
+// not be checked completely: the account on the server cannot see whether
+// it exists, or where it leads.
+type Unseen struct {
+	Source string
+	// Compared states that the mount is writable and not shared: the check
+	// of exclusive use compared the source as it is written (DAT-028).
+	// Without it only its existence was to be checked.
+	Compared bool
+}
+
+// Uncompared is the source of a bind mount of another container that the
+// server did not resolve: the check of exclusive use compared it as it is
+// written, so a use of the same storage may have been missed (DAT-028).
+type Uncompared struct {
+	Container string
+	Source    string
+}
+
 // sourcesOf checks that the source of every bind mount exists on the
 // server (DAT-024, DAT-027). Nothing creates a missing one. It returns the
 // sources of which the account on the server cannot see whether they
 // exist or where they lead: the engine refuses a container whose source is
 // missing (F-2000), and a data directory that is closed to the account is
 // no error.
-func (r *run) sourcesOf(ctx context.Context, mounts []Mount) (unseen []string, err error) {
+func (r *run) sourcesOf(ctx context.Context, mounts []Mount) (unseen []Unseen, err error) {
 	plain := make([]engine.Mount, 0, len(mounts))
 	for _, mount := range mounts {
 		plain = append(plain, mount.Mount)
@@ -61,10 +80,18 @@ func (r *run) sourcesOf(ctx context.Context, mounts []Mount) (unseen []string, e
 	if err != nil {
 		return nil, err
 	}
+	note := func(source string, compared bool) {
+		if at := slices.IndexFunc(unseen, func(u Unseen) bool { return u.Source == source }); at >= 0 {
+			unseen[at].Compared = unseen[at].Compared || compared
+			return
+		}
+		unseen = append(unseen, Unseen{Source: source, Compared: compared})
+	}
 	for _, mount := range mounts {
 		if mount.Type != engine.MountBind {
 			continue
 		}
+		compared := !mount.ReadOnly && !mount.Shared
 		switch found[mount.Source].State {
 		case script.PathMissing:
 			return nil, &failure{
@@ -73,14 +100,12 @@ func (r *run) sourcesOf(ctx context.Context, mounts []Mount) (unseen []string, e
 				note: "no container was created",
 			}
 		case script.PathHidden:
-			if !slices.Contains(unseen, mount.Source) {
-				unseen = append(unseen, mount.Source)
-			}
+			note(mount.Source, compared)
 		case script.PathLink:
 			// The source exists. Where it leads matters only for the
 			// check of exclusive use.
-			if !mount.ReadOnly && !mount.Shared && !slices.Contains(unseen, mount.Source) {
-				unseen = append(unseen, mount.Source)
+			if compared {
+				note(mount.Source, compared)
 			}
 		case script.PathFound:
 		}
@@ -124,8 +149,10 @@ func (c conflict) words(what string) string {
 // as, or overlaps, one of the guarded mounts, or nil (DAT-028). The
 // containers in keep do not count. The sources of bind mounts are
 // compared after the server resolved their symbolic links; one that the
-// server did not resolve is compared as it is written.
-func (r *run) conflictOf(ctx context.Context, guarded []engine.Mount, listed []engine.ContainerSummary, keep []string) (*conflict, error) {
+// server did not resolve is compared as it is written. Without a conflict
+// it returns those of the other containers that were compared so; the
+// sources of the guarded mounts are those of sourcesOf.
+func (r *run) conflictOf(ctx context.Context, guarded []engine.Mount, listed []engine.ContainerSummary, keep []string) (*conflict, []Uncompared, error) {
 	var others []conflict
 	for _, c := range listed {
 		if slices.Contains(keep, c.ID) || (!runs(c.State) && c.State != engine.StatePaused) {
@@ -146,16 +173,26 @@ func (r *run) conflictOf(ctx context.Context, guarded []engine.Mount, listed []e
 		}
 		var err error
 		if found, err = r.placesOf(ctx, all); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for _, other := range others {
 		for _, mount := range guarded {
 			if sameStorage(found.of(mount), found.of(other.used)) {
 				other.mount = mount
-				return &other, nil
+				return &other, nil, nil
 			}
 		}
 	}
-	return nil, nil
+	var uncompared []Uncompared
+	for _, other := range others {
+		state := found[other.used.Source].State
+		if !bind(other.used) || (state != script.PathLink && state != script.PathHidden) {
+			continue
+		}
+		if u := (Uncompared{Container: other.container, Source: other.used.Source}); !slices.Contains(uncompared, u) {
+			uncompared = append(uncompared, u)
+		}
+	}
+	return nil, uncompared, nil
 }

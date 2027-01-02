@@ -933,8 +933,8 @@ func TestStartTask_Paths(t *testing.T) {
 				if err != nil || started.Outcome != audit.Started {
 					t.Errorf("StartTask: got the outcome %q with the error %v, want the task started", started.Outcome, err)
 				}
-				if got := slices.Contains(started.Unseen, source); got != test.unseen {
-					t.Errorf("sources that were not checked completely: got %q, want %s among them: %t", started.Unseen, source, test.unseen)
+				if got := slices.Contains(started.Unseen, Unseen{Source: source, Compared: true}); got != test.unseen {
+					t.Errorf("sources that were not checked completely: got %+v, want %s among them: %t", started.Unseen, source, test.unseen)
 				}
 				return
 			}

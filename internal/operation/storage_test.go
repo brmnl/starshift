@@ -14,6 +14,7 @@ import (
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/fault"
+	"github.com/brmnl/starshift/internal/engine/model"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/output"
 )
@@ -86,9 +87,15 @@ func labelled(project, environment string) map[string]string {
 // of the server.
 func (w *world) neighbour(mount engine.Mount) {
 	w.tb.Helper()
-	id, err := w.servers[web2].ContainerCreate(w.tb.Context(), engine.ContainerSpec{Name: "neighbour", Image: imageOne, Mounts: []engine.Mount{mount}})
+	w.neighbourOn(web2, mount)
+}
+
+// neighbourOn starts a container as neighbour does, on a server.
+func (w *world) neighbourOn(server string, mount engine.Mount) {
+	w.tb.Helper()
+	id, err := w.servers[server].ContainerCreate(w.tb.Context(), engine.ContainerSpec{Name: "neighbour", Image: imageOne, Mounts: []engine.Mount{mount}})
 	if err == nil {
-		err = w.servers[web2].ContainerStart(w.tb.Context(), id)
+		err = w.servers[server].ContainerStart(w.tb.Context(), id)
 	}
 	if err != nil {
 		w.tb.Fatalf("the container neighbour: got %v, want it running", err)
@@ -364,6 +371,117 @@ func TestDeploy_PathIsALinkToAFile(t *testing.T) {
 	got := w.task(t.Context(), 2, []string{web1}, "bin/count", plain(), func(r *TaskRequest) { r.Service, r.Limit = worker, &limit })
 	if len(got.result.Runs) != 1 || got.result.Runs[0].Container == "" || !got.events.warned(warningSourceNotChecked, web1) {
 		t.Errorf("task: got the errors %q, want its container created and the warning %s", taskCodes(got.result), warningSourceNotChecked)
+	}
+}
+
+// notChecked returns the warnings of a server about sources of bind mounts
+// that were not checked completely.
+func (r *recorder) notChecked(server string) []output.Warned {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var warnings []output.Warned
+	for _, e := range r.events {
+		if warning, is := e.(output.Warned); is && warning.Code == warningSourceNotChecked && warning.Server == server {
+			warnings = append(warnings, warning)
+		}
+	}
+	return warnings
+}
+
+// The source of another container that is a symbolic link to a single file
+// is compared as it is written, so a use of the same storage may be missed.
+// One warning names the container and the path, for an application service,
+// for a stateful service and for a task, and the check before the creation
+// of a container does not repeat it.
+//
+// Cases DAT-028-8 to DAT-028-10.
+//
+// Spec: DAT-028
+func TestDeploy_PathOfAnotherContainerNotResolved(t *testing.T) {
+	t.Parallel()
+	reports := directory(t, "data/reports")
+	file := filepath.Join(reports, "app.db")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatalf("WriteFile: got %v, want no error", err)
+	}
+	other := filepath.Join(directory(t, "elsewhere"), "current.db")
+	if err := os.Symlink(file, other); err != nil {
+		t.Fatalf("Symlink: got %v, want no error", err)
+	}
+	warnedOnce := func(t *testing.T, events *recorder, server, service string, phase output.Phase) {
+		t.Helper()
+		got := events.notChecked(server)
+		if len(got) != 1 || got[0].Service != service || got[0].Phase != phase || !strings.Contains(got[0].Message, strconv.Quote(other)+` of the container "neighbour"`) {
+			t.Errorf("warnings of %s: got %+v, want one of %s in the phase %s that names the path and the container", server, got, service, phase)
+		}
+	}
+	t.Run("application_service_and_task", func(t *testing.T) {
+		t.Parallel()
+		w := volumesWorldOn(t, reports, web1, web2, web3)
+		w.neighbour(engine.Mount{Type: engine.MountBind, Source: other, Target: "/data/current.db"})
+		result, events := w.deployOnce(1, w.one())
+		if result.Class != exit.Success {
+			t.Fatalf("deployment: got the class %d with %s, want 0", result.Class, codes(result))
+		}
+		warnedOnce(t, events, web2, worker, output.PhasePreflight)
+		if got := events.notChecked(web1); len(got) != 0 {
+			t.Errorf("warnings of %s: got %+v, want none", web1, got)
+		}
+		// The service does not run during the task, because it writes to the
+		// same path.
+		listed, err := w.servers[web2].ContainerList(t.Context(), map[string]string{deploy.LabelService: worker})
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("containers of %s on %s: got %d with the error %v, want one", worker, web2, len(listed), err)
+		}
+		if err := w.servers[web2].ContainerKill(t.Context(), listed[0].ID, "SIGKILL"); err != nil {
+			t.Fatalf("ContainerKill: got %v, want no error", err)
+		}
+		limit := time.Minute
+		got := w.task(t.Context(), 2, []string{web2}, "bin/count", plain(), func(r *TaskRequest) { r.Service, r.Limit = worker, &limit })
+		if len(got.result.Runs) != 1 || got.result.Runs[0].Container == "" {
+			t.Fatalf("task: got the errors %q, want its container created", taskCodes(got.result))
+		}
+		warnedOnce(t, got.events, web2, worker, output.PhaseRollout)
+	})
+	t.Run("stateful_service", func(t *testing.T) {
+		t.Parallel()
+		w := statefulWorld(t, shopStateful+"      - "+reports+":/archive\n")
+		w.servers[web1].AddImage(model.Image{Process: healthy()}, imageOne)
+		w.neighbourOn(web1, engine.Mount{Type: engine.MountBind, Source: other, Target: "/data/current.db"})
+		run := w.attempt(t.Context(), 1, versioned(versionOne), plain(), withDatabase(taggedOne))
+		if run.result.Class != exit.Success {
+			t.Fatalf("deployment: got the class %d with %s, want 0", run.result.Class, codes(run.result))
+		}
+		warnedOnce(t, run.events, web1, database, output.PhasePreflight)
+	})
+}
+
+// A path that is mounted read-only or shared takes no part in the check of
+// exclusive use, so the warning of one that the account cannot see speaks
+// of its existence only.
+//
+// Spec: DAT-024, DAT-028
+func TestDeploy_ReadOnlyPathNotVisible(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root sees every path")
+	}
+	for _, option := range []string{"read_only: true", "shared: true"} {
+		source := directory(t, "closed/reports")
+		closed := filepath.Dir(source)
+		if err := os.Chmod(closed, 0); err != nil {
+			t.Fatalf("Chmod: got %v, want no error", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) //nolint:gosec // The test removes its own directory afterwards.
+		w := newWorld(t, shop+"    volumes:\n      - {source: "+source+", target: /data, "+option+"}\n")
+		result, events := w.deployOnce(1, w.one())
+		if result.Class != exit.Success {
+			t.Fatalf("deployment with %s: got the class %d with %s, want 0", option, result.Class, codes(result))
+		}
+		got := events.notChecked(web1)
+		if len(got) != 1 || !strings.Contains(got[0].Message, "it was not checked whether the path "+strconv.Quote(source)+" exists") || strings.Contains(got[0].Message, "other container") {
+			t.Errorf("warnings with %s: got %+v, want one that speaks of the existence of the path only", option, got)
+		}
 	}
 }
 
