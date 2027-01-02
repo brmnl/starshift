@@ -59,10 +59,10 @@ func TestSourceArchive(t *testing.T) {
 	if err := os.WriteFile(archive, first, 0o600); err != nil {
 		t.Fatalf("write the archive: got error %v, want none", err)
 	}
-	if output, err := exec.CommandContext(t.Context(), "tar", "-xzf", archive, "-C", unpacked).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(t.Context(), "tar", "-xzf", archive, "-C", unpacked).CombinedOutput(); err != nil { //nolint:gosec // Folders of the test.
 		t.Fatalf("tar: got error %v and output %s, want none", err, output)
 	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-mod=vendor", "-o", filepath.Join(t.TempDir(), "starshift"), "./cmd/starshift")
+	build := exec.CommandContext(t.Context(), "go", "build", "-mod=vendor", "-o", filepath.Join(t.TempDir(), "starshift"), "./cmd/starshift") //nolint:gosec // A folder of the test.
 	build.Dir = filepath.Join(unpacked, "starshift-"+version)
 	build.Env = append(goEnvironment(), "GOPROXY=off", "GOFLAGS=-mod=vendor", "CGO_ENABLED=0")
 	if output, err := build.CombinedOutput(); err != nil {

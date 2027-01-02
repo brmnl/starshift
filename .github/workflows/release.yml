@@ -23,12 +23,22 @@
 # only a file without provenance and stops before it creates a release that
 # exists.
 #
-# Every channel of a release follows one rule: it delivers only files that
-# the signed checksums.txt lists and checks them against it; it is attached
-# to the release only after the whole gate; it is installed and tested
-# before the release is published; it needs no credential but the token of
-# the run; and a repeated run publishes nothing twice. The packages and the
-# install script are files of the release and are published with it.
+# Every channel of a release follows one rule (DST-010): it delivers only
+# files that the signed checksums.txt lists and checks them against it; it
+# publishes only after the whole gate, and a channel outside GitHub only
+# after the release is public; it is installed and tested before it is
+# published; and a repeated run publishes nothing twice. The packages, the
+# source archive and the install script are files of the release and are
+# published with it, with no credential but the token of the run. The
+# Homebrew formula and the package starshift-bin of the Arch User
+# Repository are written and tested by the jobs "homebrew-test" and
+# "aur-test" and pushed after the job "publish" by the jobs
+# "homebrew-publish" and "aur-publish", for a release without a
+# pre-release identifier only. Their credentials, the secrets
+# HOMEBREW_TAP_KEY and AUR_SSH_KEY, exist only in the environment
+# "release", which admits the tags v* only; a missing secret reports the
+# channel as not configured and fails nothing, and a failed channel fails
+# the run after the release was published and leaves the release as it is.
 #
 # Nothing is published before the settings of the repository that
 # docs/plans/0001-first-release.md lists for the release workflow are made:
@@ -52,8 +62,9 @@
 # only for a push of a tag v*, which the condition of the job states and a
 # test in internal/rules checks. The job "verify unsigned" verifies the files
 # against the checksums.txt that is not signed, with the script of the job
-# "verify", and states that it skips the signature and the provenance. A
-# rehearsal skips the release notes and the check for an existing release,
+# "verify", and states that it skips the signature and the provenance. The
+# jobs "homebrew-test" and "aur-test" write and test the formula and the
+# package and state that a rehearsal pushes nothing. A rehearsal skips the release notes and the check for an existing release,
 # needs no credential and no environment, holds the permission to read the
 # content at most, keeps its files in the artifacts of the run, and reaches
 # no service of Sigstore.
@@ -66,9 +77,15 @@
 # without network; the job "install-script" runs its containers on the
 # network of the runner, to reach the files of the release on the loopback
 # address, and adds curl from the package repositories of an image that
-# lacks it. cosign and nFPM are released binaries from GitHub, checked
-# against the checksums in tools/. The only credential is the token of the
-# run. No job uses a cache.
+# lacks it. The job "aur-test" installs base-devel, namcap and the OpenSSH
+# client from the package repositories of Arch Linux in its container. The
+# job "aur-publish" is the one job that connects to a server outside
+# GitHub, aur.archlinux.org, whose host key it accepts only with the
+# published fingerprint; a test in internal/rules checks that no other job
+# names the host. cosign and nFPM are released binaries from GitHub,
+# checked against the checksums in tools/. The only credentials are the
+# token of the run and, in the jobs "homebrew-publish" and "aur-publish",
+# the keys of the two channels. No job uses a cache.
 name: release
 
 on:
@@ -796,6 +813,126 @@ jobs:
             echo "::endgroup::"
           done
 
+  # The Homebrew formula (DST-041), written from the template of
+  # internal/tools/release and the checksums.txt of the build, and tested
+  # on the macOS runner before it is pushed: .github/release/homebrew-test.sh
+  # installs it by its full name from a local tap, with the address of the
+  # archive in a folder of the runner, checks the version, the binary, the
+  # completion scripts and the absence of the quarantine attribute, runs
+  # brew test, removes it, and shows that a changed checksum installs
+  # nothing. The formula of the release is kept for the job
+  # "homebrew-publish". A pre-release goes to no tap (DST-010), so the job
+  # does not run for one. A rehearsal writes and tests the formula and
+  # pushes nothing. The job is no part of the gate: a failure leaves the
+  # release to be published and stops the push of the formula.
+  homebrew-test:
+    name: homebrew test
+    if: needs.tag.outputs.prerelease == 'false'
+    needs: [tag, build]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Go is not on the PATH of a step on the macOS runners.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: The formula of the release
+        run: |
+          go build -o "$RUNNER_TEMP/release-tool" ./internal/tools/release
+          mkdir "$RUNNER_TEMP/formula"
+          "$RUNNER_TEMP/release-tool" formula -version "$VERSION" -dir "$RUNNER_TEMP/release/assets" >"$RUNNER_TEMP/formula/starshift.rb"
+          cat "$RUNNER_TEMP/formula/starshift.rb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/formula/starshift.rb
+          if-no-files-found: error
+          retention-days: 7
+      - name: Install, test and remove the formula (DST-041)
+        run: |
+          bash .github/release/homebrew-test.sh "$VERSION" "$RUNNER_TEMP/release/assets" "$RUNNER_TEMP/release-tool" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "::notice::Rehearsal: the formula is written and tested; a rehearsal pushes nothing to the tap."
+          fi
+
+  # The package starshift-bin of the Arch User Repository (DST-012): its
+  # PKGBUILD and .SRCINFO, written from the template of
+  # internal/tools/release and the checksums.txt of the build, and tested
+  # before they are pushed in a container of Arch Linux on amd64, whose
+  # image exists for amd64 only: .github/release/aur-test.sh compares the
+  # .SRCINFO with what makepkg writes, runs namcap, shows that a changed
+  # archive stops the build, builds the package from the archive of the
+  # build, installs it with pacman, uses it and removes it. The container
+  # installs base-devel, namcap and the OpenSSH client from the package
+  # repositories of Arch Linux. The files are kept for the job
+  # "aur-publish". A pre-release goes to the Arch User Repository never
+  # (DST-010), and a rehearsal pushes nothing. The job is no part of the
+  # gate: a failure leaves the release to be published and stops the push.
+  aur-test:
+    name: aur test
+    if: needs.tag.outputs.prerelease == 'false'
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: PKGBUILD and .SRCINFO of the release
+        run: |
+          go run ./internal/tools/release aur -version "$VERSION" -dir "$RUNNER_TEMP/release/assets" -out "$RUNNER_TEMP/aur"
+          cat "$RUNNER_TEMP/aur/PKGBUILD" "$RUNNER_TEMP/aur/.SRCINFO"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aur-package
+          path: ${{ runner.temp }}/aur
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build, install and remove the package in Arch Linux (DST-012)
+        run: |
+          package="$RUNNER_TEMP/aur-test"
+          mkdir "$package"
+          cp "$RUNNER_TEMP/aur/PKGBUILD" "$RUNNER_TEMP/aur/.SRCINFO" \
+            "$RUNNER_TEMP/release/assets/starshift_${VERSION}_linux_amd64.tar.gz" "$package/"
+          docker pull --quiet archlinux:latest
+          docker image inspect --format '{{index .RepoDigests 0}}' archlinux:latest
+          docker run --rm \
+            --volume "$package:/package:ro" \
+            --volume "$GITHUB_WORKSPACE/.github/release/aur-test.sh:/aur-test.sh:ro" \
+            archlinux:latest bash /aur-test.sh "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "::notice::Rehearsal: PKGBUILD and .SRCINFO are written and tested; a rehearsal pushes nothing to the Arch User Repository."
+          fi
+
   # After the whole gate: the signature of checksums.txt under the identity
   # of this workflow at the tag (DST-004) and the provenance of every
   # archive, package and bill of materials (DST-006), each verified at once.
@@ -1169,3 +1306,237 @@ jobs:
         run: |
           gh release edit "$TAG" --draft=false
           echo "The release $TAG is published: https://github.com/$GH_REPO/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # After the release is public, the formula that the job "homebrew-test"
+  # tested goes to the tap brmnl/homebrew-tap as Formula/starshift.rb, the
+  # one file of the tap that the pipeline writes (DST-041). The job checks
+  # that the release is published and that its checksums.txt is the file
+  # that this run signed and verified, writes the formula again from it and
+  # pushes only that same formula. It connects to github.com over SSH with
+  # the deploy key of the secret HOMEBREW_TAP_KEY of the environment
+  # "release" and the host key of github.com that GitHub publishes (F-1130),
+  # and to nothing else. Without the secret the tap is reported as not
+  # configured, and the job ends without a failure. A tap that holds the
+  # formula of this version or of a newer one is left as it is, so a
+  # repeated run pushes nothing twice. A failure fails the run after the
+  # release was published and leaves the release as it is (DST-010).
+  homebrew-publish:
+    name: homebrew publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag.outputs.prerelease == 'false'
+    needs: [tag, publish, homebrew-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # The Ed25519 host key of github.com that GitHub publishes (F-1130).
+      HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    steps:
+      - name: The deploy key of the tap
+        id: key
+        env:
+          KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::The Homebrew tap is not configured: the environment \"release\" holds no secret HOMEBREW_TAP_KEY. The formula of $VERSION is not pushed; the release is published."
+            echo "The Homebrew tap is not configured; the formula of $VERSION is not pushed." >>"$GITHUB_STEP_SUMMARY"
+            echo "configured=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=true" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.configured == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.key.outputs.configured == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.configured == 'true'
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.configured == 'true'
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/tested
+      - name: The formula of the public release is the tested one
+        if: steps.key.outputs.configured == 'true'
+        run: |
+          make cosign
+          COSIGN="$GITHUB_WORKSPACE/bin/cosign" bash .github/release/public-release.sh "$VERSION" "$RUNNER_TEMP/signed"
+          go run ./internal/tools/release formula -version "$VERSION" -dir "$RUNNER_TEMP/signed" >"$RUNNER_TEMP/starshift.rb"
+          if ! diff "$RUNNER_TEMP/tested/starshift.rb" "$RUNNER_TEMP/starshift.rb"; then
+            echo "::error::The formula of the signed checksums.txt is not the formula that the job \"homebrew-test\" tested. Nothing is pushed."
+            exit 1
+          fi
+      - name: Push the formula to the tap
+        if: steps.key.outputs.configured == 'true'
+        env:
+          KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+        run: |
+          ssh="$RUNNER_TEMP/ssh"
+          install -d -m 0700 "$ssh"
+          trap 'rm -rf "$ssh"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" >"$ssh/key")
+          printf '%s\n' "$HOST_KEY" >"$ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F none -i $ssh/key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o UserKnownHostsFile=$ssh/known_hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519"
+          git clone --quiet --depth 1 git@github.com:brmnl/homebrew-tap.git "$RUNNER_TEMP/tap"
+          cd "$RUNNER_TEMP/tap"
+          file=Formula/starshift.rb
+          current=""
+          if [ -f "$file" ]; then
+            current=$(sed -n 's/^  version "\(.*\)"$/\1/p' "$file")
+          fi
+          if [ "$current" = "$VERSION" ]; then
+            echo "::notice::The tap holds the formula of $VERSION already; nothing is pushed."
+            echo "The tap holds the formula of $VERSION already; nothing is pushed." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ -n "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -n 1)" = "$current" ]; then
+            echo "::notice::The tap holds the formula of the newer version $current; the formula of $VERSION is not pushed."
+            echo "The tap holds the formula of the newer version $current; nothing is pushed." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir -p Formula
+          cp "$RUNNER_TEMP/starshift.rb" "$file"
+          git add -- "$file"
+          changes=$(git status --porcelain)
+          if [ "$changes" != "M  $file" ] && [ "$changes" != "A  $file" ]; then
+            echo "::error::The commit for the tap would hold [$changes], not the one file $file. Nothing is pushed."
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" -c commit.gpgSign=false \
+            commit --quiet --message "starshift $VERSION"
+          git push --quiet origin HEAD
+          echo "The formula of starshift $VERSION is pushed to brmnl/homebrew-tap ($(git rev-parse HEAD))." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # After the release is public, the PKGBUILD and the .SRCINFO that the job
+  # "aur-test" tested go to the package starshift-bin of the Arch User
+  # Repository (DST-012). The job checks the release and writes the files
+  # again from its signed checksums.txt as the job "homebrew-publish" does,
+  # and pushes only those same files, with a new commit and never by force.
+  # It is the one job of the runners that connects to a server outside
+  # GitHub: aur.archlinux.org, over SSH, with the key of the secret
+  # AUR_SSH_KEY of the environment "release"; the Ed25519 host key that
+  # the server offers is accepted only with the fingerprint that the Arch
+  # Linux project publishes (F-1131). Without the secret the package is
+  # reported as not configured, and the job ends without a failure. When
+  # the package holds this version or a newer one, nothing is pushed, so a
+  # repeated run pushes nothing twice. A failure fails the run after the
+  # release was published and leaves the release as it is (DST-010).
+  aur-publish:
+    name: aur publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag.outputs.prerelease == 'false'
+    needs: [tag, publish, aur-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # The fingerprint of the Ed25519 host key of aur.archlinux.org that
+      # the Arch Linux project publishes (F-1131).
+      HOST_FINGERPRINT: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
+    steps:
+      - name: The key of the Arch User Repository
+        id: key
+        env:
+          KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::The Arch User Repository is not configured: the environment \"release\" holds no secret AUR_SSH_KEY. The package starshift-bin is not updated to $VERSION; the release is published."
+            echo "The Arch User Repository is not configured; starshift-bin is not updated to $VERSION." >>"$GITHUB_STEP_SUMMARY"
+            echo "configured=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=true" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.configured == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.key.outputs.configured == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.configured == 'true'
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.configured == 'true'
+        with:
+          name: aur-package
+          path: ${{ runner.temp }}/tested
+      - name: The package of the public release is the tested one
+        if: steps.key.outputs.configured == 'true'
+        run: |
+          make cosign
+          COSIGN="$GITHUB_WORKSPACE/bin/cosign" bash .github/release/public-release.sh "$VERSION" "$RUNNER_TEMP/signed"
+          go run ./internal/tools/release aur -version "$VERSION" -dir "$RUNNER_TEMP/signed" -out "$RUNNER_TEMP/aur"
+          for file in PKGBUILD .SRCINFO; do
+            if ! diff "$RUNNER_TEMP/tested/$file" "$RUNNER_TEMP/aur/$file"; then
+              echo "::error::The $file of the signed checksums.txt is not the file that the job \"aur-test\" tested. Nothing is pushed."
+              exit 1
+            fi
+          done
+      - name: Push the package to the Arch User Repository
+        if: steps.key.outputs.configured == 'true'
+        env:
+          KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          ssh="$RUNNER_TEMP/ssh"
+          install -d -m 0700 "$ssh"
+          trap 'rm -rf "$ssh"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" >"$ssh/key")
+          scanned=$(ssh-keyscan -T 20 -t ed25519 aur.archlinux.org 2>/dev/null | grep -v '^#' || true)
+          if [ "$(printf '%s\n' "$scanned" | grep -c ' ssh-ed25519 ')" != 1 ]; then
+            echo "::error::aur.archlinux.org offered no single Ed25519 host key: [$scanned]. Nothing is pushed."
+            exit 1
+          fi
+          fingerprint=$(printf '%s\n' "$scanned" | ssh-keygen -lf - | awk '{ print $2 }')
+          if [ "$fingerprint" != "$HOST_FINGERPRINT" ]; then
+            echo "::error::aur.archlinux.org offered the host key $fingerprint, not the published $HOST_FINGERPRINT. Nothing is pushed."
+            exit 1
+          fi
+          printf '%s\n' "$scanned" >"$ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F none -i $ssh/key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o UserKnownHostsFile=$ssh/known_hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519"
+          # A package that does not exist yet is an empty repository.
+          git clone --quiet ssh://aur@aur.archlinux.org/starshift-bin.git "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          current=""
+          if [ -f .SRCINFO ]; then
+            current=$(sed -n 's/^\tpkgver = //p' .SRCINFO)
+          fi
+          if [ "$current" = "$VERSION" ]; then
+            echo "::notice::The Arch User Repository holds starshift-bin $VERSION already; nothing is pushed."
+            echo "The Arch User Repository holds starshift-bin $VERSION already; nothing is pushed." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ -n "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -n 1)" = "$current" ]; then
+            echo "::notice::The Arch User Repository holds starshift-bin of the newer version $current; $VERSION is not pushed."
+            echo "The Arch User Repository holds the newer version $current; nothing is pushed." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cp "$RUNNER_TEMP/aur/PKGBUILD" "$RUNNER_TEMP/aur/.SRCINFO" .
+          git add -- PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "::error::The files of starshift-bin $VERSION change nothing in the Arch User Repository, which states the version [$current]. No empty commit is pushed."
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" -c commit.gpgSign=false \
+            commit --quiet --message "Update to $VERSION"
+          git push --quiet origin HEAD:master
+          echo "starshift-bin $VERSION is pushed to the Arch User Repository ($(git rev-parse HEAD))." | tee -a "$GITHUB_STEP_SUMMARY"

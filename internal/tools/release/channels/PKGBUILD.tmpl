@@ -1,0 +1,39 @@
+# The package starshift-bin of starshift {{.Version}}. The release pipeline
+# of https://github.com/brmnl/starshift writes this file from its template
+# and the signed checksums.txt of the release (DST-012). The package
+# installs the binary of the release archive for the architecture
+# unchanged.
+pkgname=starshift-bin
+pkgver={{.Version}}
+pkgrel=1
+pkgdesc='{{.Description}}'
+arch=('x86_64' 'aarch64')
+url='{{.Home}}'
+license=('Apache-2.0')
+depends=('openssh')
+optdepends=({{range $i, $o := .Optional}}{{if $i}}
+            {{end}}'{{$o}}'{{end}})
+provides=('starshift')
+conflicts=('starshift')
+options=('!strip' '!debug')
+source_x86_64=('{{.SourceAmd64}}')
+source_aarch64=('{{.SourceArm64}}')
+sha256sums_x86_64=('{{.SumAmd64}}')
+sha256sums_aarch64=('{{.SumArm64}}')
+
+build() {
+  cd "$srcdir"
+  ./starshift completion bash >starshift.bash
+  ./starshift completion zsh >_starshift
+  ./starshift completion fish >starshift.fish
+}
+
+package() {
+  cd "$srcdir"
+  install -Dm755 starshift "$pkgdir/usr/bin/starshift"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  install -Dm644 starshift.bash "$pkgdir/usr/share/bash-completion/completions/starshift"
+  install -Dm644 _starshift "$pkgdir/usr/share/zsh/site-functions/_starshift"
+  install -Dm644 starshift.fish "$pkgdir/usr/share/fish/vendor_completions.d/starshift.fish"
+}

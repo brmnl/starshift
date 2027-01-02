@@ -129,6 +129,8 @@ The project shall provide the installation methods of the table; the priority is
 | 5 | Debian and Ubuntu packages as release assets | Linux amd64, arm64 | Release 1 | DST-013 |
 | 6 | RPM packages as release assets | Linux amd64, arm64 | Release 1 | DST-042 |
 
+The Homebrew formula (DST-041) and the package in the Arch User Repository (DST-012) are the channels outside GitHub; "every release" in those requirements means every release without a pre-release identifier. Every channel of a release follows one rule: it holds only files that the signed `checksums.txt` lists, checked against that file; it is updated only after the gate of the release pipeline has passed, and a channel outside GitHub only after the release is published; it is installed and tested before it is updated; the credentials of a channel are available only to the jobs that run for a tag `v<version>` of the main branch; a repeated run updates nothing twice and never returns a channel to an older version; and a channel that is not configured, or whose update fails, is reported without holding back or changing the release. In the tap the pipeline writes the formula `starshift` and no other file, and in the Arch User Repository it adds a commit only after the package passed its tests, never an empty one and never by force.
+
 ### DST-011 Installation from the release archive
 **Tier:** Core
 Installation from the archive shall need nothing but unpacking and copying one file. The binary works from any folder, has no installation step of its own and needs no elevated privileges when the target folder belongs to the user. On macOS this holds for an archive that was downloaded with a command-line program (DST-008).

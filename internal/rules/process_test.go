@@ -488,6 +488,113 @@ func TestCheckRequiredCheck(t *testing.T) {
 	}
 }
 
+// aurJob is the one job of the release workflow that connects to the Arch
+// User Repository, the one server outside GitHub that a runner reaches
+// (docs/spec/17-distribution-and-compatibility.md, DST-010).
+const aurJob = "aur-publish"
+
+// secretReference is a reference to a secret of the repository or of an
+// environment, other than the token of the run.
+var secretReference = regexp.MustCompile(`secrets\.(\w+)`)
+
+// checkChannelJobs returns what the release workflow does against the
+// rule of its channels outside GitHub (DST-010): a job that reads a
+// secret other than the token of the run names the environment "release"
+// and carries releaseGuard, so that the credentials of the channels exist
+// only for a tag v* of the main branch; and only the job aurJob names the
+// host aur.archlinux.org. The check reads the text of each job, comments
+// excluded.
+func checkChannelJobs(text string) ([]string, error) {
+	var w struct {
+		Jobs map[string]map[string]any `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &w); err != nil {
+		return nil, err
+	}
+	var problems []string
+	for job, held := range w.Jobs {
+		body, err := yaml.Marshal(held)
+		if err != nil {
+			return nil, err
+		}
+		var secrets []string
+		for _, m := range secretReference.FindAllStringSubmatch(string(body), -1) {
+			if m[1] != "GITHUB_TOKEN" && !slices.Contains(secrets, m[1]) {
+				secrets = append(secrets, m[1])
+			}
+		}
+		condition, _ := held["if"].(string)
+		if len(secrets) > 0 && (held["environment"] != "release" || !guardedForATag(condition)) {
+			slices.Sort(secrets)
+			problems = append(problems, fmt.Sprintf("the job %s reads the secrets %s outside the environment \"release\" or without the condition %q", job, strings.Join(secrets, ", "), releaseGuard))
+		}
+		if strings.Contains(string(body), "aur.archlinux.org") && job != aurJob {
+			problems = append(problems, "the job "+job+" names aur.archlinux.org, which only the job "+aurJob+" reaches")
+		}
+	}
+	slices.Sort(problems)
+	return problems, nil
+}
+
+// The credentials of the channels outside GitHub exist only in the jobs
+// that run in the environment "release" for a tag v*, and only one job
+// reaches the Arch User Repository.
+//
+// Spec: DST-010, SEC-031
+func TestReleaseWorkflow_ChannelCredentials(t *testing.T) {
+	const name = ".github/workflows/release.yml"
+	text := repositoryFile(t, name)
+	problems, err := checkChannelJobs(text)
+	if err != nil {
+		t.Fatalf("read %s: got error %v, want none", name, err)
+	}
+	for _, problem := range problems {
+		t.Errorf("%s: %s", name, problem)
+	}
+	if !strings.Contains(text, "ssh://aur@aur.archlinux.org/starshift-bin.git") {
+		t.Errorf("%s: got no push to the package starshift-bin, want the job %s", name, aurJob)
+	}
+}
+
+// Spec: DST-010, SEC-031
+func TestCheckChannelJobs(t *testing.T) {
+	const guarded = "if: " + releaseGuard + "\n"
+	job := func(name string, lines ...string) string {
+		return "jobs:\n  " + name + ":\n    " + strings.Join(lines, "    ")
+	}
+	reads := "steps: [{run: push, env: {KEY: \"${{ secrets.AUR_SSH_KEY }}\"}}]\n"
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{name: "guarded_in_the_environment", text: job("a", guarded, "environment: release\n", reads)},
+		{name: "token_of_the_run", text: job("a", "steps: [{run: x, env: {T: \"${{ secrets.GITHUB_TOKEN }}\"}}]\n")},
+		{name: "no_secret", text: job("a", "steps: [{run: make}]\n")},
+		{
+			name: "no_environment", text: job("a", guarded, reads),
+			want: []string{`the job a reads the secrets AUR_SSH_KEY outside the environment "release" or without the condition "` + releaseGuard + `"`},
+		},
+		{
+			name: "unguarded", text: job("a", "environment: release\n", reads),
+			want: []string{`the job a reads the secrets AUR_SSH_KEY outside the environment "release" or without the condition "` + releaseGuard + `"`},
+		},
+		{name: "aur_in_its_job", text: job(aurJob, "steps: [{run: ssh-keyscan aur.archlinux.org}]\n")},
+		{
+			name: "aur_elsewhere", text: job("test", "steps: [{run: ssh-keyscan aur.archlinux.org}]\n"),
+			want: []string{"the job test names aur.archlinux.org, which only the job " + aurJob + " reaches"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := checkChannelJobs(tt.text)
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("checkChannelJobs: got %q and error %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
 // The updates of the dependencies of starshift, of its tools and of the
 // steps of the pipelines are proposed at least weekly and in groups. The
 // module of the ingress image follows the releases of Caddy and is

@@ -7,6 +7,8 @@ Two ways install it from a release of `github.com/brmnl/starshift`:
 1. The verified download of the release archive, below. It is the standard way on every platform.
 2. The install script `install.sh`, which every release carries. It performs the same download and checks in one command.
 
+Package managers install it as well: Homebrew on macOS, the package `starshift-bin` of the Arch User Repository on Arch Linux, and the `.deb` and `.rpm` packages of each release ([DST-010](spec/17-distribution-and-compatibility.md)). The formula and `starshift-bin` follow each release without a pre-release identifier, once it is published.
+
 Whichever way, `starshift` does not update itself and never looks for a newer version ([DST-015](spec/17-distribution-and-compatibility.md)). In a CI pipeline, pin an exact version and verify it.
 
 ## Verified download of the release archive
@@ -50,7 +52,7 @@ gh attestation verify starshift_<version>_<os>_<arch>.tar.gz --repo brmnl/starsh
 
 ### macOS
 
-The macOS binary carries no Developer ID signature and is not notarised. Gatekeeper therefore stops the first start of a binary that was downloaded through a browser. The supported ways on macOS are the steps above, with the download made by `curl`, and Homebrew ([DST-041](spec/17-distribution-and-compatibility.md)) once its formula is published. No step here switches off or bypasses a security mechanism of the operating system.
+The macOS binary carries no Developer ID signature and is not notarised. Gatekeeper therefore stops the first start of a binary that was downloaded through a browser. The supported ways on macOS are the steps above, with the download made by `curl`, and Homebrew ([DST-041](spec/17-distribution-and-compatibility.md)), below. No step here switches off or bypasses a security mechanism of the operating system.
 
 ## The install script
 
@@ -102,3 +104,35 @@ In a CI pipeline, pin both the script and the version, and install `cosign` firs
 curl -fsSL https://github.com/brmnl/starshift/releases/download/v<version>/install.sh -o install.sh
 sh install.sh --version <version>
 ```
+
+## Homebrew on macOS
+
+The formula `starshift` lies in the tap `brmnl/homebrew-tap`. Install it by its full name, so that Homebrew trusts this one formula and not the whole tap:
+
+```
+brew install brmnl/tap/starshift
+```
+
+The formula installs the binary of the release archive for macOS arm64 unchanged, the licence texts and the completion scripts for Bash, Zsh and Fish. It holds the SHA-256 checksum of the archive, and the installation fails when the download does not match. `brew upgrade starshift` installs a newer release.
+
+## Arch User Repository
+
+The package `starshift-bin` installs the binary of the release archive for x86_64 or aarch64 unchanged as `/usr/bin/starshift`, with the licence texts and the completion scripts. Its PKGBUILD holds the SHA-256 checksums of the archives, and the build fails when a download does not match. Build it with the tools of the distribution, after reading the PKGBUILD:
+
+```
+git clone https://aur.archlinux.org/starshift-bin.git
+cd starshift-bin
+makepkg --syncdeps --install
+```
+
+## Building from the source archive
+
+Every release carries `starshift_<version>_source.tar.gz`, listed in `checksums.txt`: the source at the tag with the modules in the folder `vendor/`. Verify it as step 3 of the verified download states, then build without a network with the Go version of `go.mod`:
+
+```
+tar -xzf starshift_<version>_source.tar.gz
+cd starshift-<version>
+go build -mod=vendor -trimpath ./cmd/starshift
+```
+
+A binary built this way reports the version `0.0.0-dev` and no revision, because the archive holds no data of version control. The commands that rebuild the released binary byte for byte from a checkout of the tag are those of [DST-007](spec/17-distribution-and-compatibility.md).
