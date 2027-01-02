@@ -1,13 +1,15 @@
 // Command release makes and checks the artefacts of a release of starshift
 // for the release workflow .github/workflows/release.yml
 // (docs/spec/17-distribution-and-compatibility.md, DST-001 to DST-007,
-// DST-013, DST-033, DST-042 and DST-045).
+// DST-010, DST-012, DST-013, DST-033, DST-041, DST-042 and DST-045).
 //
 //	release dist -version <version> -out DIR -nfpm FILE [-repo DIR]
 //	release check -version <version> -dir DIR [-repo DIR]
 //	release starttime -binary FILE [-runs 20] [-limit 50ms]
 //	release notes -version <version> [-repo DIR]
 //	release serve -version <version> -dir DIR [-addr 127.0.0.1:0] [-limit 30m]
+//	release formula -version <version> -dir DIR [-base-url URL]
+//	release aur -version <version> -dir DIR -out DIR
 //
 // "dist" builds the binaries of the platforms of DST-001 from the commit of
 // the tag v<version>, which is the commit of the clean working tree of the
@@ -16,7 +18,8 @@
 // and an RPM package for each Linux platform, built by the program nFPM
 // from the files of the archive and the completion scripts of the binary
 // (DST-013, DST-042), one bill of materials for each archive and package,
-// the schema files of the JSON documents, the install script install.sh of
+// the source archive with the source of the commit and the modules of "go
+// mod vendor" (DST-002), the schema files of the JSON documents, the install script install.sh of
 // the repository (DST-045), and checksums.txt. The binaries
 // stay in DIR/binaries, and DIR/upgrade holds the packages of the version
 // 0.0.0-0, with which the package tests start an upgrade. The files depend
@@ -25,7 +28,7 @@
 // (DST-007).
 //
 // "check" checks the files of DIR/assets against DST-001 to DST-005,
-// DST-013, DST-033, DST-042 and DST-045: the set of files, the install script, the checksums, the content
+// DST-013, DST-033, DST-042 and DST-045: the set of files, the install script, the source archive, the checksums, the content
 // of each archive, the size and the linked libraries of each binary, the
 // version that it records, and its bill of materials and its notices
 // against the modules that the binary records; and the content, the fields
@@ -42,6 +45,13 @@
 // latest one, and prints the base address that install.sh takes with
 // --base-url. The release pipeline tests the install script against it
 // (DST-045). It ends on SIGINT or SIGTERM, or after LIMIT.
+//
+// "formula" prints the formula of the Homebrew tap for the release in DIR
+// (DST-041), and "aur" writes PKGBUILD and .SRCINFO of the package
+// starshift-bin of the Arch User Repository into a new folder (DST-012).
+// Each takes the checksums of the archives from checksums.txt in DIR,
+// checks the archives against it, and refuses a pre-release, which these
+// channels never take (DST-010).
 //
 // "notes" prints the release notes of a version: its section of
 // CHANGELOG.md and the values that the verification of DST-008 needs.
@@ -110,6 +120,18 @@ func main() {
 		signals, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		err = runServe(signals, os.Stdout, *dir, *version, *addr, *limit)
 		stop()
+	case "formula":
+		version := flags.String("version", "", "the version of the release, without the leading v")
+		dir := flags.String("dir", "", "the folder that holds the files of the release")
+		base := flags.String("base-url", releasesBase, "the address of the releases, or a file:// folder for a test")
+		parse(flags)
+		err = runFormula(os.Stdout, *version, *dir, *base)
+	case "aur":
+		version := flags.String("version", "", "the version of the release, without the leading v")
+		dir := flags.String("dir", "", "the folder that holds the files of the release")
+		out := flags.String("out", "", "the folder to write, which must not exist")
+		parse(flags)
+		err = runAUR(os.Stdout, *version, *dir, *out)
 	case "notes":
 		version := flags.String("version", "", "the version of the release, without the leading v")
 		repo := flags.String("repo", ".", "the directory of the repository")
@@ -136,6 +158,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       release starttime -binary FILE [-runs N] [-limit D]")
 	fmt.Fprintln(os.Stderr, "       release notes -version V [-repo DIR]")
 	fmt.Fprintln(os.Stderr, "       release serve -version V -dir DIR [-addr HOST:PORT] [-limit D]")
+	fmt.Fprintln(os.Stderr, "       release formula -version V -dir DIR [-base-url URL]")
+	fmt.Fprintln(os.Stderr, "       release aur -version V -dir DIR -out DIR")
 	os.Exit(2)
 }
 

@@ -1,0 +1,27 @@
+# The formula of starshift {{.Version}}. The release pipeline of
+# https://github.com/brmnl/starshift writes this file from its template and
+# the signed checksums.txt of the release (DST-041). The formula installs
+# the binary of the release archive for macOS arm64 unchanged.
+class Starshift < Formula
+  desc "Deploys container images to Linux servers over SSH"
+  homepage "https://github.com/brmnl/starshift"
+  url "{{.URL}}"
+  version "{{.Version}}"
+  sha256 "{{.SHA256}}"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+
+  def install
+    bin.install "starshift"
+    prefix.install "LICENSE", "NOTICE"
+    (bash_completion/"starshift").write Utils.safe_popen_read(bin/"starshift", "completion", "bash")
+    (zsh_completion/"_starshift").write Utils.safe_popen_read(bin/"starshift", "completion", "zsh")
+    (fish_completion/"starshift.fish").write Utils.safe_popen_read(bin/"starshift", "completion", "fish")
+  end
+
+  test do
+    assert_equal "{{.Version}}", shell_output("#{bin}/starshift version --short").strip
+  end
+end

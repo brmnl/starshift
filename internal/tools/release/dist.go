@@ -171,6 +171,13 @@ func runDist(ctx context.Context, out io.Writer, repo, version, dir, nfpm string
 	if err := writePackages(ctx, out, nfpm, version, src, infos, accepted, inputs, dir); err != nil {
 		return err
 	}
+	source, err := sourceArchive(ctx, repo, version, src.time)
+	if err != nil {
+		return fmt.Errorf("the source archive: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(assets, sourceArchiveName(version)), source, 0o644); err != nil { //nolint:gosec // A release file is readable by everyone.
+		return err
+	}
 	if err := copySchemas(repo, assets); err != nil {
 		return err
 	}
