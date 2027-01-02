@@ -39,13 +39,16 @@ func newProject(t *testing.T, s *server, account string) *project {
 
 // configure writes the configuration: the one server and the service web
 // with a route over HTTP. ingress is the reference of the image of the
-// ingress with its digest, or empty.
+// ingress with its digest, or empty. The ingress binds the address of the
+// server alone: a hosted runner offers no service to others, and a process
+// of the runner can hold port 443 of another loopback address (F-3007).
 func (p *project) configure(t *testing.T, ingress string) {
 	t.Helper()
 	var b strings.Builder
 	b.WriteString("version: 1\nproject: shop\nregistry:\n  server: " + registryAddress + "\nimage: shop/app\n")
+	b.WriteString("ingress:\n  bind: [\"" + p.server.address + "\"]\n")
 	if ingress != "" {
-		b.WriteString("ingress:\n  image: " + ingress + "\n")
+		b.WriteString("  image: " + ingress + "\n")
 	}
 	b.WriteString("servers:\n  web1:\n    host: \"" + p.server.address + "\"\n    user: " + p.account + "\n    port: " + strconv.Itoa(p.server.port) +
 		"\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + filepath.Join(p.server.dir, "identity") + "\n")

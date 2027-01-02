@@ -443,7 +443,7 @@ The documentation shall contain a quick start that leads from a fresh Tier 1 ser
 | Verified installation (DST-008) | Every verification succeeds |
 | `starshift init` | 0 |
 | `starshift server trust`, with the fingerprint confirmed | 0 |
-| `starshift server check` on the fresh server | 7, with `blocking` findings for the missing Docker Engine and the missing state directory ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-043, HST-044) |
+| `starshift server check` on the fresh server | 7, with a `blocking` finding for the missing Docker Engine ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-043, HST-044) |
 | `starshift server setup --grant-docker-access`, which prints the script of the pending steps | 7, because steps are pending (HST-045) |
 | The printed script, run as `root` on the server (HST-047) | Exit status 0 of the script |
 | `starshift server check` after the preparation, which also records the engine identity (HST-034) | 0 |
