@@ -5,6 +5,7 @@ package testserver
 import (
 	"context"
 	"crypto/rand"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,11 +70,23 @@ func LocalImage(ctx context.Context, t *testing.T, repository, tag string) strin
 // no Buildx of the minimum version of starshift.
 func BuildLocal(ctx context.Context, t *testing.T, contextDir, dockerfile, tag string) string {
 	t.Helper()
+	return BuildLocalTo(ctx, t, contextDir, dockerfile, tag, io.Discard)
+}
+
+// BuildLocalTo does what BuildLocal does and writes what the build
+// printed, in the plain form of its progress, to out once the build has
+// ended.
+func BuildLocalTo(ctx context.Context, t *testing.T, contextDir, dockerfile, tag string, out io.Writer) string {
+	t.Helper()
 	ProvideRegistryImage(ctx, t)
 	removeWhenDone(ctx, t, "image", "rm", "--force", "--", tag)
-	if _, err := docker(ctx, buildTimeout, "buildx", "build", "--builder", "default", "--load", "--pull=false",
-		"--platform", "linux/amd64", "--provenance=false", "--file", dockerfile, "--tag", tag, "--", contextDir); err != nil {
+	_, printed, err := run(ctx, buildTimeout, "docker", "buildx", "build", "--builder", "default", "--load", "--pull=false", "--progress", "plain",
+		"--platform", "linux/amd64", "--provenance=false", "--file", dockerfile, "--tag", tag, "--", contextDir)
+	if err != nil {
 		t.Fatalf("testserver: build the image %s: %v", tag, err)
+	}
+	if _, err := io.WriteString(out, printed); err != nil {
+		t.Fatalf("testserver: write the output of the build of %s: %v", tag, err)
 	}
 	id, err := docker(ctx, commandTimeout, "image", "inspect", "--format", "{{.Id}}", "--", tag)
 	if err != nil {

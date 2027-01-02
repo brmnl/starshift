@@ -7,12 +7,14 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/testserver"
 	"github.com/brmnl/starshift/internal/transport"
 )
@@ -58,13 +60,49 @@ func publishingSite(ctx context.Context, t *testing.T) (*site, *testserver.Serve
 
 // localBuild returns the frame hook of a build that the test makes on the
 // machine, from the source that starshift prepared, with the count of
-// builds. The machine of the tests may hold a Buildx that is older than
-// the minimum of IMG-046.
+// builds. What the build prints goes to the output of the request, as
+// that of a build of starshift does. The machine of the tests may hold a
+// Buildx that is older than the minimum of IMG-046.
 func localBuild(t *testing.T, builds *int) func(ctx context.Context, request buildRequest) (string, error) {
 	t.Helper()
 	return func(ctx context.Context, request buildRequest) (string, error) {
 		*builds++
-		return testserver.BuildLocal(ctx, t, request.Context, request.Dockerfile, request.Tag), nil
+		return testserver.BuildLocalTo(ctx, t, request.Context, request.Dockerfile, request.Tag, request.Output), nil
+	}
+}
+
+// checkBuildLog checks that an operation log holds the output of a build
+// as the lines of the step build_image, which succeeded, and each command
+// whose words begin as one of commands; and that it holds no form of any
+// of the values that the filter of known secret values recognises
+// (CLI-035, SCT-028).
+func checkBuildLog(t *testing.T, path string, commands []string, values ...string) {
+	t.Helper()
+	events := readLog(t, path)
+	steps := stepOf(events, output.StepBuildImage)
+	lines := 0
+	for _, step := range steps {
+		if strings.HasPrefix(step, "step.output ") {
+			lines++
+		}
+	}
+	if len(steps) < 3 || steps[0] != "step.started" || steps[len(steps)-1] != "step.finished done" || lines == 0 {
+		t.Errorf("events of the step build_image: got %q, want its start, the lines of the build and its end with done", steps)
+	}
+	ran := commandsOf(events)
+	for _, want := range commands {
+		if !slices.ContainsFunc(ran, func(command string) bool { return strings.HasPrefix(command, want) }) {
+			t.Errorf("commands in the operation log: got %q, want one that begins with %q", ran, want)
+		}
+	}
+	content, err := os.ReadFile(path) //nolint:gosec // A file of the test.
+	if err != nil {
+		t.Fatalf("read the operation log: got error %v, want the file", err)
+	}
+	for _, value := range values {
+		if held := heldForms(string(content), value); len(held) > 0 {
+			t.Errorf("operation log: got %d forms of a secret value, want none", len(held))
+		}
 	}
 }
 
@@ -104,7 +142,11 @@ func points(lines []string) string {
 // failing entry of it keeps the version tag from being written, and a
 // version that is published runs neither pre-build nor post-build.
 //
-// Spec: HKS-004, HKS-007, HKS-012, HKS-013, IMG-022, IMG-024, IMG-025, IMG-026, IMG-027, IMG-030, REL-012, SCT-022, SEC-026
+// The command build with --quiet writes the output of the build and each
+// command of the publication to its log file, with no form of the
+// password of the registry (case CLI-035-1).
+//
+// Spec: CLI-035, HKS-004, HKS-007, HKS-012, HKS-013, IMG-022, IMG-024, IMG-025, IMG-026, IMG-027, IMG-030, REL-012, SCT-022, SCT-028, SEC-026
 func TestIntegrationDeployWithRegistry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -216,7 +258,8 @@ func TestIntegrationDeployWithRegistry(t *testing.T) {
 	})
 	t.Run("command_build", func(t *testing.T) {
 		builds := 0
-		got := s.run(invocation{args: []string{"build", "--version", "build-1", "--output", "json"}, clock: true, build: localBuild(t, &builds)})
+		logFile := filepath.Join(s.home, "build-1.jsonl")
+		got := s.run(invocation{args: []string{"build", "--version", "build-1", "--output", "json", "--quiet", "--log-file", logFile}, clock: true, build: localBuild(t, &builds)})
 		t.Logf("build: exit class %d\nstandard output:\n%s\nstandard error:\n%s", got.class, got.stdout, got.stderr)
 		if got.class != exit.Success || builds != 1 {
 			t.Fatalf("build: got the exit class %d and %d builds, want 0 and one\nstandard error: %s", got.class, builds, got.stderr)
@@ -225,6 +268,25 @@ func TestIntegrationDeployWithRegistry(t *testing.T) {
 			if !strings.Contains(got.stdout, want) {
 				t.Errorf("document: got no %s in\n%s", want, got.stdout)
 			}
+		}
+		// With --quiet the output of the build reaches the log file and
+		// not the standard error, and so do the commands of the
+		// publication, with no form of the password of the registry
+		// (case CLI-035-1).
+		tag := registry.Address + "/shelf/app:build-1"
+		checkBuildLog(t, logFile, []string{
+			"docker info ",
+			"docker context show",
+			"docker buildx imagetools inspect --format {{json .Manifest}} -- " + tag,
+			"docker image tag -- sha256:",
+			"docker image push -- " + tag,
+			"docker buildx imagetools inspect --raw -- " + registry.Address + "/shelf/app@sha256:",
+		}, registry.Password)
+		if strings.Contains(got.stderr, "DONE") {
+			t.Errorf("standard error with --quiet: got the output of the build, want none\n%s", got.stderr)
+		}
+		if files := filesHolding(t, registry.Password, s.home, s.runtime, s.temporary); len(files) > 0 {
+			t.Errorf("files: got the password of the registry in %q, want it in no file", files)
 		}
 		again := s.run(invocation{args: []string{"build", "--version", "build-1"}, clock: true, build: localBuild(t, &builds)})
 		if again.class != exit.Success || builds != 1 || !strings.Contains(again.stdout, "Built:       no") || !strings.Contains(again.stdout, "Published:   yes") {
