@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/script"
 )
 
 // The labels by which the owner of an object is known
@@ -145,4 +146,57 @@ func NoIPv6(server string) Finding {
 		Observed: "the kernel of " + server + " provides no IPv6: networks are created with IPv4 only",
 		Expected: "no requirement",
 	}
+}
+
+// OptionAllowRouteHazard is the option that lowers the finding of
+// RouteHazard to a warning, as the command line writes it.
+const OptionAllowRouteHazard = "--allow-ipv6-route-hazard"
+
+// RouteHazard returns the finding of an IPv6 default route that comes
+// from a router advertisement on an interface whose setting accept_ra is
+// 1 (docs/spec/11-networking.md, NET-036), or nil where no interface has
+// one. Docker Engine switches IPv6 forwarding on for a network with IPv6,
+// and the kernel then removes such a route and takes no other.
+//
+// creates states that the operation creates a network on the server. The
+// finding then blocks when the loss of the route can cut the server off:
+// it has no IPv4 default route, or the connection reached it over IPv6 or
+// over a family that is not known. allowed states that the option
+// OptionAllowRouteHazard was given, which makes it a warning that names
+// the option.
+func RouteHazard(server string, routes script.Routes, creates, allowed bool) *Finding {
+	var at, names []string
+	for _, route := range routes.Advertised {
+		if route.AcceptRA != "1" {
+			continue
+		}
+		at = append(at, "the interface "+route.Interface+" (accept_ra is 1, forwarding is "+route.Forwarding+")")
+		names = append(names, route.Interface)
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	remedy := "set accept_ra to 2 for " + strings.Join(names, " and ") + " on the server, or configure the IPv6 default route statically; starshift changes neither"
+	observed := "the IPv6 default route of " + server + " comes from a router advertisement on " + strings.Join(at, " and ") +
+		", and is lost when Docker Engine switches IPv6 forwarding on for a network with IPv6"
+	reason := ""
+	switch {
+	case !routes.IPv4:
+		reason = "the server has no IPv4 default route"
+	case routes.Family == script.FamilyIPv6:
+		reason = "the SSH connection reaches the server over IPv6"
+	case routes.Family != script.FamilyIPv4:
+		reason = "the server does not state over which address family the SSH connection reaches it"
+	}
+	const expected = "an IPv6 default route that stays when IPv6 forwarding is on"
+	if creates && reason != "" && !allowed {
+		f := fail(NetIPv6RouteHazard, server, observed+"; the command would create a network, and "+reason, expected,
+			remedy+". The option "+OptionAllowRouteHazard+" lowers this finding to a warning for one invocation")
+		return &f
+	}
+	if creates && reason != "" {
+		observed += "; " + reason + ", and the option " + OptionAllowRouteHazard + " lowers this finding to a warning"
+	}
+	f := warn(NetIPv6RouteHazard, server, observed+". To keep the route, "+remedy, expected, remedy)
+	return &f
 }

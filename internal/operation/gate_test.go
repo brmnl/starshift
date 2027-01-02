@@ -370,7 +370,7 @@ func TestDeploy_StoppedDuringPreSwitch(t *testing.T) {
 
 // The boundaries of one server in a first deployment with one entry at
 // pre-switch, by their number on that server.
-const atGateStart = 20 // the write of the entry as started
+const atGateStart = 21 // the write of the entry as started
 
 // A first deployment with an entry at pre-switch, interrupted on web2
 // while the gate is written. After a death the operator answers for an

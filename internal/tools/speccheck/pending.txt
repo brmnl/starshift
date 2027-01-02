@@ -267,7 +267,7 @@ NET-029
 NET-030
 NET-032 partial
 NET-033 partial
-NET-036
+NET-036 partial
 NET-039
 NET-040
 NET-041

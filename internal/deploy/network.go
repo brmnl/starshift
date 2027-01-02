@@ -66,6 +66,8 @@ type Networks struct {
 	// nil when the server holds none. A deployment creates it in its
 	// prepare phase (NET-002).
 	Default *engine.Network
+	// Names holds the names of all networks of the server.
+	Names []string
 	// Findings holds what the comparison of the networks with their
 	// options gave (NET-003), and the finding name.collision for an
 	// object that has the name of the default network without the labels
@@ -94,6 +96,7 @@ func (s *Server) Networks(ctx context.Context, namespace state.Namespace, ipv6 b
 	var found Networks
 	name := DefaultNetwork(namespace)
 	for _, network := range listed {
+		found.Names = append(found.Names, network.Name)
 		if network.Name != name {
 			continue
 		}

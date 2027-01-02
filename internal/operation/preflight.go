@@ -15,8 +15,10 @@ import (
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
+	"github.com/brmnl/starshift/internal/script"
 )
 
 // Image is the image of one or more services as a command
@@ -560,10 +562,49 @@ func (d *deployment) networks(ctx context.Context) bool {
 	}
 	var all []check.Finding
 	for index, s := range d.sites {
-		s.networkMissing = found[index].Default == nil
+		s.networkMissing, s.networks = found[index].Default == nil, found[index].Names
 		all = append(all, found[index].Findings...)
 	}
 	return d.findings(all, output.PhasePreflight)
+}
+
+// routeHazard checks on every targeted server whether IPv6
+// forwarding, which Docker Engine switches on for a network with IPv6,
+// would take its IPv6 default route away (NET-036). The plan decides
+// whether the operation creates a network on a server, so the check
+// follows it, and it comes before the confirmation and before anything is
+// pulled. A server without IPv6 states no such route.
+func (d *deployment) routeHazard(ctx context.Context) bool {
+	if d.stopped(ctx) {
+		return false
+	}
+	routes := make([]script.Routes, len(d.sites))
+	errs := each(d.sites, func(s *site) error {
+		read, err := script.ReadRoutes(ctx, s.link.Runner)
+		routes[slices.Index(d.sites, s)] = read
+		return err
+	})
+	failed := false
+	for index, s := range d.sites {
+		if errs[index] != nil && !d.stopped(ctx) {
+			failed = true
+			d.fail(d.lostBefore(s.server.Name, errs[index], output.PhasePreflight))
+		}
+	}
+	if failed || d.stopped(ctx) {
+		return false
+	}
+	changing := d.rolling()
+	using := d.routed(changing)
+	var found []check.Finding
+	for index, s := range d.sites {
+		creates := slices.Contains(changing, s) && s.networkMissing ||
+			slices.Contains(using, s) && (!slices.Contains(s.networks, ingress.NetworkName(d.namespace)) || !slices.Contains(s.networks, ingress.EdgeNetwork))
+		if finding := check.RouteHazard(s.server.Name, routes[index], creates, d.request.AllowRouteHazard); finding != nil {
+			found = append(found, *finding)
+		}
+	}
+	return d.findings(found, output.PhasePreflight)
 }
 
 // answered reports whether every server answered a step that changes

@@ -26,6 +26,9 @@ const (
 	// startSteps are the steps of a server before its release records
 	// are read, in a run with the option --yes.
 	startSteps = identifySteps + " " + auditSteps + " " + checkSteps
+	// routeSteps reads the default routes of a server, when its plan is
+	// known.
+	routeSteps = "server-routes"
 	// imageSteps looks up the one image of both services, before the
 	// pending record of a server on which a container is created.
 	imageSteps = "ImageInspect"
@@ -71,7 +74,7 @@ func TestDeploy_FirstDeployment(t *testing.T) {
 	// The servers are read, and the directories of the project and
 	// environment are created with the pending record, before the first
 	// container. web is created before worker, which needs it.
-	steps := startSteps + " state-list state-list " + compareSteps + " " + compareSteps + " " + imageSteps +
+	steps := startSteps + " state-list state-list " + compareSteps + " " + compareSteps + " " + routeSteps + " " + imageSteps +
 		" state-mkdir state-mkdir state-mkdir state-write " + networkSteps + " " + createSteps + " " + createSteps +
 		" state-write state-list state-read state-list " + endSteps
 	for index, name := range w.names {
@@ -136,7 +139,7 @@ func TestDeploy_FirstDeployment(t *testing.T) {
 	if got, want := again.events.phases(), "lock:done preflight:done prepare:skipped rollout:skipped finalise:done"; got != want {
 		t.Errorf("second phases: got %q, want %q", got, want)
 	}
-	unchanged := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + endSteps
+	unchanged := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + routeSteps + " " + endSteps
 	for index, name := range w.names {
 		if got := again.boundaries(name); got != unchanged {
 			t.Errorf("second boundaries of %s:\n got %q\nwant %q", name, got, unchanged)
@@ -183,7 +186,7 @@ func TestDeploy_OverAPreviousRelease(t *testing.T) {
 	if result.Class != exit.Success || result.StateAfter != output.AfterChanged || result.Release != releaseTwo {
 		t.Fatalf("result: got the class %d, the state %s and the release %q with %s, want 0, changed and %q", result.Class, result.StateAfter, result.Release, codes(result), releaseTwo)
 	}
-	steps := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + imageSteps +
+	steps := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + routeSteps + " " + imageSteps +
 		" state-write " + overlapSteps + " " + stopFirstSteps +
 		" state-write state-list state-read state-read state-list " + endSteps
 	for index, name := range w.names {

@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 
 // Spec: CLI-031
 func TestCodes(t *testing.T) {
-	form := regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z_]*$`)
+	form := regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z0-9_]*$`)
 	declarations := Codes()
 	if len(declarations) == 0 {
 		t.Fatalf("Codes(): got no declaration, want one for every code")

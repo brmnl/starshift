@@ -145,6 +145,8 @@ type deployOptions struct {
 	allowDirty  bool
 	noCache     bool
 	pull        bool
+	// allowRouteHazard is the option --allow-ipv6-route-hazard (NET-036).
+	allowRouteHazard bool
 	// unbuilt names the options of the command line that select a part
 	// which this version does not hold yet.
 	unbuilt []string
@@ -177,10 +179,10 @@ func readDeployOptions(a *app, cmd *cobra.Command) (deployOptions, error) {
 		}
 	}
 	o.workingTree, o.allowDirty, o.noCache, o.pull = flag(optionWorkingTree), flag(optionAllowDirty), flag(optionNoCache), flag(optionPull)
+	o.allowRouteHazard = flag(optionAllowIPv6Hazard)
 	for name, part := range map[string]string{
 		optionSkipCapacityCheck: "the capacity check",
 		optionAllowMajorVersion: "the update of a stateful service",
-		optionAllowIPv6Hazard:   "the check of the IPv6 default route",
 	} {
 		if flag(name) {
 			o.unbuilt = append(o.unbuilt, "--"+name+": "+part)
@@ -521,6 +523,8 @@ func (d *deployRun) run(ctx context.Context) error {
 			Redact:      redactor(s.known),
 			Hooks:       s.hooks,
 			Ingress:     a.ingressRequest(shared),
+
+			AllowRouteHazard: d.options.allowRouteHazard,
 		}))
 	}
 	return a.operate(ctx, r, work)

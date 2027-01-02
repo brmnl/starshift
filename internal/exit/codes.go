@@ -84,6 +84,7 @@ const (
 	NetBindingMismatch              Code = "net.binding_mismatch"
 	NetGatewayMode                  Code = "net.gateway_mode"
 	NetIngressNetworkNotInternal    Code = "net.ingress_network_not_internal"
+	NetIPv6RouteHazard              Code = "net.ipv6_route_hazard"
 	NetworkCreateFailed             Code = "network.create_failed"
 	OutputNotWritten                Code = "output.not_written"
 	PlanNotBuilt                    Code = "plan.not_built"
@@ -675,6 +676,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused},
 			Meaning: "The ingress network of the project and environment exists on a server and is not internal. The ingress container is never attached to such a network",
 			Next:    "Remove the project and environment from the server with `starshift remove` and deploy again, so that the network is created anew",
+		},
+		{
+			Code:    NetIPv6RouteHazard,
+			Classes: []Class{Refused},
+			Meaning: "The IPv6 default route of a server comes from a router advertisement on an interface whose setting `accept_ra` is 1. The command would create a network with IPv6, with which the route is lost, and the server could become unreachable. Nothing was changed on any server",
+			Next:    "Set `accept_ra` to 2 for the interface, or configure the route statically. `--allow-ipv6-route-hazard` continues all the same",
 		},
 		{
 			Code:    NetworkCreateFailed,

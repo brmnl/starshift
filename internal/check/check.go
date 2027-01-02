@@ -75,6 +75,7 @@ const (
 	NetIPv6Mismatch        = "net.ipv6_network_mismatch"
 	NetOptionsDiffer       = "net.network_options_differ"
 	NetIPv6KernelDisabled  = "net.ipv6_kernel_disabled"
+	NetIPv6RouteHazard     = "net.ipv6_route_hazard"
 	NetBindingMismatch     = "net.binding_mismatch"
 	NetIngressNotInternal  = "net.ingress_network_not_internal"
 	// NetFirewallExperimental and NetFirewallNone are the findings of the
@@ -205,6 +206,8 @@ func (f Finding) Refusal() *exit.StructuredError {
 		e.Code = exit.NameCollision
 	case NetGatewayMode:
 		e.Code = exit.NetGatewayMode
+	case NetIPv6RouteHazard:
+		e.Code = exit.NetIPv6RouteHazard
 	case NetBindingMismatch:
 		e.Code = exit.NetBindingMismatch
 	case NetIngressNotInternal:
