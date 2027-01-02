@@ -144,7 +144,7 @@ func forbidden(events []systrace.Event, project string) []string {
 // Spec: SEC-027
 // Spec: CFG-036
 func TestProgram_UnderATrace(t *testing.T) {
-	binary := buildProgram(t)
+	binary := buildProgram(t, t.TempDir())
 	t.Run("static_commands", func(t *testing.T) { checkStaticCommands(t, binary) })
 	t.Run("template_file", func(t *testing.T) { checkTemplateFile(t, binary) })
 	t.Run("init", func(t *testing.T) { checkInit(t, binary) })

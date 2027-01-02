@@ -14,10 +14,11 @@ import (
 // The test binary does not stand in for it: the race detector needs cgo,
 // and with cgo the C library of some systems asks the name service cache
 // daemon for the account, through a socket that the shipped program never
-// opens.
-func buildProgram(t *testing.T) string {
+// opens. The program is written into folder, which outlives the caller
+// where several subtests share the program.
+func buildProgram(t *testing.T, folder string) string {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "starshift")
+	binary := filepath.Join(folder, "starshift")
 	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", binary, ".") //nolint:gosec // The program and its arguments are constants and a path of the test.
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -115,7 +116,9 @@ func TestCompletion_InTheShells(t *testing.T) {
 			return found
 		},
 	}
-	binary := ""
+	// The folder of the program belongs to the parent test: the folder of
+	// the subtest that builds it is removed when that subtest ends.
+	programs, binary := t.TempDir(), ""
 	for _, name := range []string{"bash", "zsh", "fish"} {
 		t.Run(name, func(t *testing.T) {
 			shell, err := exec.LookPath(name)
@@ -123,7 +126,7 @@ func TestCompletion_InTheShells(t *testing.T) {
 				t.Skipf("the machine has no %s: %v", name, err)
 			}
 			if binary == "" {
-				binary = buildProgram(t)
+				binary = buildProgram(t, programs)
 			}
 			folder := t.TempDir()
 			for file, content := range map[string]string{"starshift.yaml": completionProject} {
