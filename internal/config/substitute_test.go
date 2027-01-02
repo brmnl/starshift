@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // variables returns a lookup over a fixed set of variables.
@@ -955,6 +956,9 @@ func FuzzExpand(f *testing.F) {
 	for _, seed := range seeds {
 		f.Add(seed, "value")
 	}
+	// A value that is not valid UTF-8 is refused where it is used.
+	f.Add("${A}", "\xff")
+	f.Add("${A:-text}", "\xff")
 	// One token of the syntax: an escaped dollar, a reference in one of the
 	// five forms, or a "${" that starts none of them.
 	token := regexp.MustCompile(`\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|:\?|-|\?)([^}]*))?\}|\$\{`)
@@ -998,6 +1002,8 @@ func FuzzExpand(f *testing.F) {
 					failed = true
 				case operator == ":-" && !filled, operator == "-" && !set:
 					want.WriteString(operand)
+				case !utf8.ValidString(found):
+					failed = true
 				default:
 					want.WriteString(found)
 				}
