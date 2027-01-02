@@ -25,6 +25,10 @@ const (
 	LabelRelease     = "dev.starshift.release"
 	LabelHash        = rendered.LabelHash
 	LabelOperation   = "dev.starshift.operation"
+	// LabelCreated is the label of a managed volume and of an asset
+	// volume that states when it was created. The engine keeps no such
+	// time that lasts (F-670).
+	LabelCreated = "dev.starshift.created"
 	// LabelRun is the label of a task container. Such a container is no
 	// container of a service in the sense of rule R2.
 	LabelRun = "dev.starshift.run"

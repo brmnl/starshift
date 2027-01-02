@@ -200,8 +200,17 @@ const (
 	UsageUnknownEnvironment         Code = "usage.unknown_environment"
 	UsageUnknownOption              Code = "usage.unknown_option"
 	UsageUnknownTarget              Code = "usage.unknown_target"
+	VolumeBindMount                 Code = "volume.bind_mount"
+	VolumeChanged                   Code = "volume.changed"
 	VolumeCreateFailed              Code = "volume.create_failed"
+	VolumeDeletionFailed            Code = "volume.deletion_failed"
+	VolumeDeletionUnknown           Code = "volume.deletion_unknown"
+	VolumeExternal                  Code = "volume.external"
+	VolumeForeign                   Code = "volume.foreign"
+	VolumeInUse                     Code = "volume.in_use"
 	VolumeMissing                   Code = "volume.missing"
+	VolumeNotBuilt                  Code = "volume.not_built"
+	VolumeNotFound                  Code = "volume.not_found"
 	VolumePathNotCovered            Code = "volume.path_not_covered"
 )
 
@@ -579,8 +588,8 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    LockLost,
-			Classes: []Class{Refused, Partial},
-			Meaning: "The operation lost its lock on a server and made no further change there. The class is 4 when the operation had changed nothing before",
+			Classes: []Class{Failed, Refused, Partial},
+			Meaning: "The operation lost its lock on a server and made no further change there. The class is 4 when the operation had changed nothing before, and 1 when a deletion of volumes had begun and no volume was deleted",
 			Next:    "Look at `starshift status`, then run the command again, or use `starshift rollback` or `starshift recover`. No waiting time is needed",
 		},
 		{
@@ -921,8 +930,8 @@ func Codes() []CodeDeclaration {
 		},
 		{
 			Code:    ServerLost,
-			Classes: []Class{Refused, Partial},
-			Meaning: "A request to a server stayed unanswered, or a change of its state directory was not confirmed: the connection to the server was lost, and no further change was made there. The class is 4 when the operation had changed nothing before",
+			Classes: []Class{Failed, Refused, Partial},
+			Meaning: "A request to a server stayed unanswered, or a change of its state directory was not confirmed: the connection to the server was lost, and no further change was made there. The class is 4 when the operation had changed nothing before, and 1 when a deletion of volumes had begun and no volume was deleted",
 			Next:    "Look at `starshift status`, then run the command again, or use `starshift rollback` or `starshift recover`. No waiting time is needed",
 		},
 		{
@@ -1364,16 +1373,70 @@ func Codes() []CodeDeclaration {
 			Next:    "Choose a name from the list of the message",
 		},
 		{
+			Code:    VolumeBindMount,
+			Classes: []Class{Refused},
+			Meaning: "An argument of `volume remove` is the path of a bind mount. `starshift` never deletes the source of a bind mount. No server was contacted",
+			Next:    "Delete the directory on the server with your own tools, if it is no longer needed",
+		},
+		{
+			Code:    VolumeChanged,
+			Classes: []Class{Refused},
+			Meaning: "A volume of the confirmed plan of `volume remove` was replaced before the lock was held: a volume of the same name carries other labels. Nothing was deleted",
+			Next:    "Find out what created the volume, then run the command again and confirm the new plan",
+		},
+		{
 			Code:    VolumeCreateFailed,
 			Classes: []Class{Failed},
 			Meaning: "A managed volume of an application service could not be created on a server. No service was touched there; volumes that were created stay and are used again",
 			Next:    "Correct the cause that the error names, then deploy again",
 		},
 		{
+			Code:    VolumeDeletionFailed,
+			Classes: []Class{Failed, Partial},
+			Meaning: "The engine of a server did not delete a volume that `volume remove` requested to delete, for example because a container that uses it has appeared. The volume stays, and nothing further was deleted on any server. The class is 5 when other volumes had been deleted before",
+			Next:    "Correct the cause that the error names, then run the command that the error names: it holds the names that are left",
+		},
+		{
+			Code:    VolumeDeletionUnknown,
+			Classes: []Class{Partial},
+			Meaning: "The deletion of a volume was requested, and its outcome is not known: the connection was lost, or the engine failed. Nothing further was deleted on any server",
+			Next:    "Create no volume of that name before the command that the error names was run again and answered",
+		},
+		{
+			Code:    VolumeExternal,
+			Classes: []Class{Refused},
+			Meaning: "An argument of `volume remove` is the name of an entry with `external: true`, or stands for the Docker name that such an entry gives. `starshift` never deletes an external volume. No server was contacted",
+			Next:    "Delete the volume on the server with your own tools, if it is no longer needed",
+		},
+		{
+			Code:    VolumeForeign,
+			Classes: []Class{Refused},
+			Meaning: "A volume has the name that `volume remove` looks for and does not carry the labels of the project and environment: `starshift` did not create it for them. Nothing was deleted",
+			Next:    "Delete the volume on the server with your own tools, if it is no longer needed, or leave out its name",
+		},
+		{
+			Code:    VolumeInUse,
+			Classes: []Class{Refused},
+			Meaning: "A container, running or stopped, references a volume that `volume remove` is to delete. Nothing was deleted",
+			Next:    "Remove the containers that the error names, with the commands that it names, then run the command again",
+		},
+		{
 			Code:    VolumeMissing,
 			Classes: []Class{Failed, Refused},
 			Meaning: "A volume that a service mounts does not exist on a server: an external volume, or a volume that the record of a stateful service names. No container and no volume was created. The class is 4 when the check refused before anything was changed on the server",
 			Next:    "Create or restore the volume on the server, or correct the configuration, then deploy again",
+		},
+		{
+			Code:    VolumeNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line asks `volume remove` for a part that this version of `starshift` does not hold yet: `--ingress` or `--skip-hook`. No server was contacted, and nothing was changed",
+			Next:    "Remove what the error names from the command line, or use a later version of `starshift`",
+		},
+		{
+			Code:    VolumeNotFound,
+			Classes: []Class{Refused},
+			Meaning: "A name of `volume remove` matches no volume that `starshift` created for the project and environment on any server that was read. Nothing was deleted",
+			Next:    "Choose a name from the list of the message, and leave out a name whose volume was deleted before",
 		},
 		{
 			Code:    VolumePathNotCovered,

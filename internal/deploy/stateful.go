@@ -817,6 +817,7 @@ func (r *run) provide(ctx context.Context, missing []string) error {
 			LabelProject:     r.target.Namespace.Project(),
 			LabelEnvironment: r.target.Namespace.Environment(),
 			LabelOperation:   r.server.Operation,
+			LabelCreated:     r.server.now().UTC().Format(time.RFC3339),
 		}})
 		cancel()
 		switch {

@@ -60,6 +60,7 @@ func TestInjector_Classes(t *testing.T) {
 		{"VolumeCreate", true, false, func() error { _, err := eng.VolumeCreate(ctx, engine.VolumeSpec{Name: "data"}); return err }},
 		{"VolumeInspect", false, false, func() error { _, err := eng.VolumeInspect(ctx, "none"); return err }},
 		{"VolumeList", false, false, func() error { _, err := eng.VolumeList(ctx, nil); return err }},
+		{"VolumeSizes", false, false, func() error { _, err := eng.VolumeSizes(ctx); return err }},
 		{"VolumeRemove", true, true, func() error { return eng.VolumeRemove(ctx, "none") }},
 		{"ImagePull", true, false, func() error { return eng.ImagePull(ctx, "none", engine.RegistryAuth{}) }},
 		// The question to a registry pulls nothing and changes nothing on

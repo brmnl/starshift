@@ -26,6 +26,10 @@ type Options struct {
 	// VolumeRemove states that the run is "volume remove". Only such a
 	// run deletes a volume (invariant 8).
 	VolumeRemove bool
+	// Confirmed holds the Docker names of the volumes that the command
+	// line of "volume remove" named and that were confirmed. With
+	// VolumeRemove the run deletes no other volume (invariant 8).
+	Confirmed []string
 	// Release states that the run is a deployment or a rollback of a
 	// release. Such a run changes a container or the record of a service
 	// only while a release record of the project and environment is
@@ -394,8 +398,11 @@ func (m *Monitor) Before(_ context.Context, call Call) {
 	case "VolumeRemove":
 		// Invariant 8: the volume removal request appears only in
 		// "volume remove" (design, section 9.4).
-		if !m.options.VolumeRemove {
+		switch {
+		case !m.options.VolumeRemove:
 			m.violate(8, call, "the run deletes the volume %s", call.Volume)
+		case !slices.Contains(m.options.Confirmed, call.Volume):
+			m.violate(8, call, "the run deletes the volume %s, which was not named and confirmed", call.Volume)
 		}
 	}
 }
@@ -765,11 +772,9 @@ func (m *Monitor) Check(ctx context.Context) error {
 	}
 	// Invariant 8: a volume is deleted only by "volume remove", and an
 	// anonymous volume belongs to its container: it goes with it.
-	if !m.options.VolumeRemove {
-		for _, name := range m.volumes {
-			if !slices.Contains(named, name) {
-				m.violate(8, rest, "the volume %s was deleted", name)
-			}
+	for _, name := range m.volumes {
+		if !slices.Contains(named, name) && (!m.options.VolumeRemove || !slices.Contains(m.options.Confirmed, name)) {
+			m.violate(8, rest, "the volume %s was deleted", name)
 		}
 	}
 	for _, name := range orphans {

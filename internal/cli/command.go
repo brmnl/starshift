@@ -58,6 +58,7 @@ func parentPurposes() map[string]string {
 		commandConfig: "Check and display the configuration",
 		commandLock:   "Show the locks of servers",
 		commandServer: "Check, prepare and trust servers",
+		commandVolume: "Delete volumes",
 	}
 }
 
@@ -170,6 +171,7 @@ func commands() []command {
 		releasesCommand(),
 		recoverCommand(),
 		lockStatusCommand(),
+		volumeRemoveCommand(),
 		serverCheckCommand(),
 		serverSetupCommand(),
 		serverTrustCommand(),

@@ -490,8 +490,20 @@ func TestMonitor(t *testing.T) {
 		{name: "volume_deleted_by_volume_remove", setup: func(ctx context.Context, b *bench) {
 			_, err := b.w.server.VolumeCreate(ctx, engine.VolumeSpec{Name: "shop-production-data"})
 			b.must(err)
-		}, options: Options{VolumeRemove: true}, run: func(ctx context.Context, b *bench) {
+		}, options: Options{VolumeRemove: true, Confirmed: []string{"shop-production-data"}}, run: func(ctx context.Context, b *bench) {
 			b.must(b.eng.VolumeRemove(ctx, "shop-production-data"))
+		}},
+		{name: "volume_deleted_by_volume_remove_without_its_name", setup: func(ctx context.Context, b *bench) {
+			_, err := b.w.server.VolumeCreate(ctx, engine.VolumeSpec{Name: "shop-production-data"})
+			b.must(err)
+		}, want: []int{8}, options: Options{VolumeRemove: true, Confirmed: []string{"shop-production-cache"}}, run: func(ctx context.Context, b *bench) {
+			b.must(b.eng.VolumeRemove(ctx, "shop-production-data"))
+		}},
+		{name: "another_volume_deleted_beside_volume_remove", setup: func(ctx context.Context, b *bench) {
+			_, err := b.w.server.VolumeCreate(ctx, engine.VolumeSpec{Name: "shop-production-data"})
+			b.must(err)
+		}, want: []int{8}, options: Options{VolumeRemove: true, Confirmed: []string{"shop-production-cache"}}, run: func(ctx context.Context, b *bench) {
+			b.must(b.w.server.VolumeRemove(ctx, "shop-production-data"))
 		}},
 		{name: "volume_deleted_beside_the_run", setup: func(ctx context.Context, b *bench) {
 			_, err := b.w.server.VolumeCreate(ctx, engine.VolumeSpec{Name: "shop-production-data"})

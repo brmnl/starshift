@@ -596,7 +596,7 @@ After printing the impact plan, `remove` shall ask for confirmation by the mecha
 | Kept | Removed by |
 |---|---|
 | Every volume that `starshift` manages, also of removed services, and every asset volume | `starshift volume remove` ([09-stateful-services-and-storage.md](09-stateful-services-and-storage.md), DAT-040) |
-| Every external volume | Nothing: no command deletes one |
+| Every external volume, also one that carries the labels of the project and environment | Nothing: no command deletes one |
 | Every bind-mounted directory and its content | Nothing |
 | Every stateful service that is not named, with its container, its record, its routes and their part of the ingress configuration, its networks, the release records and the other state of the project and environment | `starshift remove --stateful <name>` |
 | The ingress container and the edge network, also when no project remains on the server | `starshift ingress remove`, named in the plan when no project or environment remains ([06-ingress.md](06-ingress.md), ING-046) |

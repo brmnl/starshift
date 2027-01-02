@@ -64,6 +64,7 @@ const (
 	StepStopContainer   Step = "stop_container"
 	StepRemoveContainer Step = "remove_container"
 	StepRemoveImage     Step = "remove_image"
+	StepRemoveVolume    Step = "remove_volume"
 	StepWriteRecord     Step = "write_record"
 	StepRunHook         Step = "run_hook"
 	// StepBuildImage is the build of an image on the operator machine

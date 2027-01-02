@@ -475,7 +475,7 @@ Under the lock, after its confirmation: observe and clear every service, except 
 
 ### 9.4 `volume remove`
 
-Under the lock: the volume carries the labels of the project and environment, and no container references it. An external volume is never deleted, by this or any other command; `volume remove` refuses it. It is deleted by name, its only identifier (F-669); the daemon refuses a volume that a container references (F-539). Section 11, limit 9.
+The command reads every targeted server without a lock, shows the plan, and takes the lock on the servers that hold a named volume. Under the lock: the volume carries the labels of the project and environment, and no container of any project references it. Its labels are compared with those of the confirmed plan: a volume has no identity but its name, and `dev.starshift.operation` and `dev.starshift.created` tell one that was created again under the same name. The start entry of the audit log follows these checks. Directly before each request the volume is read once more and its labels are compared again. The first error ends the work on every server. An external volume is never deleted, by this or any other command; `volume remove` refuses it. It is deleted by name, its only identifier (F-669); the daemon refuses a volume that a container references (F-539). Section 11, limit 9.
 
 ### 9.5 `server setup`
 

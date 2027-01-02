@@ -482,6 +482,18 @@ No command other than `volume remove` shall delete a volume that holds data of a
 **Tier:** Release 1
 `starshift volume remove <volume>...` shall delete the named volumes that `starshift` created for the project and environment, and do nothing else; `starshift volume remove --ingress` deletes the volumes of a removed ingress (DAT-043). Every volume is named by an argument: no option selects all volumes, and no pattern is matched. The command takes the lock on every server concerned, checks every named volume on each of them before it deletes anything (DAT-041), deletes nothing when one check refuses, and writes the deletion of each volume to the audit log ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-025).
 
+The steps are:
+
+1. A name that DAT-041 refuses by the configuration alone is refused before a server is contacted.
+2. Every targeted server is reached and read without a lock: with `--servers` the selected servers, otherwise every server of the environment. One that cannot be reached refuses the command. A volume belongs to the project and environment when it has the name that `starshift` gives it and carries both labels; a full Docker name is not the name of a volume here. A name has to match on at least one server; one that matches on none refuses the whole command.
+3. The plan is shown and confirmed (DAT-042). `--dry-run` ends here: it asks nothing, takes no lock, writes no audit entry and runs no hook entry.
+4. The lock is taken on every server that holds a named volume, on all of them or on none. A server that holds none is not locked, gets no audit entry and is reported as unchanged.
+5. Everything is checked again under the lock. A volume whose labels are not those of the plan, `dev.starshift.operation` included, is another volume that was created under the same name, and refuses the command, as does a container that has appeared. A volume that is gone by then is reported as gone. A named volume that has appeared on a further server was not confirmed: it is reported and stays.
+6. Only then the start entry of the audit log is appended. It names the volumes to be deleted on that server by their Docker names, and the end entry those that were deleted. A refused command leaves no entry.
+7. The volumes are deleted one after another, server by server. A deletion cannot be undone, so the first error ends the work: nothing further is deleted on this server or on another.
+
+After an error the message shall list for each server what was deleted, what was kept and what is not known, and the command that continues, with the names that are left. Running it completes the deletion.
+
 ```
 starshift volume remove <volume>... [--servers <selection>] [--skip-hook <name>] [--yes] [--dry-run]
 starshift volume remove --ingress [--servers <selection>] [--skip-hook <name>] [--yes] [--dry-run]
@@ -501,8 +513,9 @@ starshift volume remove --ingress [--servers <selection>] [--skip-hook <name>] [
 | Every named volume was deleted; `--dry-run` | 0 |
 | Neither a volume name nor `--ingress`, or both | 2 |
 | A name that matches no volume that `starshift` created for the project and environment on any server concerned; the message lists the volumes that exist | 4 |
-| A refusal of DAT-041 or DAT-043, a held lock ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-009), a missing confirmation, or a server that could not be reached before anything changed | 4 |
-| Some volumes were deleted and others could not be; a server became unreachable; the outcome of a deletion is unknown | 5 |
+| A refusal of DAT-041 or DAT-043, those under the lock included, a held lock ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-009), a missing confirmation, or a server that could not be reached or was lost before the start entry of the audit log | 4 |
+| Nothing was deleted after a start entry was written or attempted: the start entry failed, a server became unreachable before a deletion was requested on any server, or the engine refused the first deletion, also because a container had appeared since the checks | 1 |
+| Some volumes were deleted and others were not; a server became unreachable after a deletion was requested; the outcome of a deletion is unknown | 5 |
 
 When the outcome of a deletion is unknown, the message shall warn against creating a volume of that name before the command was run again and answered: a deletion that is carried out late deletes a volume created meanwhile under the same name that no container uses ([00-overview.md](00-overview.md), section 6.5, limit 8).
 
@@ -510,16 +523,18 @@ When the outcome of a deletion is unknown, the message shall warn against creati
 **Tier:** Release 1
 `volume remove` shall refuse each case of the table with exit class 4 and without deleting anything. A name that matches without the labels is never sufficient for a deletion.
 
+An entry with `external: true` protects its volume under both names: the command refuses the `source` as written, and a name whose Docker name `<project>-<environment>-<name>` is the `source` of such an entry of a service or a task. This holds also when the volume carries the labels of the project and environment, as it does when a managed entry was changed to an external one. The list of existing volumes in the error for an unknown name leaves such a volume out.
+
 | Case | The message states |
 |---|---|
-| The name is that of an entry with `external: true` | External volumes are never deleted by `starshift` |
+| The name, or the Docker name that it stands for, is that of an entry with `external: true` | External volumes are never deleted by `starshift`, and the entry as written |
 | The name is a bind mount path | Bind mount sources are never deleted by `starshift` |
 | The volume does not carry the complete labels of this project and environment | The volume was not created by `starshift` for this project and environment |
 | A container, running or stopped, references the volume | The containers, and the command that removes them ([14-operations.md](14-operations.md), OPR-030) |
 
 ### DAT-042 Plan and confirmation of a deletion
 **Tier:** Release 1
-Before it deletes anything, `volume remove` shall print a plan with one line per volume and server: the Docker name of the volume, the server, the time the volume was created, the services of the configuration that declare it, and its size where Docker reports one. The plan states that the deletion cannot be undone and that `starshift` keeps no copy. In an interactive run the text `<project>-<environment>` must be typed; in a run that is not interactive `--yes` is required; anything else, the answer `yes` included, ends the command with exit class 4 and deletes nothing ([15-cli-and-output.md](15-cli-and-output.md), CLI-014). The question is asked before the lock is taken, and the checks of DAT-041 run again under the lock.
+Before it deletes anything, `volume remove` shall print a plan with one line per volume and server: the Docker name of the volume, the server, the time the volume was created, the services and tasks of the configuration that declare it, and its size where Docker reports one. The time of creation is that of the label `dev.starshift.created` ([00-overview.md](00-overview.md), section 4.4); for a volume without the label the plan states "creation time not recorded", and never a time that Docker shows. A size that Docker does not report in time is stated as not reported and does not fail the command. Where the record of a stateful service on the server names the volume, the plan states beside it that the data of this service is lost. The plan states that the deletion cannot be undone and that `starshift` keeps no copy. In an interactive run the text `<project>-<environment>` must be typed; in a run that is not interactive `--yes` is required; anything else, the answer `yes` included, ends the command with exit class 4 and deletes nothing ([15-cli-and-output.md](15-cli-and-output.md), CLI-014). The question is asked before the lock is taken, and the checks of DAT-041 run again under the lock.
 
 ### DAT-043 Deleting the volumes of the ingress
 **Tier:** Release 1

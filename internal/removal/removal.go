@@ -141,6 +141,10 @@ type Request struct {
 	// Marks states the mark of a service that the configuration does not
 	// declare as enabled, by its name, for the project scope.
 	Marks map[string]Mark
+	// External holds the Docker names of the volumes that the
+	// configuration declares as external. No command deletes one, also
+	// where it carries the labels of the project and environment.
+	External []string
 }
 
 // Observed is what one targeted server was observed to hold.
@@ -453,6 +457,10 @@ func (c *computing) volumes() {
 	}
 	slices.Sort(managed)
 	for _, name := range managed {
+		if slices.Contains(c.request.External, name) {
+			c.keep(Object{Kind: KindVolume, Name: name}, ReasonExternalVolume, "")
+			continue
+		}
 		c.keep(Object{Kind: KindVolume, Name: name}, ReasonVolume, commandVolume)
 	}
 	seen := map[string]bool{}

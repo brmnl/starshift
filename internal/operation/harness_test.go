@@ -186,13 +186,20 @@ func (w *world) injected(ctx context.Context, interruption fault.Interruption, o
 // the errors of the result are those that were reported.
 func (w *world) consistent(result Result) {
 	w.tb.Helper()
+	if len(result.Servers) != len(w.names) {
+		w.tb.Errorf("servers of the result: got %d, want one for each of the %d targeted servers", len(result.Servers), len(w.names))
+	}
+	w.agrees(result)
+}
+
+// agrees makes the checks of consistent for an operation that targets a
+// part of the servers.
+func (w *world) agrees(result Result) {
+	w.tb.Helper()
 	for _, server := range result.Servers {
 		if server.Outcome == "" {
 			w.tb.Errorf("outcome of %s: got none, want one for every targeted server", server.Name)
 		}
-	}
-	if len(result.Servers) != len(w.names) {
-		w.tb.Errorf("servers of the result: got %d, want one for each of the %d targeted servers", len(result.Servers), len(w.names))
 	}
 	if got := result.Class == exit.Success; got != (len(result.Errors) == 0) {
 		w.tb.Errorf("result: got the exit class %d with %d errors (%s), want errors exactly for a class other than 0", result.Class, len(result.Errors), codes(result))

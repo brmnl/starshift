@@ -241,6 +241,12 @@ func (w *wrapped) VolumeList(ctx context.Context, labels map[string]string) ([]e
 	})
 }
 
+func (w *wrapped) VolumeSizes(ctx context.Context) (map[string]int64, error) {
+	return send(ctx, w, w.request("VolumeSizes", reads, Call{}), func(ctx context.Context) (map[string]int64, error) {
+		return w.inner.VolumeSizes(ctx)
+	})
+}
+
 func (w *wrapped) VolumeRemove(ctx context.Context, name string) error {
 	return sendOnly(ctx, w, w.request("VolumeRemove", late, Call{Volume: name}), func(ctx context.Context) error {
 		return w.inner.VolumeRemove(ctx, name)

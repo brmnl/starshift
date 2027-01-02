@@ -185,6 +185,9 @@ Every container, network and volume that `starshift` creates for a project and e
 | `dev.starshift.operation` | Identifier of the operation that created the object |
 | `dev.starshift.task` | Task containers only: the task name, or `-` for an ad hoc command and for a hook entry with `in: release` |
 | `dev.starshift.run` | Task containers only: the run identifier |
+| `dev.starshift.created` | Managed volumes and asset volumes only: the time at which `starshift` created the volume, by the clock of the server, in RFC 3339 and UTC. Docker itself records no such time: the one that it shows for a volume changes with the directory of the volume |
+
+The labels of a volume cannot be changed after its creation. A volume that was created without `dev.starshift.created`, for example by an earlier version, therefore never gets it, and its absence is no difference to the configuration and no finding of any command.
 
 A label that does not apply to an object is absent from it and is never set with an empty value (SEC-022).
 

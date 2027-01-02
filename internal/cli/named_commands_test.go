@@ -30,7 +30,6 @@ func notBuiltCommands() map[string]string {
 		"service start":         "SVC-053",
 		"service stop":          "SVC-052",
 		"service update":        "DAT-011",
-		"volume remove":         "DAT-040",
 	}
 }
 

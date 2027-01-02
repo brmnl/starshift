@@ -1510,6 +1510,12 @@ func situations() []situation {
 			_, err = e.VolumeInspect(w.request(t), "contract-absent")
 			want(t, "VolumeInspect of a volume that does not exist", err, noVolume)
 			want(t, "VolumeRemove of a volume that does not exist", e.VolumeRemove(w.request(t), "contract-absent"), noVolume)
+			// F-2008.
+			if sizes, err := e.VolumeSizes(w.request(t)); err != nil {
+				t.Errorf("VolumeSizes: got %v, want no error", err)
+			} else if size, reported := sizes["contract-volume"]; !reported || size < 0 {
+				t.Errorf("VolumeSizes: got %v, want the size of the volume", sizes)
+			}
 			// F-539: a container that does not run counts.
 			id := w.create(t, engine.ContainerSpec{Name: "contract-volume-user", Image: runImage, Command: sleeping(), Mounts: []engine.Mount{{Type: engine.MountVolume, Source: "contract-volume", Target: "/data", ReadOnly: true}}})
 			if c := w.inspect(t, id); len(c.Mounts) != 1 || c.Mounts[0] != (engine.Mount{Type: engine.MountVolume, Source: "contract-volume", Target: "/data", ReadOnly: true}) {

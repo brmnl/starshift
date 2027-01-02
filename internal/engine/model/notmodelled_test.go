@@ -94,6 +94,7 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 			return err
 		},
 		"VolumeList":   func(ctx context.Context) error { _, err := s.VolumeList(ctx, nil); return err },
+		"VolumeSizes":  func(ctx context.Context) error { _, err := s.VolumeSizes(ctx); return err },
 		"VolumeRemove": func(ctx context.Context) error { return s.VolumeRemove(ctx, "shop-production-data") },
 		"ImagePull":    func(ctx context.Context) error { return s.ImagePull(ctx, otherImage, engine.RegistryAuth{}) },
 		"ImageResolve": func(ctx context.Context) error {
