@@ -50,7 +50,7 @@ func unbuilt() []Unbuilt {
 		},
 		{
 			Feature: "stateful services", Milestone: "Release 1",
-			Detail: "a stateful service that a server lacks is created where the command gave its image by its digest, and every other one is left as it is; no update is planned, and no other server of the inventory is checked for a second instance of a service that is created",
+			Detail: "a stateful service that a server lacks is created where the command gave its image by its digest, and every other one is left as it is; no update is planned",
 		},
 		{
 			Feature: "hooks", Milestone: "M9",

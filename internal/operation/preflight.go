@@ -128,7 +128,7 @@ func (d *deployment) registries() []string {
 	return addresses
 }
 
-// identify asks the engine of every targeted server for what it reports
+// identify asks the engine of every given server for what it reports
 // about itself, as the first request to each engine, and makes the checks
 // that precede every other request: the account reaches the engine
 // (HST-033), the identity of the engine is the one that the project
@@ -136,25 +136,22 @@ func (d *deployment) registries() []string {
 // the engine lists no registry of the configuration as insecure
 // (IMG-004). It changes nothing. A blocking finding refuses the
 // operation before a lock is taken.
-func (d *deployment) identify(ctx context.Context) bool {
-	if d.identified {
-		return true
-	}
+func (d *deployment) identify(ctx context.Context, sites []*site, registries []string) bool {
 	phase := d.phase
 	if phase == "" {
 		phase = output.PhaseLock
 	}
 	place := func(s *site) output.Place { return output.Place{Phase: d.phase, Server: s.server.Name} }
-	for _, s := range d.sites {
+	for _, s := range sites {
 		d.emit(output.StepStarted{Place: place(s), Step: output.StepCheckServer})
 	}
-	errs := each(d.sites, func(s *site) error {
+	errs := each(sites, func(s *site) error {
 		requestCtx, cancel := s.reached.Clock.WithTimeout(ctx, requestLimit)
 		defer cancel()
 		return check.AskEngine(requestCtx, d.source(s), &s.observed)
 	})
 	asked := true
-	for index, s := range d.sites {
+	for index, s := range sites {
 		d.emit(output.StepFinished{Place: place(s), Step: output.StepCheckServer, State: stateOf(errs[index])})
 		asked = asked && errs[index] == nil
 	}
@@ -162,7 +159,7 @@ func (d *deployment) identify(ctx context.Context) bool {
 		if d.stopped(ctx) {
 			return false
 		}
-		for index, s := range d.sites {
+		for index, s := range sites {
 			if errs[index] != nil {
 				d.fail(d.lostBefore(s.server.Name, errs[index], phase))
 			}
@@ -173,11 +170,17 @@ func (d *deployment) identify(ctx context.Context) bool {
 	var found []check.Finding
 	var engines []check.Engines
 	for _, s := range d.sites {
+		// A server that was asked before is compared with the further ones.
+		if !slices.Contains(sites, s) {
+			engines = append(engines, check.Engines{Server: s.server.Name, Address: s.server.Host, Route: s.server.Route(), ID: s.observed.Info.ID})
+		}
+	}
+	for _, s := range sites {
 		if reached := check.Reached(s.observed); reached.Blocking() {
 			found = append(found, reached)
 			continue
 		}
-		found = append(found, check.Registries(s.server.Name, s.observed.Info, d.registries()))
+		found = append(found, check.Registries(s.server.Name, s.observed.Info, registries))
 		engines = append(engines, check.Engines{Server: s.server.Name, Address: s.server.Host, Route: s.server.Route(), ID: s.observed.Info.ID})
 	}
 	if d.request.Engines != nil {
@@ -189,8 +192,7 @@ func (d *deployment) identify(ctx context.Context) bool {
 		identities, record := check.Identities(engines, recorded)
 		found, d.record = append(found, identities...), record
 	}
-	d.identified = d.findings(found, phase)
-	return d.identified
+	return d.findings(found, phase)
 }
 
 // requestLimit is the deadline of one request of the operation to an
@@ -457,7 +459,7 @@ func (d *deployment) platformMissing(server, service, reference string, platform
 	}
 }
 
-// inspect makes the checks of every targeted server that need what the
+// inspect makes the checks of every given server that need what the
 // server states about itself, when the server is reached: before it is
 // observed, before its lock is taken and before anything on any server
 // changes (HST-033, HST-037, STA-002). A server that was not set up holds
@@ -465,7 +467,7 @@ func (d *deployment) platformMissing(server, service, reference string, platform
 // script of the facts and reads the file VERSION, at the same time on all
 // servers. Where every check passed, it records the engine identity of
 // each server that had none (HST-034).
-func (d *deployment) inspect(ctx context.Context) bool {
+func (d *deployment) inspect(ctx context.Context, sites []*site) bool {
 	if d.stopped(ctx) {
 		return false
 	}
@@ -474,13 +476,13 @@ func (d *deployment) inspect(ctx context.Context) bool {
 		phase = output.PhaseLock
 	}
 	place := func(s *site) output.Place { return output.Place{Phase: d.phase, Server: s.server.Name} }
-	for _, s := range d.sites {
+	for _, s := range sites {
 		d.emit(output.StepStarted{Place: place(s), Step: stepCheckState})
 	}
-	errs := each(d.sites, func(s *site) error { return check.AskServer(ctx, d.source(s), &s.observed) })
+	errs := each(sites, func(s *site) error { return check.AskServer(ctx, d.source(s), &s.observed) })
 	asked := true
 	var found []check.Finding
-	for index, s := range d.sites {
+	for index, s := range sites {
 		d.emit(output.StepFinished{Place: place(s), Step: stepCheckState, State: stateOf(errs[index])})
 		if errs[index] != nil {
 			asked = false
@@ -497,7 +499,7 @@ func (d *deployment) inspect(ctx context.Context) bool {
 		if d.stopped(ctx) {
 			return false
 		}
-		for index, s := range d.sites {
+		for index, s := range sites {
 			if errs[index] != nil {
 				d.fail(d.lostBefore(s.server.Name, errs[index], phase))
 			}

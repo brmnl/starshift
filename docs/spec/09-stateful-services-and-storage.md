@@ -557,12 +557,13 @@ Before it deletes anything, `volume remove` shall print a plan with one line per
 
 ### DAT-044 One instance of a stateful service
 **Tier:** Release 1
-A stateful service shall not be created on a server while its container or its record exists on another server of the inventory, and `starshift` never moves, copies, replicates or synchronises a volume. Before a first creation (DAT-007), `deploy` and `service update` take the lock on every server of the inventory of the environment ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-008), also when `--servers` limits the operation, and look on each for a container and a record of the service. A server that left the inventory is not checked ([00-overview.md](00-overview.md), section 6.5, limit 5), which is why the plan marks a creation with a new, empty managed volume. The documentation shall describe the two procedures of the second table.
+A stateful service shall not be created on a server while its container or its record exists on another server of the inventory, and `starshift` never moves, copies, replicates or synchronises a volume. Before a first creation (DAT-007), `deploy` and `service update` take the lock on every server of the inventory of the environment ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-008), also when `--servers` limits the operation, and look on each for a container and a record of the service. A server that left the inventory is not checked ([00-overview.md](00-overview.md), section 6.5, limit 5), which is why the plan marks a creation with a new, empty managed volume. The documentation shall describe the two procedures of the second table. The locks of the servers that the command does not target are taken together with those that it does, all or none, and are given up when the service is created; nothing is changed on such a server, and its audit log gets no entry. Each must pass the checks of a targeted server, except that of the registries, so a server of the inventory that was not set up refuses a first creation. A command that creates no stateful service for the first time neither contacts nor locks a further server.
 
 | Found | Result |
 |---|---|
-| A container or a record of the service on another server | Exit class 4; the message names both servers and refers to the documented procedure |
-| A server that cannot be reached, or whose lock is held | Exit class 4; the message names the server. The service is never created on a check that could not be made |
+| A container or a record of the service on another server, also a record that cannot be read or that states an unfinished removal | Exit class 4; the message names both servers and refers to the documented procedure |
+| A server that cannot be reached or searched, or whose lock is held | Exit class 4; the message names the server. The service is never created on a check that could not be made |
+| The service was there when the command read the server and is gone under its lock | Exit class 4, because the locks of the other servers are missing; running the command again takes them |
 | Neither | The first creation proceeds; the plan states for each volume whether it exists on the server or is created empty |
 
 | Procedure | Content |

@@ -156,6 +156,19 @@ func (s Stateful) lines() []string {
 	return lines
 }
 
+// untouched states what the run does on the servers that it does not
+// target. A first creation locks and searches them (DAT-044).
+func (p *Plan) untouched() string {
+	for _, server := range p.Servers {
+		for _, entry := range server.Stateful {
+			if entry.Action == statefulCreate {
+				return "locked and searched for the first creation of " + entry.Name + ", and not changed"
+			}
+		}
+	}
+	return "neither contacted nor changed"
+}
+
 // emptyVolumes returns the notices of the stateful services that a plan
 // creates with a new, empty managed volume (DAT-007, DAT-044).
 func emptyVolumes(server string, stateful []Stateful) []Note {

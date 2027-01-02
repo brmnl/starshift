@@ -167,6 +167,9 @@ type world struct {
 	// stands for the socket of its engine: the fixed script of the facts
 	// looks at it.
 	sockets map[string]string
+	// unwatched states that placed runs without the monitor of the
+	// invariants, because the test gave a server a state that breaks one.
+	unwatched bool
 }
 
 // engineSocket creates a Unix socket that stands for the socket of the
