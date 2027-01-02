@@ -107,6 +107,12 @@ func TestOperate_ResultThatCannotBeWritten(t *testing.T) {
 			exit.Failed, exit.OutputNotWritten, "only computed what it would do: no server was changed", false,
 		},
 		{
+			"service_stop", "service stop", func(a *app) finished {
+				return a.served(&session{}, "the service is stopped", operations.ServiceResult{Result: result(exit.Success, output.ServerSucceeded)})
+			},
+			exit.LiveWithFailures, exit.OutputNotWritten, "the service is stopped on every targeted server (web1)", false,
+		},
+		{
 			"prune", "prune", func(a *app) finished {
 				return a.pruned(&session{}, operations.PruneResult{Result: result(exit.Success, output.ServerSucceeded)})
 			},

@@ -420,6 +420,11 @@ func failures() []failure {
 		{name: "recover_without_an_option", args: []string{"recover"}, wantCode: "recover.not_built"},
 		{name: "remove_with_a_skipped_hook", args: []string{"remove", "--skip-hook", "finally"}, wantCode: "remove.not_built"},
 		{name: "volume_of_the_ingress", args: []string{"volume", "remove", "--ingress"}, wantCode: "volume.not_built"},
+		{name: "service_stop_with_a_skipped_hook", args: []string{"service", "stop", "web", "--skip-hook", "finally"}, wantCode: "service.not_built"},
+		{
+			name: "service_stop_of_a_disabled_service", args: []string{"service", "stop", "web"}, wantCode: "service.disabled",
+			remote: &remoteFailure{configuration: oneServerConfiguration + "    enabled: false\n"},
+		},
 		{name: "prune_with_a_skipped_hook", args: []string{"prune", "--skip-hook", "finally"}, wantCode: "prune.not_built"},
 		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},

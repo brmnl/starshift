@@ -123,6 +123,12 @@ func (d *deployment) settles() []exit.Action {
 	if d.volumes != nil {
 		return d.volumes.settles()
 	}
+	if d.serving != nil {
+		return []exit.Action{
+			{Action: "see what the server holds", Command: "starshift status"},
+			{Action: "run the command again: it observes what is left and completes it", Command: d.command()},
+		}
+	}
 	if d.recovery != nil {
 		return []exit.Action{
 			{Action: "see what the server holds", Command: "starshift status"},
@@ -490,7 +496,7 @@ func (d *deployment) completed() string {
 	if d.recovery != nil {
 		return "the outcome of every hook entry is recorded on every targeted server"
 	}
-	if d.remove != nil || d.prune != nil || d.volumes != nil {
+	if d.remove != nil || d.prune != nil || d.volumes != nil || d.serving != nil {
 		return "the " + d.noun() + " is complete on every targeted server"
 	}
 	return "the release is live"

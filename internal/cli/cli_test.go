@@ -920,7 +920,7 @@ func TestGlobalOptionTable(t *testing.T) {
 				// A command that needs an argument, or a name that the
 				// directory of the test does not give, is given one, so that its
 				// command line is complete.
-				needed := map[string][]string{commandRun: {"migrate"}, commandExec: {"web", "--", "true"}, commandInit: {"--project", "app"}, commandCompletion: {"bash"}, commandVolumeRemove: {"pgdata"}}[cmd.name]
+				needed := map[string][]string{commandRun: {"migrate"}, commandExec: {"web", "--", "true"}, commandInit: {"--project", "app"}, commandCompletion: {"bash"}, commandVolumeRemove: {"pgdata"}, commandServiceStop: {"web"}}[cmd.name]
 				after := run(t, nil, slices.Concat(cmd.words(), use(opt), needed)...)
 				before := run(t, nil, slices.Concat(use(opt), cmd.words(), needed)...)
 				for _, got := range []result{after, before} {

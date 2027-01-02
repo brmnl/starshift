@@ -359,6 +359,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandPrune:          {"prune/v1"},
 		commandVolumeRemove:   {"volume-remove/v1"},
 		commandRun:            {"operation/v1"},
+		commandServiceStop:    {"operation/v1"},
 		commandServerTrust:    {"server-trust/v1"},
 		commandStatus:         {"status/v1", "containers/v1"},
 		commandVersion:        {"version/v1"},

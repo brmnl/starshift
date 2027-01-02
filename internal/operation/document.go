@@ -234,6 +234,11 @@ type ServiceEntry struct {
 	Name       string                `json:"name"`
 	Outcome    output.ServiceOutcome `json:"outcome"`
 	DurationMS int64                 `json:"duration_ms"`
+	// Release is the release recorded for the service on the server, for
+	// a command that acts on one service (docs/spec/08-services.md,
+	// SVC-050). It is null for every other command, and where the command
+	// did not read it.
+	Release *string `json:"release"`
 }
 
 // released returns a release as a document writes it: null for none, and
@@ -309,7 +314,7 @@ func NewDocument(toolVersion string, summary output.Summary, result Result) Docu
 			entry.Batch = &server.Batch
 		}
 		for _, service := range server.Services {
-			service := ServiceEntry{Name: service.Name, Outcome: service.Outcome}
+			service := ServiceEntry{Name: service.Name, Outcome: service.Outcome, Release: output.Optional(service.Release)}
 			for _, measured := range spent[server.Name].Services {
 				if measured.Name == service.Name {
 					service.DurationMS = measured.Duration.Milliseconds()

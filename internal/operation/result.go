@@ -19,6 +19,9 @@ type Service struct {
 	Name string
 	// Outcome is the outcome of the service.
 	Outcome output.ServiceOutcome
+	// Release is the release recorded for the service on the server. Only
+	// a command for one service states it.
+	Release string
 }
 
 // Server is the result of one targeted server

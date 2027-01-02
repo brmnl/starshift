@@ -365,12 +365,19 @@
                 },
                 "duration_ms": {
                   "type": "integer"
+                },
+                "release": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
                 "name",
                 "outcome",
-                "duration_ms"
+                "duration_ms",
+                "release"
               ],
               "additionalProperties": true
             }

@@ -59,6 +59,7 @@ func parentPurposes() map[string]string {
 		commandIngress: "Observe the shared ingress of servers",
 		commandLock:    "Show the locks of servers",
 		commandServer:  "Check, prepare and trust servers",
+		commandService: "Act on one service",
 		commandVolume:  "Delete volumes",
 	}
 }
@@ -170,6 +171,7 @@ func commands() []command {
 		logsCommand(),
 		runCommand(),
 		execCommand(),
+		serviceStopCommand(),
 		releasesCommand(),
 		recoverCommand(),
 		lockStatusCommand(),

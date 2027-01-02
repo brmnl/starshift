@@ -158,6 +158,8 @@ func (d *deployment) noun() string {
 		return "clean-up"
 	case d.volumes != nil:
 		return "deletion"
+	case d.serving != nil:
+		return strings.TrimPrefix(string(d.serving.kind), "service ") + " of " + d.serving.request.Service
 	case d.recovery != nil:
 		return "recovery"
 	case d.rollback != nil:
@@ -178,6 +180,8 @@ func (d *deployment) command() string {
 		return "starshift prune"
 	case d.volumes != nil:
 		return d.volumes.command(d.volumes.request.Names)
+	case d.serving != nil:
+		return d.serving.again()
 	case d.recovery != nil:
 		return "starshift recover --hooks " + string(d.recovery.Hooks)
 	case d.rollback == nil:
@@ -196,7 +200,7 @@ func (d *deployment) command() string {
 // identifier of its target. The error of a deployment is returned as it
 // is.
 func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
-	if d.rollback == nil && d.task == nil && d.remove == nil && d.prune == nil && d.volumes == nil && d.recovery == nil && d.exec == nil {
+	if d.rollback == nil && d.task == nil && d.remove == nil && d.prune == nil && d.volumes == nil && d.serving == nil && d.recovery == nil && d.exec == nil {
 		return e
 	}
 	reported := *e
@@ -215,7 +219,7 @@ func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
 	if d.prune != nil {
 		words = strings.NewReplacer("deploy again", "run the clean-up again", "limit the deployment", "limit the clean-up")
 	}
-	if d.recovery != nil || d.volumes != nil {
+	if d.recovery != nil || d.volumes != nil || d.serving != nil {
 		words = strings.NewReplacer("deploy again", "run the command again", "limit the deployment", "limit the command")
 	}
 	if d.exec != nil {
@@ -225,12 +229,15 @@ func (d *deployment) worded(e *exit.StructuredError) *exit.StructuredError {
 	for i, next := range reported.Next {
 		switch {
 		case next.Command != "starshift deploy":
-		case d.exec != nil && e.Code == exit.ServiceNotDeployed:
+		case (d.exec != nil || d.serving != nil) && e.Code == exit.ServiceNotDeployed:
 			// Here the deployment itself is what has to be done.
 		case d.task != nil, d.exec != nil:
 			reported.Next[i].Command = ""
 		default:
 			reported.Next[i].Command = d.command()
+		}
+		if d.serving != nil {
+			reported.Next[i].Command = d.serving.request.Given.scoped(reported.Next[i].Command)
 		}
 		reported.Next[i].Action = words.Replace(next.Action)
 	}

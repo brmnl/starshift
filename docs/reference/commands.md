@@ -655,6 +655,68 @@ starshift lock status --ssh-profile isolated --output json
 
 ## Services
 
+### `service stop`
+
+Stop a service on purpose.
+
+```
+starshift service stop <service> [--servers <selection>] [--skip-hook <name>] [--yes] [--lock-wait <duration>] [--environment <name>] [--config <file>] [--timeout <duration>] [--log-file <file>] [--output text|json]
+```
+
+Stops one service on purpose on the targeted servers. On each server the command records the service as stopped before anything else changes. The routes of a service with routes then answer 503, and the requests in progress have the drain timeout of the service to end. After that the container gets its stop signal, and is killed when its stop timeout has passed.
+
+The service stays stopped: no deployment, no rollback, no recover, no restart of the Docker daemon and no reboot starts it. The container is kept, so that starshift logs still shows its log. The command removes no image, no volume and no release record, and it changes no other service. When a service that the named service needs is not ready on a targeted server, the command says so in a warning and proceeds.
+
+The command reaches and checks every targeted server and observes the service there. When the service was never deployed to one of them, or its record cannot be read, nothing is changed on any server. The command takes the lock on every targeted server, or on none, and processes the servers one after another. It starts no further server after one on which it failed. The same command run again observes what is left and completes the stop.
+
+The result holds one line for each server with the service, the release that is recorded for it there, and the result. It is unchanged only when the service was already stopped completely.
+
+This version stops application services. A stateful service and --skip-hook are refused before a server is contacted, and the error names the part.
+
+The entries of the hook points on-failure and finally run after everything else, when the lock is released.
+
+Options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--skip-hook <hook point or entry>` | Skip those hook entries; may be repeated | none |
+
+Global options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--config <file>` | Select the configuration file | STARSHIFT_CONFIG, otherwise the file found in the current directory |
+| `--environment <name>` | Select the environment | the only environment of the configuration, unless it is named production |
+| `--servers <selection>` | Limit the command to the selected servers | every server on which the service is placed |
+| `--output <text\|json>` | Select the form of the result | STARSHIFT_OUTPUT, otherwise text |
+| `--yes, -y` | Confirm the command where the environment sets confirm: true | off |
+| `--timeout <duration>` | Limit the work of the invocation | none |
+| `--connect-timeout <duration>` | Limit the time to establish a connection, from 1s to 5m | 15s |
+| `--ssh-profile <operator\|isolated>` | Select the SSH profile | STARSHIFT_SSH_PROFILE, otherwise operator |
+| `--connect-parallel <number>` | Set the number of connections established at the same time, from 1 to 64 | 8 |
+| `--lock-wait <duration>` | Try again for a held lock until the duration has passed | none: a held lock refuses at once |
+| `--log-file <file>` | Write the operation log of the invocation to the file | none |
+
+Examples:
+
+```
+starshift service stop worker
+starshift service stop web --servers web2
+starshift service stop web --environment staging --output json
+```
+
+| Exit class | When |
+|---|---|
+| 0 | The service is stopped on every targeted server, also where it was stopped before |
+| 1 | The command failed on the first server, and what is being served there is what was served before |
+| 2 | The command line is not valid, the service is not declared, or --servers selects no server on which it is placed |
+| 3 | The configuration file cannot be found or read, or it is not valid |
+| 4 | Refused before any change: a held lock, a freeze, a disabled service, a service that was never deployed to a targeted server, a record that is missing or cannot be read, an ingress that does not run, a server that cannot be reached or fails a check, a missing or declined confirmation, or a part that this version does not hold yet |
+| 5 | The service is stopped on some servers and not on another, its routes could not be changed, or its container could not be stopped after its routes answered 503 |
+| 6 | The service is stopped on every targeted server, and a later step failed, such as an audit entry or writing the result |
+| 130 | SIGINT ended the command before its work was complete |
+| 143 | SIGTERM or SIGHUP ended the command before its work was complete |
+
 ### `volume remove`
 
 Delete volumes with their data.
