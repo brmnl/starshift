@@ -600,6 +600,9 @@ type Network struct {
 	Internal bool
 	// Driver is the driver of the network, for example "bridge".
 	Driver string
+	// Scope is the scope of the network: "local" for one that belongs to
+	// this engine alone.
+	Scope string
 	// IPv6 states that the network has IPv6.
 	IPv6 bool
 	// Subnets holds the subnets of the network, each as a prefix, in the

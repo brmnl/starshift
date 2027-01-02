@@ -75,6 +75,7 @@ func (e *Engine) NetworkList(ctx context.Context, labels map[string]string) ([]e
 			Labels:          item.Labels,
 			Internal:        item.Internal,
 			Driver:          item.Driver,
+			Scope:           item.Scope,
 			IPv6:            item.EnableIPv6,
 			GatewayModeIPv4: item.Options[optionGatewayModeIPv4],
 			GatewayModeIPv6: item.Options[optionGatewayModeIPv6],

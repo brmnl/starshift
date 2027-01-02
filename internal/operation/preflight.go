@@ -559,15 +559,22 @@ func (d *deployment) networks(ctx context.Context) bool {
 		found[slices.Index(d.sites, s)] = observed
 		return err
 	})
-	if !d.answered(ctx, errs, output.PhasePreflight) {
+	if !d.answered(ctx, errs) {
 		return false
 	}
 	var all []check.Finding
 	for index, s := range d.sites {
-		s.networkMissing, s.networks = found[index].Default == nil, found[index].Names
+		s.networkMissing = found[index].Default == nil
+		s.held = found[index].Listed
 		all = append(all, found[index].Findings...)
 	}
 	return d.findings(all, output.PhasePreflight)
+}
+
+// holds reports whether the server held a network of the name when the
+// preflight phase listed its networks.
+func (s *site) holds(network string) bool {
+	return slices.ContainsFunc(s.held, func(n engine.Network) bool { return n.Name == network })
 }
 
 // routeHazard checks on every targeted server whether IPv6
@@ -601,7 +608,7 @@ func (d *deployment) routeHazard(ctx context.Context) bool {
 	var found []check.Finding
 	for index, s := range d.sites {
 		creates := slices.Contains(changing, s) && s.networkMissing ||
-			slices.Contains(using, s) && (!slices.Contains(s.networks, ingress.NetworkName(d.namespace)) || !slices.Contains(s.networks, ingress.EdgeNetwork))
+			slices.Contains(using, s) && (!s.holds(ingress.NetworkName(d.namespace)) || !s.holds(ingress.EdgeNetwork))
 		if finding := check.RouteHazard(s.server.Name, routes[index], creates, d.request.AllowRouteHazard); finding != nil {
 			found = append(found, *finding)
 		}
@@ -614,7 +621,7 @@ func (d *deployment) routeHazard(ctx context.Context) bool {
 // order of the sites. It reports one error for each server that did not:
 // a server that was lost, with exit class 4 while nothing was changed
 // (REL-032), and every other error as its server states it.
-func (d *deployment) answered(ctx context.Context, errs []error, phase output.Phase) bool {
+func (d *deployment) answered(ctx context.Context, errs []error) bool {
 	failed := false
 	for _, err := range errs {
 		failed = failed || err != nil
@@ -638,7 +645,7 @@ func (d *deployment) answered(ctx context.Context, errs []error, phase output.Ph
 				if errors.As(part, &reported) {
 					failure := *reported
 					if failure.Scope.Phase == "" {
-						failure.Scope.Phase = string(phase)
+						failure.Scope.Phase = string(output.PhasePreflight)
 					}
 					d.fail(&failure)
 				} else if part != nil {
@@ -646,11 +653,11 @@ func (d *deployment) answered(ctx context.Context, errs []error, phase output.Ph
 				}
 			}
 		case errors.As(err, &lost):
-			d.fail(d.lostBefore(s.server.Name, err, phase))
+			d.fail(d.lostBefore(s.server.Name, err, output.PhasePreflight))
 		case errors.As(err, &reported):
 			failure := *reported
 			if failure.Scope.Phase == "" {
-				failure.Scope.Phase = string(phase)
+				failure.Scope.Phase = string(output.PhasePreflight)
 			}
 			d.fail(&failure)
 		default:
@@ -756,7 +763,7 @@ func (d *deployment) images(ctx context.Context) bool {
 	if d.request.Delivery != nil {
 		d.request.Delivery.Delivered(ctx)
 	}
-	if !d.answered(ctx, errs, output.PhasePreflight) {
+	if !d.answered(ctx, errs) {
 		return false
 	}
 	// Both checks run, so that one run names everything that they refuse.

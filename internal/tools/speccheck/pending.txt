@@ -248,7 +248,7 @@ NET-003 partial
 NET-004 partial
 NET-005 partial
 NET-006 partial
-NET-007
+NET-007 partial
 NET-008 partial
 NET-009 partial
 NET-010
@@ -269,7 +269,7 @@ NET-033 partial
 NET-036 partial
 NET-039
 NET-040
-NET-041
+NET-041 partial
 OPR-001 partial
 OPR-002 partial
 OPR-003 partial

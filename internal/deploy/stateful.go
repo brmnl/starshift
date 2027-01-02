@@ -169,6 +169,9 @@ type StatefulComparison struct {
 	// definition is that of the configuration or of the record. A file
 	// system in memory keeps no data and is not among them (DAT-030).
 	Targets []string
+	// Networks holds, for a creation, the networks of the definition that
+	// the container is created from, also where that is the record.
+	Networks []string
 	// Leftovers is the number of leftovers of the service that the
 	// procedure removes first.
 	Leftovers int
@@ -641,6 +644,9 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 		if mount.Source != "" && (mount.Type == engine.MountVolume || mount.Type == engine.MountBind) {
 			c.Targets = append(c.Targets, mount.Target)
 		}
+	}
+	for _, attachment := range definition.Networks {
+		c.Networks = append(c.Networks, attachment.Network)
 	}
 	if err := r.nameFree(ctx); err != nil {
 		return c, refused(err)
