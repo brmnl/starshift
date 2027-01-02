@@ -377,6 +377,111 @@ func TestCheckReleaseJobs(t *testing.T) {
 	}
 }
 
+// checkRequiredCheck returns what keeps a required check from reporting
+// for every pull request: a filter of the events by paths, which leaves the
+// check without a result, so that the pull request cannot be merged; a job
+// of the check that does not run whatever its needs ended with; and a job
+// of the check that does not wait on the job that decides which jobs a pull
+// request of documentation only skips, so that a failure of that job would
+// pass unseen.
+func checkRequiredCheck(text, job, decides string) ([]string, error) {
+	var w struct {
+		On   any `yaml:"on"`
+		Jobs map[string]struct {
+			If    string `yaml:"if"`
+			Needs any    `yaml:"needs"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &w); err != nil {
+		return nil, err
+	}
+	var problems []string
+	if events, ok := w.On.(map[string]any); ok {
+		for event, settings := range events {
+			filters, _ := settings.(map[string]any)
+			for _, filter := range []string{"paths", "paths-ignore"} {
+				if _, found := filters[filter]; found {
+					problems = append(problems, "the event "+event+" is filtered by "+filter)
+				}
+			}
+		}
+	}
+	held, found := w.Jobs[job]
+	switch {
+	case !found:
+		problems = append(problems, "the workflow has no job "+job)
+	case decides == "":
+	default:
+		if strings.TrimSpace(held.If) != "always()" {
+			problems = append(problems, fmt.Sprintf("the job %s has the condition %q, not always()", job, held.If))
+		}
+		var needs []string
+		switch value := held.Needs.(type) {
+		case string:
+			needs = append(needs, value)
+		case []any:
+			for _, need := range value {
+				needs = append(needs, fmt.Sprint(need))
+			}
+		}
+		if !slices.Contains(needs, decides) {
+			problems = append(problems, "the job "+job+" does not need the job "+decides)
+		}
+	}
+	slices.Sort(problems)
+	return problems, nil
+}
+
+// The required checks report for every pull request, one that changes
+// documentation only included.
+func TestRequiredChecks_ReportForEveryPullRequest(t *testing.T) {
+	// The workflows whose jobs the ruleset of the main branch requires
+	// (docs/plans/0001-first-release.md, "Repository settings"), each with
+	// the job of the required check and the job on which it waits to learn
+	// whether a pull request changes documentation only, or "" where it
+	// waits on none.
+	requiredChecks := map[string][2]string{
+		"ci.yml":        {"required", "changes"},
+		"pr-policy.yml": {"policy", ""},
+	}
+	for file, jobs := range requiredChecks {
+		name := ".github/workflows/" + file
+		problems, err := checkRequiredCheck(repositoryFile(t, name), jobs[0], jobs[1])
+		if err != nil {
+			t.Fatalf("read %s: got error %v, want none", name, err)
+		}
+		for _, problem := range problems {
+			t.Errorf("%s: %s", name, problem)
+		}
+	}
+}
+
+func TestCheckRequiredCheck(t *testing.T) {
+	const jobs = "jobs:\n  changes: {}\n  required: {if: always(), needs: [changes, check]}\n"
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{name: "every_pull_request", text: "on: {pull_request: {}, push: {branches: [main]}}\n" + jobs},
+		{name: "events_as_a_list", text: "on: [pull_request, push]\n" + jobs},
+		{name: "paths", text: "on: {pull_request: {paths: [\"**.go\"]}}\n" + jobs, want: []string{"the event pull_request is filtered by paths"}},
+		{name: "paths_ignore", text: "on: {pull_request: {paths-ignore: [\"docs/**\"]}, push: {paths-ignore: [\"docs/**\"]}}\n" + jobs, want: []string{"the event pull_request is filtered by paths-ignore", "the event push is filtered by paths-ignore"}},
+		{name: "no_job", text: "on: pull_request\njobs: {changes: {}}\n", want: []string{"the workflow has no job required"}},
+		{name: "not_always", text: "on: pull_request\njobs: {required: {needs: changes}}\n", want: []string{"the job required has the condition \"\", not always()"}},
+		{name: "one_need", text: "on: pull_request\njobs: {required: {if: always(), needs: changes}}\n"},
+		{name: "without_the_decision", text: "on: pull_request\njobs: {required: {if: always(), needs: [check]}}\n", want: []string{"the job required does not need the job changes"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := checkRequiredCheck(tt.text, "required", "changes")
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("checkRequiredCheck: got %q and error %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
 // The updates of the dependencies of starshift, of its tools and of the
 // steps of the pipelines are proposed at least weekly and in groups. The
 // module of the ingress image follows the releases of Caddy and is

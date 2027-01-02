@@ -8,7 +8,11 @@
 # The jobs run on the current stable versions of the runners: the label
 # ubuntu-latest on amd64, macos-latest on macOS, and ubuntu-26.04-arm on
 # arm64, because GitHub offers no label ubuntu-latest for arm64; that one
-# label moves to each new LTS release of Ubuntu.
+# label moves to each new LTS release of Ubuntu. A pull request that changes
+# documentation only skips the job "macos", the integration tests and the
+# gates G4 to G8; the job "changes" decides it, and the job "required"
+# reports in every case. The events of this workflow are not filtered by
+# paths, because a required check that never reports blocks the merge.
 name: ci
 
 on:
@@ -23,6 +27,61 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether a pull request changes documentation only: every changed file
+  # lies under docs/, is a Markdown file outside .github/, or is LICENSE or
+  # NOTICE. git computes the list in a checkout of the base commit, into
+  # which only the commits of the pull request are fetched, so no code of the
+  # pull request runs in this job. A renamed file counts with its old and its
+  # new path. A push to the main branch, an empty list and a path that git
+  # quotes run every job.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs-only: ${{ steps.decide.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - name: Documentation only
+        id: decide
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "docs-only=false" >>"$GITHUB_OUTPUT"
+            echo "Every job runs for the event $GITHUB_EVENT_NAME."
+            exit 0
+          fi
+          git fetch --no-tags --quiet origin "$HEAD"
+          git diff --no-renames --name-only "$BASE...$HEAD" >"$RUNNER_TEMP/changed"
+          echo "The files that the pull request changes:"
+          cat "$RUNNER_TEMP/changed"
+          docs=true
+          if [ ! -s "$RUNNER_TEMP/changed" ]; then
+            docs=false
+          fi
+          while IFS= read -r file || [ -n "$file" ]; do
+            case "$file" in
+              .github/*) docs=false ;;
+              docs/* | *.md | LICENSE | NOTICE) ;;
+              *) docs=false ;;
+            esac
+          done <"$RUNNER_TEMP/changed"
+          echo "docs-only=$docs" >>"$GITHUB_OUTPUT"
+          if [ "$docs" = true ]; then
+            echo "The pull request changes documentation only: the job \"macos\", the integration tests and the gates G4 to G8 are skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The pull request changes more than documentation: every job runs."
+          fi
+
   check:
     name: check (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -74,6 +133,8 @@ jobs:
   # does not need this job yet.
   macos:
     name: macos
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     permissions:
@@ -203,6 +264,8 @@ jobs:
   # The job "required" does not need this job yet.
   integration:
     name: integration
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -239,12 +302,17 @@ jobs:
   # GitHub for the release of Caddy and for cosign, the signing and
   # transparency services of Sigstore for the verification, Docker Hub for
   # the base images, the official image of Caddy and the images of the test
-  # servers, and the proxy and the checksum database of Go. The image is
-  # built on runners with the containerd image store, which exports and
-  # loads the archive with its digests (F-809, F-1251); the runner images of
-  # the current Ubuntu LTS release hold it.
+  # servers, and the proxy and the checksum database of Go. A pull request
+  # that changes documentation only skips the gates: the jobs
+  # "ingress-build" and "ingress-base-images" do not run, and the jobs that
+  # need the first are skipped with it. The image is built on runners with
+  # the containerd image store, which exports and loads the archive with its
+  # digests (F-809, F-1251); the runner images of the current Ubuntu LTS
+  # release hold it.
   ingress-build:
     name: G7 build (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -375,7 +443,8 @@ jobs:
   # named by the digest that the official registry lists for its tag.
   ingress-base-images:
     name: G6 base images
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -487,10 +556,13 @@ jobs:
             gh issue create --title "$title" --body "$body"
           fi
 
+  # Reports in every run. A job that the job "changes" skips for a pull
+  # request of documentation only counts as passed; a failure of the job
+  # "changes" fails this job.
   required:
     name: required
     if: always()
-    needs: [check, workflows, dependency-review, ingress-build, ingress-identical, ingress-official, ingress-base-images, ingress-image]
+    needs: [changes, check, workflows, dependency-review, ingress-build, ingress-identical, ingress-official, ingress-base-images, ingress-image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
