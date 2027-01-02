@@ -16,7 +16,7 @@ The service is not available from step 1 to step 7. Try the procedure with a cop
 6. Remove the service from `db1`: `starshift remove --servers db1 --services db`. This removes the container and the record of `db`, and nothing else of the project; its volume stays.
 7. Deploy: `starshift deploy`. The plan states `create from the configuration` for `db` and that the external volume exists. A notice of new, empty storage means that step 4 is not complete: do not confirm the plan.
 8. Verify the data through the service and through the application.
-9. Only then delete the former volume. On `db1`: `docker volume rm shop-default-pgdata`. Until then it is the way back: change `servers` and `volumes` back, remove the service from `db2` and deploy.
+9. Only then delete the former volume: `starshift volume remove pgdata --servers db1`. The plan shows what is deleted, and the deletion cannot be undone. Until then it is the way back: change `servers` and `volumes` back, remove the service from `db2` and deploy.
 
 ## Go on without a server that is lost for good
 
