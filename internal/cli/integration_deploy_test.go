@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -165,7 +166,7 @@ func (p *deployProject) configuration(shape deployShape) string {
 	var b strings.Builder
 	b.WriteString("version: 1\nproject: shop\nregistry:\n  server: " + p.registry.Address + "\nimage: shop/app\nservers:\n")
 	for index, server := range p.servers {
-		b.WriteString("  web" + strconv.Itoa(index+1) + ":\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    identity:\n      file: " + server.IdentityFile + "\n")
+		b.WriteString("  web" + strconv.Itoa(index+1) + ":\n    host: " + server.Address + "\n    user: " + server.Account + "\n    port: " + strconv.Itoa(server.Port) + "\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + server.IdentityFile + "\n")
 	}
 	b.WriteString("secrets:\n  token: {environment: SHOP_TOKEN}\nservices:\n  web:\n    servers: [" + strings.Join(shape.names, ", ") + "]\n    command: " + shape.command + "\n" +
 		"    environment:\n      MODE: " + shape.mode + "\n      TOKEN: {secret: token}\n    init: true\n    stop_timeout: 2s\n    health:\n      stable_period: " + shape.stable + "\n      readiness_timeout: 30s\n" +
