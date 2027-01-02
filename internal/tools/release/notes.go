@@ -32,9 +32,10 @@ func runNotes(out io.Writer, repo, version string) error {
 }
 
 // releaseNotes returns the release notes of a version: the section
-// "## [<version>]" of the changelog without its heading, and the path of
-// the release workflow and the reference of the tag, which the verification
-// commands of DST-008 need (DST-040).
+// "## [<version>]" of the changelog without its heading, the path of the
+// release workflow and the reference of the tag, which the verification
+// commands of DST-008 need, and the state of verification of every platform
+// of Tier 1 (DST-040).
 func releaseNotes(changelog, version string) (string, error) {
 	heading := "## [" + version + "]"
 	var section []string
@@ -64,5 +65,10 @@ cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json --certific
 sha256sum --check --ignore-missing checksums.txt
 gh attestation verify starshift_%[5]s_<os>_<arch>.tar.gz --repo %[6]s --signer-workflow %[2]s --source-ref %[3]s
 %[4]s
-`, body, workflow, "refs/tags/v"+version, "```", version, repository), nil
+
+## Platforms
+
+The state of verification of every platform of Tier 1 in this release (DST-019, DST-020). The release was published only after every job of its gate had passed, the tests of the last column among them. A platform that is not verified stays in Tier 1: a defect on it blocks a release. The compatibility matrix of this release is https://github.com/%[6]s/blob/v%[5]s/docs/compatibility.md.
+
+%[7]s`, body, workflow, "refs/tags/v"+version, "```", version, repository, platformTable(tier1())), nil
 }
