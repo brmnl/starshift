@@ -449,7 +449,7 @@ The static commands `init`, `config validate`, `config render`, `config show`, `
 
 | Where | Requirement | Rule |
 |---|---|---|
-| Operator machine | Linux on amd64 or arm64, or macOS on arm64 in its newest major version | DST-020 |
+| Operator machine | Linux on amd64 or arm64, or macOS on arm64 from the major version that the hosted runner `macos-latest` of GitHub runs | DST-020 |
 | Operator machine | OpenSSH client 8.9 or later, for every command that contacts a server | HST-009, DST-017 |
 | Operator machine | Docker with Buildx, only for building images and for delivery through the local registry | DST-017, IMG-046 |
 | Operator machine | Git, only where the source or the version is taken from Git | DST-017, IMG-010 |

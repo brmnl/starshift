@@ -327,7 +327,7 @@ func TestProjectTrust_Replace(t *testing.T) {
 
 // On macOS the open that creates the lock file can fail with "no such
 // file or directory" while another invocation creates the same file
-// (F-1252). The open is made again, a bounded number of times, and a
+// (F-1270). The open is made again, a bounded number of times, and a
 // failure that stays is reported.
 //
 // Spec: HST-023

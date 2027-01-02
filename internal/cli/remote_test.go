@@ -550,7 +550,7 @@ func newSite(t *testing.T, files map[string]string, hosts map[string]standInHost
 	// the system, because a message shortens a path of more than 120
 	// bytes, which the folders of t.TempDir pass on macOS (F-817). The
 	// runtime folders are named with every link resolved, as the stand-in
-	// records its working directory (F-1251).
+	// records its working directory (F-1269).
 	s := &site{t: t, project: enter(t, files), client: shortTempDir(t), home: t.TempDir(), temporary: resolvedTempDir(t), system: t.TempDir()}
 	s.runtime = filepath.Join(resolvedTempDir(t), "run")
 	if err := os.Mkdir(s.runtime, 0o700); err != nil {
@@ -610,7 +610,7 @@ func resolvedTempDir(t *testing.T) string {
 // below reports whether a working directory that a stand-in recorded lies
 // below the folder. The stand-in records the directory with every link
 // resolved, and on macOS the temporary folders of a test lie below a link
-// (/var names /private/var; docs/design/assumptions.md, F-1251), so the
+// (/var names /private/var; docs/design/assumptions.md, F-1269), so the
 // folder is compared in both forms.
 func below(t *testing.T, dir, folder string) bool {
 	t.Helper()

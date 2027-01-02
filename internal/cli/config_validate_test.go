@@ -118,7 +118,7 @@ func (c configCase) run(t *testing.T) (result, string) {
 	if c.in != "" {
 		// An absolute path keeps PWD in the form of the directory of the
 		// test: after a relative one it would hold the path with every
-		// link resolved, which on macOS begins with /private (F-1251).
+		// link resolved, which on macOS begins with /private (F-1269).
 		t.Chdir(filepath.Join(dir, c.in))
 	}
 	got := run(t, c.env, c.args...)
@@ -627,7 +627,7 @@ func TestConfigValidate_NoCandidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := enter(t, tt.files)
-			// An absolute path keeps PWD in the form of dir (F-1251).
+			// An absolute path keeps PWD in the form of dir (F-1269).
 			t.Chdir(filepath.Join(dir, tt.in))
 			for _, form := range []string{"text", "json"} {
 				got := run(t, nil, "config", "validate", "--output", form)
