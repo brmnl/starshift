@@ -461,12 +461,18 @@ func (s *Server) runHelper(ctx context.Context, id string, archive []byte) (help
 		return fmt.Errorf("the helper container of the ingress on %s: %w", s.Name, err)
 	}
 	if archive != nil {
+		if err := s.Lock.Check(ctx); err != nil {
+			return helped{}, s.unknown(stepImage, true, err)
+		}
 		requestCtx, cancel := s.deadline(ctx)
 		err := s.Engine.ContainerUpload(requestCtx, id, ConfigDir, bytes.NewReader(archive))
 		cancel()
 		if err != nil {
 			return helped{}, step(err)
 		}
+	}
+	if err := s.Lock.Check(ctx); err != nil {
+		return helped{}, s.unknown(stepImage, true, err)
 	}
 	requestCtx, cancel := s.deadline(ctx)
 	err := s.Engine.ContainerStart(requestCtx, id)

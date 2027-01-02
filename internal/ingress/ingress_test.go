@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -1039,4 +1040,78 @@ func TestProbe(t *testing.T) {
 	if _, err := w.shared.Probe(ctx, id, tests[0].probe); err == nil || !strings.Contains(err.Error(), "starshift-probe") {
 		t.Errorf("Probe without the module: got the error %v, want one that names the subcommand", err)
 	}
+}
+
+// losing is an engine that notes the changing requests of a helper
+// container, and the lock of its server, which is lost once the request
+// with the given name was sent.
+type losing struct {
+	engine.Engine
+	after string
+	sent  []string
+}
+
+func (l *losing) Check(context.Context) error {
+	if slices.Contains(l.sent, l.after) {
+		return errors.New("the lock of the test is lost")
+	}
+	return nil
+}
+
+func (l *losing) ContainerCreate(ctx context.Context, spec engine.ContainerSpec) (string, error) {
+	l.sent = append(l.sent, "create")
+	return l.Engine.ContainerCreate(ctx, spec)
+}
+
+func (l *losing) ContainerUpload(ctx context.Context, id, path string, archive io.Reader) error {
+	l.sent = append(l.sent, "upload")
+	return l.Engine.ContainerUpload(ctx, id, path, archive)
+}
+
+func (l *losing) ContainerStart(ctx context.Context, id string) error {
+	l.sent = append(l.sent, "start")
+	return l.Engine.ContainerStart(ctx, id)
+}
+
+// The lock is checked before each request that fills and starts the
+// helper container: after it was lost, no further one is sent.
+//
+// Spec: STA-012
+func TestHelper_LockLost(t *testing.T) {
+	for _, tt := range []struct {
+		name, after string
+		archive     []byte
+		want        []string
+	}{
+		{"before the start", "create", nil, []string{"create"}},
+		{"before the files are sent", "create", []byte("archive"), []string{"create"}},
+		{"between the files and the start", "upload", mustArchive(t), []string{"create", "upload"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			if err := w.shared.hold(t.Context(), firstImage); err != nil {
+				t.Fatalf("pull the image: got %v, want no error", err)
+			}
+			lock := &losing{Engine: w.server, after: tt.after}
+			w.shared.Lock, w.shared.Engine = lock, lock
+			_, err := w.shared.helper(t.Context(), firstImage, tt.archive, "caddy", "list-modules")
+			var stopped *UnknownError
+			if !errors.As(err, &stopped) {
+				t.Errorf("helper: got %v, want an *UnknownError", err)
+			}
+			if !slices.Equal(lock.sent, tt.want) {
+				t.Errorf("requests: got %v, want %v", lock.sent, tt.want)
+			}
+		})
+	}
+}
+
+// mustArchive returns an archive with one file.
+func mustArchive(t *testing.T) []byte {
+	t.Helper()
+	archive, err := archiveOf("Caddyfile", []byte("{\n}\n"))
+	if err != nil {
+		t.Fatalf("make the archive: got %v, want no error", err)
+	}
+	return archive
 }
