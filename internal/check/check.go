@@ -96,6 +96,8 @@ const (
 	IngModuleMissing         = "ing.module_missing"
 	IngModuleIncompatible    = "ing.module_incompatible"
 	IngImageUpdateAvailable  = "ing.image_update_available"
+	IngSettingsDiffer        = "ing.settings_differ"
+	IngImageDiffers          = "ing.image_differs"
 	IngImageUnresolved       = "ing.image_unresolved"
 	IngImageSignatureInvalid = "ing.image_signature_invalid"
 	IngImageIncompatible     = "ing.image_incompatible"

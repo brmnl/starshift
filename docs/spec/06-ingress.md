@@ -469,8 +469,12 @@ The maintenance state of a service shall be stored with its routes in the ingres
 |---|---|
 | Every selected server was read and no problem was found; findings of severity `info` or `warning` are no problems | 0 |
 | Every selected server was read and at least one has a problem: the ingress is `not installed` although the configuration places a route there, it is `not running`, its state is `activation interrupted`, or a `blocking` finding applies | 7 |
-| At least one server could not be read | 5 |
+| At least one server could not be read, or a value on a server that was reached; the output names what was not read, and shows the rest | 5 |
 | With `--internal-ca`: a selected server has no internal certificate authority | 4 |
+
+The observation of one server is limited to `30s` after its connection is established. The engine of the server asks the registry once for the digest that the tag of the line names now, and waits at most `10s`; an answer that does not come leaves that digest `unknown` and is no failure. The container of a route, its alias and the certificate state are read from the running ingress and the pointer files; for a route that answers 503 no container is named. A route whose ingress does not run, or whose pointer file cannot be read, has the state `unknown`.
+
+With `--output json` the document has the kind `ingress-status` and one member besides the common ones, `servers`, with one object for each selected server. It holds the items of the first table. Every member is present: a value that could not be observed is the word `unknown`, a value that does not exist is `null`, and the member `unobserved` names the sources that were not read. With `--internal-ca`, `--output json` is rejected ([15-cli-and-output.md](15-cli-and-output.md), CLI-008).
 
 ### ING-041 `starshift ingress setup`
 **Tier:** Core

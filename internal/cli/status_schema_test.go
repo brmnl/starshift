@@ -21,15 +21,16 @@ func words[T ~string](values []T) []string {
 // state.
 func statusMemberTypes() map[reflect.Type]*jsonschema.Schema {
 	return map[reflect.Type]*jsonschema.Schema{
-		reflect.TypeFor[reachability]():  jsonschema.Closed(words(reachabilities())...),
-		reflect.TypeFor[observedState](): jsonschema.Closed(words(observedStates())...),
-		reflect.TypeFor[serviceState]():  jsonschema.Closed(words(serviceStates())...),
-		reflect.TypeFor[serviceKind]():   jsonschema.Closed(words(serviceKinds())...),
-		reflect.TypeFor[healthState]():   jsonschema.Closed(words(healthStates())...),
-		reflect.TypeFor[routeState]():    jsonschema.Closed(words(routeStates())...),
-		reflect.TypeFor[deploy.Role]():   jsonschema.Closed(words(deploy.Roles())...),
-		reflect.TypeFor[problemKind]():   jsonschema.Open("kinds of problems"),
-		reflect.TypeFor[driftKind]():     jsonschema.Open("kinds of drift"),
-		reflect.TypeFor[count]():         jsonschema.Any("A whole number, or the word unknown for a number that could not be observed."),
+		reflect.TypeFor[reachability]():     jsonschema.Closed(words(reachabilities())...),
+		reflect.TypeFor[observedState]():    jsonschema.Closed(words(observedStates())...),
+		reflect.TypeFor[serviceState]():     jsonschema.Closed(words(serviceStates())...),
+		reflect.TypeFor[serviceKind]():      jsonschema.Closed(words(serviceKinds())...),
+		reflect.TypeFor[healthState]():      jsonschema.Closed(words(healthStates())...),
+		reflect.TypeFor[certificateState](): jsonschema.Closed(words(certificateStates())...),
+		reflect.TypeFor[routeState]():       jsonschema.Closed(words(routeStates())...),
+		reflect.TypeFor[deploy.Role]():      jsonschema.Closed(words(deploy.Roles())...),
+		reflect.TypeFor[problemKind]():      jsonschema.Open("kinds of problems"),
+		reflect.TypeFor[driftKind]():        jsonschema.Open("kinds of drift"),
+		reflect.TypeFor[count]():            jsonschema.Any("A whole number, or the word unknown for a number that could not be observed."),
 	}
 }

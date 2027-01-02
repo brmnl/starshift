@@ -69,7 +69,9 @@ const (
 	IngressChangeFailed             Code = "ingress.change_failed"
 	IngressChangeRejected           Code = "ingress.change_rejected"
 	IngressCreateFailed             Code = "ingress.create_failed"
+	IngressNotBuilt                 Code = "ingress.not_built"
 	IngressNotInstalled             Code = "ingress.not_installed"
+	IngressProblems                 Code = "ingress.problems"
 	IngressSwitchUnconfirmed        Code = "ingress.switch_unconfirmed"
 	InternalUnexpected              Code = "internal.unexpected"
 	InterruptedSignal               Code = "interrupted.signal"
@@ -601,10 +603,22 @@ func Codes() []CodeDeclaration {
 			Next:    "Correct the cause that the error names, such as a port of the server that is in use, then run the command again",
 		},
 		{
+			Code:    IngressNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "A command of the shared ingress needs a part that this version of `starshift` does not hold. Nothing was done",
+			Next:    "Run the command without the part that the error names, or use a later version of `starshift`",
+		},
+		{
 			Code:    IngressNotInstalled,
 			Classes: []Class{Refused},
 			Meaning: "A server has no ingress container, so the command has nothing to read there. No server was changed",
 			Next:    "Name the servers that have an ingress with `--servers`. A deployment creates the ingress on each server on which a service with a route runs",
+		},
+		{
+			Code:    IngressProblems,
+			Classes: []Class{ProblemsFound},
+			Meaning: "`ingress status` read every selected server and found a problem with a shared ingress: it is not installed although the configuration places a route on the server, it does not run, the outcome of its last change is unknown, or a blocking finding applies. Nothing was changed",
+			Next:    "Follow the remediation of each finding, then run `starshift ingress status` again",
 		},
 		{
 			Code:    IngressSwitchUnconfirmed,

@@ -420,6 +420,7 @@ func failures() []failure {
 		{name: "recover_without_an_option", args: []string{"recover"}, wantCode: "recover.not_built"},
 		{name: "remove_with_a_skipped_hook", args: []string{"remove", "--skip-hook", "finally"}, wantCode: "remove.not_built"},
 		{name: "volume_of_the_ingress", args: []string{"volume", "remove", "--ingress"}, wantCode: "volume.not_built"},
+		{name: "ingress_status_with_the_internal_ca", args: []string{"ingress", "status", "--internal-ca"}, wantCode: "ingress.not_built"},
 		{name: "prune_with_a_skipped_hook", args: []string{"prune", "--skip-hook", "finally"}, wantCode: "prune.not_built"},
 		{name: "deploy_offline_without_a_dry_run", args: []string{"deploy", "--version", "1.4.0", "--offline"}, wantCode: "usage.conflicting_options"},
 		{name: "unknown_command", args: []string{"plan"}, wantCode: "usage.unknown_command"},
@@ -867,6 +868,7 @@ func reportedWithAnEngine() map[exit.Code]string {
 		exit.UsageFollowLimit:   statusAndLogs,
 		// The server answers and has no ingress.
 		exit.IngressNotInstalled: "TestIntegrationIngress",
+		exit.IngressProblems:     "TestIntegrationIngress",
 		// A deployment that builds reports these codes once the docker
 		// program of the operator machine answers, or from the preflight
 		// phase on a server whose engine answers.

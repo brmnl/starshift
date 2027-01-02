@@ -614,7 +614,14 @@ func (s *Server) verify(ctx context.Context, id string, live state.Generation, s
 	case second.State != engine.StateRunning || !second.StartedAt.Equal(first.StartedAt):
 		return fmt.Errorf("the new ingress container restarted or stopped within %s of its start", settleTime)
 	}
-	if want, got := bindings(settings.Ports()), bindings(second.Ports); !slices.Equal(want, got) {
+	return s.bound(second, settings)
+}
+
+// bound compares the port bindings of the ingress container with those that
+// the settings define (ING-005). No binding refers to the port of the
+// administration endpoint (ING-009).
+func (s *Server) bound(container engine.Container, settings Settings) error {
+	if want, got := bindings(settings.Ports()), bindings(container.Ports); !slices.Equal(want, got) {
 		return &FindingError{Finding: check.Finding{
 			ID: check.NetBindingMismatch, Result: check.Fail, Server: s.Name,
 			Observed:    "the ingress container of " + s.Name + " has the port bindings " + strings.Join(got, ", "),
@@ -622,7 +629,7 @@ func (s *Server) verify(ctx context.Context, id string, live state.Generation, s
 			Remediation: "free the ports on the server, or change the keys bind, http_port and https_port under ingress, then run the command again",
 		}}
 	}
-	for _, port := range second.Ports {
+	for _, port := range container.Ports {
 		if port.ContainerPort == 2019 {
 			return s.finding(check.IngAdminExposed,
 				"the ingress container of "+s.Name+" has a binding for the port 2019 of the administration endpoint",

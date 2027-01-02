@@ -177,6 +177,7 @@ func commands() []command {
 		serverCheckCommand(),
 		serverSetupCommand(),
 		serverTrustCommand(),
+		ingressStatusCommand(),
 		ingressLogsCommand(),
 		configValidateCommand(),
 		configShowCommand(),
