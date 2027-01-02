@@ -256,7 +256,7 @@ func schemaValidators(tb testing.TB) map[string]*jsonschema.Validator {
 // writes also when it fails, because it ran far enough to construct its
 // own document.
 func ownDocumentOfAFailure() []string {
-	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaReleases), string(operations.SchemaOperation), string(operations.SchemaRemove), string(operations.SchemaPrune), string(operations.SchemaVolumeRemove), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
+	return []string{string(static.SchemaConfigValidate), string(schemaDoctor), string(schemaLockStatus), string(schemaIngressStatus), string(schemaReleases), string(operations.SchemaOperation), string(operations.SchemaRemove), string(operations.SchemaPrune), string(operations.SchemaVolumeRemove), string(schemaServerCheck), string(schemaServerSetup), string(schemaServerTrust), string(schemaStatus), string(schemaContainers)}
 }
 
 // checkDocument checks what a run wrote to standard output as a JSON
@@ -350,6 +350,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandInit:           {"init/v1"},
 		commandLockStatus:     {"lock-status/v1"},
 		commandExec:           {"operation/v1"},
+		commandIngressStatus:  {"ingress-status/v1"},
 		commandReleases:       {"releases/v1"},
 		commandServerCheck:    {"server-check/v1"},
 		commandServerSetup:    {"server-setup/v1"},
@@ -785,6 +786,8 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	// STA-016 names no member of the document of lock status either: its
 	// one member holds what the table of the requirement shows per server.
 	further[schemaLockStatus] = []string{"servers"}
+	// ING-040 names the one member of the document of ingress status.
+	further[schemaIngressStatus] = []string{"servers"}
 	// REL-041 names no member of the document of releases: the state of
 	// the environment, the list of its second table with the number of
 	// releases that the servers record and the limit of the list, the
@@ -974,6 +977,7 @@ func writtenDocuments(t *testing.T) []written {
 	all = append(all, doctorDocuments(t)...)
 	all = append(all, deployDocuments(t)...)
 	all = append(all, statusDocuments(t)...)
+	all = append(all, ingressStatusDocuments(t)...)
 	all = append(all, removeDocuments(t)...)
 	all = append(all, initDocuments(t)...)
 	all = append(all, pruneDocuments(t)...)

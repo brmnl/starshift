@@ -157,7 +157,13 @@ func (s *Server) Notice(ctx context.Context, settings Settings) *check.Finding {
 	if err != nil || recorded == "" || latest == recorded {
 		return nil
 	}
-	return &check.Finding{
+	finding := s.updateAvailable(settings, recorded, latest)
+	return &finding
+}
+
+// updateAvailable returns the notice of a newer image of the line.
+func (s *Server) updateAvailable(settings Settings, recorded, latest string) check.Finding {
+	return check.Finding{
 		ID: check.IngImageUpdateAvailable, Result: check.Pass, Server: s.Name,
 		Observed:    fmt.Sprintf("a newer image of the ingress exists for %s: the tag %s names %s, and the server runs the recorded %s", s.Name, LineTag(settings.ImageLine), latest, recorded),
 		Expected:    "the image that the tag of the line names",

@@ -68,6 +68,9 @@ type Caddy struct {
 	// the line of that module.
 	Module bool
 	Line   int
+	// Further holds the lines that the program lists for the modules that
+	// are not part of the Caddy distribution, besides the switch module.
+	Further []string
 	// Reject returns the message with which the program rejects a
 	// configuration, or an empty text for one that it accepts. The text
 	// is the main file with every site file that it imports. Nil accepts
@@ -421,6 +424,12 @@ func (c *Caddy) exec(command []string, _ []byte) model.ExecResult {
 		return model.ExecResult{After: 100 * time.Millisecond}
 	case len(command) >= 2 && command[0] == "caddy" && command[1] == "version":
 		return model.ExecResult{Stdout: []byte("v" + c.Version + " h1:model\n"), After: 50 * time.Millisecond}
+	case len(command) == 4 && command[0] == "caddy" && command[1] == "list-modules" && command[2] == "--versions" && command[3] == "--skip-standard":
+		listed := c.Further
+		if c.Module {
+			listed = append([]string{"admin.api.starshift v1.0.0", "http.handlers.starshift v1.0.0"}, listed...)
+		}
+		return model.ExecResult{Stdout: []byte(strings.Join(listed, "\n") + "\n\n  Non-standard modules: " + strconv.Itoa(len(listed)) + "\n"), After: 50 * time.Millisecond}
 	case len(command) >= 2 && command[0] == "caddy" && command[1] == "starshift-probe":
 		return c.probe(command)
 	case len(command) >= 2 && command[0] == "wget":

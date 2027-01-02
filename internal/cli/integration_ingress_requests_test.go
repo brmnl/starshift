@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/testserver"
 )
 
@@ -197,7 +198,7 @@ func (p *webProject) unpublished(ctx context.Context, t *testing.T, deploy func(
 // TLS-030-1; NET-012-1 and NET-012-8.
 //
 // Spec: NET-005, NET-006, NET-012, NET-026, NET-033, TLS-014, TLS-016, TLS-025, TLS-028, TLS-029, TLS-030
-func (p *webProject) secondProject(ctx context.Context, t *testing.T, deploy func(t *testing.T, s *site, version string)) {
+func (p *webProject) secondProject(ctx context.Context, t *testing.T, deploy func(t *testing.T, s *site, version string), status func(t *testing.T) result) {
 	t.Helper()
 	first := p.servers[0]
 	identity := func() string {
@@ -376,6 +377,15 @@ func (p *webProject) secondProject(ctx context.Context, t *testing.T, deploy fun
 			t.Errorf("access log of %s: got %q, want none", quietHost, quiet)
 		}
 	})
+	t.Run("host_names_of_both_projects", func(t *testing.T) {
+		hosts := map[string][]string{}
+		for _, project := range ingressShown(t, status(t)).Projects {
+			hosts[project.Project] = project.Hosts
+		}
+		if len(hosts) != 2 || !slices.Contains(hosts["shop"], webHost) || !slices.Contains(hosts["desk"], deskHost) {
+			t.Errorf("ingress status: got the host names %v, want those of shop and of desk", hosts)
+		}
+	})
 	t.Run("release_without_a_route", func(t *testing.T) {
 		deploy(t, p.secondSite(t, false), "v2")
 		if !attached() {
@@ -429,4 +439,80 @@ func (p *webProject) ingressLogs(ctx context.Context, t *testing.T, logs func(t 
 	}) {
 		t.Errorf("ingress logs --follow: got %q, want the access log entry of the request\nstandard error:\n%s", got.stdout, got.stderr)
 	}
+}
+
+// shownIngress is the part of the document of "ingress status" that the
+// tests read of a server.
+type shownIngress struct {
+	State observedState `json:"state"`
+	Image struct {
+		Digest         string             `json:"digest"`
+		Latest         string             `json:"latest_digest"`
+		CaddyVersion   string             `json:"caddy_version"`
+		FurtherModules []ingressComponent `json:"further_modules"`
+	} `json:"image"`
+	Bindings   []string         `json:"bindings"`
+	Settings   []ingressSetting `json:"settings"`
+	Projects   []ingressHosts   `json:"projects"`
+	Routes     []ingressRoute   `json:"routes"`
+	Findings   []findingEntry   `json:"findings"`
+	Unobserved []string         `json:"unobserved"`
+}
+
+// ingressShown returns the one server of the document of a run.
+func ingressShown(t *testing.T, got result) shownIngress {
+	t.Helper()
+	var doc struct {
+		Servers []shownIngress `json:"servers"`
+	}
+	if err := json.Unmarshal([]byte(got.stdout), &doc); err != nil || len(doc.Servers) != 1 {
+		t.Fatalf("ingress status: got %q and the error %v, want the document with one server", got.stdout, err)
+	}
+	return doc.Servers[0]
+}
+
+// ingressStatus reads the state of the ingress of the first server, which
+// holds the routes of one of two projects, with the command "ingress status", while it runs and
+// while its container is stopped. The command changes neither.
+//
+// Cases ING-040-1 and ING-040-2.
+//
+// Spec: ING-040
+func (p *webProject) ingressStatus(ctx context.Context, t *testing.T, recorded string, status func(t *testing.T, wantClass exit.Class) result) {
+	t.Helper()
+	read := func(wantClass exit.Class) shownIngress {
+		t.Helper()
+		return ingressShown(t, status(t, wantClass))
+	}
+	first := p.servers[0]
+	shown := read(exit.Success)
+	_, digest, _ := strings.Cut(recorded, "@")
+	if shown.State != ingressRunning || shown.Image.Digest != digest || len(shown.Bindings) != 6 || len(shown.Settings) == 0 || len(shown.Unobserved) != 0 {
+		t.Errorf("ingress: got %+v, want it running with the digest %s, six bindings and its settings", shown, digest)
+	}
+	// An earlier test moved the tag of the line to a newer image.
+	update := slices.ContainsFunc(shown.Findings, func(f findingEntry) bool { return f.ID == "ing.image_update_available" })
+	if shown.Image.Latest == digest || !strings.HasPrefix(shown.Image.Latest, "sha256:") || !update || shown.Image.CaddyVersion == "unknown" || len(shown.Image.FurtherModules) != 0 {
+		t.Errorf("image: got %+v and the findings %+v, want the newer digest of the tag of the line with its finding, the version of Caddy and no further module", shown.Image, shown.Findings)
+	}
+	// The project desk has withdrawn its routes.
+	if len(shown.Projects) != 1 || shown.Projects[0].Project != "shop" || !slices.Contains(shown.Projects[0].Hosts, webHost) {
+		t.Errorf("host names: got %+v, want those of shop alone", shown.Projects)
+	}
+	alias := pointerOf(ctx, t, first)
+	if !slices.ContainsFunc(shown.Routes, func(route ingressRoute) bool {
+		return route.Service == "web" && slices.Contains(route.Hosts, webHost) && route.State == routeActive && route.Alias != nil && *route.Alias == alias && route.Container != nil && *route.Container == "shop-default-"+alias
+	}) {
+		t.Errorf("routes: got %+v, want that of web to the container shop-default-%s", shown.Routes, alias)
+	}
+
+	first.Docker(ctx, t, "container", "stop", "starshift-ingress")
+	shown = read(exit.ProblemsFound)
+	if shown.State != ingressStopped || !slices.ContainsFunc(shown.Findings, func(f findingEntry) bool { return f.ID == "ing.not_running" }) {
+		t.Errorf("ingress whose container is stopped: got the state %q and the findings %+v, want not running and ing.not_running", shown.State, shown.Findings)
+	}
+	if got := strings.TrimSpace(first.Docker(ctx, t, "container", "inspect", "--format", "{{.State.Status}}", "starshift-ingress")); got != "exited" {
+		t.Errorf("container after ingress status: got the state %q, want it still exited", got)
+	}
+	first.Docker(ctx, t, "container", "start", "starshift-ingress")
 }

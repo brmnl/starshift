@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -690,6 +691,12 @@ func TestIntegrationIngress(t *testing.T) {
 		if got.stdout != "" || !strings.Contains(got.stderr, "the server web1 has no ingress container") {
 			t.Errorf("ingress logs: got %q and the standard error %q, want no line and the server", got.stdout, got.stderr)
 		}
+		// The configuration places a route on the server: that it has no
+		// ingress is a problem (ING-040).
+		got = deploy(t, main, exit.ProblemsFound, "ingress.problems", invocation{args: []string{"ingress", "status", "--servers", "web1"}})
+		if !strings.Contains(got.stdout, "web1: not installed, observed at ") {
+			t.Errorf("ingress status: got %q, want the state not installed", got.stdout)
+		}
 	})
 
 	// A first deployment of a web service: the ingress is created from
@@ -1083,6 +1090,9 @@ func TestIntegrationIngress(t *testing.T) {
 		project.secondProject(ctx, t, func(t *testing.T, s *site, version string) {
 			t.Helper()
 			deploy(t, s, exit.Success, "", invocation{args: []string{"deploy", "--version", version, "--yes"}})
+		}, func(t *testing.T) result {
+			t.Helper()
+			return deploy(t, main, exit.Success, "", invocation{args: []string{"ingress", "status", "--servers", "web1", "--output", "json"}})
 		})
 	})
 
@@ -1091,6 +1101,14 @@ func TestIntegrationIngress(t *testing.T) {
 		project.ingressLogs(ctx, t, func(t *testing.T, args ...string) result {
 			t.Helper()
 			return deploy(t, main, exit.Success, "", invocation{args: append([]string{"ingress", "logs", "--servers", "web1"}, args...)})
+		})
+	})
+
+	// The state of the ingress while it runs and while it is stopped.
+	t.Run("ingress_status", func(t *testing.T) {
+		project.ingressStatus(ctx, t, recorded, func(t *testing.T, wantClass exit.Class) result {
+			t.Helper()
+			return deploy(t, main, wantClass, "", invocation{args: []string{"ingress", "status", "--servers", "web1", "--output", "json"}})
 		})
 	})
 
@@ -1158,6 +1176,11 @@ func TestIntegrationIngress(t *testing.T) {
 		}
 		if !strings.Contains(got.stderr, "wait_certificate") {
 			t.Errorf("standard error:\n%s\nwant the step wait_certificate", got.stderr)
+		}
+		// The state of the certificate, as "ingress status" shows it
+		// (TLS-005-3).
+		if got := deploy(t, secure, exit.Success, "", invocation{args: []string{"ingress", "status", "--servers", "web1"}, acme: acme}); !regexp.MustCompile(`(?m)^  secure +` + regexp.QuoteMeta(autoHost) + ` +- +active +shop-default-secure-\S+ +secure-\S+ +auto +issued$`).MatchString(got.stdout) {
+			t.Errorf("ingress status: got\n%s\nwant the route of %s with the certificate state issued", got.stdout, autoHost)
 		}
 		// The certificate that the ingress serves for the host name is one
 		// that the ACME test server issued for it: it verifies against the

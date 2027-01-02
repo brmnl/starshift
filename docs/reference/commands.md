@@ -874,6 +874,53 @@ starshift server trust --servers web1 --replace
 | 130 | SIGINT ended the command before every selected server was settled |
 | 143 | SIGTERM or SIGHUP ended the command before every selected server was settled |
 
+### `ingress status`
+
+Show the shared ingress of servers.
+
+```
+starshift ingress status [--servers <selection>] [--environment <name>] [--config <file>] [--ssh-profile operator|isolated] [--output text|json]
+```
+
+Shows the shared ingress of each selected server, as the command observes it: its state, its image with the versions of Caddy and of the switch module, its port bindings, the settings in effect and how they differ from the configuration, the active generation, the host names of every project on the server, and for the project and environment of the configuration each route with its container, its state and the state of its certificate. Findings of the ingress are shown with their remedy. A value that could not be observed is shown as unknown, never as an earlier value. The command changes no server and asks for no confirmation: it takes no lock and repairs nothing. The observation of one server is limited to 30s. It asks the registry of the image once which digest the tag of the line names now, and pulls nothing. The text form is no stable interface; programs use --output json. This version does not print the root certificate of an internal certificate authority (--internal-ca), and does not show the issuer and the expiry of a certificate.
+
+Options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--internal-ca` | Print the root certificate of the internal certificate authority of each server; not available in this version | off |
+
+Global options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--config <file>` | Select the configuration file | STARSHIFT_CONFIG, otherwise the file found in the current directory |
+| `--environment <name>` | Select the environment | the only environment of the configuration, unless it is named production |
+| `--servers <selection>` | Limit the command to the selected servers | all servers of the environment |
+| `--output <text\|json>` | Select the form of the result | STARSHIFT_OUTPUT, otherwise text |
+| `--timeout <duration>` | Limit the work of the invocation | none |
+| `--connect-timeout <duration>` | Limit the time to establish a connection, from 1s to 5m | 15s |
+| `--ssh-profile <operator\|isolated>` | Select the SSH profile | STARSHIFT_SSH_PROFILE, otherwise operator |
+| `--connect-parallel <number>` | Set the number of connections established at the same time, from 1 to 64 | 8 |
+
+Examples:
+
+```
+starshift ingress status
+starshift ingress status --servers web1 --output json
+```
+
+| Exit class | When |
+|---|---|
+| 0 | Every selected server was read, and no problem was found; findings of the severity info or warning are no problems |
+| 2 | The command line or a selection is not valid |
+| 3 | The configuration file cannot be found or read, or it is not valid |
+| 4 | The OpenSSH client is missing or too old, the connections could not be prepared, or --internal-ca was given |
+| 5 | A selected server, or a value on a reachable server, could not be read; the others are shown |
+| 7 | Every selected server was read, and on one the ingress is missing although the configuration places a route there, does not run, or was interrupted in its last change, or a blocking finding applies |
+| 130 | SIGINT ended the command before every selected server was read |
+| 143 | SIGTERM or SIGHUP ended the command before every selected server was read |
+
 ### `ingress logs`
 
 Print the log of the shared ingress.
