@@ -310,11 +310,19 @@ apt-get -o DPkg::Lock::Timeout=60 update >/dev/null
 apt-get -o DPkg::Lock::Timeout=60 install --yes --no-install-recommends nfs-kernel-server
 install -d -m 0755 -- "$1" /etc/exports.d
 printf '%s 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' "$1" > /etc/exports.d/host-suite.exports
+cp -a -- "$2" "$1.state"
 systemctl restart nfs-server.service
 exportfs -ra
 exportfs -v
 mount -t nfs4 -- "127.0.0.1:$1" "$2"
 stat -f -c 'file system of the state directory: %T' -- "$2"
+`
+
+// fillNetworkFileSystem gives the exported folder the content and the
+// access rights that the state directory had before the mount.
+const fillNetworkFileSystem = `set -eu
+cp -a -- "$1.state/." "$1"
+stat -c '%U:%G %a' -- "$2"
 `
 
 // networkFileSystem is the trial of a real network file system. Where the
@@ -350,4 +358,16 @@ func networkFileSystem(ctx context.Context, t *testing.T, s *server, shop *proje
 	if status, release, err := s.request(ctx); err != nil || status != http.StatusOK || release != "v2" {
 		t.Errorf("request after the refused deployment: got the status %d, the release %q and error %v, want 200 from the version v2", status, release, err)
 	}
+
+	// Above, the access rights are refused, which hides whether the file
+	// system is. With the right owner, group and mode, case STA-002-2 wants
+	// the result "fail" for the file system. This records the result.
+	stdout, stderr, err = s.try(ctx, commandTimeout, "bash", "-c", fillNetworkFileSystem, "bash", exported, stateDir)
+	if err != nil {
+		t.Fatalf("fill the network file system: got error %v, want none\n%s%s", err, stdout, stderr)
+	}
+	t.Logf("state directory on the network file system: %s", stdout)
+	observed, _ := shop.starshift(ctx, t, anyClass, "server", "check")
+	result, details := item(observed, "state.directory")
+	t.Logf("NOT COVERED: case STA-002-2. server check with a complete state directory on a network file system: %s\n%s", result, details)
 }
