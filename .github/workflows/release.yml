@@ -8,23 +8,26 @@
 # essential integration tests, the tests of SEC-027 on Linux and on macOS,
 # one hour of processor time of fuzzing of the configuration loader
 # (SEC-032), the tests of the artefacts on their platforms and in
-# containers, and the installation, upgrade and removal of each package in
-# containers of its distributions. Only when every job of the gate has
-# passed does it sign checksums.txt with Sigstore keyless signing under the
-# identity of this workflow at the tag (DST-004), attest the provenance of
-# every archive, package and bill of materials (DST-006), verify the
-# downloaded files as DST-008 states on each platform, and publish the
-# release with its files. The release is created as a draft with every file
-# and published at the end; a published release is never changed (DST-009),
-# and a repeated run publishes nothing twice: it attests only a file without
-# provenance and stops before it creates a release that exists.
+# containers, the installation, upgrade and removal of each package in
+# containers of its distributions, and the tests of the install script
+# (DST-045) with the files of the release. Only when every job of the gate
+# has passed does it sign checksums.txt with Sigstore keyless signing under
+# the identity of this workflow at the tag (DST-004), attest the provenance
+# of every archive, package and bill of materials (DST-006), verify the
+# downloaded files as DST-008 states on each platform, install them with the
+# install script, which verifies the signature and the provenance, and
+# publish the release with its files. The release is created as a draft
+# with every file and published at the end; a published release is never
+# changed (DST-009), and a repeated run publishes nothing twice: it attests
+# only a file without provenance and stops before it creates a release that
+# exists.
 #
 # Every channel of a release follows one rule: it delivers only files that
 # the signed checksums.txt lists and checks them against it; it is attached
 # to the release only after the whole gate; it is installed and tested
 # before the release is published; it needs no credential but the token of
-# the run; and a repeated run publishes nothing twice. The packages are
-# files of the release and are published with it.
+# the run; and a repeated run publishes nothing twice. The packages and the
+# install script are files of the release and are published with it.
 #
 # Nothing is published before the settings of the repository that
 # docs/plans/0001-first-release.md lists for the release workflow are made:
@@ -36,11 +39,14 @@
 # From outside the runners the jobs reach GitHub, the proxy and the checksum
 # database of Go, Docker Hub for the images of the tests, the package
 # repositories from which the images of the integration tests are built, and,
-# in the jobs "sign" and "verify", the signing and transparency services of
-# Sigstore. The job "packages" runs its containers without network. cosign
-# and nFPM are released binaries from GitHub, checked against the checksums
-# in tools/. The only credential is the token of the run. No job uses a
-# cache.
+# in the jobs "sign", "verify" and "install-script-signed", the signing and
+# transparency services of Sigstore. The job "packages" runs its containers
+# without network; the job "install-script" runs its containers on the
+# network of the runner, to reach the files of the release on the loopback
+# address, and adds curl from the package repositories of an image that
+# lacks it. cosign and nFPM are released binaries from GitHub, checked
+# against the checksums in tools/. The only credential is the token of the
+# run. No job uses a cache.
 name: release
 
 on:
@@ -568,6 +574,89 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # The install script (DST-045) with the files of this release, not with
+  # those of the internet: "release serve" stands in for GitHub on the
+  # loopback address, and .github/install-script/test.sh installs the
+  # binary fresh, finds it up to date, and updates an older binary, as root
+  # in containers of the userspaces of Tier 1 (DST-020) and as the account
+  # of the runner on macOS. The signature does not exist yet, so the script
+  # checks the checksum only here; the job "install-script-signed" tests
+  # the verification with cosign and with gh on the signed files.
+  install-script:
+    name: install script (${{ matrix.platform }})
+    needs: [tag, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-24.04
+            userspaces: debian:13 fedora:latest almalinux:10 archlinux:latest
+          # The image of Arch Linux exists for amd64 only (DST-020).
+          - platform: linux_arm64
+            runner: ubuntu-24.04-arm
+            userspaces: debian:13 fedora:latest almalinux:10
+          - platform: darwin_arm64
+            runner: xcode-27
+            userspaces: ""
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Go is not on the PATH of a step on the macOS runners.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: The install script with the files of the release
+        env:
+          USERSPACES: ${{ matrix.userspaces }}
+        run: |
+          assets="$RUNNER_TEMP/release/assets"
+          archive="starshift_${VERSION}_${PLATFORM}.tar.gz"
+          go build -o "$RUNNER_TEMP/release-tool" ./internal/tools/release
+          "$RUNNER_TEMP/release-tool" serve -version "$VERSION" -dir "$assets" -limit 15m >"$RUNNER_TEMP/base" &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 50); do
+            if [ -s "$RUNNER_TEMP/base" ]; then
+              break
+            fi
+            sleep 0.2
+          done
+          base=$(cat "$RUNNER_TEMP/base")
+          if [ -z "$base" ]; then
+            echo "::error::The server of the files of the release did not start."
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            sh .github/install-script/test.sh "$assets/install.sh" "$base" "$VERSION" "$assets/$archive" checksum
+            exit 0
+          fi
+          for image in $USERSPACES; do
+            echo "::group::$image"
+            docker pull --quiet "$image"
+            docker image inspect --format '{{index .RepoDigests 0}}' "$image"
+            # The network of the host, so that the container reaches the
+            # server on the loopback address of the runner.
+            docker run --rm --network host \
+              --volume "$assets:/release:ro" \
+              --volume "$GITHUB_WORKSPACE/.github/install-script:/test:ro" \
+              "$image" sh /test/test.sh /release/install.sh "$base" "$VERSION" "/release/$archive" checksum
+            echo "::endgroup::"
+          done
+
   # After the whole gate: the signature of checksums.txt under the identity
   # of this workflow at the tag (DST-004) and the provenance of every
   # archive, package and bill of materials (DST-006), each verified at once.
@@ -577,7 +666,7 @@ jobs:
   # tag yet.
   sign:
     name: sign
-    needs: [tag, reproducible, artefacts, packages, checks, integration, security, fuzz]
+    needs: [tag, reproducible, artefacts, packages, checks, integration, security, fuzz, install-script]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
@@ -781,11 +870,106 @@ jobs:
             echo "The package $package matches the signed checksums.txt and has its provenance." | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
+  # The install script (DST-045) with the signed files, on each platform of
+  # DST-001: once with cosign, which verifies the signature of checksums.txt
+  # as step 2 of DST-008 states, and once without cosign and with gh logged
+  # in through the token of the run, which verifies the provenance of the
+  # archive. The files are served on the loopback address as in the job
+  # "install-script".
+  install-script-signed:
+    name: install script signed (${{ matrix.platform }})
+    needs: [tag, sign]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # To read the provenance.
+      attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-24.04
+          - platform: linux_arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin_arm64
+            runner: xcode-27
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: cosign, verified against its recorded checksum
+        run: |
+          # As in the job "verify": the released binary of cosign for the
+          # runner, at the version of the Makefile, checked against
+          # tools/cosign-checksums.txt.
+          version=$(sed -n 's/^COSIGN_VERSION := //p' Makefile)
+          case "$PLATFORM" in
+            linux_amd64) file=cosign-linux-amd64 ;;
+            linux_arm64) file=cosign-linux-arm64 ;;
+            darwin_arm64) file=cosign-darwin-arm64 ;;
+          esac
+          want=$(awk -v f="$file" '$2 == f { print $1 }' tools/cosign-checksums.txt)
+          if [ -z "$version" ] || [ -z "$want" ]; then
+            echo "::error::tools/cosign-checksums.txt has no checksum of $file, or the Makefile names no version of cosign."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/cosign"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$RUNNER_TEMP/cosign/cosign" "https://github.com/sigstore/cosign/releases/download/v$version/$file"
+          got=$(shasum -a 256 "$RUNNER_TEMP/cosign/cosign" | cut -d ' ' -f 1)
+          if [ "$got" != "$want" ]; then
+            echo "::error::The download of $file has the checksum $got, not $want."
+            exit 1
+          fi
+          chmod 0755 "$RUNNER_TEMP/cosign/cosign"
+          "$RUNNER_TEMP/cosign/cosign" version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed
+      - name: The install script verifies with cosign and with gh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets="$RUNNER_TEMP/signed"
+          archive="starshift_${VERSION}_${PLATFORM}.tar.gz"
+          if command -v cosign >/dev/null; then
+            echo "::error::The runner has cosign at $(command -v cosign); the run with gh needs a PATH without cosign."
+            exit 1
+          fi
+          go build -o "$RUNNER_TEMP/release-tool" ./internal/tools/release
+          "$RUNNER_TEMP/release-tool" serve -version "$VERSION" -dir "$assets" -limit 10m >"$RUNNER_TEMP/base" &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 50); do
+            if [ -s "$RUNNER_TEMP/base" ]; then
+              break
+            fi
+            sleep 0.2
+          done
+          base=$(cat "$RUNNER_TEMP/base")
+          if [ -z "$base" ]; then
+            echo "::error::The server of the files of the release did not start."
+            exit 1
+          fi
+          PATH="$RUNNER_TEMP/cosign:$PATH" sh .github/install-script/test.sh "$assets/install.sh" "$base" "$VERSION" "$assets/$archive" cosign
+          gh --version
+          sh .github/install-script/test.sh "$assets/install.sh" "$base" "$VERSION" "$assets/$archive" gh
+
   # Publishes the release: a draft with every file, checked against the
   # list of DST-002, then published. A published release is immutable.
   publish:
     name: publish
-    needs: [tag, sign, verify]
+    needs: [tag, sign, verify, install-script-signed]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release

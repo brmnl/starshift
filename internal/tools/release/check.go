@@ -60,6 +60,7 @@ func runCheck(ctx context.Context, out io.Writer, repo, version, dir string) err
 	if err != nil {
 		return err
 	}
+	problems = append(problems, checkInstallScript(repo, filepath.Join(dir, assetsDir))...)
 	if _, err := io.WriteString(out, summary); err != nil {
 		return err
 	}
@@ -83,6 +84,7 @@ func checkAssets(ctx context.Context, assets fs.FS, version string, schemas []st
 		}
 	}
 	want = append(want, schemas...)
+	want = append(want, installScript)
 	entries, err := fs.ReadDir(assets, ".")
 	if err != nil {
 		return nil, "", err
@@ -127,6 +129,24 @@ func checkAssets(ctx context.Context, assets fs.FS, version string, schemas []st
 	problems = append(problems, found...)
 	summary.WriteString(lines)
 	return problems, summary.String(), nil
+}
+
+// checkInstallScript returns a problem when the install script of the
+// release is not the file of the repository (DST-045). A missing file is
+// a problem of checkAssets.
+func checkInstallScript(repo, assets string) []string {
+	want, err := os.ReadFile(filepath.Join(repo, installScript)) //nolint:gosec // The path is an argument of the person who runs the command.
+	if err != nil {
+		return []string{"the install script of the repository cannot be read: " + err.Error()}
+	}
+	got, err := os.ReadFile(filepath.Join(assets, installScript)) //nolint:gosec // The path is an argument of the person who runs the command.
+	if err != nil {
+		return nil
+	}
+	if !bytes.Equal(got, want) {
+		return []string{installScript + " differs from the file of the repository (DST-045)"}
+	}
+	return nil
 }
 
 // checkChecksums checks checksums.txt: one line in the form of sha256sum

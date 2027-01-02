@@ -6,10 +6,11 @@ This folder holds what is to be built and how.
 
 | Folder | Content | Read it to |
 |---|---|---|
-| [spec/](spec/) | The specification: what a user can observe. 688 requirements in 17 documents, an overview, and the list of what is deferred or excluded | Know what a command, a configuration key or a guarantee is |
+| [spec/](spec/) | The specification: what a user can observe. 689 requirements in 17 documents, an overview, and the list of what is deferred or excluded | Know what a command, a configuration key or a guarantee is |
 | [cases/](cases/) | Test cases, one line each, keyed to the requirements. One file per specification document | Write or check the tests of a requirement |
 | [design/](design/) | How the engine achieves the specified behaviour, the threat model and the security design, and the facts about external components that the documents rely on | Implement or change the engine |
 | [reference/](reference/) | What is written from the code and published with every release: the list of error codes, each with its exit class, its meaning and its typical next action, and in [reference/schemas/](reference/schemas/) one JSON Schema file for each kind and major version of the JSON documents, named `<kind>-v<major>.schema.json`. A test fails when a file differs from the code; `go test ./internal/exit -update` writes the list again and `go test ./internal/cli -update` the schema files | Look up an error code or the members of a JSON document |
+| [install.md](install.md) | The installation from a release: the verified download of the archive and the install script `install.sh` | Install `starshift` |
 | [known-issues.md](known-issues.md) | Behaviour of external components that affects a guarantee and is checked again before each release | Know what to recheck before a release |
 | [open-decisions.md](open-decisions.md) | Questions that wait for an answer of the maintainer, each with its options and a recommendation | Answer them, or see which reading the code holds meanwhile |
 | [decisions/](decisions/README.md) | Decision records: one page per significant technical decision, with its context and consequences | Know why something is the way it is |
@@ -44,7 +45,7 @@ This folder holds what is to be built and how.
 | [14-operations.md](spec/14-operations.md) | `OPR` | 39 |
 | [15-cli-and-output.md](spec/15-cli-and-output.md) | `CLI` | 42 |
 | [16-security.md](spec/16-security.md) | `SEC` | 32 |
-| [17-distribution-and-compatibility.md](spec/17-distribution-and-compatibility.md) | `DST` | 43 |
+| [17-distribution-and-compatibility.md](spec/17-distribution-and-compatibility.md) | `DST` | 44 |
 | [18-deferred-and-excluded.md](spec/18-deferred-and-excluded.md) | none | none |
 
 Two indexes cover the whole specification: every configuration key with its owning requirement (CFG-047 in `01`), and every command with its owning requirement (CLI-042 in `15`).

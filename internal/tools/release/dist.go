@@ -174,6 +174,9 @@ func runDist(ctx context.Context, out io.Writer, repo, version, dir, nfpm string
 	if err := copySchemas(repo, assets); err != nil {
 		return err
 	}
+	if err := copyInstallScript(repo, assets); err != nil {
+		return err
+	}
 	sums, err := checksums(assets)
 	if err != nil {
 		return err
@@ -363,6 +366,16 @@ func copySchemas(repo, assets string) error {
 		}
 	}
 	return nil
+}
+
+// copyInstallScript copies the install script of the repository into the
+// folder of the release unchanged (DST-045).
+func copyInstallScript(repo, assets string) error {
+	content, err := os.ReadFile(filepath.Join(repo, installScript)) //nolint:gosec // The path is an argument of the person who runs the command.
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(assets, installScript), content, 0o644) //nolint:gosec // A release file is readable by everyone.
 }
 
 // checksums returns the content of checksums.txt for the files of a

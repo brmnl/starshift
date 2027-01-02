@@ -22,6 +22,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 | Artefact | Content |
 |---|---|
 | `starshift_<version>_linux_amd64.tar.gz`, `starshift_<version>_linux_arm64.tar.gz`, `starshift_<version>_darwin_arm64.tar.gz` | The binary of the platform, the licence text and the notices file (DST-033), as the files `starshift`, `LICENSE` and `NOTICE` at the top level of the archive |
+| `install.sh` | The install script (DST-045) |
 | `checksums.txt` | SHA-256 checksums (DST-003) |
 | `checksums.txt.sigstore.json` | Signature bundle of `checksums.txt` (DST-004) |
 | `starshift_<version>_amd64.deb`, `starshift_<version>_arm64.deb` | Debian and Ubuntu packages (DST-013) |
@@ -33,7 +34,7 @@ Every release shall consist of the artefacts of the table, published as assets o
 
 ### DST-003 Checksums
 **Tier:** Core
-`checksums.txt` shall contain one line for every archive, package, software bill of materials and schema file of the release, in the format that `sha256sum` writes: the SHA-256 checksum in hexadecimal, two spaces and the file name.
+`checksums.txt` shall contain one line for every archive, package, software bill of materials and schema file of the release and for the install script, in the format that `sha256sum` writes: the SHA-256 checksum in hexadecimal, two spaces and the file name.
 
 ### DST-004 Signature
 **Tier:** Core
@@ -58,7 +59,7 @@ The content of a binary shall depend only on the source at the tag and on the ve
 
 ### DST-008 Verification of a download
 **Tier:** Core
-The documentation shall present the steps of the table, in this order, as the standard way to install from a release archive on every platform of DST-001, with the download made by a command-line program. It may offer the alternative to steps 2 and 3, always with `--signer-workflow` and `--source-ref`, whose values each release publishes (DST-040). It shall present no way to install that downloads a script and passes it to a shell, and no step that switches off, weakens or bypasses a security mechanism of the operating system. For macOS it shall state that the binary carries no Developer ID signature and is not notarised, that Gatekeeper therefore stops the first start of a binary that was downloaded through a browser, and that the supported ways are the steps of this table and Homebrew (DST-041).
+The documentation shall present the steps of the table, in this order, as the standard way to install from a release archive on every platform of DST-001, with the download made by a command-line program. It may offer the alternative to steps 2 and 3, always with `--signer-workflow` and `--source-ref`, whose values each release publishes (DST-040). It shall present no way to install that downloads a script and passes it to a shell, except the install script of DST-045, which it presents after these steps and never in their place, and no step that switches off, weakens or bypasses a security mechanism of the operating system. For macOS it shall state that the binary carries no Developer ID signature and is not notarised, that Gatekeeper therefore stops the first start of a binary that was downloaded through a browser, and that the supported ways are the steps of this table and Homebrew (DST-041).
 Why: a check against the repository alone accepts an archive of any other release under the expected file name.
 
 | Step | Action | Command |
@@ -120,10 +121,11 @@ The project shall provide the installation methods of the table; the priority is
 | Priority | Method | Platforms | Tier | Defined in |
 |---|---|---|---|---|
 | 1 | Verified download of the release archive | All platforms of DST-001 | Core | DST-008, DST-011 |
-| 2 | Homebrew formula in the tap of the project | macOS arm64 | Release 1 | DST-041 |
-| 3 | Package for Arch Linux in the Arch User Repository | Linux amd64, arm64 | Release 1 | DST-012 |
-| 4 | Debian and Ubuntu packages as release assets | Linux amd64, arm64 | Release 1 | DST-013 |
-| 5 | RPM packages as release assets | Linux amd64, arm64 | Release 1 | DST-042 |
+| 2 | Install script of the release | All platforms of DST-001 | Core | DST-045 |
+| 3 | Homebrew formula in the tap of the project | macOS arm64 | Release 1 | DST-041 |
+| 4 | Package for Arch Linux in the Arch User Repository | Linux amd64, arm64 | Release 1 | DST-012 |
+| 5 | Debian and Ubuntu packages as release assets | Linux amd64, arm64 | Release 1 | DST-013 |
+| 6 | RPM packages as release assets | Linux amd64, arm64 | Release 1 | DST-042 |
 
 ### DST-011 Installation from the release archive
 **Tier:** Core
@@ -174,6 +176,36 @@ The packages are built and compared as DST-013 states for the `.deb` packages, a
 | Dependencies | The OpenSSH client; recommended: Git |
 | Version and file name | The file name holds `<version>` as the tag writes it. The package records the release `1` and `<version>` with a tilde in place of the hyphen before the pre-release identifier and an underscore in place of each further hyphen, such as `1.5.0~rc.1`, so that the package manager orders a pre-release before its release |
 | Signature | None of its own, as for a `.deb` package (DST-013) |
+
+### DST-045 Install script
+**Tier:** Core
+Every release shall carry the file `install.sh` of the repository at its tag, a script for the POSIX shell, which the documentation presents after the steps of DST-008 as a further way to install, with the command of the first table and with the steps that download the script, show it and then run it. The script shall install the binary of the archive of the platform from the same release unchanged, as the second table states, and change nothing else; besides the utilities of POSIX it needs `curl`, `tar`, `gzip` and `sha256sum` or `shasum`. Before every release the pipeline shall run the tests of the third table with the files of that release, served on the loopback address of the runner, and publish no release while one of them fails.
+Why: a person who installs with one command gets the checksum of DST-008 always, and its signature wherever `cosign` is present, instead of a download without any check.
+
+| Documented command |
+|---|
+| `sh -c "$(curl -fsSL https://github.com/brmnl/starshift/releases/latest/download/install.sh)"` |
+
+| Subject | Behaviour |
+|---|---|
+| Form | Written for the POSIX shell, with no feature of Bash, under `set -eu`. The whole script is one function, called on the last line, so that a download that was cut off runs nothing |
+| Downloads | Only over HTTPS with TLS 1.2 or later, redirects included (`curl --proto '=https' --tlsv1.2 -fsSL`); only `--base-url` of a test admits plain HTTP, to the loopback address. The files go into a temporary folder that is removed when the script ends, also after an error or a signal |
+| Platform | From `uname`: Linux on amd64 and arm64 and macOS on arm64, also in a shell under Rosetta; any other platform is refused with a message that names it and the platforms of DST-001, with exit status 1 |
+| Version | The latest release, found where the address `releases/latest` of the repository leads, without the API of GitHub; or the version of `--version X.Y.Z`, with or without a leading `v`. A pre-release is never installed: a version with a pre-release identifier is refused, and so is a latest release that carries one |
+| Verification | The archive is always checked against `checksums.txt` of the same release. Where `cosign` is on the `PATH`, the signature of `checksums.txt` is verified first, with the command of step 2 of DST-008; otherwise, where `gh` is on the `PATH` and logged in, the provenance of the archive with the command of the alternative of DST-008. Where neither is, the script states on standard error that only the checksum was checked and that this detects a damaged download, not a changed release. The unpacked binary is started once with `version --short` and has to report the version. After a failed check nothing is installed |
+| Target folder | `~/.local/bin`, or `/usr/local/bin` when run as `root`; `--prefix DIR` installs into `DIR/bin`, and `DIR` is an absolute path. A missing target folder is created with mode 0755. The script raises no rights and starts no `sudo`; a folder that the account cannot write is refused |
+| `PATH` | When the target folder is not on the `PATH`, or the `PATH` finds another `starshift` first, the script says so on standard error and shows what to change. It changes no start-up file of a shell |
+| Update | The binary is written to a temporary file in the target folder and renamed to `starshift`, so that the folder holds the old or the new binary at any time. When the installed binary already reports the wanted version with `starshift version --short`, the script says that it is up to date, downloads no archive and changes nothing |
+| Other package manager | When the `starshift` that the `PATH` finds, or the one in the target folder, belongs to Homebrew, `dpkg`, `rpm` or `pacman`, the script changes nothing and names the command that updates it with that package manager. It ends with exit status 0 when that binary already has the wanted version, and 1 otherwise |
+| Options | `--help`, `--version X.Y.Z`, `--prefix DIR`, `--quiet`, which leaves only warnings and errors, and `--base-url URL`, documented as for tests only: it replaces `https://github.com/brmnl/starshift` as the address of the releases and starts with `https://`, or with `http://127.0.0.1` or `http://[::1]` for a server on the loopback address. The identity that `cosign` checks stays that of DST-004. The script asks nothing |
+| Exit status | 0 when `starshift` is installed or up to date, 1 when nothing was installed, 2 for a usage error |
+
+| Test before a release | On |
+|---|---|
+| A fresh installation: the installed binary equals the binary of the archive and reports the version; the script states that only the checksum was checked | Linux amd64 and arm64 in containers of Debian 13, of the current release of Fedora and of AlmaLinux 10, Linux amd64 in a container of Arch Linux, each as `root`; macOS on the runner `xcode-27` |
+| A second run, and a run with the version pinned: up to date, nothing changed | The same |
+| An update of an older binary: a new file replaces it | The same |
+| A fresh installation from the signed files, once verified with `cosign` and once with `gh` | Linux amd64 and arm64 and macOS arm64 on the runners |
 
 ### DST-015 Explicit upgrades and no resident process
 **Tier:** Core

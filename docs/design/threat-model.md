@@ -136,7 +136,7 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 | B9 | Registry | Manifests, layers, credentials | Pull and run by digest; the transport and trust settings of each client (IMG-004, IMG-008) |
 | B10 | Local registry and its forwarding | Image data | SEC-021 |
 | B11 | Ingress to certificate authority and DNS provider | Certificate requests; the credentials of a DNS provider | Connections for this purpose only (SEC-020; TLS-003, TLS-008); the material rests in the data volume (TLS-011) |
-| B12 | Release pipeline to operator machine | The binary, its checksums and their signature | DST-003, DST-004, DST-008, DST-009; SEC-031 |
+| B12 | Release pipeline to operator machine | The binary, its checksums and their signature | DST-003, DST-004, DST-008, DST-009, DST-045; SEC-031 |
 | B13 | Image pipeline and the registry of the ingress image to a server | The digest that a line tag names; manifests and layers of the image of the ingress | The digest is asked once, when an ingress is created or upgraded, and recorded on the server (ING-002). Its signature is verified against the identity of the image workflow where `cosign` is installed on the operator machine (ING-002, DST-043). Base images by digest, dependencies by recorded checksum, no module beyond Caddy and the switch module, and only the publishing job writes to the registry (DST-043, DST-044, SEC-030, SEC-031) |
 
 | No. | Flow | How the data travels | Owner |
@@ -154,7 +154,7 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 | D11 | Internet to service containers | Through the ingress, to the upstream alias of one container on the ingress network of its project, which the pointer file of the service names | ING-005, ING-049, NET-012; [ingress.md](ingress.md), section 2 |
 | D12 | Ingress to certificate authority | Opened by the ingress container | SEC-020, TLS-003 |
 | D13 | Server to `starshift` | Parsed as data, never executed; control characters replaced in messages | SEC-017, SCT-015 |
-| D14 | Release pipeline to operator machine | A download that the user verifies | DST-008 |
+| D14 | Release pipeline to operator machine | A download that the user verifies, or that the install script verifies | DST-008, DST-045 |
 | D15 | Docker daemon of a server to the registry of the ingress image | The question which digest a tag names, which pulls nothing, and the pull by that digest | ING-002, SEC-020; [ingress.md](ingress.md), section 7.6 |
 | D16 | Operator machine to the registry of the ingress image | The verification of the signature of a digest by `cosign`, where it is installed | ING-002, DST-043 |
 
@@ -258,7 +258,7 @@ B1 to B10 are the boundaries of SEC-001, in its order, and SEC-001 states the pr
 
 | No. | Threat | The attacker needs | Mitigation | Test | Residual risk |
 |---|---|---|---|---|---|
-| T-54 | A forged or replaced release artefact is installed | Control of the download path | DST-003, DST-004, DST-008, DST-009; in Release 1 also DST-006 and DST-007 | Cases of DST-003 to DST-009 | The verification is a documented step of the user (DST-008) |
+| T-54 | A forged or replaced release artefact is installed | Control of the download path | DST-003, DST-004, DST-008, DST-009, DST-045; in Release 1 also DST-006 and DST-007 | Cases of DST-003 to DST-009 and of DST-045 | The verification is a documented step of the user (DST-008). The install script (DST-045) always checks the checksum, which comes from the same place as the archive; it verifies the signature or the provenance only where `cosign` or a logged-in `gh` is installed, and says when it did not |
 | T-55 | A pipeline or a dependency is compromised | A change to a workflow, to a third-party step or to a module | SEC-030, SEC-031; no long-lived signing key (DST-004), and the image pipeline signs with the token of its own run under the identity of its workflow on the main branch (DST-043); [CONTRIBUTING.md](../../CONTRIBUTING.md), "Security" | Cases of SEC-030 and SEC-031 | No promise that `starshift` is free of vulnerabilities (SEC-029) |
 | T-60 | An update of Caddy, of a base image or of the toolchain that is faulty or hostile is merged, built and published without a person | A release of an upstream project, or control of one | The tests of DST-044 pass on the image before it is published, compared by digest. The build fails when the program holds a Go module beyond those of the Caddy version and the switch module (SEC-030, DST-043). Dependencies are checked against recorded checksums, and base images are pinned by digest (SEC-031). A faulty image is withdrawn by a change of the repository (DST-044). No server changes by itself: a published image reaches a running server only by `ingress upgrade` (SEC-009) | Cases of DST-043, DST-044 and SEC-030 | The tests are the only gate, and no waiting period applies to these updates. A fault that the tests do not find reaches new servers, and operators who upgrade, until the image is withdrawn. Limit 13 |
 
