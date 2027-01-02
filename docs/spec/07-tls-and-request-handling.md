@@ -361,6 +361,8 @@ Timeouts for client connections and the limit on the request header shall be set
 
 An invalid value makes the configuration invalid (exit class 3).
 
+An ingress that was created before these settings were applied gets the defaults with the next change of its configuration, which is a reload ([06-ingress.md](06-ingress.md), ING-016) like the one of an added route. Its behaviour does not change: the defaults are the values that its version of the ingress uses on its own.
+
 ### TLS-025 Timeouts towards the service
 **Tier:** Core
 

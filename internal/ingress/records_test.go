@@ -218,8 +218,11 @@ func TestConfigOf(t *testing.T) {
 	if d := Defaults(); !d.Publish || d.Bind != "public" || d.HTTPPort != 80 || d.HTTPSPort != 443 || !d.HTTP3 || d.StopTimeout != 30*time.Second || d.MemLimit != 0 || d.LogLevel != "info" || d.LogMaxSize != 20<<20 || d.LogMaxFiles != 5 {
 		t.Errorf("defaults: got %+v, want those of ING-010 and TLS-030", d)
 	}
-	set, unsupported := settingsOf(t, "ingress:\n  image: "+firstImage+"\n  bind: [192.0.2.10, 127.0.0.1]\n  http_port: 8080\n  https_port: 8443\n  http3: false\n  stop_timeout: 1m\n  mem_limit: 256MiB\n  log_level: warn\n  log_max_size: 5MiB\n  log_max_files: 3\n  access_log: false\n")
-	want := Config{Declared: true, Image: firstImage, Publish: true, Bind: "192.0.2.10,127.0.0.1", HTTPPort: 8080, HTTPSPort: 8443, StopTimeout: time.Minute, MemLimit: 256 << 20, LogLevel: "warn", LogMaxSize: 5 << 20, LogMaxFiles: 3, AccessLog: false}
+	set, unsupported := settingsOf(t, "ingress:\n  image: "+firstImage+"\n  bind: [192.0.2.10, 127.0.0.1]\n  http_port: 8080\n  https_port: 8443\n  http3: false\n  stop_timeout: 1m\n  mem_limit: 256MiB\n  log_level: warn\n  log_max_size: 5MiB\n  log_max_files: 3\n  access_log: false\n  timeouts: {read_header: 0s, idle: 30s}\n  max_header_size: 8KiB\n")
+	want := Config{
+		Declared: true, Image: firstImage, Publish: true, Bind: "192.0.2.10,127.0.0.1", HTTPPort: 8080, HTTPSPort: 8443, StopTimeout: time.Minute, MemLimit: 256 << 20, LogLevel: "warn", LogMaxSize: 5 << 20, LogMaxFiles: 3, AccessLog: false,
+		Limits: ClientLimits{ReadBodyIdle: time.Minute, WriteIdle: time.Minute, Idle: 30 * time.Second, MaxHeaderSize: 8 << 10},
+	}
 	if set != want || len(unsupported) != 0 {
 		t.Errorf("with the keys that this version applies: got %+v and %v, want %+v and nothing refused", set, unsupported, want)
 	}
@@ -227,15 +230,15 @@ func TestConfigOf(t *testing.T) {
 	if closed.Publish || closed.HTTP3 {
 		t.Errorf("publish: false: got %+v, want no published port and no HTTP/3", closed)
 	}
-	_, unsupported = settingsOf(t, "ingress:\n  stream_close_delay: 10s\n  health_host: health.example.com\n  trusted_proxies: [192.0.2.0/24]\n  timeouts: {idle: 10m}\n  global_options: |\n    order example first\n")
+	_, unsupported = settingsOf(t, "ingress:\n  stream_close_delay: 10s\n  health_host: health.example.com\n  trusted_proxies: [192.0.2.0/24]\n  global_options: |\n    order example first\n")
 	joined := strings.Join(unsupported, "\n")
-	for _, key := range []string{"ingress.stream_close_delay (ING-034", "ingress.health_host (ING-028", "ingress.trusted_proxies (TLS-018", "ingress.timeouts.idle (TLS-024", "ingress.global_options (ING-013"} {
+	for _, key := range []string{"ingress.stream_close_delay (ING-034", "ingress.health_host (ING-028", "ingress.trusted_proxies (TLS-018", "ingress.global_options (ING-013"} {
 		if !strings.Contains(joined, key) {
 			t.Errorf("keys that are not applied: got %q, want %q among them", joined, key)
 		}
 	}
-	if len(unsupported) != 5 {
-		t.Errorf("keys that are not applied: got %v, want the five that the configuration sets and no default", unsupported)
+	if len(unsupported) != 4 {
+		t.Errorf("keys that are not applied: got %v, want the four that the configuration sets and no default", unsupported)
 	}
 }
 
@@ -308,4 +311,31 @@ func FuzzDecode(f *testing.F) {
 			t.Errorf("statusOf(%q): got %d, want a status from 100 to 599 or none", data, status)
 		}
 	})
+}
+
+// The limits for clients are read from settings.json as they were
+// written, a file of an earlier version means the defaults, and limits
+// that no version writes make the file unreadable.
+//
+// Spec: TLS-024, ING-019
+func TestSettings_ClientLimits(t *testing.T) {
+	set := ClientLimits{ReadBodyIdle: 90 * time.Second, WriteIdle: time.Hour, Idle: 30 * time.Second, MaxHeaderSize: 8 << 10}
+	settings := NewSettings(Defaults(), Image{Reference: firstImage}, true)
+	settings.Limits = &set
+	data, err := settings.Encode()
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	back, err := DecodeSettings("settings.json", data)
+	if err != nil || back.ClientLimits() != set {
+		t.Errorf("limits that were read back: got %+v and %v, want %+v", back.ClientLimits(), err, set)
+	}
+	if got := (Settings{}).ClientLimits(); got != DefaultLimits() {
+		t.Errorf("limits of an earlier version: got %+v, want the defaults", got)
+	}
+	for old, damaged := range map[string]string{`"1m30s"`: `"soon"`, `"1h0m0s"`: `"-1s"`, `8192`: `0`} {
+		if _, err := DecodeSettings("settings.json", []byte(strings.Replace(string(data), old, damaged, 1))); !errors.Is(err, ErrUnreadable) {
+			t.Errorf("settings with %s: got %v, want an error that wraps ErrUnreadable", damaged, err)
+		}
+	}
 }

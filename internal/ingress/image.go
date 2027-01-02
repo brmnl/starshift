@@ -516,6 +516,7 @@ func NewSettings(config Config, image Image, ipv6 bool) Settings {
 		LogMaxSize:  config.LogMaxSize,
 		LogMaxFiles: config.LogMaxFiles,
 		AccessLog:   &config.AccessLog,
+		Limits:      &config.Limits,
 	}
 	if config.Publish {
 		settings.Addresses = Addresses(config.Bind, ipv6)

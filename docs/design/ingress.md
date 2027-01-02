@@ -39,6 +39,13 @@ Main file and site file, in outline:
 	servers {
 		protocols h1 h2 h3
 		strict_sni_host on
+		timeouts {
+			read_header 1m0s
+			read_body_idle 1m0s
+			write_idle 1m0s
+			idle 5m0s
+		}
+		max_header_size 16384
 	}
 	order starshift before reverse_proxy
 	starshift {
@@ -77,10 +84,11 @@ http://shop.example.com:80 {
 ```json
 {"format": 1, "image": "ghcr.io/brmnl/starshift-ingress@sha256:...", "image_setting": null, "image_line": 1, "image_replaced": null,
  "publish": true, "http_port": 80, "https_port": 443, "http3": true, "bind": "public", "addresses": ["0.0.0.0", "::"], "ipv6": true,
- "stop_timeout": "30s", "mem_limit": 0, "log_level": "info", "log_max_size": 20971520, "log_max_files": 5, "operation": "..."}
+ "stop_timeout": "30s", "mem_limit": 0, "log_level": "info", "log_max_size": 20971520, "log_max_files": 5, "access_log": true,
+ "client_limits": {"read_header": "1m0s", "read_body_idle": "1m0s", "write_idle": "1m0s", "idle": "5m0s", "max_header_size": 16384}, "operation": "..."}
 ```
 
-`access_log` is the setting `ingress.access_log` (TLS-028); a file without the member, as an earlier version wrote it, means `true`. `image` is the recorded digest of the image: every creation and replacement of the ingress container uses it (section 7.6). `image_setting` is the value of `ingress.image` that fixed the image, or `null` where the image follows the line, which `image_line` then names. `image_replaced` is the reference of the image that the last upgrade replaced, or `null`. `addresses` holds the addresses of the server that the ports are bound to, as `bind` gave them on the server when the ingress was created, and `ipv6` states whether the server had IPv6 then (NET-006, NET-027): the container is created from the file alone. The settings that a later part of the work applies get members of their own when it is built.
+`access_log` is the setting `ingress.access_log` (TLS-028); a file without the member, as an earlier version wrote it, means `true`. `client_limits` holds the timeouts and the limit for clients (TLS-024), with `0s` for a limit that is turned off; a file without the member means the defaults. `image` is the recorded digest of the image: every creation and replacement of the ingress container uses it (section 7.6). `image_setting` is the value of `ingress.image` that fixed the image, or `null` where the image follows the line, which `image_line` then names. `image_replaced` is the reference of the image that the last upgrade replaced, or `null`. `addresses` holds the addresses of the server that the ports are bound to, as `bind` gave them on the server when the ingress was created, and `ipv6` states whether the server had IPv6 then (NET-006, NET-027): the container is created from the file alone. The settings that a later part of the work applies get members of their own when it is built.
 
 Site record. Together with the pointer files, its entries define the current container of every service with a route ([design.md](design.md), section 4.2):
 
