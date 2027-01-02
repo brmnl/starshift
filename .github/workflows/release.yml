@@ -457,14 +457,14 @@ jobs:
           done
 
   # The packages on their architectures in the official container images of
-  # Debian 13 and Ubuntu 24.04 for .deb and of the current release of Fedora
-  # and AlmaLinux 10 for .rpm (DST-013, DST-042, DST-020): each is checked
-  # against checksums.txt, refused for the missing OpenSSH client alone,
-  # installed, upgraded from the package of the version 0.0.0-0 that the same
-  # build made, and removed; after the installation "starshift version" and
-  # the completion scripts work, and after the removal no path of the package
-  # is left (.github/release/package-test.sh). The containers have no
-  # network.
+  # Debian 13, Ubuntu 24.04 and Ubuntu 26.04 for .deb and of the current
+  # release of Fedora and AlmaLinux 10 for .rpm (DST-013, DST-042, DST-020):
+  # each is checked against checksums.txt, refused for the missing OpenSSH
+  # client alone, installed, upgraded from the package of the version 0.0.0-0
+  # that the same build made, and removed; after the installation "starshift
+  # version" and the completion scripts work, and after the removal no path
+  # of the package is left (.github/release/package-test.sh). The containers
+  # have no network.
   packages:
     name: packages (${{ matrix.platform }})
     needs: [tag, build]
@@ -498,7 +498,7 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Install, upgrade and remove each package
         run: |
-          for test in deb:debian:13 deb:ubuntu:24.04 rpm:fedora:latest rpm:almalinux:10; do
+          for test in deb:debian:13 deb:ubuntu:24.04 deb:ubuntu:26.04 rpm:fedora:latest rpm:almalinux:10; do
             format=${test%%:*}
             image=${test#*:}
             if [ "$format" = deb ]; then
