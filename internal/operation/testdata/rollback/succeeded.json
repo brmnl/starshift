@@ -56,12 +56,14 @@
         {
           "name": "web",
           "outcome": "done",
-          "duration_ms": 0
+          "duration_ms": 0,
+          "release": null
         },
         {
           "name": "worker",
           "outcome": "done",
-          "duration_ms": 0
+          "duration_ms": 0,
+          "release": null
         }
       ],
       "stateful": []
@@ -78,12 +80,14 @@
         {
           "name": "web",
           "outcome": "done",
-          "duration_ms": 0
+          "duration_ms": 0,
+          "release": null
         },
         {
           "name": "worker",
           "outcome": "done",
-          "duration_ms": 0
+          "duration_ms": 0,
+          "release": null
         }
       ],
       "stateful": []
@@ -100,12 +104,14 @@
         {
           "name": "web",
           "outcome": "done",
-          "duration_ms": 0
+          "duration_ms": 0,
+          "release": null
         },
         {
           "name": "worker",
           "outcome": "done",
-          "duration_ms": 0
+          "duration_ms": 0,
+          "release": null
         }
       ],
       "stateful": []

@@ -22,14 +22,15 @@ import (
 // the same removal again, and by the comparison of the final states: a
 // second run after an interruption completes the removal (OPR-035).
 
-// removed is the error of a removal of a scenario that did not end with
-// the exit class 0: it carries the result, which the scenario checks.
+// removed is the error of a removal, or of a stop, of a scenario that did
+// not end with the exit class 0: it carries the result, which the
+// scenario checks.
 type removed struct {
-	result RemoveResult
+	result Result
 }
 
 func (e *removed) Error() string {
-	return fmt.Sprintf("the removal ended with the exit class %d: %s; %s", e.result.Class, outcomes(e.result.Result), codes(e.result.Result))
+	return fmt.Sprintf("the command ended with the exit class %d: %s; %s", e.result.Class, outcomes(e.result), codes(e.result))
 }
 
 // unaudited is the error of a removal or a clean-up of a scenario that is
@@ -93,7 +94,7 @@ func removalScenarioOf(text string, setup func(w *world), change func(*RemoveReq
 					}
 					missing, complete := unappended(result.Result)
 					if result.Class != exit.Success && !complete {
-						return &removed{result: result}
+						return &removed{result: result.Result}
 					}
 					// A removal that changed a server has its two entries
 					// in the audit log of every server, and one that found
@@ -152,7 +153,7 @@ func survivedRemoval(interruption fault.Interruption, err error) error {
 			// left that needed it.
 			return nil
 		default:
-			return errors.New("the removal reports success although a request to " + interruption.Server + " was not answered")
+			return errors.New("the command reports success although a request to " + interruption.Server + " was not answered")
 		}
 	}
 	result := end.result
@@ -169,7 +170,7 @@ func survivedRemoval(interruption fault.Interruption, err error) error {
 		case started && server.Outcome != output.ServerNotStarted:
 			// After a server on which the removal did not complete, no
 			// further server is started (OPR-035).
-			return fmt.Errorf("%s is %s although the removal did not complete on %s before it: %w", server.Name, server.Outcome, interruption.Server, end)
+			return fmt.Errorf("%s is %s although the command did not complete on %s before it: %w", server.Name, server.Outcome, interruption.Server, end)
 		}
 	}
 	allowed := func(classes ...exit.Class) error {
@@ -185,7 +186,7 @@ func survivedRemoval(interruption fault.Interruption, err error) error {
 		if hit == output.ServerUnknown {
 			return fmt.Errorf("%s is unknown after a signal: %w", interruption.Server, end)
 		}
-		if !strings.Contains(codes(result.Result), string(exit.InterruptedSignal)) {
+		if !strings.Contains(codes(result), string(exit.InterruptedSignal)) {
 			return fmt.Errorf("no error states the signal: %w", end)
 		}
 		return allowed(exit.Interrupted)

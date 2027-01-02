@@ -430,7 +430,7 @@ func (r *serverRun) leftovers(ctx context.Context) *deploy.UnknownError {
 		d.emit(output.ServiceStarted{Place: r.place(service.Service)})
 		cleared, err := r.s.reached.ClearLeftovers(ctx, deploy.Clearing{
 			Target:    deploy.Target{Namespace: d.namespace, Name: service.Service},
-			Leftovers: service.Containers, Forwards: service.Forwards, Drain: r.p.drain(service.Service),
+			Leftovers: service.Containers, Forwards: service.Forwards, Drain: drainOf(r.p.request.Effective, service.Service),
 		})
 		r.touched = r.touched || cleared.Changed
 		for _, id := range cleared.Removed {
@@ -550,25 +550,13 @@ func (r *serverRun) files(ctx context.Context) *deploy.UnknownError {
 	return nil
 }
 
-// drain returns the time that the requests to a former container of a
-// service have to end: the value of the service, or that of the
-// environment for a service that the configuration no longer declares
+// drainOf returns the time that the requests to a container of a service
+// have to end before it is stopped: the value of the service, or that of
+// the environment for a service that the configuration no longer declares
 // (docs/spec/06-ingress.md, ING-032).
-func (p *pruner) drain(service string) time.Duration {
-	document := p.request.Effective.Document
+func drainOf(effective *config.Effective, service string) time.Duration {
 	for _, path := range [][]string{{"services", service, "drain_timeout"}, {"deploy", "drain_timeout"}} {
-		node := document
-		for _, name := range path {
-			if node == nil {
-				break
-			}
-			entry, found := node.Entry(name)
-			if !found {
-				node = nil
-				break
-			}
-			node = entry.Value
-		}
+		node := settingAt(effective, path...)
 		if node == nil {
 			continue
 		}
@@ -577,6 +565,38 @@ func (p *pruner) drain(service string) time.Duration {
 		}
 	}
 	return 0
+}
+
+// settingAt returns the node of the effective configuration below the
+// given keys, or nil.
+func settingAt(effective *config.Effective, keys ...string) *config.Node {
+	node := effective.Document
+	for _, key := range keys {
+		if node == nil {
+			return nil
+		}
+		entry, found := node.Entry(key)
+		if !found {
+			return nil
+		}
+		node = entry.Value
+	}
+	return node
+}
+
+// settingsAt returns the texts of the list below the given keys.
+func settingsAt(effective *config.Effective, keys ...string) []string {
+	node := settingAt(effective, keys...)
+	if node == nil {
+		return nil
+	}
+	var texts []string
+	for _, item := range node.Items {
+		if item != nil {
+			texts = append(texts, item.Text)
+		}
+	}
+	return texts
 }
 
 // pruneClass returns the exit class of the command from the outcomes of

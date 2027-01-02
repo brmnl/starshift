@@ -182,7 +182,7 @@ func checkFile(definition Definition, where location, info fs.FileInfo) *fault {
 			code:   exit.SecretFilePermissions,
 			reason: fmt.Sprintf("%s has the mode %04o, which grants access to the group or to others", definition.origin(), mode.Perm()),
 			cause:  "the permission bits of the file of a secret grant access to its owner only",
-			next:   []exit.Action{{Action: "remove the access of the group and of others", Command: "chmod 600 -- " + shellWord(where.shown)}},
+			next:   []exit.Action{{Action: "remove the access of the group and of others", Command: "chmod 600 -- " + exit.ShellWord(where.shown)}},
 		}
 	case info.Size() > maxContent:
 		return tooLarge(definition)
@@ -261,19 +261,4 @@ func kindOf(mode fs.FileMode) string {
 		return "a device"
 	}
 	return "no regular file"
-}
-
-// shellWord writes a path as one word of a command line that a message
-// shows to the user. The word is never run by starshift.
-func shellWord(text string) string {
-	plain := text != ""
-	for i := 0; i < len(text) && plain; i++ {
-		c := text[i]
-		plain = c == '/' || c == '.' || c == '_' || c == '-' || c == '+' || c == ':' || c == '@' || c == '%' ||
-			(c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-	}
-	if plain {
-		return text
-	}
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }

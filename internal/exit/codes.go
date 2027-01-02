@@ -162,6 +162,7 @@ const (
 	ServerUnreachable               Code = "server.unreachable"
 	ServiceDisabled                 Code = "service.disabled"
 	ServiceKindChanged              Code = "service.kind_changed"
+	ServiceNotBuilt                 Code = "service.not_built"
 	ServiceNotDeployed              Code = "service.not_deployed"
 	ServiceNotRunning               Code = "service.not_running"
 	ServiceOnAnotherServer          Code = "service.on_another_server"
@@ -1031,6 +1032,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused},
 			Meaning: "The configuration declares a service as stateful that exists on a server as an application service. Nothing was changed for the service. The class is 4 when the check refused before anything was changed on the server",
 			Next:    "Remove the existing containers of the service with `starshift remove --services <service>`, then deploy again",
+		},
+		{
+			Code:    ServiceNotBuilt,
+			Classes: []Class{Refused},
+			Meaning: "The command line, the configuration or the named service asks a service command for a part that this version of `starshift` does not hold yet: a stateful service, or the option `--skip-hook`. Nothing was changed",
+			Next:    "Remove what the message names from the command line or the configuration, or use a later version of `starshift`",
 		},
 		{
 			Code:    ServiceNotDeployed,

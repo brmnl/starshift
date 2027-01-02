@@ -579,9 +579,9 @@ Failures shall be handled as in this table, and `starshift` shall never delete a
 `service stop`, `service start` and `service restart` shall act on one named service, of either kind, without building and without applying the configuration: a container is created only from the definition recorded on the server, which for an application service is that of the release recorded for it there, the last one that changed it, and for a stateful service the authorised definition of its record. Only secret values are resolved anew ([12-secrets.md](12-secrets.md), SCT-026); neither the source nor local files of the project are needed. Each command takes the lock on every targeted server and is written to the audit log ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-008, STA-025), processes the servers one after another in inventory order, stops at the first server on which it fails, and prints per server one line with the server, the service, the release and the result. It never starts, stops or restarts another service. If a service that the named service needs is not ready, the command prints a warning that names it and proceeds: the checks of SVC-033 do not apply to these commands. An interrupted command is run again and continues from what it observes ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-021). The exit class follows the table and, over several servers, the precedence of [15-cli-and-output.md](15-cli-and-output.md) (CLI-029).
 
 ```text
-starshift service stop <service> [--servers <selection>] [--skip-hook <name>]
-starshift service start <service> [--servers <selection>] [--skip-hook <name>]
-starshift service restart <service> [--servers <selection>] [--skip-hook <name>]
+starshift service stop <service> [--servers <selection>] [--skip-hook <name>] [--yes]
+starshift service start <service> [--servers <selection>] [--skip-hook <name>] [--yes]
+starshift service restart <service> [--servers <selection>] [--skip-hook <name>] [--yes]
 ```
 
 | Argument or option | Value | Default | Effect |
@@ -589,6 +589,15 @@ starshift service restart <service> [--servers <selection>] [--skip-hook <name>]
 | `<service>` | Name of one service of the configuration | required | The service to act on |
 | `--servers` | A selection ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-006) | Every server on which the service is placed | Limits the command to the selected servers |
 | `--skip-hook` | Name of a hook point or of an entry | none | Skips entries of `on-failure` and `finally`, the hook points these commands run ([13-hooks.md](13-hooks.md), HKS-004, HKS-019) |
+| `--yes` | None | Off | Answers the confirmation that `confirm: true` of the environment demands ([15-cli-and-output.md](15-cli-and-output.md), CLI-014). Without that setting these commands ask for none. The impact names, per server, the service that stops or is interrupted, and what is kept |
+
+| Rule | Meaning |
+|---|---|
+| Check before the first change | The service is observed on every targeted server before the first one is changed: one server that refuses the command refuses it on all of them, and the message names the server |
+| Never deployed | A service without a record on the server, and one whose record states its removal |
+| Needed service that is not ready | The command looks once, and does not wait, at the targeted servers on which the needed service is placed. It connects to no other server for it |
+| Command that an error suggests | It repeats `--servers`, `--environment` and `--config` with the values that the command line gave, quoted where a shell needs it, so that a copied command acts on nothing that the command line did not name. What was not given is not added. Another command that an error of these commands suggests repeats `--environment` and `--config` |
+| Result | One line per server. The JSON document is of the kind `operation` ([15-cli-and-output.md](15-cli-and-output.md), CLI-024), and the entry of the service states the release recorded for it on the server |
 
 | Outcome | Exit class |
 |---|---|
@@ -597,7 +606,8 @@ starshift service restart <service> [--servers <selection>] [--skip-hook <name>]
 | `<service>` is no service of the configuration, or `--servers` selects no server on which the service is placed; the message lists the valid names ([15-cli-and-output.md](15-cli-and-output.md), CLI-007) | 2 |
 | The configuration is invalid | 3 |
 | The lock is held or frozen ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-009); the service is disabled for the environment ([01-configuration.md](01-configuration.md), CFG-028); the service was never deployed to a targeted server (the message names `deploy`); a record that the command needs is missing or unreadable ([05-state-locking-and-recovery.md](05-state-locking-and-recovery.md), STA-005); a secret of the record cannot be resolved ([12-secrets.md](12-secrets.md), SCT-026); the ingress of a routed service does not run (`ing.not_running`, [06-ingress.md](06-ingress.md), ING-001); a targeted server could not be reached before anything changed | 4 |
-| Some servers reached the intended state and another did not; `service restart` took down the serving container of a stop-first or stateful service and no container serves in its place, where for an application service the message names `service start`, `rollback` and `recover`; `service stop` could not change the routes (SVC-052) | 5 |
+| Some servers reached the intended state and another did not; `service restart` took down the serving container of a stop-first or stateful service and no container serves in its place, where for an application service the message names `service start`, `rollback` and `recover`; `service stop` could not change the routes, or could not stop the container after they answered 503 (SVC-052) | 5 |
+| The change is complete on every targeted server, and a later step failed, such as the `end` entry of the audit log. The error says what was done and what is left | 6 |
 
 ### SVC-051 Services stopped on purpose
 **Tier:** Release 1

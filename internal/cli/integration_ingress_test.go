@@ -641,7 +641,7 @@ func recordedImage(ctx context.Context, t *testing.T, server *testserver.Server)
 // of the ingress by a deployment.
 //
 // Spec: SEC-019, SEC-027, ING-009
-// Spec: NET-009, ING-045, TLS-003, TLS-005, TLS-015, TLS-028, TLS-029, ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014
+// Spec: NET-009, ING-045, TLS-003, TLS-005, TLS-015, TLS-028, TLS-029, ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014, SVC-050, SVC-052
 func TestIntegrationIngress(t *testing.T) {
 	image := os.Getenv(envIngressImage)
 	if image == "" {
@@ -1197,6 +1197,59 @@ func TestIntegrationIngress(t *testing.T) {
 		}
 		if got := probe(net.JoinHostPort(pointerOf(ctx, t, first), "8080")); !strings.Contains(got, `"connected":true`) {
 			t.Errorf("connection from the ingress container to web: got %s, want one", got)
+		}
+	})
+
+	// A service with a route that is stopped on purpose: its host name
+	// answers 503 while its container is kept, and the other services
+	// behind the ingress go on (SVC-052-2). A request in progress, here an
+	// event stream, goes on while new requests are answered with 503, until
+	// the drain timeout of the service, 20 seconds, has passed (SVC-052-7).
+	t.Run("service_stopped_on_purpose", func(t *testing.T) {
+		held := project.openStream(ctx, t, webHost, false)
+		var refused, ended time.Time
+		var open bool
+		var events int64
+		watched := make(chan struct{})
+		go func() {
+			defer close(watched)
+			// The bound only guards against a hang.
+			for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+				if status, _, err := project.request(ctx, client, 0, webHost); err == nil && status == http.StatusServiceUnavailable {
+					refused, open, events = time.Now(), held.open(), held.events.Load()
+					break
+				}
+			}
+			select {
+			case <-held.closed:
+				ended = time.Now()
+			case <-time.After(2 * time.Minute):
+			}
+		}()
+		got := deploy(t, main, exit.Success, "", invocation{args: []string{"service", "stop", "web", "--servers", "web1"}})
+		if !strings.Contains(got.stdout, "web1: service web, release ") || !strings.Contains(got.stdout, ": stopped\n") {
+			t.Errorf("standard output: got %q, want the line of web1 with the result stopped", got.stdout)
+		}
+		<-watched
+		if refused.IsZero() || ended.IsZero() {
+			t.Fatalf("stop: got the first answer 503 at %v and the end of the event stream at %v, want both", refused, ended)
+		}
+		// The first answer 503 is seen shortly after the drain began, so
+		// the lower limit leaves room below 20 seconds.
+		if lasted := ended.Sub(refused); !open || lasted < 15*time.Second {
+			t.Errorf("event stream: got it ended %s after the first answer 503 with %v, want the drain timeout of 20s", lasted, held.err)
+		}
+		if after := held.events.Load(); after <= events {
+			t.Errorf("events of the stream during the drain: got %d, then %d, want more", events, after)
+		}
+		if status, release, err := project.request(ctx, client, 0, webHost); err != nil || status != http.StatusServiceUnavailable || release != "" {
+			t.Errorf("request after the stop: got the status %d, the release %q and the error %v, want 503 from the ingress", status, release, err)
+		}
+		if states := strings.TrimSpace(first.Docker(ctx, t, "container", "ls", "--all", "--filter", "label=dev.starshift.project=shop", "--filter", "label=dev.starshift.service=web", "--format", "{{.State}}")); states != "exited" {
+			t.Errorf("container of web: got the state %q, want it stopped and kept", states)
+		}
+		if again := deploy(t, main, exit.Success, "", invocation{args: []string{"service", "stop", "web", "--servers", "web1"}}); !strings.Contains(again.stdout, ": unchanged\n") {
+			t.Errorf("standard output of the second stop: got %q, want unchanged", again.stdout)
 		}
 	})
 }

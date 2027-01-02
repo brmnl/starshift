@@ -28,7 +28,6 @@ func notBuiltCommands() map[string]string {
 		"lock unfreeze":         "STA-018",
 		"secrets check":         "SCT-031",
 		"service start":         "SVC-053",
-		"service stop":          "SVC-052",
 		"service update":        "DAT-011",
 	}
 }

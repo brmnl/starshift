@@ -233,7 +233,7 @@ func TestNewDocument_Conventions(t *testing.T) {
 		"servers": `[{"name":"web1","batch":null,"outcome":"not_started","release":"unknown","before":"unknown","detail":null,"duration_ms":0,"services":[],"stateful":[]},` +
 			`{"name":"web2","batch":null,"outcome":"not_started","release":null,"before":null,"detail":null,"duration_ms":0,"services":[],"stateful":[]},` +
 			`{"name":"web3","batch":2,"outcome":"succeeded","release":"` + releaseTwo + `","before":"` + releaseOne + `","detail":null,"duration_ms":2000,` +
-			`"services":[{"name":"web","outcome":"done","duration_ms":1000}],` +
+			`"services":[{"name":"web","outcome":"done","duration_ms":1000,"release":null}],` +
 			`"stateful":[{"name":"db","action":"create","outcome":"done","left":false,"not_applied":[]},` +
 			`{"name":"search","action":"none","outcome":null,"left":true,"not_applied":["image"]}]}]`,
 	} {

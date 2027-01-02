@@ -245,6 +245,19 @@ The published schema, the command `config schema` (CFG-046) and `config show --p
 - **Files.** `config-v1.schema.json` lies in `docs/reference/schemas`, and the reference of the keys and that of the commands lie in `docs/reference`. Tests compare each with what the definitions generate and name a stale file (DST-036-1). The schema of a format version that is no longer read stays in the folder unchanged (DST-036-3).
 - **Release.** `internal/tools/release` copies every schema file of that folder into a release. To confirm before the first release: the release workflow runs the comparing tests before it publishes, and the address of CFG-046 answers only once a release exists that is not a pre-release.
 
+The part "updates of stateful services and the service commands" has these steps, each one pull request or more. They state no order for the other parts.
+
+- [x] 0. **Repairs of the stop of a service with a route**: the drain timeout of the service, and the exit class 5 when its routes cannot be changed or its container cannot be stopped after them (SVC-052).
+- [x] 1. **`service stop`** for application services: SVC-050 and SVC-052, without `--skip-hook`.
+- [ ] 2. **`service start`** for application services: SVC-053, SCT-026, and the open decision D-168.
+- [ ] 3. **`service restart`** for application services: SVC-054.
+- [ ] 4. **The three commands for stateful services**: DAT-006, SVC-051-7. This step follows the rest of M8.
+- [ ] 5. **`service update`**: the comparison, the plan, the confirmation, `--dry-run` and the first creation (DAT-009, DAT-011 to DAT-013, DAT-020).
+- [ ] 6. **The update itself**: DAT-014, DAT-016 to DAT-018, `--recreate` and `--version`, then `--previous` and the entries of `pre_update` (DAT-015, DAT-019).
+- [ ] 7. **`deploy --update-stateful`** and its question: DAT-010.
+
+Routes of a stateful service are refused as not built, as `deploy` refuses them.
+
 ## Work packages of proposal 0002
 
 [Proposal 0002](../proposals/0002-platforms-distribution-and-testing.md) is accepted. Its work is added here as packages. Each becomes one or more issues when it is taken up. The packages on the port and on the tests go with the milestones whose code they test; the release workflow and the packages go with M12 and the Release 1 tier. Where a part of a package depends on a remaining decision of the proposal, the package names the open decision, and that part waits for the answer.
@@ -593,6 +606,8 @@ The terms of GitHub for Actions allow hosted runners for the production, testing
 **2 January 2027.** The two references of DST-036. `docs/reference/configuration.md` is written from the forms, the built-in defaults and the descriptions from which the published schema is built, and `docs/reference/commands.md` from the definitions of the help output. Tests name a stale file (DST-036-1) and check that every key, option and exit class has a row; `make check` runs them, and so does the release workflow. A change of a key or of a help text writes the files again with `go test ./internal/config -run TestReference -update` or `go test ./internal/cli -run TestReferenceOf -update`. Open of DST-036: the worked examples of the migration guides (DST-036-2), which do not exist yet.
 
 **1 January 2027.** The trace test of the static commands covers `config render`, an alias, a template file and `init`. With a template file no command opens a file of the project but that one (CFG-021-5). `init` changes the one file that it creates and opens none to read it. CFG-036 and SEC-010 stay `partial`: `config schema` and the completion of a shell do not exist yet.
+
+**2 January 2027.** `service stop` (steps 0 and 1 of "updates of stateful services and the service commands"). The procedure of one server existed in `internal/deploy`; the repairs give it the drain timeout of the service, which no record holds, and the exit class 5 of SVC-052. `internal/operation` runs it across the servers: `Inspect` reads the service on every targeted server before the first change, so that one server that refuses the command refuses it on all. The common part, `serve`, is written for the three commands. The specification now states what it left open: the option `--yes`, which CLI-014 demands of every command that changes servers, the row for the exit class 6, the check before the first change, and that a needed service is looked at once and only on the targeted servers. Not built: stateful services, and `--skip-hook`.
 
 What the release workflow has to run for SEC-027 and SEC-032, on the commit that is released. It publishes nothing when one of these commands fails (SEC-027-2):
 

@@ -388,6 +388,9 @@ type deployment struct {
 	// volumes is the run of the command "volume remove", or nil. It
 	// shares the same.
 	volumes *volumeRemover
+	// serving is the run of a command for one service, or nil. It shares
+	// the same.
+	serving *serving
 	// recovery is the request of the command "recover", or nil. It shares
 	// with a deployment what a removal shares with it.
 	recovery *RecoverRequest
@@ -1422,6 +1425,8 @@ func (d *deployment) kind() audit.Kind {
 		return audit.KindPrune
 	case d.volumes != nil:
 		return audit.KindVolumeRemove
+	case d.serving != nil:
+		return d.serving.kind
 	case d.recovery != nil:
 		return audit.KindRecover
 	case d.rollback != nil:

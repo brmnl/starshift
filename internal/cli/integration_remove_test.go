@@ -50,7 +50,7 @@ func shopObjects(ctx context.Context, t *testing.T, server *testserver.Server) s
 // OPR-032-3, OPR-033-1, OPR-033-3, OPR-034-4 and OPR-039-2 as far as two
 // test servers without routes show them.
 //
-// Spec: OPR-030, OPR-031, OPR-032, OPR-033, OPR-034, OPR-035, OPR-039, STA-006, STA-025, DAT-039, CLI-014, CLI-023
+// Spec: OPR-030, OPR-031, OPR-032, OPR-033, OPR-034, OPR-035, OPR-039, STA-006, STA-025, DAT-039, CLI-014, CLI-023, SVC-050, SVC-051, SVC-052
 //
 // TestIntegrationStatusLogsAndRemove runs it on its test servers after
 // the cases of status and logs, which leave a deployment there; every
@@ -292,6 +292,35 @@ func removeAll(t *testing.T, project *deployProject, packageDir string) {
 		after := shopObjects(ctx, t, second)
 		if !strings.Contains(after, "web:running") || !strings.Contains(after, "network:shop-default-default") || !strings.Contains(after, "releases/1-") {
 			t.Errorf("what the second server holds after the deployment: got %q, want the service, the network and the first release record of a new history", after)
+		}
+	})
+
+	// The service worker is stopped on purpose on the first server: its
+	// container stays with its log and does not start again with the
+	// Docker daemon, a deployment leaves it stopped, and the same command
+	// again finds nothing to do (SVC-051, SVC-052-6).
+	t.Run("service_stop", func(t *testing.T) {
+		got := invoke(t, exit.Success, "", "service", "stop", "worker")
+		if !strings.Contains(got.stdout, "web1: service worker, release ") || !strings.Contains(got.stdout, ": stopped\n") || strings.Contains(got.stdout, "web2") {
+			t.Errorf("standard output: got %q, want one line for web1 with the result stopped", got.stdout)
+		}
+		if held := shopObjects(ctx, t, first); !strings.Contains(held, "worker:exited") || !strings.Contains(held, "web:running") {
+			t.Errorf("what the first server holds after the stop: got %q, want the container of worker stopped and kept, and web running", held)
+		}
+		invoke(t, exit.Success, "", "logs", "--services", "worker")
+		invoke(t, exit.Success, "", "deploy", "--version", "v1")
+		if held := shopObjects(ctx, t, first); !strings.Contains(held, "worker:exited") {
+			t.Errorf("what the first server holds after a deployment: got %q, want worker stopped as before", held)
+		}
+		document := invoke(t, exit.Success, "", "service", "stop", "worker", "--output", "json")
+		if kind := checkDocument(t, validators, document); kind != "operation/v1" {
+			t.Errorf("document of the second stop: got the kind %q, want operation/v1", kind)
+		}
+		if doc := decode(t, document.stdout); doc["outcome"] != "unchanged" || doc["command"] != "service stop" {
+			t.Errorf("document of the second stop: got %s, want the outcome unchanged", document.stdout)
+		}
+		if entries := strings.TrimSpace(first.Exec(ctx, t, "grep", "-c", `"kind":"service stop"`, "/var/lib/starshift/audit.jsonl")); entries != "4" {
+			t.Errorf("entries of service stop in the audit log: got %q, want 4", entries)
 		}
 	})
 }

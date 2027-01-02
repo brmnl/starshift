@@ -340,7 +340,7 @@ func TestResolve_File_Permissions(t *testing.T) {
 				return
 			}
 			failure := failureOf(t, r, "signing_key", exit.SecretFilePermissions,
-				"the file ./keys/signing.pem", "mode "+tt.shown, "chmod 600 -- "+shellWord(path))
+				"the file ./keys/signing.pem", "mode "+tt.shown, "chmod 600 -- "+exit.ShellWord(path))
 			if strings.Contains(renderings(failure), content) {
 				t.Errorf("error %s: got the content of the file in it, want none", failure.Code)
 			}
@@ -442,27 +442,6 @@ func TestResolver_FilesWithTheSamePath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := origin(tt.first) == origin(tt.other); got != tt.want {
 				t.Errorf("one read for %s and %s: got %t, want %t", tt.first, tt.other, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestShellWord(t *testing.T) {
-	tests := []struct {
-		name string
-		text string
-		want string
-	}{
-		{name: "plain_path", text: "/srv/app/keys/signing-1.pem", want: "/srv/app/keys/signing-1.pem"},
-		{name: "space", text: "/srv/my app/key", want: "'/srv/my app/key'"},
-		{name: "quote", text: "it's", want: `'it'\''s'`},
-		{name: "expansion", text: "$(id)", want: "'$(id)'"},
-		{name: "empty", text: "", want: "''"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := shellWord(tt.text); got != tt.want {
-				t.Errorf("shellWord(%q): got %s, want %s", tt.text, got, tt.want)
 			}
 		})
 	}
