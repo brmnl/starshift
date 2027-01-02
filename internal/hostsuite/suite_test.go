@@ -301,16 +301,17 @@ const loadNetworkFileSystem = `if modprobe nfsd && modprobe nfs; then echo loade
 grep -w -e nfsd -e nfs4 /proc/filesystems || :
 `
 
-// mountNetworkFileSystem exports a folder of the server to its loopback
-// address and mounts it in the place of the state directory, which stays
-// below the mount as it is.
+// mountNetworkFileSystem exports a copy of the state directory to the
+// loopback address of the server and mounts it in the place of the state
+// directory, which stays below the mount as it is. The copy has the same
+// content and access rights, so that only the file system differs.
 const mountNetworkFileSystem = `set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o DPkg::Lock::Timeout=60 update >/dev/null
 apt-get -o DPkg::Lock::Timeout=60 install --yes --no-install-recommends nfs-kernel-server
-install -d -m 0755 -- "$1" /etc/exports.d
+install -d -m 0755 -- /etc/exports.d
+cp -a -- "$2" "$1"
 printf '%s 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' "$1" > /etc/exports.d/host-suite.exports
-cp -a -- "$2" "$1.state"
 systemctl restart nfs-server.service
 exportfs -ra
 exportfs -v
@@ -318,12 +319,9 @@ mount -t nfs4 -- "127.0.0.1:$1" "$2"
 stat -f -c 'file system of the state directory: %T' -- "$2"
 `
 
-// fillNetworkFileSystem gives the exported folder the content and the
-// access rights that the state directory had before the mount.
-const fillNetworkFileSystem = `set -eu
-cp -a -- "$1.state/." "$1"
-stat -c '%U:%G %a' -- "$2"
-`
+// listFiles prints every file of a folder with its rights, its size and
+// the time of its last change.
+const listFiles = `find "$1" -printf '%p %M %U %G %s %T@\n' | sort`
 
 // networkFileSystem is the trial of a real network file system. Where the
 // kernel does not load the modules, it reports that and is skipped.
@@ -345,29 +343,27 @@ func networkFileSystem(ctx context.Context, t *testing.T, s *server, shop *proje
 		t.Fatalf("mount a network file system: got error %v, want none", err)
 	}
 
+	files := func() string { return s.root(ctx, t, "bash", "-c", listFiles, "bash", exported) }
+	before := files()
+
+	// Case STA-002-2.
+	const named = "lies on the file system nfs4, which is no local file system"
 	checked, _ := shop.starshift(ctx, t, 7, "server", "check")
 	wantItems(t, checked, map[string]string{"state.directory": "fail"})
-	shop.starshift(ctx, t, 4, "deploy", "--version", "v1", "--yes")
+	if _, details := item(checked, "state.directory"); !strings.Contains(details, named) {
+		t.Errorf("item state.directory: got %q, want it to contain %q", details, named)
+	}
+	if _, refused := shop.starshift(ctx, t, 4, "deploy", "--version", "v1", "--yes"); !strings.Contains(refused, named) {
+		t.Errorf("standard error of deploy: got no %q, want the refusal to name the file system", named)
+	}
 	_, refused := shop.starshift(ctx, t, 1, "server", "setup", "--apply", "--yes")
 	if want := "refused: step 6"; !strings.Contains(refused, want) {
 		t.Errorf("standard error of server setup --apply: got no %q, want the refusal of the setup script", want)
 	}
-	if found := s.root(ctx, t, "find", exported, "-mindepth", "1"); found != "" {
-		t.Errorf("files on the network file system: got %q, want none", found)
+	if after := files(); after != before {
+		t.Errorf("files on the network file system: got\n%s\nwant them unchanged\n%s", after, before)
 	}
 	if status, release, err := s.request(ctx); err != nil || status != http.StatusOK || release != "v2" {
 		t.Errorf("request after the refused deployment: got the status %d, the release %q and error %v, want 200 from the version v2", status, release, err)
 	}
-
-	// Above, the access rights are refused, which hides whether the file
-	// system is. With the right owner, group and mode, case STA-002-2 wants
-	// the result "fail" for the file system. This records the result.
-	stdout, stderr, err = s.try(ctx, commandTimeout, "bash", "-c", fillNetworkFileSystem, "bash", exported, stateDir)
-	if err != nil {
-		t.Fatalf("fill the network file system: got error %v, want none\n%s%s", err, stdout, stderr)
-	}
-	t.Logf("state directory on the network file system: %s", stdout)
-	observed, _ := shop.starshift(ctx, t, anyClass, "server", "check")
-	result, details := item(observed, "state.directory")
-	t.Logf("NOT COVERED: case STA-002-2. server check with a complete state directory on a network file system: %s\n%s", result, details)
 }

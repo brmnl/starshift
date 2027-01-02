@@ -56,9 +56,6 @@ func (p *project) configure(t *testing.T, ingress string) {
 	}
 }
 
-// anyClass accepts every exit class of a command that only records.
-const anyClass = -2
-
 // starshift runs the binary and returns its streams. The test ends when
 // the exit class is not the wanted one.
 func (p *project) starshift(ctx context.Context, t *testing.T, wantClass int, args ...string) (stdout, stderr string) {
@@ -79,7 +76,7 @@ func (p *project) starshift(ctx context.Context, t *testing.T, wantClass int, ar
 	err := process.Run()
 	class := process.ProcessState.ExitCode()
 	t.Logf("$ starshift %s\nexit class %d after %s\n--- standard output ---\n%s--- standard error ---\n%s", strings.Join(args, " "), class, time.Since(start).Round(time.Millisecond), out.String(), diagnostics.String())
-	if wantClass != anyClass && class != wantClass {
+	if class != wantClass {
 		t.Fatalf("starshift %s: got the exit class %d and error %v, want %d", strings.Join(args, " "), class, err, wantClass)
 	}
 	return out.String(), diagnostics.String()
