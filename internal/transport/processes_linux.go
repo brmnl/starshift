@@ -7,6 +7,13 @@ import (
 	"strings"
 )
 
+// processHandles states that an os.Process stands for one process for good:
+// a signal through it never reaches a later process with the same number.
+const processHandles = true
+
+// processTable is for a system without such handles.
+func processTable(context.Context) map[int]tableProcess { return nil }
+
 // descendants returns the processes that descend from the given one, from
 // the table of processes of the system. A process that ends meanwhile is
 // left out, and without the table there is none.

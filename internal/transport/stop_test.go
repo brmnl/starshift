@@ -238,3 +238,30 @@ func TestRuntimeDir_RemovedFromTwoGoroutines(t *testing.T) {
 		t.Errorf("runtime directory: got it after Remove, want none")
 	}
 }
+
+// The processes that a client started for the jump servers end with the
+// invocation as well.
+//
+// Spec: HST-015, CLI-033
+func TestDialer_EndAtOnceEndsTheJumpProcesses(t *testing.T) {
+	f := newFake(t, behaviour{Attempts: []attempt{{JumpLog: startedTwoLog + reachedOne, JumpProcess: true, Hang: true}}}, Settings{}, twoJumps())
+	ctx, control := stop.NewContext(context.Background())
+	var call sync.WaitGroup
+	call.Go(func() {
+		if _, err := f.dialer.Connect(ctx, Target{Server: "web1"}); err == nil {
+			t.Error("Connect: got no error, want one")
+		}
+	})
+	deadline := time.Now().Add(30 * time.Second)
+	for !exists(t, filepath.Join(f.directory, jumpProcessFile)) {
+		if time.Now().After(deadline) {
+			t.Fatal("the client started no process for a jump server within 30s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The transport looks for the processes of the client at an interval.
+	time.Sleep(3 * time.Second)
+	control.EndAtOnce()
+	call.Wait()
+	wantNoJumpProcess(t, f)
+}

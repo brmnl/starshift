@@ -264,8 +264,8 @@ func TestConnect_JumpProcessesOfAnEndedAttempt(t *testing.T) {
 //
 // Spec: HST-015, HST-042
 func TestConnect_JumpProcessesStartedDuringTheEnd(t *testing.T) {
-	if !procExists() {
-		t.Skip("the processes of a client are found only on a system with a table of processes")
+	if !processHandles {
+		t.Skip("a process that the client starts at the moment of its end is found only on a system that tells which files a process has open")
 	}
 	f := newFake(t, behaviour{Attempts: []attempt{{JumpLog: startedTwoLog + reachedOne, JumpProcesses: true, Hang: true}}}, Settings{}, twoJumps())
 	ctx, cancel := context.WithCancel(context.Background())
@@ -316,8 +316,8 @@ func TestConnect_JumpProcessesStartedDuringTheEnd(t *testing.T) {
 //
 // Spec: HST-015, HST-042
 func TestEndWriters(t *testing.T) {
-	if !procExists() {
-		t.Skip("the processes that write to a file are found only on a system with a table of processes")
+	if !processHandles {
+		t.Skip("the processes that write to a file are found only on a system that tells which files a process has open")
 	}
 	f := newFake(t, behaviour{}, Settings{}, twoJumps())
 	start := func() (*os.File, int) {
@@ -351,8 +351,7 @@ func TestEndWriters(t *testing.T) {
 }
 
 // wantNoJumpProcess fails the test when the process that the stand-in
-// started last for a jump server still runs. Only on a system with a
-// table of processes does the transport find such a process.
+// started last for a jump server still runs.
 func wantNoJumpProcess(t *testing.T, f *fake) {
 	t.Helper()
 	data, err := fs.ReadFile(os.DirFS(f.directory), jumpProcessFile)
@@ -363,13 +362,8 @@ func wantNoJumpProcess(t *testing.T, f *fake) {
 	if err != nil {
 		t.Fatalf("number of the process of the jump server: got %q", data)
 	}
-	if !procExists() {
-		if process, err := os.FindProcess(pid); err == nil {
-			_ = process.Kill()
-		}
-		return
-	}
 	if !processGone(pid) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
 		t.Errorf("process %d of a jump server: got a running process after the attempt, want none", pid)
 	}
 }

@@ -284,7 +284,13 @@ func TestDeploy_EngineIdentity(t *testing.T) {
 	})
 	t.Run("two_servers_with_one_identity", func(t *testing.T) {
 		t.Parallel()
-		w := newWorldOf(t, shop, shape{options: func(server string) model.Options {
+		// web3 is reached through two jump servers, which the error names.
+		direct := "  web3: {host: 203.0.113.13, user: deploy}\n"
+		if strings.Count(shop, direct) != 1 {
+			t.Fatalf("configuration: got no entry %q", direct)
+		}
+		behind := "  web3: {host: 203.0.113.13, user: deploy, jump: [\"ops@one.example.com:2200\", \"ops@two.example.com\"]}\n"
+		w := newWorldOf(t, strings.Replace(shop, direct, behind, 1), shape{options: func(server string) model.Options {
 			if server == web1 {
 				return model.Options{}
 			}
@@ -297,8 +303,8 @@ func TestDeploy_EngineIdentity(t *testing.T) {
 			errors: "docker.identity/4@web2",
 			audit:  map[string]string{web1: "", web2: "", web3: ""},
 		})
-		if failure := run.result.Errors[0]; !strings.Contains(failure.Message, "web2 (203.0.113.12), web3 (203.0.113.13)") || !strings.Contains(failure.Message, "machine image") {
-			t.Errorf("error: got %q, want both servers with their addresses and both causes", failure.Message)
+		if failure := run.result.Errors[0]; !strings.Contains(failure.Message, "web2 (203.0.113.12), web3 (203.0.113.13, through ops@one.example.com:2200, then ops@two.example.com)") || !strings.Contains(failure.Message, "machine image") {
+			t.Errorf("error: got %q, want both servers with their addresses, the route of web3 and both causes", failure.Message)
 		}
 		if len(record.recorded) != 0 {
 			t.Errorf("record: got %v, want no identity recorded", record.recorded)

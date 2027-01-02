@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
@@ -333,10 +334,12 @@ type jumpProcesses struct {
 }
 
 // jumpProcess is one noted process with the function that ends its note as
-// a process of the invocation.
+// a process of the invocation, and with its start as processTable states
+// it where a process is known by its number alone.
 type jumpProcess struct {
 	process *os.Process
 	forget  func()
+	started string
 }
 
 // note looks for the processes that the client started, directly or
@@ -348,6 +351,19 @@ func (p *jumpProcesses) note(ctx context.Context, client int) {
 	defer p.mu.Unlock()
 	if p.noted == nil {
 		p.noted = map[int]jumpProcess{}
+	}
+	if !processHandles {
+		// The number of a process that has ended can belong to another one.
+		// The table says so by its start, and the later process counts.
+		// The client itself has to be a process of this invocation still.
+		table := processTable(ctx)
+		if table[client].parent != os.Getpid() {
+			return
+		}
+		for _, pid := range descendantsOf(parentsIn(table), client) {
+			p.noted[pid] = jumpProcess{forget: func() {}, started: table[pid].started}
+		}
+		return
 	}
 	for _, pid := range descendants(ctx, client) {
 		if _, known := p.noted[pid]; known {
@@ -379,12 +395,39 @@ func (p *jumpProcesses) note(ctx context.Context, client int) {
 }
 
 // end ends the noted processes. A process that has ended is left as it is.
-func (p *jumpProcesses) end() {
+func (p *jumpProcesses) end(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if !processHandles {
+		if len(p.noted) > 0 {
+			for _, pid := range certain(p.noted, processTable(ctx)) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+		return
+	}
 	for _, noted := range p.noted {
 		_ = noted.process.Kill()
 	}
+}
+
+// certain returns the processes of the table that the client started
+// beyond doubt: a noted one whose number still belongs to a process with
+// the same start, and what descends from it. Every other process is left.
+func certain(noted map[int]jumpProcess, table map[int]tableProcess) []int {
+	parents := parentsIn(table)
+	var found []int
+	for pid, known := range noted {
+		if now, runs := table[pid]; !runs || now.started != known.started {
+			continue
+		}
+		for _, process := range append([]int{pid}, descendantsOf(parents, pid)...) {
+			if !slices.Contains(found, process) {
+				found = append(found, process)
+			}
+		}
+	}
+	return found
 }
 
 // writersLimit bounds the time for which endWriters waits for processes that
@@ -394,7 +437,8 @@ const (
 	writersPause = 5 * time.Millisecond
 )
 
-// endWriters ends every process whose error output is the given log. The log
+// endWriters ends every process whose error output is the given log, on a
+// system that tells which files a process has open (writersTo). The log
 // belongs to one attempt, and the processes of its jump servers inherit it.
 // The client has ended, so only a process that is found here can start
 // another one, and a look that finds none has found them all. No process is
@@ -422,7 +466,9 @@ func (p *jumpProcesses) release() {
 	defer p.mu.Unlock()
 	for _, noted := range p.noted {
 		noted.forget()
-		_ = noted.process.Release()
+		if noted.process != nil {
+			_ = noted.process.Release()
+		}
 	}
 	p.noted = nil
 }
@@ -485,8 +531,13 @@ func (d *Dialer) runChain(ctx context.Context, jumps int, name string, arguments
 	cmd.Cancel = func() error {
 		processes.note(background, cmd.Process.Pid)
 		err := cmd.Process.Kill()
-		processes.end()
+		processes.end(background)
 		return err
+	}
+	if !processHandles {
+		// An end at once must not signal a number that can belong to
+		// another process by now, so it looks at the table as well.
+		defer stop.AtOnce(ctx, func() { processes.end(background) })()
 	}
 	forget, err := start(ctx, cmd)
 	if err != nil {
@@ -524,7 +575,7 @@ func (d *Dialer) runChain(ctx context.Context, jumps int, name string, arguments
 	close(exited)
 	watcher.Wait()
 	if err != nil {
-		processes.end()
+		processes.end(background)
 		// The client can have started a process after the last look for its
 		// children. The client has ended now, so nothing leads from it to
 		// that process any more, but the log does.

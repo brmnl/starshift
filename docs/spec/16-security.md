@@ -169,7 +169,7 @@ The configuration format shall offer no way to supply anything of the table. A c
 
 ### SEC-014 Programs started by `starshift`
 **Tier:** Core
-`starshift` shall find the programs it starts for its own purposes (`ssh`, `docker`, `git`) through the `PATH` of the user, on Linux and on macOS alike, shall ignore relative and empty entries of `PATH`, and shall never start a program because it lies in the current directory. The shell of hook entries and of secret commands is the fixed path `/bin/sh` ([13-hooks.md](13-hooks.md), HKS-005; [12-secrets.md](12-secrets.md), SCT-004) and is not searched for. A program that is found through no other entry ends the command with exit class 4, and the message names the program. `git` shall run only in commands that build or that determine a version.
+`starshift` shall find the programs it starts for its own purposes (`ssh`, `docker`, `git`) through the `PATH` of the user, on Linux and on macOS alike, shall ignore relative and empty entries of `PATH`, and shall never start a program because it lies in the current directory. The shell of hook entries and of secret commands is the fixed path `/bin/sh` ([13-hooks.md](13-hooks.md), HKS-005; [12-secrets.md](12-secrets.md), SCT-004) and is not searched for. On macOS, and on no other system, `starshift` also starts `/bin/ps`, at this fixed path and with constant arguments, to find the processes that the SSH client started for jump servers ([02-servers-and-ssh.md](02-servers-and-ssh.md), HST-015). A program that is found through no other entry ends the command with exit class 4, and the message names the program. `git` shall run only in commands that build or that determine a version.
 
 ## 4. Commands, values and paths
 

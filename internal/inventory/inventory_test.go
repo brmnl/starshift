@@ -402,3 +402,16 @@ func TestParseHop(t *testing.T) {
 		})
 	}
 }
+
+// Spec: HST-015
+func TestServer_Route(t *testing.T) {
+	for want, jump := range map[string][]Hop{
+		"":                nil,
+		"one.example.com": {{Host: "one.example.com"}},
+		"ops@one.example.com:2200, then [2001:db8::1]:22, then ops@two.example.com": {{User: "ops", Host: "one.example.com", Port: 2200}, {Host: "2001:db8::1", Port: 22}, {User: "ops", Host: "two.example.com"}},
+	} {
+		if got := (Server{Name: "web1", Host: "192.0.2.1", Jump: jump}).Route(); got != want {
+			t.Errorf("route: got %q, want %q", got, want)
+		}
+	}
+}

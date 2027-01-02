@@ -57,6 +57,27 @@ type Server struct {
 	AllowUnmanagedFirewall bool
 }
 
+// Route names the jump servers of the server in the order of its route, as
+// a message states them. It is empty for a server that is reached
+// directly.
+func (s Server) Route() string {
+	names := make([]string, 0, len(s.Jump))
+	for _, jump := range s.Jump {
+		name := jump.Host
+		if jump.Port != 0 {
+			if strings.Contains(name, ":") {
+				name = "[" + name + "]"
+			}
+			name += ":" + strconv.Itoa(jump.Port)
+		}
+		if jump.User != "" {
+			name = jump.User + "@" + name
+		}
+		names = append(names, name)
+	}
+	return strings.Join(names, ", then ")
+}
+
 // Hop is one jump server on the way to a server.
 type Hop struct {
 	// User is the account. It is empty when the jump server names none.

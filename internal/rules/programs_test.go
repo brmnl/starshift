@@ -37,6 +37,10 @@ type startSite struct {
 	// lookup is the function whose result names the program, for
 	// fromLookup.
 	lookup string
+	// system is set for a program that only one operating system has: the
+	// function then stands in a file for that system alone, and every
+	// argument is a text written in the call.
+	system string
 	reason string
 }
 
@@ -108,6 +112,15 @@ func startSites() []startSite {
 			program:  fromParameter,
 			reason: "the OpenSSH client: the one function of the package that starts it, with the path of the Client, " +
 				"which FindClient finds through the absolute entries of PATH, and an argument list that the package built",
+		},
+		{
+			pkg:      "internal/transport",
+			function: "processTable",
+			program:  fromConstant,
+			system:   "darwin",
+			reason: "the list of the processes of macOS, which has no other source that needs no further dependency: SEC-014 names /bin/ps, for macOS only, " +
+				"to find the processes that the client started for jump servers (HST-015); the arguments are constants, the environment holds the language and the time zone, " +
+				"the start has a deadline, and the output is refused as a whole when it has another form than expected",
 		},
 	}
 }
@@ -211,8 +224,15 @@ func checkStart(files []*source, file *source, function *ast.FuncDecl, call *ast
 		return []finding{file.at(call, "got a call without a program, want exec.CommandContext(ctx, program, arguments...)")}
 	}
 	findings := checkProgram(files, file, function, call.Args[1], site)
+	if site.system != "" && !strings.HasSuffix(file.name, "_"+site.system+".go") {
+		findings = append(findings, file.at(call, "got a program of %s started in a file for every system, want a file whose name ends with _%s.go", site.system, site.system))
+	}
 
 	for _, argument := range call.Args[2:] {
+		if _, written := argument.(*ast.BasicLit); site.system != "" && !written {
+			findings = append(findings, file.at(argument, "got an argument that is no text written in the call, want constant arguments for a program of %s", site.system))
+			continue
+		}
 		if !plain(argument) {
 			findings = append(findings, file.at(argument, "got an argument that is computed in the call, want an argument list that holds one value in each element"))
 		}
@@ -416,6 +436,7 @@ func TestCheckStarts(t *testing.T) {
 		{pkg: "internal/exported", function: "Start", program: fromParameter, reason: "the sample"},
 		{pkg: "internal/hook", function: "start", program: fromConstant, reason: "the sample"},
 		{pkg: "internal/unknown", function: "start", program: "guess", reason: "the sample"},
+		{pkg: "internal/list", function: "list", program: fromConstant, system: "darwin", reason: "the sample"},
 	}
 	const hook = `package hook
 
@@ -439,6 +460,14 @@ import (
 type Runner struct{}
 
 func lookPath(name string) (string, error) { return "/usr/bin/" + name, nil }
+
+`
+	const list = `package list
+
+import (
+	"context"
+	"os/exec"
+)
 
 `
 	const client = `package client
@@ -596,6 +625,36 @@ func Start(ctx context.Context, path string) *exec.Cmd { // finding
 	cmd := exec.CommandContext(ctx, shell, "-c", "--", run)
 	cmd.Env = environment
 	return cmd
+}
+`,
+			},
+		},
+		{
+			name: "program_of_one_system",
+			texts: map[string]string{
+				"internal/list/list_darwin.go": list + `func list(ctx context.Context) {
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-A")
+	cmd.Env = []string{}
+}
+`,
+			},
+		},
+		{
+			name: "program_of_one_system_in_a_file_for_every_system",
+			texts: map[string]string{
+				"internal/list/list.go": list + `func list(ctx context.Context) {
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-A") // finding
+	cmd.Env = []string{}
+}
+`,
+			},
+		},
+		{
+			name: "program_of_one_system_with_a_value_as_argument",
+			texts: map[string]string{
+				"internal/list/list_darwin.go": list + `func list(ctx context.Context, pid string) {
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-p", pid) // finding
+	cmd.Env = []string{}
 }
 `,
 			},
