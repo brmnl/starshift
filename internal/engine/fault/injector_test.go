@@ -44,6 +44,7 @@ func TestInjector_Classes(t *testing.T) {
 		{"ContainerWait", false, false, func() error { _, err := eng.ContainerWait(ctx, none); return err }},
 		{"ContainerRemove", true, true, func() error { return eng.ContainerRemove(ctx, none, engine.RemoveOptions{}) }},
 		{"ContainerLogs", false, false, func() error { _, err := eng.ContainerLogs(ctx, none, 200); return err }},
+		{"ContainerMemory", false, false, func() error { _, err := eng.ContainerMemory(ctx, none); return err }},
 		{"ContainerFollow", false, false, func() error { return eng.ContainerFollow(ctx, none, engine.Streams{}) }},
 		{"ContainerTail", false, false, func() error { return eng.ContainerTail(ctx, none, engine.LogSelection{}, engine.Streams{}) }},
 		{"ContainerStatPath", false, false, func() error { _, err := eng.ContainerStatPath(ctx, none, "/run"); return err }},

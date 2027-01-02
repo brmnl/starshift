@@ -137,6 +137,12 @@ func (w *wrapped) ContainerLogs(ctx context.Context, id string, tail int) ([]byt
 	})
 }
 
+func (w *wrapped) ContainerMemory(ctx context.Context, id string) (int64, error) {
+	return send(ctx, w, w.request("ContainerMemory", reads, Call{Container: id}), func(ctx context.Context) (int64, error) {
+		return w.inner.ContainerMemory(ctx, id)
+	})
+}
+
 func (w *wrapped) ContainerTail(ctx context.Context, id string, selection engine.LogSelection, streams engine.Streams) error {
 	return sendOnly(ctx, w, w.request("ContainerTail", reads, Call{Container: id}), func(ctx context.Context) error {
 		return w.inner.ContainerTail(ctx, id, selection, streams)

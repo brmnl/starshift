@@ -658,6 +658,26 @@ func (s *Server) ContainerLogs(ctx context.Context, id string, tail int) ([]byte
 	return []byte(strings.Join(lines, "")), nil
 }
 
+// ContainerMemory returns the memory that the process of a container uses, and
+// zero for a container that does not run (F-2910).
+func (s *Server) ContainerMemory(ctx context.Context, id string) (int64, error) {
+	if err := s.enter(ctx, "ContainerMemory"); err != nil {
+		return 0, err
+	}
+	defer s.mu.Unlock()
+	c, ok := s.lookup(id)
+	if !ok {
+		return 0, missing(id)
+	}
+	if c.state != engine.StateRunning {
+		return 0, nil
+	}
+	if c.program.Memory == 0 {
+		return 1 << 20, nil
+	}
+	return c.program.Memory, nil
+}
+
 // ContainerFollow copies the log of a container to the standard output
 // of the streams, without the timestamps, and returns when the container
 // does not run: the model keeps one log and does not tell the two output

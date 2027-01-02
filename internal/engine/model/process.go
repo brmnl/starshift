@@ -35,6 +35,9 @@ type Process struct {
 	// Unkillable makes a process that the daemon cannot kill: a forced
 	// removal fails (F-658).
 	Unkillable bool
+	// Memory is the memory in bytes that the process uses while it runs.
+	// Zero means one mebibyte: a process that runs uses some.
+	Memory int64
 	// Output are the lines that the process writes to its log at every
 	// start.
 	Output []string
