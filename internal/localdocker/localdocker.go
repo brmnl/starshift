@@ -148,10 +148,37 @@ func (e *QueryError) Error() string {
 	return e.Query + ": " + e.Reason
 }
 
+// Recorder receives each start of the docker program and its end, so
+// that the invocation records every command that it ran in its operation
+// log (docs/spec/15-cli-and-output.md, CLI-035). It receives the
+// argument list alone: never the environment and never the standard
+// input, which carry the values of build secrets and the credential of
+// the local registry. A Recorder is called from the goroutine that
+// called the method of the Client.
+type Recorder interface {
+	// Started is called before the program starts, with the program name
+	// and its arguments.
+	Started(command []string)
+	// Ended is called once the program has ended, or could not be
+	// started, with the same command, how it ended in words and the
+	// time since it was started.
+	Ended(command []string, outcome string, spent time.Duration)
+}
+
 // Client starts the docker program of the operator machine.
 type Client struct {
 	env     Environment
 	timeout time.Duration
+	// recorder receives every start and end, or is nil.
+	recorder Recorder
+}
+
+// Recording returns a copy of the Client that hands every start of the
+// program and its end to the recorder.
+func (c *Client) Recording(recorder Recorder) *Client {
+	copied := *c
+	copied.recorder = recorder
+	return &copied
 }
 
 // New returns a Client that looks the program up in the search path of
@@ -296,6 +323,7 @@ func (c *Client) run(ctx context.Context, in invocation) (answer, error) {
 	if in.output != nil {
 		cmd.Stdout, cmd.Stderr = in.output, io.MultiWriter(in.output, tail)
 	}
+	record := c.record(append([]string{Program}, in.arguments...))
 	forget, err := stop.Start(limited, func() (*os.Process, error) {
 		if err := cmd.Start(); err != nil {
 			return nil, err
@@ -304,9 +332,12 @@ func (c *Client) run(ctx context.Context, in invocation) (answer, error) {
 	})
 	switch {
 	case errors.Is(err, stop.ErrEnded):
+		record("not started: the invocation has ended")
 		return a, err
 	case err != nil:
-		return a, &QueryError{Query: a.query, Reason: "the program could not be started: " + shown(err.Error())}
+		reason := "the program could not be started: " + shown(err.Error())
+		record("not started: " + reason)
+		return a, &QueryError{Query: a.query, Reason: reason}
 	}
 	defer forget()
 	err = cmd.Wait()
@@ -314,6 +345,7 @@ func (c *Client) run(ctx context.Context, in invocation) (answer, error) {
 	if in.output != nil {
 		a.message = failureLine(string(tail.data))
 	}
+	record(outcome(cmd.ProcessState, ctx.Err() != nil, limited.Err() != nil, timeout, a.message))
 	var status *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
@@ -330,6 +362,40 @@ func (c *Client) run(ctx context.Context, in invocation) (answer, error) {
 	default:
 		return a, &QueryError{Query: a.query, Reason: "the program did not run to its end: " + shown(err.Error())}
 	}
+}
+
+// record hands the start of a command to the recorder of the Client and
+// returns the function that hands on its end. Without a recorder both do
+// nothing.
+func (c *Client) record(command []string) func(outcome string) {
+	if c.recorder == nil {
+		return func(string) {}
+	}
+	started := time.Now()
+	c.recorder.Started(command)
+	return func(outcome string) {
+		c.recorder.Ended(command, outcome, time.Since(started))
+	}
+}
+
+// outcome states in words how a program ended: its exit status or the
+// signal that ended it, why it was ended, and the line of its standard
+// error that a failure names.
+func outcome(state *os.ProcessState, cancelled, expired bool, timeout time.Duration, message string) string {
+	text := "ended"
+	if state != nil {
+		text = state.String()
+	}
+	switch {
+	case cancelled:
+		text += ", ended by the invocation"
+	case expired:
+		text += fmt.Sprintf(", no answer within %s", timeout)
+	}
+	if state != nil && state.ExitCode() != 0 && message != "" {
+		text += ": " + message
+	}
+	return text
 }
 
 // replace returns the environment with the replaced variables in the
