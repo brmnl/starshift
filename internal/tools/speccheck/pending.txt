@@ -262,7 +262,7 @@ NET-025 partial
 NET-026 partial
 NET-027 partial
 NET-028
-NET-029
+NET-029 partial
 NET-030
 NET-032 partial
 NET-033 partial
