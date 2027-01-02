@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,9 +42,10 @@ const Account = "deploy"
 const (
 	namePrefix = "starshift-test-"
 
-	// loopback is the address on which the SSH port of a test server is
-	// published.
-	loopback = "127.0.0.1"
+	// loopback and loopback6 are the addresses on which the SSH port of a
+	// test server is published.
+	loopback  = "127.0.0.1"
+	loopback6 = "::1"
 
 	imageDir              = "image"
 	identityName          = "id_ed25519"
@@ -90,9 +92,14 @@ var imageFiles embed.FS
 
 // Server describes a running test server.
 type Server struct {
-	// Address is the loopback address on which the SSH server answers.
+	// Address is the loopback address on which the SSH server answers:
+	// 127.0.0.1, or ::1 on a server that is reachable over IPv6 only.
 	Address string
-	// Port is the port of the SSH server on Address.
+	// Address6 is ::1 on a dual-stack server, whose SSH server answers on
+	// Port of both addresses. It is empty on every other server.
+	Address6 string
+	// Port is the port of the SSH server on Address, and on Address6 of a
+	// dual-stack server.
 	Port int
 	// Account is the account that may log in.
 	Account string
@@ -106,8 +113,14 @@ type Server struct {
 	// reports.
 	EngineVersion string
 
+	// Distribution is the distribution whose userspace the server holds.
+	Distribution Distribution
+
 	// name is the name of the container of the server.
 	name string
+	// fixedPort states that Port stays the same when the container starts
+	// again.
+	fixedPort bool
 }
 
 // Pause stops every process of the test server until Resume: its SSH
@@ -180,6 +193,9 @@ func (s *Server) SetUp(ctx context.Context, t *testing.T) {
 	}
 	// The content reaches the program on its standard input, and the
 	// program writes it to the file with the owner, the group and the mode.
+	// The file is removed first: the program of Ubuntu 26.04 does not
+	// replace a file with the content of a pipe (F-3200).
+	s.Exec(ctx, t, "rm", "--force", "--", stateDir+"/"+state.VersionFile)
 	if _, _, err := runInput(ctx, commandTimeout, string(content), "docker", "container", "exec", "--interactive", "--", s.name,
 		"install", "--mode", versionMode, "--owner", "root", "--group", socketGroup,
 		"--", "/dev/stdin", stateDir+"/"+state.VersionFile,
@@ -226,17 +242,26 @@ func (s *Server) ExecInput(ctx context.Context, t *testing.T, input string, args
 
 // KnownHostsLine returns the line of a known hosts file that makes an
 // OpenSSH client trust the host key of the server at its address and port.
+// For a dual-stack server the line names both addresses.
 func (s *Server) KnownHostsLine() string {
-	if s.Port == 22 {
-		return s.Address + " " + s.HostKey + "\n"
+	pattern := func(address string) string {
+		if s.Port == 22 {
+			return address
+		}
+		return "[" + address + "]:" + strconv.Itoa(s.Port)
 	}
-	return "[" + s.Address + "]:" + strconv.Itoa(s.Port) + " " + s.HostKey + "\n"
+	patterns := pattern(s.Address)
+	if s.Address6 != "" {
+		patterns += "," + pattern(s.Address6)
+	}
+	return patterns + " " + s.HostKey + "\n"
 }
 
 // Option changes one property of a test server that Start or
 // StartAdministered starts. Without an option the server is the one that
 // every test had before the options existed: sudo is installed and no rule
 // of it names Account, and the data directory of the engine is a volume.
+// Its userspace is that of Debian 13, and it is reached over IPv4.
 type Option func(*settings)
 
 // settings is what the options of one test server ask for.
@@ -248,6 +273,12 @@ type settings struct {
 	// dataMegabytes is the size of the file system in memory that holds
 	// the data directory of the engine, or zero for a volume.
 	dataMegabytes int
+	// distribution is the distribution of the userspace.
+	distribution Distribution
+	// network holds the address families of the network of the server.
+	network Network
+	// restartable gives the server what Restart needs.
+	restartable bool
 }
 
 // RootWithoutPassword gives Account the right to run every command as
@@ -302,7 +333,7 @@ func StartAdministered(ctx context.Context, t *testing.T, engineVersion string, 
 // start starts a test server with the options.
 func start(ctx context.Context, t *testing.T, engineVersion string, options []Option) *Server {
 	t.Helper()
-	var asked settings
+	asked := settings{distribution: Debian13, network: IPv4}
 	for _, option := range options {
 		option(&asked)
 	}
@@ -310,6 +341,12 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 		t.Fatalf("testserver: the size %d of the data directory is negative", asked.dataMegabytes)
 	}
 
+	if !slices.Contains(Distributions(), asked.distribution) {
+		t.Fatalf("testserver: the distribution %q is none of %q", asked.distribution, Distributions())
+	}
+	if !slices.Contains(Networks(), asked.network) {
+		t.Fatalf("testserver: the network %q is none of %q", asked.network, Networks())
+	}
 	if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(engineVersion) {
 		t.Fatalf("testserver: the engine version %q is not of the form 29.8.2", engineVersion)
 	}
@@ -328,7 +365,7 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 
 	// The removals run in the reverse order: container, image, volume,
 	// network.
-	if _, err := Create(ctx, t, commandTimeout, "network create", "--", name); err != nil {
+	if _, err := Create(ctx, t, commandTimeout, "network create", append(asked.network.createOptions(), "--", name)...); err != nil {
 		t.Fatalf("testserver: create the network: %v", err)
 	}
 	removeWhenDone(ctx, t, "network", "rm", "--", name)
@@ -348,6 +385,7 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 	if _, err := Create(ctx, t, buildTimeout, "build",
 		"--progress", "plain",
 		"--build-arg", "ENGINE_VERSION="+engineVersion,
+		"--build-arg", "DISTRIBUTION="+string(asked.distribution),
 		"--tag", name,
 		"--", buildContext,
 	); err != nil {
@@ -369,10 +407,25 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 		"--privileged",
 		"--cgroupns", "private",
 		"--network", name,
-		"--publish", loopback + "::22/tcp",
 		"--env", authorizedKeyVariable + "=" + publicKey,
 	}
 	run = append(run, dataDir...)
+	// Without a port the engine of the machine chooses one at every start,
+	// and for each address.
+	hostPort, addresses := "", asked.network.hostAddresses()
+	if asked.restartable || len(addresses) > 1 {
+		port, err := portOnAll(ctx, addresses)
+		if err != nil {
+			t.Fatalf("testserver: %v", err)
+		}
+		hostPort = strconv.Itoa(port)
+	}
+	if asked.restartable {
+		run = append(run, "--tmpfs", runtimeFiles)
+	}
+	for _, address := range addresses {
+		run = append(run, "--publish", net.JoinHostPort(address, hostPort)+":22/tcp")
+	}
 	if asked.rootLogin {
 		run = append(run, "--env", rootLoginVariable+"=yes")
 	}
@@ -383,7 +436,7 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 		t.Fatalf("testserver: start the container: %v", err)
 	}
 
-	server, err := awaitServer(ctx, name)
+	server, err := awaitServer(ctx, name, asked.network)
 	if err != nil {
 		t.Fatalf("testserver: %v\nlog of the container:\n%s", err, containerLog(ctx, name))
 	}
@@ -391,7 +444,9 @@ func start(ctx context.Context, t *testing.T, engineVersion string, options []Op
 		t.Fatalf("testserver: got Docker Engine %s, want %s", server.EngineVersion, engineVersion)
 	}
 	server.IdentityFile = identityFile
-	t.Logf("testserver: %s with Docker Engine %s answers on %s port %d", name, server.EngineVersion, server.Address, server.Port)
+	server.Distribution = asked.distribution
+	server.fixedPort = asked.restartable
+	t.Logf("testserver: %s with %s and Docker Engine %s answers on %s port %d", name, server.Distribution, server.EngineVersion, strings.Join(addresses, " and "), server.Port)
 	return server
 }
 
@@ -459,9 +514,9 @@ func removeWhenDone(ctx context.Context, t *testing.T, args ...string) {
 }
 
 // awaitServer waits until the engine and the SSH server of the container
-// answer and returns the description of the server, without the identity
-// file.
-func awaitServer(ctx context.Context, name string) (*Server, error) {
+// answer on the addresses of the network and returns the description of the
+// server, without what only its options say.
+func awaitServer(ctx context.Context, name string, network Network) (*Server, error) {
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
 	defer cancel()
 
@@ -473,16 +528,15 @@ func awaitServer(ctx context.Context, name string) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the published port: %w", err)
 	}
-	_, portText, err := net.SplitHostPort(firstLine(published))
+	addresses := network.hostAddresses()
+	port, err := publishedPort(published, addresses)
 	if err != nil {
 		return nil, fmt.Errorf("read the published port: %w", err)
 	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		return nil, fmt.Errorf("read the published port: %w", err)
-	}
-	if err := awaitGreeting(ctx, net.JoinHostPort(loopback, portText)); err != nil {
-		return nil, err
+	for _, address := range addresses {
+		if err := awaitGreeting(ctx, net.JoinHostPort(address, strconv.Itoa(port))); err != nil {
+			return nil, err
+		}
 	}
 	// The host key comes from the container itself, so that a test never
 	// has to trust the key that a connection presents.
@@ -494,14 +548,18 @@ func awaitServer(ctx context.Context, name string) (*Server, error) {
 	if len(fields) < 2 {
 		return nil, fmt.Errorf("read the host key: got %q, want a key type and a key", hostKey)
 	}
-	return &Server{
-		Address:       loopback,
+	server := &Server{
+		Address:       addresses[0],
 		Port:          port,
 		Account:       Account,
 		HostKey:       fields[0] + " " + fields[1],
 		EngineVersion: engineVersion,
 		name:          name,
-	}, nil
+	}
+	if len(addresses) > 1 {
+		server.Address6 = addresses[1]
+	}
+	return server, nil
 }
 
 // awaitEngine waits until the Docker Engine inside the container answers
@@ -589,10 +647,4 @@ func sleep(ctx context.Context, duration time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
-}
-
-// firstLine returns the text up to the first line break.
-func firstLine(text string) string {
-	line, _, _ := strings.Cut(text, "\n")
-	return strings.TrimSpace(line)
 }

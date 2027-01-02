@@ -70,15 +70,32 @@ func (r *Registry) PublishLocal(ctx context.Context, t *testing.T, image, reposi
 // it is published on the machine.
 func (s *Server) NetworkAddress(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	output, err := docker(ctx, commandTimeout, "container", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", "--", s.name)
-	if err != nil {
-		t.Fatalf("testserver: read the address of the test server: %v", err)
-	}
-	for _, field := range strings.Fields(output) {
-		if address, err := netip.ParseAddr(field); err == nil && address.Is4() {
+	addresses := s.NetworkAddresses(ctx, t)
+	for _, address := range addresses {
+		if address.Is4() {
 			return address.String()
 		}
 	}
-	t.Fatalf("testserver: read the address of the test server: got %q, want an IPv4 address", output)
+	t.Fatalf("testserver: read the address of the test server: got %q, want an IPv4 address", addresses)
 	return ""
+}
+
+// NetworkAddresses returns the addresses of the test server on its
+// network: one IPv4 address, one IPv6 address, or both, as its Network
+// states. They are reached as NetworkAddress says.
+func (s *Server) NetworkAddresses(ctx context.Context, t *testing.T) []netip.Addr {
+	t.Helper()
+	output, err := docker(ctx, commandTimeout, "container", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}} {{end}}", "--", s.name)
+	if err != nil {
+		t.Fatalf("testserver: read the addresses of the test server: %v", err)
+	}
+	var addresses []netip.Addr
+	for _, field := range strings.Fields(output) {
+		// An address that the server does not have is an empty text, or a
+		// text that is no address.
+		if address, err := netip.ParseAddr(field); err == nil {
+			addresses = append(addresses, address)
+		}
+	}
+	return addresses
 }

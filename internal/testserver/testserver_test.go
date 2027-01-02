@@ -119,6 +119,9 @@ func TestStart(t *testing.T) {
 			t.Run("Environment", func(t *testing.T) {
 				checkEnvironment(ctx, t, client, tc.engine)
 			})
+			t.Run("Platform", func(t *testing.T) {
+				checkPlatform(ctx, t, server, client, testserver.Debian13, testserver.IPv4)
+			})
 			t.Run("Root", func(t *testing.T) {
 				checkRoot(ctx, t, server, client, tc.root)
 			})
@@ -176,7 +179,8 @@ func checkDescription(t *testing.T, server *testserver.Server, engine string) {
 }
 
 // checkEnvironment logs in as the account and checks the engine and the
-// programs of the server.
+// programs of the server. The core utilities of Ubuntu 26.04 are those of
+// uutils, which count their versions from 0 (HST-037).
 func checkEnvironment(ctx context.Context, t *testing.T, c *client, engine string) {
 	t.Helper()
 	output := c.script(ctx, t, environmentScript)
@@ -206,6 +210,10 @@ func checkEnvironment(ctx context.Context, t *testing.T, c *client, engine strin
 		t.Errorf("got the security options %s, want an engine that is not in rootless mode", got["security"])
 	}
 
+	syncPrefix, syncMinimum := "sync (GNU coreutils) ", "8.24"
+	if c.server.Distribution == testserver.Ubuntu2604 {
+		syncPrefix, syncMinimum = "sync (uutils coreutils) ", "0"
+	}
 	versions := []struct {
 		item    string
 		prefix  string
@@ -213,7 +221,7 @@ func checkEnvironment(ctx context.Context, t *testing.T, c *client, engine strin
 	}{
 		{item: "engine", prefix: "", minimum: testserver.EngineMinimum},
 		{item: "bash", prefix: "", minimum: "4.0"},
-		{item: "sync", prefix: "sync (GNU coreutils) ", minimum: "8.24"},
+		{item: "sync", prefix: syncPrefix, minimum: syncMinimum},
 		{item: "flock", prefix: "flock from util-linux ", minimum: "0"},
 	}
 	for _, tc := range versions {

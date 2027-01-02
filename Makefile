@@ -184,6 +184,21 @@ integration-others:
 integration-long:
 	go test -race -tags integration -count=1 -timeout 40m $(INTEGRATION_LONG)
 
+# The container suite (DST-019): the platforms that a test server can have.
+# DISTRIBUTION is debian-13, ubuntu-24.04 or ubuntu-26.04, ENGINE is minimum
+# or newest, and NETWORK is ipv4, ipv6 (IPv6 only) or dual-stack; each can be
+# "all", which is the default. Today the suite holds the test of the test
+# server itself. Needs Docker.
+DISTRIBUTION ?= all
+ENGINE       ?= all
+NETWORK      ?= all
+.PHONY: container-suite
+container-suite: export STARSHIFT_SUITE_DISTRIBUTION := $(DISTRIBUTION)
+container-suite: export STARSHIFT_SUITE_ENGINE := $(ENGINE)
+container-suite: export STARSHIFT_SUITE_NETWORK := $(NETWORK)
+container-suite:
+	go test -race -tags integration -count=1 -timeout 40m -run '^TestPlatform$$' -v ./internal/testserver
+
 # The complete matrix of interruptions: every kind of interruption at every
 # step boundary, for the procedures of a server and for the operations across
 # servers. The nightly workflow runs this target; "make check" runs a sample.

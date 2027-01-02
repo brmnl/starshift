@@ -28,6 +28,7 @@ MaxStartups 100:30:200
 
 # All tests reach the server from one address. The penalties of OpenSSH
 # for an address with failed or abandoned logins would refuse later tests.
+# The Dockerfile removes the option where the server does not know it.
 PerSourcePenalties no
 
 # No SFTP subsystem is configured: a server needs none.
