@@ -1,0 +1,19 @@
+$ starshift server trust
+exit class: 4
+--- standard output ---
+web1, hop 1 of 2, bastion.example.com: not trusted (confirmation.declined)
+  offered   ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+web1, hop 2 of 2, 192.0.2.11: not reached, because a hop before it is not trusted
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Jump server bastion.example.com of the server web1, hop 1 of 2, at bastion.example.com port 22 offers these host keys:
+  ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+These fingerprints are what the network presented. Compare them with values obtained through a trusted channel.
+Record these keys for the jump server bastion.example.com of the server web1 in .starshift/known_hosts? Type "yes" to confirm: [31mError[0m: the host keys of the jump server bastion.example.com of the server web1 were not confirmed (confirmation.declined)
+  Scope:     server web1
+  Cause:     the answer to the question was not yes; an empty answer and the end of input decline as well
+  Observed:  nothing was recorded for this hop and for the hops behind it, and no server was changed
+  Next:      compare the fingerprints with values obtained through a trusted channel, then run the command again and type yes
+               starshift server trust --servers web1
+--- no .starshift/known_hosts ---

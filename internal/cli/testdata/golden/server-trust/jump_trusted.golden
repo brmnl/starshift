@@ -1,0 +1,15 @@
+$ starshift server trust
+exit class: 0
+--- standard output ---
+web1, hop 1 of 2, bastion.example.com: trusted
+  trusted   ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc  the project file .starshift/known_hosts, line 1
+web1, hop 2 of 2, 192.0.2.11: trusted
+  trusted   ssh-ed25519  SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA  the project file .starshift/known_hosts, line 2
+  engine identity: not recorded; the first command that reaches the engine records it
+.starshift/known_hosts trusts 1 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Reading the host keys of hop 2 on the way to 1 server of the environment default: web1.
+--- .starshift/known_hosts ---
+bastion.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD web1
+bastion.example.com_22__192.0.2.11_22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB web1

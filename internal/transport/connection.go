@@ -443,9 +443,9 @@ func (d *Dialer) explain(failed failure, text clientText, target Target, name st
 // server behind jump servers, as establish does.
 func (d *Dialer) establishChain(ctx context.Context, target Target, server Server, name string, global []string) (*Connection, *failure) {
 	background := context.WithoutCancel(ctx)
-	limited, cancel := context.WithTimeoutCause(ctx, d.establishmentOf(server), errEstablishmentDeadline)
+	limited, cancel := context.WithTimeoutCause(ctx, d.establishmentOf(server.own()), errEstablishmentDeadline)
 	defer cancel()
-	text, err := d.runChain(limited, server, name, d.masterArguments(server, name, global), d.environment.Client(target.Agent, false), true)
+	text, err := d.runChain(limited, len(server.Jump), name, append([]string{optionVerbose}, d.masterArguments(server, name, global)...), d.environment.Client(target.Agent, false), true)
 	if err == nil {
 		connection, err := d.adopt(background, server, name, text.own)
 		if err == nil {
@@ -468,7 +468,7 @@ func (d *Dialer) establishChain(ctx context.Context, target Target, server Serve
 			at:     hop{server: server, index: text.hops.passed},
 			code:   exit.SSHTimeout,
 			reason: "establishment timed out",
-			cause:  fmt.Sprintf("the connection was not established and authenticated within %s, the time limits of every hop together", spell(d.establishmentOf(server))),
+			cause:  fmt.Sprintf("the connection was not established and authenticated within %s, the time limits of every hop together", spell(d.establishmentOf(server.own()))),
 		}
 	case errors.As(err, new(*exec.ExitError)):
 		told, of := diagnoseChain(text, d.configuration.settings, server)
@@ -479,10 +479,10 @@ func (d *Dialer) establishChain(ctx context.Context, target Target, server Serve
 	return nil, &failed
 }
 
-// establishmentOf returns the time limit of one attempt as a whole for a
-// server: the limits of every hop together.
-func (d *Dialer) establishmentOf(server Server) time.Duration {
-	return time.Duration(len(server.Jump)+1) * d.establishment()
+// establishmentOf returns the time limit of one attempt as a whole to
+// reach a hop: its limits and those of every hop before it.
+func (d *Dialer) establishmentOf(h hop) time.Duration {
+	return time.Duration(h.index+1) * d.establishment()
 }
 
 // socketFailure is the failure of a control socket that could not be

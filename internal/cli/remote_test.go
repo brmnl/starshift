@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -137,6 +138,15 @@ type standInStart struct {
 // no connection: for the fetch of a host key it writes to its log what
 // the client writes, and ends as the client ends without a trust source.
 func standIn() {
+	// A client for a server behind jump servers is started under its plain
+	// name, which the shell of the client finds through PATH.
+	if !strings.ContainsRune(os.Args[0], filepath.Separator) {
+		path, err := exec.LookPath(os.Args[0])
+		if err != nil {
+			panic(err)
+		}
+		os.Args[0] = path
+	}
 	directory, err := os.OpenRoot(filepath.Dir(os.Args[0]))
 	if err != nil {
 		panic(err)
@@ -196,12 +206,25 @@ func standIn() {
 	if host.Hang {
 		hang(directory, destination)
 	}
+	passed, jumpLog := standInJumps(b, arguments)
+	if _, err := fmt.Fprint(os.Stderr, jumpLog); err != nil {
+		panic(err)
+	}
 	text := fmt.Sprintf("ssh: connect to host %s port %d: Connection refused\r\n", destination, max(host.Port, 22))
-	if known {
+	switch {
+	case !passed:
+		text = "kex_exchange_identification: Connection closed by remote host\r\nConnection closed by UNKNOWN port 65535\r\n"
+	case known:
 		text = host.Log
 		if text == "" {
 			text = offeredKeyLog(destination, host, arguments)
 		}
+	case jumpLog != "":
+		// The last jump server states that it does not reach the server.
+		if _, err := fmt.Fprint(os.Stderr, "channel 0: open failed: connect failed: Connection refused\r\nstdio forwarding failed\r\n"); err != nil {
+			panic(err)
+		}
+		text = "Connection closed by UNKNOWN port 65535\r\n"
 	}
 	log := ""
 	if i := slices.Index(arguments, "-E"); i >= 0 {
@@ -268,28 +291,76 @@ func effectiveConfiguration(destination string, host standInHost, b standInBehav
 	return fmt.Sprintf("host %s\nhostname %s\nport %d\n", destination, destination, max(host.Port, 22)) + knownHosts
 }
 
-// configuredPort returns the port that the generated file of a client
-// states for its destination, and 0 when it states none. Each server has
-// a generated file of its own, so two servers at one address have their
-// own ports.
-func configuredPort(destination string, arguments []string) int {
+// configuredSection returns the lines of the section that the generated
+// file of a client holds for a host.
+func configuredSection(host string, arguments []string) map[string]string {
 	content, err := os.ReadFile(standInArgumentAfter(arguments, "-F")) //nolint:gosec // The path is an argument that the transport built: the generated file in the runtime directory of the test.
 	if err != nil {
 		panic(err)
 	}
-	_, section, _ := strings.Cut(string(content), "\nHost "+destination+"\n")
+	_, section, _ := strings.Cut(string(content), "\nHost "+host+"\n")
+	lines := map[string]string{}
 	for line := range strings.Lines(section) {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			break
 		}
-		if text, ok := strings.CutPrefix(line, "Port "); ok {
-			if port, err := strconv.Atoi(text); err == nil {
-				return port
+		key, value, _ := strings.Cut(line, " ")
+		lines[key] = value
+	}
+	return lines
+}
+
+// standInJumps acts as the processes that a client starts for the jump
+// servers of its destination. Each jump server is passed only when a
+// known hosts file that the generated file names for it holds the key
+// that the jump server offers, under the name for its lookup. It returns
+// whether every jump server was passed and what the processes write, which
+// is nothing for a destination that is reached directly.
+func standInJumps(b standInBehaviour, arguments []string) (bool, string) {
+	route := configuredSection(arguments[len(arguments)-1], arguments)["ProxyJump"]
+	if route == "" {
+		return true, ""
+	}
+	log := ""
+	for _, jump := range strings.Split(route, ",") {
+		jump = strings.Trim(jump, "[]")
+		section := configuredSection(jump, arguments)
+		host, known := b.Hosts[jump]
+		if !known {
+			return false, log + "ssh: connect to host " + jump + " port 22: Connection refused\r\n"
+		}
+		log += "debug1: Remote protocol version 2.0, remote software version OpenSSH_10.2\r\n"
+		name := section["HostKeyAlias"]
+		if name == "" {
+			name = jump
+			if port := section["Port"]; port != "" && port != "22" {
+				name = "[" + jump + "]:" + port
 			}
 		}
+		trusted := false
+		for _, file := range strings.Split(section["GlobalKnownHostsFile"], "\" \"") {
+			content, err := os.ReadFile(strings.Trim(file, "\""))
+			trusted = trusted || err == nil && slices.ContainsFunc(host.Keys, func(key string) bool { return strings.Contains("\n"+string(content), "\n"+name+" "+key) })
+		}
+		if !trusted {
+			return false, log + "No ED25519 host key is known for " + name + " and you have requested strict checking.\r\nHost key verification failed.\r\n"
+		}
+		log += "Authenticated to " + jump + " (via proxy) using \"publickey\".\r\n"
 	}
-	return 0
+	return true, log
+}
+
+// configuredPort returns the port that the generated file of a client
+// states for its destination, and 0 when it states none. Each server has
+// a generated file of its own, so two servers at one address have their
+// own ports.
+func configuredPort(destination string, arguments []string) int {
+	port, err := strconv.Atoi(configuredSection(destination, arguments)["Port"])
+	if err != nil {
+		return 0
+	}
+	return port
 }
 
 // offeredKeyLog returns what a client writes that fetches a host key of
@@ -300,6 +371,9 @@ func offeredKeyLog(destination string, host standInHost, arguments []string) str
 	name := destination
 	if port != 22 {
 		name = fmt.Sprintf("[%s]:%d", destination, port)
+	}
+	if alias := configuredSection(destination, arguments)["HostKeyAlias"]; alias != "" {
+		name = alias
 	}
 	algorithms, program := "", ""
 	for _, argument := range arguments {

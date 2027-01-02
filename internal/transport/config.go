@@ -469,7 +469,13 @@ func (c *Configuration) ResolveArguments(file, server string) ([]string, error) 
 // carries: the generated file of the server with -F and the marked
 // enforced options with -o.
 func (c *Configuration) enforced(file, server string) []string {
-	arguments := []string{"-F", c.named(file, server)}
+	return c.enforcedWith(c.named(file, server))
+}
+
+// enforcedWith returns the arguments of enforced for a generated file that
+// the client receives under the given path.
+func (c *Configuration) enforcedWith(path string) []string {
+	arguments := []string{"-F", path}
 	for _, o := range enforcedOptions(c.settings) {
 		if o.commandLine {
 			arguments = append(arguments, "-o", o.name+"="+o.value)

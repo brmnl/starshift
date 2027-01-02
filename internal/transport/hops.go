@@ -51,6 +51,13 @@ func (s Server) own() hop {
 	return hop{server: s, index: len(s.Jump)}
 }
 
+// alone returns the hop as a server of its own, which is reached through
+// the hops before it.
+func (h hop) alone() Server {
+	settings := h.settings()
+	return Server{Name: h.server.Name, Host: settings.Host, User: settings.User, Port: settings.Port, IdentityFile: h.server.IdentityFile, Jump: h.server.Jump[:h.index]}
+}
+
 // jump reports whether the hop is a jump server.
 func (h hop) jump() bool {
 	return h.index < len(h.server.Jump)

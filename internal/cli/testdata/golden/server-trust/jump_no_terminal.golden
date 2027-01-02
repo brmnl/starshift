@@ -1,0 +1,17 @@
+$ starshift server trust
+exit class: 4
+--- standard output ---
+web1, hop 1 of 2, bastion.example.com: not trusted (confirmation.required)
+  offered   ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+web1, hop 2 of 2, 192.0.2.11: not reached, because a hop before it is not trusted
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Error: the host keys of the jump server bastion.example.com of the server web1 need a confirmation, and no question can be asked without a terminal (confirmation.required)
+  Scope:     server web1
+  Cause:     standard input and standard error are not both terminals, and --fingerprint was not given; the jump server bastion.example.com of the server web1, hop 1 of 2, at bastion.example.com port 22 offers ssh-ed25519 SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+  Observed:  nothing was recorded for this hop and for the hops behind it, and no server was changed
+  Next:      obtain the fingerprint of the host key through a trusted channel, compare it with the offered one, which is only what the network presented, and give it with --fingerprint <fingerprint>
+             or run the command on a terminal and answer after the comparison
+               starshift server trust --servers web1
+--- no .starshift/known_hosts ---

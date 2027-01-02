@@ -1,0 +1,15 @@
+$ starshift server trust --fingerprint SHA256:RXm/ruZ0eTzRXKwi1AQEDynB0VgHQ2ac9KPSFdf/YnA
+exit class: 4
+--- standard output ---
+web1, hop 1 of 2, bastion.example.com: not trusted (trust.fingerprint_mismatch)
+  offered   ssh-ed25519  SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc
+web1, hop 2 of 2, 192.0.2.11: not reached, because a hop before it is not trusted
+.starshift/known_hosts trusts 0 of 1 selected server.
+--- standard error ---
+Reading the host keys of 1 server of the environment default: web1.
+Error: no given fingerprint matches a host key that the jump server bastion.example.com of the server web1 offers (trust.fingerprint_mismatch)
+  Scope:     server web1
+  Cause:     the jump server bastion.example.com of the server web1, hop 1 of 2, at bastion.example.com port 22 offers ssh-ed25519 SHA256:gnDfULwoGkHCZ0cpikt5ZjeLoa9Yyo7dmFepI3UZQWc, and --fingerprint names none of these fingerprints
+  Observed:  nothing was recorded for this hop and for the hops behind it, and no server was changed
+  Next:      obtain the fingerprint of a host key of the server through a trusted channel and compare it with the offered ones, which are only what the network presented; a fingerprint that differs from every offered one can mean that the connection is intercepted
+--- no .starshift/known_hosts ---

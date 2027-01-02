@@ -131,12 +131,12 @@ func (d *Dialer) CheckIdentity(ctx context.Context, server string) error {
 	defer d.connecting.Done()
 	ctx, release := d.whileOpen(ctx)
 	defer release()
-	return d.checkIdentity(ctx, entry)
+	return d.checkIdentity(ctx, entry, entry.hops())
 }
 
 // checkIdentity makes the checks of CheckIdentity for a server of the
-// configuration.
-func (d *Dialer) checkIdentity(ctx context.Context, server Server) error {
+// configuration and those of its hops on which the client authenticates.
+func (d *Dialer) checkIdentity(ctx context.Context, server Server, hops []hop) error {
 	if server.IdentityFile == "" {
 		return nil
 	}
@@ -160,7 +160,7 @@ func (d *Dialer) checkIdentity(ctx context.Context, server Server) error {
 		// an identity.
 		return nil
 	}
-	for _, h := range server.hops() {
+	for _, h := range hops {
 		effective, err := d.resolved(ctx, h)
 		if err != nil {
 			return err

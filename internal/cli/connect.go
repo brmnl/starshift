@@ -207,9 +207,13 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 	for _, server := range servers {
 		if len(server.Jump) > 0 {
 			r.unsupported[server.Name] = jumpUnsupported(server)
-			continue
+		}
+		jumps := make([]transport.Hop, 0, len(server.Jump))
+		for _, hop := range server.Jump {
+			jumps = append(jumps, transport.Hop{Host: hop.Host, User: hop.User, Port: hop.Port})
 		}
 		reached = append(reached, transport.Server{
+			Jump:         jumps,
 			Name:         server.Name,
 			Host:         server.Host,
 			User:         server.User,
