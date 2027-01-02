@@ -320,7 +320,9 @@ func (s *Server) HoldsStateful(ctx context.Context, target Target) (image string
 	if obs.record != nil {
 		return obs.record.Current.Image, true, nil
 	}
-	return "", obs.current != nil, nil
+	// Without a record no container is the current one: every container of
+	// the service is among the others.
+	return "", len(obs.others) > 0, nil
 }
 
 // FirstCreation reports whether a deployment would create a stateful

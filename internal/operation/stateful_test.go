@@ -236,7 +236,7 @@ func TestDeploy_CreatesAStatefulService(t *testing.T) {
 // its record, and a warning names both. A service that the server lacks
 // needs the image, and the deployment is refused before a lock is taken.
 //
-// Cases DAT-003-3 and IMG-029-5.
+// Cases DAT-003-3, IMG-029-5 and IMG-029-9.
 //
 // Spec: DAT-003, DAT-008, IMG-029
 func TestDeploy_StatefulServiceWithoutItsRegistry(t *testing.T) {
@@ -261,6 +261,57 @@ func TestDeploy_StatefulServiceWithoutItsRegistry(t *testing.T) {
 			t.Errorf("container of db: got %s, want %s untouched", after.ID, before.ID)
 		}
 	})
+	// A container whose record is gone or cannot be read is a service that
+	// the server holds as well, also when the image lacks its platform.
+	for _, tt := range []struct {
+		name     string
+		content  string
+		platform bool
+		warning  bool
+	}{
+		{name: "container_without_a_record", warning: true},
+		{name: "container_with_an_unreadable_record", content: "{", warning: true},
+		{name: "container_without_a_record_and_an_image_of_another_platform", platform: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := statefulWorld(t, shopStateful)
+			w.storedDatabase()
+			before := w.databaseContainer()
+			file, err := w.namespace.StatefulFile(database)
+			if err != nil {
+				t.Fatalf("StatefulFile: got %v, want no error", err)
+			}
+			if tt.content == "" {
+				err = os.Remove(filepath.Join(w.servers[web1].Files().Root(), file))
+			} else {
+				err = os.WriteFile(filepath.Join(w.servers[web1].Files().Root(), file), []byte(tt.content), 0o600)
+			}
+			if err != nil {
+				t.Fatalf("change the record of db: got %v, want no error", err)
+			}
+			if tt.platform {
+				w.servers[web1].PublishIndex(model.Image{Process: healthy(), Platform: "linux/arm64"}, databaseTwo, taggedDatabase)
+			} else {
+				w.servers[web1].RefuseRegistry(registryData)
+			}
+			// The monitor holds that every record can be read, so the run is
+			// made without it.
+			reach, events := w.direct(), &recorder{}
+			request := w.request(2, versioned(versionTwo), reach, events)
+			withDatabase(taggedTwo)(&request, reach)
+			result := Deploy(t.Context(), request)
+			if result.Class != exit.Success || databaseResult(result) != "none:" {
+				t.Errorf("result: got the class %d with %s and db %q, want 0 and db left as it is", result.Class, codes(result), databaseResult(result))
+			}
+			if events.warned(warningImageNotChecked, web1) != tt.warning {
+				t.Errorf("warnings: got one with the code %s: %t, want %t", warningImageNotChecked, !tt.warning, tt.warning)
+			}
+			if after := w.databaseContainer(); after.ID != before.ID || after.StartedAt != before.StartedAt {
+				t.Errorf("container of db: got %s, want %s untouched", after.ID, before.ID)
+			}
+		})
+	}
 	t.Run("service_that_is_missing", func(t *testing.T) {
 		t.Parallel()
 		w := statefulWorld(t, shopStateful)
