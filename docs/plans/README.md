@@ -43,3 +43,4 @@ Dated entries, the newest last: what was done, what was decided and why.
 | [0001](0001-first-release.md) | The first public release |
 | [0002](0002-implementation-and-tests.md) | How the Core tier is built and tested |
 | [0003](0003-switch-module-and-ingress-image.md) | The switch module for Caddy, the image of the ingress with its pipeline, and the traffic switch of `starshift` through them |
+| [0004](0004-ingress-commands-and-withdrawal-of-routes.md) | The commands of the shared ingress in the Core tier, the withdrawal of routes in `remove`, and the routes of stateful services |
