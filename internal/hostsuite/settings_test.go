@@ -17,8 +17,8 @@ const (
 	envDisposable = "STARSHIFT_HOST_SUITE_DISPOSABLE"
 	disposable    = "yes"
 	// envAddress and envPort are the address and the port of the SSH
-	// service of the server. The ports 80 and 443 of the ingress are
-	// reached at the same address.
+	// service of the server. The ports of the ingress are reached at the
+	// same address.
 	envAddress = "STARSHIFT_HOST_SUITE_ADDRESS"
 	envPort    = "STARSHIFT_HOST_SUITE_PORT"
 	// envDir is the folder that .github/host-suite/build.sh filled, with

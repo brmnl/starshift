@@ -62,15 +62,17 @@ exit 1
 `
 
 // publishScript pushes a local image under another reference and removes
-// both names from the engine, so that a deployment pulls it.
+// both names from the engine, so that a deployment pulls it. The engine
+// keeps an image that a container uses.
 const publishScript = `set -eu
 docker image tag -- "$1" "$2"
 docker image push -- "$2"
-docker image rm -- "$2" "$1" > /dev/null
+if [[ -z $(docker container ls --all --quiet --filter "ancestor=$1") ]]; then
+  docker image rm -- "$2" "$1" > /dev/null
+fi
 `
 
-// startRegistry starts the registry on the server and loads the images of
-// the suite into the engine.
+// startRegistry starts the registry on the server.
 func (s *server) startRegistry(ctx context.Context, t *testing.T) {
 	t.Helper()
 	certificate, key := certificateFor(t, registryName)
@@ -78,6 +80,21 @@ func (s *server) startRegistry(ctx context.Context, t *testing.T) {
 	if err != nil {
 		t.Fatalf("start the registry on the server: %v\n%s%s", err, stdout, stderr)
 	}
+}
+
+// publishApplication loads the images of the suite into the engine and
+// publishes both versions of the application. The registry keeps its
+// content in memory, so a restart of its container empties it.
+func (s *server) publishApplication(ctx context.Context, t *testing.T) {
+	t.Helper()
+	s.loadArchive(ctx, t)
+	s.publish(ctx, t, localAppOne, "shop/app", "v1")
+	s.publish(ctx, t, localAppTwo, "shop/app", "v2")
+}
+
+// loadArchive loads the images of the suite into the engine.
+func (s *server) loadArchive(ctx context.Context, t *testing.T) {
+	t.Helper()
 	images, err := os.Open(filepath.Join(s.dir, "images.tar"))
 	if err != nil {
 		t.Fatalf("images of the suite: %v", err)

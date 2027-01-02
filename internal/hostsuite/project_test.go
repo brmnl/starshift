@@ -14,6 +14,12 @@ import (
 	"time"
 )
 
+// The ports of the server on which the ingress of the suite listens.
+const (
+	httpPort  = "18080"
+	httpsPort = "18443"
+)
+
 // project is a project folder on the machine of the tests, with the folders
 // of an account of its own, in which the built binary runs as a process.
 type project struct {
@@ -84,14 +90,16 @@ func (p *project) inventory() string {
 
 // configure writes the configuration: the one server and the service web
 // with a route over HTTP. ingress is the reference of the image of the
-// ingress with its digest, or empty. The ingress binds the address of the
-// server alone: a hosted runner offers no service to others, and a process
-// of the runner can hold port 443 of another loopback address (F-3007).
+// ingress with its digest, or empty. The ingress publishes its ports on
+// every address of the server, which is the default. The ports are not 80
+// and 443, because a process of a hosted runner can hold port 443 of a
+// loopback address, and the engine then cannot publish that port on every
+// address (F-3007). confineUplink keeps others away from them.
 func (p *project) configure(t *testing.T, ingress string) {
 	t.Helper()
 	var b strings.Builder
 	b.WriteString(p.head("shop"))
-	b.WriteString("ingress:\n  bind: [\"" + p.server.address + "\"]\n")
+	b.WriteString("ingress:\n  bind: public\n  http_port: " + httpPort + "\n  https_port: " + httpsPort + "\n")
 	if ingress != "" {
 		b.WriteString("  image: " + ingress + "\n")
 	}

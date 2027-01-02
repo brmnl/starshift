@@ -145,5 +145,5 @@ func (s *server) present(ctx context.Context, t *testing.T, path string) bool {
 
 // web returns the address of the HTTP port of the ingress of the server.
 func (s *server) web() string {
-	return net.JoinHostPort(s.address, "80")
+	return net.JoinHostPort(s.address, httpPort)
 }

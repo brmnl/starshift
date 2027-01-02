@@ -87,6 +87,7 @@ exit 0
 //
 // Spec: DST-019, HST-043, HST-044, HST-045, HST-046, HST-047, HST-048, STA-002, STA-003
 // Spec: SVC-025, SVC-028, SVC-029, DAT-007, SCT-021, SCT-025
+// Spec: HST-049, NET-032, NET-033, ING-005, ING-010
 func TestHostSuite(t *testing.T) {
 	where, err := readSettings(os.Getenv)
 	if err != nil {
@@ -156,6 +157,13 @@ func TestHostSuite(t *testing.T) {
 		}
 	}))
 
+	// Case HST-049-2: the front end is active before the engine exists.
+	var fresh firewall
+	proceed(t, t.Run("firewall_front_end", func(t *testing.T) {
+		t.Logf("front end of the firewall:\n%s", s.script(ctx, t, enableFrontEnd))
+		fresh = s.firewall(ctx, t)
+	}))
+
 	proceed(t, t.Run("apply_installs_the_engine", func(t *testing.T) {
 		shop.starshift(ctx, t, 0, "server", "setup", "--apply", "--yes", "--grant-docker-access")
 		for _, unit := range []string{"docker.service", "containerd.service"} {
@@ -173,6 +181,7 @@ func TestHostSuite(t *testing.T) {
 			t.Errorf("groups of %s: got %v, want the group of the Docker socket among them", administrator, groups)
 		}
 		t.Logf("engine: %s", s.root(ctx, t, "docker", "version"))
+		s.wantKept(ctx, t, fresh)
 	}))
 
 	var checked string
@@ -200,10 +209,13 @@ func TestHostSuite(t *testing.T) {
 	})
 
 	proceed(t, t.Run("deployment_through_the_ingress", func(t *testing.T) {
+		t.Logf("interface closed for new connections to containers: %s", s.script(ctx, t, confineUplink, "add"))
 		s.startRegistry(ctx, t)
+		s.publishApplication(ctx, t)
 		shop.configure(t, s.publish(ctx, t, localIngress, "starshift-ingress", "line-1"))
-		s.publish(ctx, t, localAppOne, "shop/app", "v1")
-		s.publish(ctx, t, localAppTwo, "shop/app", "v2")
+		// Case NET-033-1: the rules are read before the first deployment,
+		// which creates the networks and the ingress, and after it.
+		before := s.firewall(ctx, t)
 		for _, version := range []string{"v1", "v2"} {
 			shop.starshift(ctx, t, 0, "deploy", "--version", version, "--yes")
 			if status, release, err := s.request(ctx); err != nil || status != http.StatusOK || release != version {
@@ -211,7 +223,10 @@ func TestHostSuite(t *testing.T) {
 			}
 		}
 		shop.withoutDrift(ctx, t)
+		s.wantKept(ctx, t, before)
 	}))
+
+	proceed(t, t.Run("ingress_on_every_address_behind_a_firewall", func(t *testing.T) { publicIngress(ctx, t, s) }))
 
 	// AppArmor confines the containers that starshift creates: each has the
 	// default profile of Docker, and the kernel enforces it for the process.
@@ -235,7 +250,13 @@ done
 		}
 	}))
 
-	proceed(t, t.Run("outage", func(t *testing.T) { outage(ctx, t, s, shop) }))
+	proceed(t, t.Run("outage", func(t *testing.T) {
+		outage(ctx, t, s, shop)
+		s.wantKept(ctx, t, fresh)
+		s.script(ctx, t, confineUplink, "check")
+	}))
+
+	proceed(t, t.Run("firewall_backend_nftables", func(t *testing.T) { otherBackend(ctx, t, s, shop) }))
 
 	proceed(t, t.Run("state_directory_on_a_network_file_system", func(t *testing.T) { networkFileSystem(ctx, t, s, shop) }))
 }
