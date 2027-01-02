@@ -16,9 +16,9 @@ import (
 	"github.com/brmnl/starshift/internal/stop"
 )
 
-// never is a delay that no test waits for: an end that needed it would
-// run into the limit of the test.
-const never = time.Hour
+// standing is a delay that no test waits for. It is long enough for a
+// loaded machine, and far below the limit of the package.
+const standing = time.Minute
 
 // started is a command of a test that runs as a group.
 type started struct {
@@ -28,9 +28,51 @@ type started struct {
 	pids []int
 }
 
+// child is a command of a script that starts a process, which prints its
+// identifier and "ready" and never ends. The lines come from the process
+// itself, after it runs a program of its own. A shell that starts a
+// process holds SIGTERM back for a moment: when the signal reaches the
+// group then, the shell ends and the process, which did not exist yet,
+// lives on.
+const child = `sh -c 'echo "pid $$"; echo ready; exec sleep 600'`
+
+// end ends the group of the command as its caller does, with a delay that
+// no test waits for. A group that still exists shortly before the delay
+// has passed fails the test, which states its members.
+func (s started) end(t *testing.T) error {
+	t.Helper()
+	done := make(chan struct{})
+	timer := time.AfterFunc(standing-standing/4, func() {
+		defer close(done)
+		t.Errorf("End stands: the group has not ended. Its members:\n%s", s.members())
+	})
+	err := s.group.End(standing)
+	if !timer.Stop() {
+		<-done
+	}
+	return err
+}
+
+// members lists the processes of the group.
+func (s started) members() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	listed, err := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,args=").Output()
+	if err != nil {
+		return "the list of processes cannot be read: " + err.Error()
+	}
+	found := []string{"pid, parent, group, state, command"}
+	for row := range strings.Lines(string(listed)) {
+		if fields := strings.Fields(row); len(fields) > 3 && fields[2] == strconv.Itoa(s.group.id) {
+			found = append(found, strings.TrimSpace(row))
+		}
+	}
+	return strings.Join(found, "\n")
+}
+
 // start starts a script of the test as a group and waits until it has
-// printed "ready". A line "pid <n>" before that names a process of the
-// script. The script receives no environment but a search path.
+// printed "ready" as often as the script says so. A line "pid <n>" before
+// the last one names a process of the script. The script receives no environment but a search path.
 func start(t *testing.T, script string) started {
 	t.Helper()
 	return startIn(t.Context(), t, script)
@@ -62,11 +104,14 @@ func startIn(ctx context.Context, t *testing.T, script string) started {
 		_ = reader.Close()
 	})
 	s := started{group: group, pids: []int{group.id}}
+	waiting := strings.Count(script, "echo ready")
 	lines := bufio.NewScanner(reader)
 	for lines.Scan() {
 		line := lines.Text()
 		if line == "ready" {
-			return s
+			if waiting--; waiting == 0 {
+				return s
+			}
 		}
 		if number, found := strings.CutPrefix(line, "pid "); found {
 			pid, err := strconv.Atoi(number)
@@ -172,7 +217,7 @@ func TestStart_NewSession(t *testing.T) {
 	if !procExists() {
 		// The session and the terminal of a process are read from /proc,
 		// which macOS does not have; Linux verifies them.
-		_ = s.group.End(never)
+		_ = s.end(t)
 		return
 	}
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(s.group.id) + "/stat")
@@ -196,7 +241,7 @@ func TestStart_NewSession(t *testing.T) {
 	if fields[2] == strconv.Itoa(syscall.Getpgrp()) {
 		t.Errorf("process group of the command: got that of the test, want its own")
 	}
-	_ = s.group.End(never)
+	_ = s.end(t)
 }
 
 // A command that cannot be started gives the error of the start.
@@ -234,7 +279,7 @@ func TestGroup_Wait(t *testing.T) {
 		t.Errorf("process that the leader left behind: got none, want it to run on")
 	}
 	// End reaches what is left of the group.
-	if err := s.group.End(never); !errors.Is(err, waited) {
+	if err := s.end(t); !errors.Is(err, waited) {
 		t.Errorf("End after the leader ended: got %v, want the result of the wait %v", err, waited)
 	}
 	wantGone(t, child)
@@ -250,14 +295,17 @@ func TestGroup_End(t *testing.T) {
 		script string
 	}{
 		{name: "one_process", script: "echo ready; exec sleep 600"},
-		{name: "children_in_the_background", script: "sleep 600 >/dev/null 2>&1 &\necho \"pid $!\"\nsleep 600 >/dev/null 2>&1 &\necho \"pid $!\"\necho ready\nwait"},
-		{name: "child_of_a_child", script: "sh -c 'sleep 600 >/dev/null 2>&1 & echo \"pid $!\"; echo \"pid $$\"; echo ready; wait' &\nwait"},
+		{name: "children_in_the_background", script: child + " &\n" + child + " &\nwait"},
+		{name: "child_of_a_child", script: `sh -c 'echo "pid $$"; sh -c "echo pid \$\$; echo ready; exec sleep 600" & wait' &` + "\nwait"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := start(t, tt.script)
-			if got := signalOf(t, s.group.End(never)); got != syscall.SIGTERM {
+			if got := signalOf(t, s.end(t)); got != syscall.SIGTERM {
 				t.Errorf("signal that ended the leader: got %d, want SIGTERM (%d)", got, syscall.SIGTERM)
+			}
+			if want := strings.Count(tt.script, "pid ") + 1; len(s.pids) != want {
+				t.Errorf("processes of the script: got %v, want %d", s.pids, want)
 			}
 			wantGone(t, s.pids...)
 			if s.group.exists() {
@@ -319,7 +367,7 @@ func TestGroup_InvocationEndsAtOnce(t *testing.T) {
 		control.EndAtOnce()
 		// Only the end at once ends the group: no test waits for the
 		// delay.
-		if got := signalOf(t, s.group.End(never)); got != syscall.SIGKILL {
+		if got := signalOf(t, s.end(t)); got != syscall.SIGKILL {
 			t.Errorf("signal that ended the leader: got %d, want SIGKILL (%d)", got, syscall.SIGKILL)
 		}
 		wantGone(t, s.pids...)
@@ -359,7 +407,7 @@ func TestGroup_End_GroupIsGone(t *testing.T) {
 	if waited != nil {
 		t.Fatalf("Wait: got %v, want the exit status 0", waited)
 	}
-	if err := s.group.End(never); err != nil {
+	if err := s.end(t); err != nil {
 		t.Errorf("End of a group that is gone: got %v, want the result of the wait", err)
 	}
 }
