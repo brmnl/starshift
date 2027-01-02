@@ -505,7 +505,15 @@ func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, erro
 	if len(changes) > 0 {
 		_ = p.a.messages.Notice(fmt.Sprintf("%d uncommitted or untracked paths are not part of the build: %s.", len(changes), list))
 	}
-	relative, err := filepath.Rel(top, filepath.Join(p.r.root, p.plan.context))
+	// Git names the top directory with every link resolved (F-1120), so
+	// the project root is compared in the same form: a project that is
+	// reached through a link, such as a temporary folder of macOS, lies
+	// in its work tree all the same.
+	root, err := filepath.EvalSymlinks(p.r.root)
+	if err != nil {
+		return prepared{}, fmt.Errorf("resolve the links of the project root: %w", err)
+	}
+	relative, err := filepath.Rel(top, filepath.Join(root, p.plan.context))
 	if err != nil || !filepath.IsLocal(relative) && relative != "." {
 		return prepared{}, refused("the build context is outside the Git work tree", "build.context is "+quote(p.plan.context), "correct build.context")
 	}
@@ -543,7 +551,7 @@ func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, erro
 		return prepared{}, err
 	}
 	// The folder of the configuration file, within the snapshot.
-	within, err := filepath.Rel(top, p.r.root)
+	within, err := filepath.Rel(top, root)
 	if err != nil {
 		return prepared{}, fmt.Errorf("find the project root in the work tree: %w", err)
 	}
