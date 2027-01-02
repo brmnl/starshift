@@ -772,3 +772,18 @@ func TestVolumePaths(t *testing.T) {
 		t.Errorf("paths that are not covered: got %q, want %q", got, want)
 	}
 }
+
+// A path is covered by a target that equals it after normalisation, and by
+// no target above or below it. Each path is named once.
+//
+// Spec: DAT-030
+func TestUncoveredPaths(t *testing.T) {
+	targets := []string{"/var/lib/postgresql", "/data/inner", "/srv/"}
+	got := UncoveredPaths(targets, []string{"/var/lib/postgresql/data", "/data", "/srv", "/data/", "/var//lib/postgresql/"})
+	if want := []string{"/var/lib/postgresql/data", "/data"}; !slices.Equal(got, want) {
+		t.Errorf("paths that are not covered: got %q, want %q", got, want)
+	}
+	if got := UncoveredPaths(nil, nil); len(got) != 0 {
+		t.Errorf("an image without volume paths: got %q, want none", got)
+	}
+}

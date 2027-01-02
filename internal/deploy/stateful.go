@@ -164,6 +164,11 @@ type StatefulComparison struct {
 	// Uncompared holds, for a creation, the sources of other containers
 	// that the check of exclusive use compared as they are written.
 	Uncompared []Uncompared
+	// Targets holds, for a creation, the paths in the container at which
+	// the definition mounts a volume or a path of the server, whether the
+	// definition is that of the configuration or of the record. A file
+	// system in memory keeps no data and is not among them (DAT-030).
+	Targets []string
 	// Leftovers is the number of leftovers of the service that the
 	// procedure removes first.
 	Leftovers int
@@ -577,6 +582,11 @@ func (s *Server) CompareStateful(ctx context.Context, service StatefulService) (
 		return c, refused(err)
 	}
 	c.Image, c.Secrets = definition.Image, definition.Unresolved
+	for _, mount := range definition.Mounts {
+		if mount.Source != "" && (mount.Type == engine.MountVolume || mount.Type == engine.MountBind) {
+			c.Targets = append(c.Targets, mount.Target)
+		}
+	}
 	if err := r.nameFree(ctx); err != nil {
 		return c, refused(err)
 	}

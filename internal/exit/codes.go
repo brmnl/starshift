@@ -200,6 +200,7 @@ const (
 	UsageUnknownTarget              Code = "usage.unknown_target"
 	VolumeCreateFailed              Code = "volume.create_failed"
 	VolumeMissing                   Code = "volume.missing"
+	VolumePathNotCovered            Code = "volume.path_not_covered"
 )
 
 // CodeDeclaration states what the published list of error codes says about
@@ -1359,6 +1360,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Refused},
 			Meaning: "A volume that a service mounts does not exist on a server: an external volume, or a volume that the record of a stateful service names. No container and no volume was created. The class is 4 when the check refused before anything was changed on the server",
 			Next:    "Create or restore the volume on the server, or correct the configuration, then deploy again",
+		},
+		{
+			Code:    VolumePathNotCovered,
+			Classes: []Class{Refused},
+			Meaning: "The image of a stateful service declares a volume path that no entry under `volumes` covers. The engine would attach an anonymous volume there, which is deleted with the container. Nothing was changed on any server",
+			Next:    "Add an entry under `volumes` whose target is exactly the path that the error names, then run the command again",
 		},
 	}
 }

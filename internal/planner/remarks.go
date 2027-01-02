@@ -187,18 +187,34 @@ func secretWords(names []string) string {
 // it. A command adds the warnings to its plan once the server holds the
 // image.
 func VolumePaths(server string, member Member, declared []string) []Warning {
+	targets := make([]string, 0, len(member.Container.Definition.Mounts))
+	for _, mount := range member.Container.Definition.Mounts {
+		targets = append(targets, mount.Target)
+	}
 	var warnings []Warning
-	for _, declaredPath := range declared {
-		target := path.Clean(declaredPath)
-		if slices.ContainsFunc(member.Container.Definition.Mounts, func(m definition.Mount) bool { return path.Clean(m.Target) == target }) {
-			continue
-		}
+	for _, target := range UncoveredPaths(targets, declared) {
 		warnings = append(warnings, Warning{
 			Condition: warnVolumePath, Server: server, Service: member.Name,
 			Message: "the image of " + member.Name + " declares the volume path " + strconv.Quote(target) + ", which no entry under volumes covers: data that is written there is deleted with every replacement of the container",
 		})
 	}
 	return warnings
+}
+
+// UncoveredPaths returns each volume path that an image declares and that
+// none of the given targets of mounts equals after normalisation, in the
+// order of declared and once (docs/spec/09-stateful-services-and-storage.md,
+// DAT-030). A mount above or below a path does not cover it.
+func UncoveredPaths(targets, declared []string) []string {
+	var uncovered []string
+	for _, declaredPath := range declared {
+		target := path.Clean(declaredPath)
+		if slices.Contains(uncovered, target) || slices.ContainsFunc(targets, func(t string) bool { return path.Clean(t) == target }) {
+			continue
+		}
+		uncovered = append(uncovered, target)
+	}
+	return uncovered
 }
 
 // notes returns the notices of one selected service: what its

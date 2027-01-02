@@ -33,11 +33,12 @@ func (p *deployProject) statefulService(tag, mode string) string {
 // registry that is stopped.
 //
 // Cases DAT-003-1, DAT-003-3, DAT-004-1, DAT-007-1, DAT-007-7, DAT-008-1,
-// DAT-022-1, DAT-022-2 and REL-023-1; and those of mountedPaths.
+// DAT-022-1, DAT-022-2, DAT-030-1 and REL-023-1; and those of
+// mountedPaths.
 //
 // Spec: HKS-004, HKS-007
 // Spec: REL-023, DAT-001, DAT-003, DAT-004, DAT-007, DAT-008, DAT-022, IMG-029, SCT-016, SCT-026
-// Spec: DAT-024, DAT-025, DAT-027, DAT-028
+// Spec: DAT-024, DAT-025, DAT-027, DAT-028, DAT-030
 func TestIntegrationStatefulService(t *testing.T) {
 	ctx := context.Background()
 	project := startShop(ctx, t)
@@ -77,6 +78,22 @@ func TestIntegrationStatefulService(t *testing.T) {
 		t.Helper()
 		return strings.TrimSpace(server.Docker(ctx, t, "container", "exec", "shop-default-db", "/usr/bin/cat", "/data/first"))
 	}
+
+	// An image with a volume path that no entry covers is refused before
+	// anything is created (case DAT-030-1).
+	registry.Publish(ctx, t, "shop/data", "uncovered", "VOLUME /data/inner")
+	project.rewrite(t, s, deployShape{more: project.statefulService("uncovered", "one")})
+	volumes := server.Docker(ctx, t, "volume", "ls", "--quiet")
+	if got := s.run(invocation{args: []string{"deploy", "--version", "v1", "--yes", "--output", "json"}, clock: true}); got.class != exit.Refused || !strings.Contains(got.stdout, `"volume.path_not_covered"`) || !strings.Contains(got.stdout, "/data/inner") {
+		t.Errorf("volume path that is not covered: got the class %d, want 4 with volume.path_not_covered and the path\nstandard output: %s\nstandard error: %s", got.class, got.stdout, got.stderr)
+	}
+	if left := server.Docker(ctx, t, "container", "ls", "--all", "--quiet", "--filter", "label=dev.starshift.project=shop"); strings.TrimSpace(left) != "" {
+		t.Errorf("containers after the refusal: got %q, want none", left)
+	}
+	if after := server.Docker(ctx, t, "volume", "ls", "--quiet"); after != volumes {
+		t.Errorf("volumes after the refusal: got %q, want %q", after, volumes)
+	}
+	project.rewrite(t, s, shape)
 
 	entry, _ := deploy(t, "v1")
 	if entry.Action != "create" || entry.Outcome == nil || *entry.Outcome != "done" {

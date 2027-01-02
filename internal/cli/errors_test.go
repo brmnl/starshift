@@ -829,6 +829,7 @@ func reportedWithAnEngine() map[exit.Code]string {
 	const statusAndLogs = "TestIntegrationStatusLogsAndRemove"
 	const withoutRegistry = "TestIntegrationDeployWithoutRegistry"
 	const withRegistry = "TestIntegrationDeployWithRegistry"
+	const statefulService = "TestIntegrationStatefulService"
 	return map[exit.Code]string{
 		exit.StatusProblems:     statusAndLogs,
 		exit.LogsNoContainer:    statusAndLogs,
@@ -846,6 +847,9 @@ func reportedWithAnEngine() map[exit.Code]string {
 		exit.BuildVersionPublished: withRegistry,
 		exit.PublishFailed:         withRegistry,
 		exit.PublishTagConflict:    withRegistry,
+		// A deployment reads what an image declares from a server whose
+		// engine holds it.
+		exit.VolumePathNotCovered: statefulService,
 	}
 }
 
