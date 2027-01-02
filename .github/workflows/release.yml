@@ -105,7 +105,7 @@ jobs:
   # derives the version from the commit and checks nothing else.
   tag:
     name: tag
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -215,7 +215,7 @@ jobs:
     name: settings
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: tag
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -296,9 +296,9 @@ jobs:
       matrix:
         include:
           - builder: amd64
-            runner: ubuntu-24.04
+            runner: ubuntu-latest
           - builder: arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
     env:
       VERSION: ${{ needs.tag.outputs.version }}
     steps:
@@ -344,7 +344,7 @@ jobs:
   reproducible:
     name: reproducible
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
     steps:
@@ -384,13 +384,13 @@ jobs:
       matrix:
         include:
           - platform: linux_amd64
-            runner: ubuntu-24.04
-            userspaces: debian:13 fedora:latest almalinux:10 archlinux:latest
+            runner: ubuntu-latest
+            userspaces: debian:stable fedora:latest almalinux:latest archlinux:latest
           - platform: linux_arm64
-            runner: ubuntu-24.04-arm
-            userspaces: debian:13 fedora:latest almalinux:10
+            runner: ubuntu-26.04-arm
+            userspaces: debian:stable fedora:latest almalinux:latest
           - platform: darwin_arm64
-            runner: xcode-27
+            runner: macos-latest
             userspaces: ""
     env:
       VERSION: ${{ needs.tag.outputs.version }}
@@ -463,8 +463,8 @@ jobs:
           done
 
   # The packages on their architectures in the official container images of
-  # Debian 13, Ubuntu 24.04 and Ubuntu 26.04 for .deb and of the current
-  # release of Fedora and AlmaLinux 10 for .rpm (DST-013, DST-042, DST-020):
+  # the current releases of Debian and Ubuntu LTS for .deb and of Fedora and
+  # AlmaLinux for .rpm (DST-013, DST-042, DST-020):
   # each is checked against checksums.txt, refused for the missing OpenSSH
   # client alone, installed, upgraded from the package of the version 0.0.0-0
   # that the same build made, and removed; after the installation "starshift
@@ -483,11 +483,11 @@ jobs:
       matrix:
         include:
           - platform: linux_amd64
-            runner: ubuntu-24.04
+            runner: ubuntu-latest
             deb: amd64
             rpm: x86_64
           - platform: linux_arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
             deb: arm64
             rpm: aarch64
     env:
@@ -504,7 +504,7 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Install, upgrade and remove each package
         run: |
-          for test in deb:debian:13 deb:ubuntu:24.04 deb:ubuntu:26.04 rpm:fedora:latest rpm:almalinux:10; do
+          for test in deb:debian:stable deb:ubuntu:latest rpm:fedora:latest rpm:almalinux:latest; do
             format=${test%%:*}
             image=${test#*:}
             if [ "$format" = deb ]; then
@@ -533,8 +533,8 @@ jobs:
           done
 
   # The checks and the unit tests of the tag on Linux, as "make check" runs
-  # them, and the unit tests on macOS on the runner xcode-27, the gate for
-  # macOS (DST-020). The vulnerability check uses the database of the day.
+  # them, and the unit tests on macOS on the runner macos-latest (DST-020).
+  # The vulnerability check uses the database of the day.
   checks:
     name: checks (${{ matrix.runner }})
     needs: tag
@@ -545,7 +545,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, xcode-27]
+        runner: [ubuntu-latest, ubuntu-26.04-arm, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -565,7 +565,7 @@ jobs:
   integration:
     name: integration
     needs: tag
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -598,7 +598,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, xcode-27]
+        runner: [ubuntu-latest, ubuntu-26.04-arm, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -642,7 +642,7 @@ jobs:
   fuzz:
     name: fuzz
     needs: tag
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
@@ -690,14 +690,14 @@ jobs:
       matrix:
         include:
           - platform: linux_amd64
-            runner: ubuntu-24.04
-            userspaces: debian:13 fedora:latest almalinux:10 archlinux:latest
+            runner: ubuntu-latest
+            userspaces: debian:stable fedora:latest almalinux:latest archlinux:latest
           # The image of Arch Linux exists for amd64 only (DST-020).
           - platform: linux_arm64
-            runner: ubuntu-24.04-arm
-            userspaces: debian:13 fedora:latest almalinux:10
+            runner: ubuntu-26.04-arm
+            userspaces: debian:stable fedora:latest almalinux:latest
           - platform: darwin_arm64
-            runner: xcode-27
+            runner: macos-latest
             userspaces: ""
     env:
       VERSION: ${{ needs.tag.outputs.version }}
@@ -764,7 +764,7 @@ jobs:
     name: sign
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [tag, settings, reproducible, artefacts, packages, checks, integration, security, fuzz, install-script]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
     permissions:
@@ -884,11 +884,11 @@ jobs:
       matrix:
         include:
           - platform: linux_amd64
-            runner: ubuntu-24.04
+            runner: ubuntu-latest
           - platform: linux_arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
           - platform: darwin_arm64
-            runner: xcode-27
+            runner: macos-latest
     env:
       VERSION: ${{ needs.tag.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
@@ -951,11 +951,11 @@ jobs:
       matrix:
         include:
           - platform: linux_amd64
-            runner: ubuntu-24.04
+            runner: ubuntu-latest
           - platform: linux_arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
           - platform: darwin_arm64
-            runner: xcode-27
+            runner: macos-latest
     env:
       VERSION: ${{ needs.tag.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
@@ -994,11 +994,11 @@ jobs:
       matrix:
         include:
           - platform: linux_amd64
-            runner: ubuntu-24.04
+            runner: ubuntu-latest
           - platform: linux_arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
           - platform: darwin_arm64
-            runner: xcode-27
+            runner: macos-latest
     env:
       VERSION: ${{ needs.tag.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
@@ -1076,7 +1076,7 @@ jobs:
     name: publish
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [tag, sign, verify, install-script-signed]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
     permissions:

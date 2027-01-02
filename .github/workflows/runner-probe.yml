@@ -22,13 +22,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The labels on which the other workflows run: the current stable
+        # versions, and for arm64 the label of the current Ubuntu LTS
+        # release, because GitHub offers no label ubuntu-latest for arm64.
         runner:
-          - ubuntu-24.04
-          - ubuntu-26.04
-          - ubuntu-24.04-arm
+          - ubuntu-latest
           - ubuntu-26.04-arm
-          - macos-26
-          - xcode-27
+          - macos-latest
     env:
       LABEL: ${{ matrix.runner }}
       LC_ALL: C

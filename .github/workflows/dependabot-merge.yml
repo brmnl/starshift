@@ -37,7 +37,7 @@ jobs:
   merge:
     name: G1 G2 G3 automatic merge
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       # To turn on the automatic merge, which merges into the main branch.

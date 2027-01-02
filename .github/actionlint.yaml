@@ -6,6 +6,4 @@
 # is removed from this list when the pinned version knows it.
 self-hosted-runner:
   labels:
-    - ubuntu-26.04
     - ubuntu-26.04-arm
-    - xcode-27
