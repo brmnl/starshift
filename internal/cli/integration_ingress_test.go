@@ -1052,6 +1052,23 @@ func TestIntegrationIngress(t *testing.T) {
 	// a route.
 	t.Run("inherited_labels", func(t *testing.T) { project.inheritedLabels(ctx, t) })
 
+	// A second project on the first server, and what its services and the
+	// access log show of each request.
+	t.Run("second_project", func(t *testing.T) {
+		project.secondProject(ctx, t, func(t *testing.T, s *site, version string) {
+			t.Helper()
+			deploy(t, s, exit.Success, "", invocation{args: []string{"deploy", "--version", version, "--yes"}})
+		})
+	})
+
+	// An ingress whose ports are not published on the server.
+	t.Run("unpublished_ingress", func(t *testing.T) {
+		project.unpublished(ctx, t, func(t *testing.T, s *site, version string) {
+			t.Helper()
+			deploy(t, s, exit.Success, "", invocation{args: []string{"deploy", "--version", version, "--yes"}})
+		})
+	})
+
 	// A route with the TLS mode auto, the default: the ingress obtains a
 	// certificate from the ACME test server, which validates a challenge
 	// against the ingress while HTTP requests for the host name are

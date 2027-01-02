@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -34,6 +35,7 @@ const (
 	readyPath  = "/ready"
 	eventsPath = "/events"
 	socketPath = "/socket"
+	echoPath   = "/echo"
 
 	// readyBody is the body of the response to a passed readiness check.
 	readyBody = "ok\n"
@@ -101,6 +103,8 @@ func ServeApp(ctx context.Context, args []string) error {
 	mux.HandleFunc(readyPath, a.ready)
 	mux.HandleFunc(eventsPath, a.events)
 	mux.HandleFunc(socketPath, a.socket)
+	mux.HandleFunc(echoPath, a.echo)
+	mux.HandleFunc(echoPath+"/", a.echo)
 	mux.HandleFunc("/", a.work)
 
 	var config net.ListenConfig
@@ -153,6 +157,37 @@ func (a *app) work(w http.ResponseWriter, r *http.Request) {
 	// A failed write means that the connection is gone, which the client
 	// reports.
 	_, _ = w.Write(body) //nolint:gosec // The body goes to the clients of the harness as application/octet-stream; no browser renders it.
+}
+
+// echo answers with the host name and the headers of the request as JSON,
+// so that a test sees what the ingress passes on. The query can state for
+// how long the response waits (wait) and for how long its body then
+// arrives, one byte each second (stream).
+func (a *app) echo(w http.ResponseWriter, r *http.Request) {
+	var times [2]time.Duration
+	for index, name := range []string{"wait", "stream"} {
+		if value := r.FormValue(name); value != "" {
+			var err error
+			if times[index], err = time.ParseDuration(value); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+	}
+	if !sleep(r.Context(), times[0]) {
+		return
+	}
+	w.Header().Set(headerRelease, a.release)
+	w.Header().Set("Content-Type", "application/json")
+	controller := http.NewResponseController(w)
+	for end := time.Now().Add(times[1]); time.Now().Before(end); {
+		// White space before the document changes nothing of it.
+		if _, err := io.WriteString(w, " "); err != nil || controller.Flush() != nil || !sleep(r.Context(), time.Second) {
+			return
+		}
+	}
+	// A failed write means that the connection is gone.
+	_ = json.NewEncoder(w).Encode(map[string]any{"host": r.Host, "headers": r.Header})
 }
 
 // note records the arrival of the request with the given identifier. The
