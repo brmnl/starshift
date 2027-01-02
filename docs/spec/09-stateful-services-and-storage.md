@@ -387,7 +387,7 @@ The check covers the containers that exist when it runs. It gives no protection 
 
 ### DAT-029 Anonymous volumes
 **Tier:** Core
-`starshift` shall offer no anonymous volume as storage. Where the image of an application service or task declares a volume path that no `volumes` entry covers (DAT-030), Docker creates an anonymous volume with the container; it belongs to that container and is removed with it, and the plan of a deployment shall warn, for each such path, that data written there is deleted with every replacement. The anonymous volumes that `starshift` attaches for provisioned files (DAT-037) and for secret files ([12-secrets.md](12-secrets.md), SCT-020) are removed with their container as well.
+`starshift` shall offer no anonymous volume as storage. Where the image of an application service or task declares a volume path that no `volumes` entry covers (DAT-030), Docker creates an anonymous volume with the container; it belongs to that container and is removed with it, and the plan of a deployment shall warn, for each such path, that data written there is deleted with every replacement. What an image declares is read from the server, so the warning is given in the preflight phase once the server holds the image, and before anything is changed; a plan that is shown before the lock is taken does not hold it. The anonymous volumes that `starshift` attaches for provisioned files (DAT-037) and for secret files ([12-secrets.md](12-secrets.md), SCT-020) are removed with their container as well.
 
 ### DAT-030 Volume paths of the image of a stateful service
 **Tier:** Release 1

@@ -127,3 +127,19 @@ func (d *deployment) provideVolumes(ctx context.Context, sites []*site) bool {
 	}
 	return provided
 }
+
+// volumePaths adds to the plan the warnings about the volume paths that
+// the images of the application services declare and that no volume covers
+// (DAT-029), and reports them. What an image declares is read from the
+// server, so the preflight phase knows it once every server holds its
+// images.
+func (d *deployment) volumePaths() {
+	var warnings []planner.Warning
+	for _, s := range d.sites {
+		for _, member := range d.created(s) {
+			warnings = append(warnings, planner.VolumePaths(s.server.Name, member, s.images[member.Container.Image].Volumes)...)
+		}
+	}
+	d.plan.Warnings = append(d.plan.Warnings, warnings...)
+	d.warn(warnings)
+}

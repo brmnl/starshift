@@ -749,3 +749,26 @@ func TestDocument_FollowsTheConventions(t *testing.T) {
 		})
 	}
 }
+
+// A volume path of an image is covered by a mount whose target equals it
+// after normalisation, and by no mount above or below it.
+//
+// Spec: DAT-029
+func TestVolumePaths(t *testing.T) {
+	member := Member{Name: "web"}
+	member.Container.Definition.Mounts = []definition.Mount{
+		{Type: definition.MountVolume, Source: "shop-default-uploads", Target: "/app/uploads"},
+		{Type: definition.MountVolume, Source: "shop-default-data", Target: "/data"},
+		{Type: definition.MountBind, Source: "/srv/cache", Target: "/var/cache/app"},
+	}
+	var got []string
+	for _, warning := range VolumePaths("web1", member, []string{"/app/uploads/", "/data/inner", "/var/cache", "/app/tmp"}) {
+		if warning.Condition != warnVolumePath || warning.Server != "web1" || warning.Service != "web" {
+			t.Errorf("warning: got %+v, want %s of web on web1", warning, warnVolumePath)
+		}
+		got = append(got, strings.Split(warning.Message, `"`)[1])
+	}
+	if want := []string{"/data/inner", "/var/cache", "/app/tmp"}; !slices.Equal(got, want) {
+		t.Errorf("paths that are not covered: got %q, want %q", got, want)
+	}
+}
