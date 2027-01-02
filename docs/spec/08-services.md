@@ -620,6 +620,8 @@ A service stopped with `service stop` shall stay stopped on purpose on the serve
 | Case | Result |
 |---|---|
 | The service is already recorded as stopped on that server | The command compares what it observes with the stopped state (routes answer 503, container not running) and performs what is missing. The line for the server says `unchanged` only when everything already held |
+| A request is still in progress when the routes answer 503 | It has the `drain_timeout` of the service to end ([06-ingress.md](06-ingress.md), ING-032). The value is that of the configuration, because no record holds it |
+| The routes answer 503 and the container cannot be stopped | The command ends with exit class 5, and the message names the container. The service stays recorded as stopped on purpose, and `service stop` run again completes the stop |
 | The routes cannot be changed | The container keeps running and serving, and the command ends with exit class 5. The service stays recorded as stopped on purpose, `status` shows `running while stopped`, `service stop` run again completes the stop, and `service start` returns the service to running |
 
 ### SVC-053 `service start`

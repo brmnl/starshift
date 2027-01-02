@@ -273,8 +273,13 @@ func (c *Caddy) load(text string) {
 		c.named[key] = true
 		c.read(key)
 	}
-	// A service stays in the table while a configuration names it or a
-	// request holds a lease on one of its targets.
+	c.leave()
+}
+
+// leave takes every service out of the table that no configuration names
+// and on whose targets no request holds a lease: a service stays in the
+// table while either holds, and leaves it with its last request.
+func (c *Caddy) leave() {
 	for key, s := range c.table {
 		if c.named[key] {
 			continue
@@ -533,6 +538,7 @@ func (c *Caddy) wget(command []string) model.ExecResult {
 		body, _ := json.Marshal(value)
 		return append(body, '\n')
 	}
+	c.leave()
 	switch request {
 	case "load":
 		if !slices.Contains(command, "--post-data") {
@@ -577,8 +583,9 @@ func (c *Caddy) wget(command []string) model.ExecResult {
 					continue
 				}
 				leases := c.left(t)
-				if leases > 0 && wait > 0 {
-					// The answer comes when the last request has ended or
+				if leases > 0 && wait > 0 && t != s.current {
+					// The answer for the current target is not delayed.
+					// That for a former one comes when the last request has ended or
 					// when the wait is over.
 					after = wait
 					if !t.until.IsZero() && t.until.Sub(c.now()) <= wait {
