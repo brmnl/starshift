@@ -138,18 +138,33 @@ integration:
 INTEGRATION_LONG := ./internal/script
 
 # The integration tests of every package that holds a test file with the
-# build tag "integration", except the packages of INTEGRATION_LONG. No result
-# is taken from the test cache. A package may take up to 15 minutes, above
-# the default limit of go test, because a loaded machine slows the tests of
-# internal/cli down. CI runs this target on every pull request. Needs Docker.
-.PHONY: integration-essential
+# build tag "integration", except the packages of INTEGRATION_LONG: the tests
+# that these files declare. The other tests of the packages need no Docker and
+# run with "make test". Three groups run side by side: every second test of
+# internal/cli, the others of that package, and the remaining packages. The
+# tests of internal/cli cannot run in parallel in one process, because a test
+# makes its project the working directory. No result is taken from the test
+# cache. A package may take up to 15 minutes in its group, above the default
+# limit of go test, because a loaded machine slows the tests down. CI runs
+# this target on every pull request. Needs Docker.
+INTEGRATION_GROUPS := integration-cli-odd integration-cli-even integration-others
+.PHONY: integration-essential $(INTEGRATION_GROUPS)
 integration-essential:
-	@set -e; \
-	packages=$$(grep -rl --include='*_test.go' '^//go:build .*integration' cmd internal \
-		| xargs -n 1 dirname | sort -u | sed 's|^|./|' \
-		| grep -vxF $(addprefix -e ,$(INTEGRATION_LONG))); \
-	echo "go test -race -tags integration -count=1 -timeout 15m" $$packages; \
-	go test -race -tags integration -count=1 -timeout 15m $$packages
+	@$(MAKE) --no-print-directory -j 3 $(INTEGRATION_GROUPS)
+
+integration_files = $(shell grep -rl --include='*_test.go' '^//go:build .*integration' $(1))
+integration_tests = $(shell sed -nE 's/^func (Test[A-Za-z0-9_]+)\(.*\*testing\.T\).*/\1/p' $(1) | sort -u $(2) | paste -sd '|' -)
+integration_run = go test -race -tags integration -count=1 -timeout 15m -run '^($(or $(1),$(error no integration test found)))$$' $(2)
+
+integration-cli-odd:
+	$(call integration_run,$(call integration_tests,$(call integration_files,internal/cli),| sed -n 'p;n'),./internal/cli)
+
+integration-cli-even:
+	$(call integration_run,$(call integration_tests,$(call integration_files,internal/cli),| sed -n 'n;p'),./internal/cli)
+
+integration-others: FILES = $(filter-out internal/cli/% $(patsubst ./%,%/%,$(INTEGRATION_LONG)),$(call integration_files,cmd internal))
+integration-others:
+	$(call integration_run,$(call integration_tests,$(FILES)),$(sort $(patsubst %/,./%,$(dir $(FILES)))))
 
 # The integration tests of the packages of INTEGRATION_LONG. The nightly
 # workflow runs this target. Needs Docker.
