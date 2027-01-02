@@ -151,7 +151,7 @@ func TestCompletion_InTheShells(t *testing.T) {
 			}{
 				{words: []string{"dep"}, want: []string{"deploy"}},
 				{words: []string{"logs", "--services", ""}, want: []string{"web", "worker", "all"}},
-				{words: []string{"config", "s"}, want: []string{"show"}},
+				{words: []string{"config", "s"}, want: []string{"show", "schema"}},
 			} {
 				found := shells[name](t, shell, script, tt.words)
 				for i, line := range found {

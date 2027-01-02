@@ -121,6 +121,8 @@ func staticCommandLines() [][]string {
 		{"config", "render"},
 		{"config", "render", "--line-numbers", "--output", "text"},
 		{"config", "render", "--help"},
+		{"config", "schema"},
+		{"config", "schema", "--format-version", "1"},
 		// The help of a command that contacts servers is static as well.
 		{"server", "--help"},
 		{"server", "trust", "--help"},
@@ -251,9 +253,10 @@ func TestStaticCommands_ExecuteNothing(t *testing.T) {
 				got := invoke(t, s.getenv, &bytes.Buffer{}, args...)
 				after := s.files(t)
 
-				// The command config render validates nothing.
+				// The command config render validates nothing, and config
+				// schema reads no configuration.
 				wantClass := configuration.wantClass
-				if helpRequested(args) || slices.Contains(args, "render") {
+				if helpRequested(args) || slices.Contains(args, "render") || slices.Contains(args, "schema") {
 					wantClass = exit.Success
 				}
 				if got.class != wantClass {
@@ -318,8 +321,9 @@ func TestStaticCommands_ReadOnlyTheVariablesThatTheConfigurationRefersTo(t *test
 					t.Errorf("variable read for the configuration: got %s, want only REGION, which the file refers to", name)
 				}
 			}
-			// The command config render replaces no reference.
-			if wantsLookup := !helpRequested(args) && !slices.Contains(args, "render"); wantsLookup != (len(looked) > 0) {
+			// The command config render replaces no reference, and config
+			// schema reads no configuration.
+			if wantsLookup := !helpRequested(args) && !slices.Contains(args, "render") && !slices.Contains(args, "schema"); wantsLookup != (len(looked) > 0) {
 				t.Errorf("variables read for the configuration: got %q, want REGION exactly when the configuration is read: %t", looked, wantsLookup)
 			}
 		})
@@ -455,6 +459,7 @@ func staticCommandFiles() map[string]string {
 		commandConfigValidate: "config_validate.go",
 		commandConfigShow:     "config_show.go",
 		commandConfigRender:   "config_render.go",
+		commandConfigSchema:   "config_schema.go",
 		commandCompletion:     "completion.go",
 	}
 }

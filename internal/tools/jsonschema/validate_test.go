@@ -57,8 +57,8 @@ func TestNewValidator_Refuses(t *testing.T) {
 		{name: "not_json", schema: `{`, want: "not one valid JSON value"},
 		{name: "no_object", schema: `true`, want: "want a schema as an object"},
 		{name: "keyword_twice", schema: `{"type": "string", "type": "integer"}`, want: "occurs twice"},
-		{name: "unknown_keyword", schema: `{"pattern": "^a$"}`, want: "$.pattern: the keyword is not supported"},
-		{name: "unknown_keyword_of_a_member", schema: `{"properties": {"a": {"minimum": 1}}}`, want: "$.properties.a.minimum: the keyword is not supported"},
+		{name: "unknown_keyword", schema: `{"oneOf": []}`, want: "$.oneOf: the keyword is not supported"},
+		{name: "unknown_keyword_of_a_member", schema: `{"properties": {"a": {"multipleOf": 1}}}`, want: "$.properties.a.multipleOf: the keyword is not supported"},
 		{name: "unknown_keyword_of_an_element", schema: `{"items": {"$ref": "#/a"}}`, want: "$.items.$ref: the keyword is not supported"},
 		{name: "unknown_type", schema: `{"type": "text"}`, want: `"text" is no JSON type`},
 		{name: "unknown_type_in_a_list", schema: `{"type": ["string", "nil"]}`, want: `"nil" is no JSON type`},
@@ -71,7 +71,15 @@ func TestNewValidator_Refuses(t *testing.T) {
 		{name: "member_that_is_no_schema", schema: `{"properties": {"a": "string"}}`, want: "$.properties.a: got a string, want a schema"},
 		{name: "required_that_is_no_list", schema: `{"required": "a"}`, want: "want a list of strings"},
 		{name: "required_name_that_is_no_string", schema: `{"required": [1]}`, want: "want a string"},
-		{name: "additional_properties_as_a_schema", schema: `{"additionalProperties": {}}`, want: "want true or false"},
+		{name: "additional_properties_that_are_no_schema", schema: `{"additionalProperties": "no"}`, want: "want a schema as an object"},
+		{name: "pattern_that_is_no_expression", schema: `{"pattern": "("}`, want: "$.pattern: error parsing regexp"},
+		{name: "pattern_that_is_no_string", schema: `{"pattern": 1}`, want: "want a string"},
+		{name: "pattern_of_names_that_is_no_expression", schema: `{"patternProperties": {"(": {}}}`, want: "error parsing regexp"},
+		{name: "limit_that_is_no_number", schema: `{"minimum": "1"}`, want: "$.minimum: got a string, want a number"},
+		{name: "alternatives_that_are_no_list", schema: `{"anyOf": {}}`, want: "want a list of one or more schemas"},
+		{name: "no_alternative", schema: `{"anyOf": []}`, want: "want a list of one or more schemas"},
+		{name: "alternative_that_is_no_schema", schema: `{"anyOf": [{}, 1]}`, want: "$.anyOf[1]: got an integer, want a schema"},
+		{name: "identifier_of_a_member", schema: `{"items": {"$id": "https://example.com/a"}}`, want: "$.items.$id: want it once"},
 		{name: "title_that_is_no_string", schema: `{"title": 1}`, want: "want a string"},
 		{name: "another_dialect", schema: `{"$schema": "http://json-schema.org/draft-07/schema#"}`, want: "$.$schema: want"},
 		{name: "dialect_of_a_member", schema: `{"properties": {"a": {"$schema": "https://json-schema.org/draft/2020-12/schema"}}}`, want: "$.properties.a.$schema: want"},
@@ -270,4 +278,47 @@ func FuzzDecode(f *testing.F) {
 			t.Errorf("value of %q, written and read again: got %#v, want %#v", text, again, value)
 		}
 	})
+}
+
+func TestValidator_KeywordsOfTheConfigurationSchema(t *testing.T) {
+	tests := []struct {
+		name     string
+		schema   string
+		document string
+		// want is a part of the one problem, or empty for a valid document.
+		want string
+	}{
+		{name: "one_alternative_matches", schema: `{"anyOf": [{"type": "integer"}, {"type": "null"}]}`, document: `null`},
+		{name: "no_alternative_matches", schema: `{"anyOf": [{"type": "integer"}, {"type": "null"}]}`, document: `"a"`, want: "$: got a string, which matches none of the 2 schemas"},
+		{name: "text_that_matches", schema: `{"pattern": "^a+$"}`, document: `"aa"`},
+		{name: "text_that_does_not_match", schema: `{"pattern": "^a+$"}`, document: `"ab"`, want: `$: got "ab", want a text that matches ^a+$`},
+		{name: "pattern_of_a_number", schema: `{"pattern": "^a+$"}`, document: `1`},
+		{name: "ends_of_a_range", schema: `{"items": {"minimum": 1, "maximum": 2}}`, document: `[1, 2, 1.5]`},
+		{name: "below_the_range", schema: `{"minimum": 1}`, document: `0`, want: "$: got the number 0, want 1 or more"},
+		{name: "above_the_range", schema: `{"maximum": 2}`, document: `2.5`, want: "$: got the number 5/2, want 2 or less"},
+		{name: "too_few_elements", schema: `{"minItems": 1}`, document: `[]`, want: "$: got the number of elements 0, want 1 or more"},
+		{name: "too_many_elements", schema: `{"maxItems": 1}`, document: `[1, 2]`, want: "$: got the number of elements 2, want 1 or less"},
+		{name: "too_few_members", schema: `{"minProperties": 1}`, document: `{}`, want: "$: got the number of members 0, want 1 or more"},
+		{name: "too_many_members", schema: `{"maxProperties": 1}`, document: `{"a": 1, "b": 2}`, want: "$: got the number of members 2, want 1 or less"},
+		{name: "name_that_is_allowed", schema: `{"propertyNames": {"enum": ["a"]}}`, document: `{"a": 1}`},
+		{name: "name_that_is_not_allowed", schema: `{"propertyNames": {"enum": ["a"]}}`, document: `{"b": 1}`, want: "$.b (the name): got b, want one of [a]"},
+		{name: "schema_of_further_members", schema: `{"properties": {"a": {}}, "additionalProperties": {"type": "string"}}`, document: `{"a": 1, "b": "x"}`},
+		{name: "further_member_against_its_schema", schema: `{"properties": {"a": {}}, "additionalProperties": {"type": "string"}}`, document: `{"a": 1, "b": 1}`, want: "$.b: got an integer, want string"},
+		{name: "member_whose_name_matches", schema: `{"patternProperties": {"^x-": {"type": "string"}}, "additionalProperties": false}`, document: `{"x-a": "b"}`},
+		{name: "member_against_the_schema_of_its_pattern", schema: `{"patternProperties": {"^x-": {"type": "string"}}}`, document: `{"x-a": 1}`, want: "$.x-a: got an integer, want string"},
+		{name: "member_whose_name_does_not_match", schema: `{"patternProperties": {"^x-": {}}, "additionalProperties": false}`, document: `{"y": 1}`, want: `got the member "y", which the schema does not declare`},
+		{name: "default_is_no_rule", schema: `{"default": 1}`, document: `"a"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			validator, err := NewValidator([]byte(tt.schema))
+			if err != nil {
+				t.Fatalf("NewValidator(%s): got error %v, want none", tt.schema, err)
+			}
+			problems := validator.Validate([]byte(tt.document))
+			if tt.want == "" && len(problems) > 0 || tt.want != "" && (len(problems) != 1 || !strings.Contains(problems[0], tt.want)) {
+				t.Errorf("Validate(%s) against %s: got %q, want the problem %q", tt.document, tt.schema, problems, tt.want)
+			}
+		})
+	}
 }
