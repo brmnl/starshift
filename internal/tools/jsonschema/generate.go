@@ -254,7 +254,10 @@ func generate(t reflect.Type, named map[reflect.Type]*Schema, path string) (*Sch
 		if len(inner.Enum) > 0 || slices.Contains(inner.Types, typeNull) {
 			return nil, fmt.Errorf("%s: a pointer to an enumeration or to a value that can be null is not supported", path)
 		}
-		inner.Types = append(inner.Types, typeNull)
+		if len(inner.Types) > 0 {
+			// A schema without a type allows every value, and so null.
+			inner.Types = append(inner.Types, typeNull)
+		}
 		return inner, nil
 	}
 	if encodesItself(t) {

@@ -403,6 +403,52 @@ func TestDocuments_Declaration(t *testing.T) {
 	}
 }
 
+// A value that allows only null states nothing that a command writes: a
+// value that can be null states its other types, or none when it can have
+// any. Every published file is read, with all of its nested values.
+//
+// Spec: CLI-024
+func TestSchemaFiles_NoValueAllowsOnlyNull(t *testing.T) {
+	var onlyNull func(path string, value any) []string
+	onlyNull = func(path string, value any) []string {
+		var found []string
+		switch value := value.(type) {
+		case map[string]any:
+			types, isList := value["type"].([]any)
+			if value["type"] == "null" || isList && len(types) == 1 && types[0] == "null" {
+				found = append(found, path)
+			}
+			for name, inner := range value {
+				found = append(found, onlyNull(path+"."+name, inner)...)
+			}
+		case []any:
+			for i, inner := range value {
+				found = append(found, onlyNull(path+"["+strconv.Itoa(i)+"]", inner)...)
+			}
+		}
+		return found
+	}
+	names := schemaFileNames(t)
+	if len(names) == 0 {
+		t.Fatal("published schema files: got none, want one for each declared document")
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			content, err := fs.ReadFile(os.DirFS(schemaDirectory()), name)
+			if err != nil {
+				t.Fatalf("read the schema file: got error %v, want none", err)
+			}
+			var schema any
+			if err := json.Unmarshal(content, &schema); err != nil {
+				t.Fatalf("decode the schema file: got error %v, want none", err)
+			}
+			if found := onlyNull("$", schema); len(found) != 0 {
+				t.Errorf("values that allow only null: got %q, want none", found)
+			}
+		})
+	}
+}
+
 // Spec: CLI-024
 func TestSchemaFiles(t *testing.T) {
 	directory := schemaDirectory()

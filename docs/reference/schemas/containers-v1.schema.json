@@ -292,8 +292,7 @@
             "type": "string"
           },
           "exit_code": {
-            "description": "A whole number, or the word unknown for a number that could not be observed.",
-            "type": "null"
+            "description": "A whole number, or the word unknown for a number that could not be observed."
           },
           "health": {
             "description": "Closed enumeration: no value is added within a major version.",

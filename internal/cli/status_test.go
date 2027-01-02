@@ -822,6 +822,28 @@ func TestStatus_DocumentIsValid(t *testing.T) {
 	}
 }
 
+// A list of containers with an exited container and a running one, whose
+// exit code is null, is valid against the published schema.
+//
+// Spec: OPR-014, CLI-024
+func TestStatus_ContainersDocumentIsValid(t *testing.T) {
+	code := countOf(137)
+	entry := containerEntry{Server: "web1", Name: "myapp-default-web-a", ID: "0123456789ab", Role: deploy.RoleCurrent, State: "running", Health: healthRunning, Image: "sha256:" + strings.Repeat("a", 64)}
+	exited := entry
+	exited.Role, exited.State, exited.Health, exited.ExitCode = deploy.RoleLeftover, "exited", healthExited, &code
+	doc := containersDocument{
+		Document:   output.NewDocument(output.Common{Schema: schemaContainers, ToolVersion: "1.4.2", Started: statusTime(), Finished: statusTime(), Class: exit.Success}),
+		Containers: []containerEntry{entry, exited}, Unmanaged: []unmanagedEntry{},
+	}
+	var written bytes.Buffer
+	if err := output.WriteDocument(&written, doc); err != nil {
+		t.Fatalf("write the document: got error %v, want none", err)
+	}
+	if problems := schemaValidators(t)[string(schemaContainers)].Validate(written.Bytes()); len(problems) != 0 {
+		t.Errorf("document: got %q, want it valid against the schema\n%s", problems, written.String())
+	}
+}
+
 // statusDocuments returns runs of status that write a document of each
 // of its kinds.
 func statusDocuments(t *testing.T) []written {

@@ -78,6 +78,7 @@ func TestGenerate(t *testing.T) {
 		{name: "closed_enumeration", typ: reflect.TypeFor[state](), want: `{` + closed + `,"type":"string","enum":["on","off"]}`},
 		{name: "open_enumeration", typ: reflect.TypeFor[code](), want: `{` + open + `,"type":"string"}`},
 		{name: "value_of_any_form", typ: reflect.TypeFor[free](), want: `{"description":"A value of any form."}`},
+		{name: "value_of_any_form_or_null", typ: reflect.TypeFor[*free](), want: `{"description":"A value of any form."}`},
 		{name: "list_of_values_of_any_form", typ: reflect.TypeFor[[]free](), want: `{"type":"array","items":{"description":"A value of any form."}}`},
 		{
 			name: "object",
