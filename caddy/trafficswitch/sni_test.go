@@ -85,19 +85,21 @@ func strictSNIHost(t *testing.T, strict bool) {
 		return response.StatusCode, string(body), err
 	}
 
-	// The certificates are issued in the background: the test waits until
-	// a matching request is answered.
+	// The certificate of each name is issued in the background: the test
+	// waits until a matching request for each of them is answered.
 	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	defer cancel()
-	for {
-		status, body, err := ask(ctx, "shop.test", "shop.test")
-		if err == nil && status == http.StatusOK && body == "shop.test" {
-			break
+	for _, name := range []string{"shop.test", "blog.test"} {
+		for {
+			status, body, err := ask(ctx, name, name)
+			if err == nil && status == http.StatusOK && body == name {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatalf("request with matching names: got the status %d, the body %q and the error %v, want 200 from %s within %s", status, body, err, name, patience)
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
-		if ctx.Err() != nil {
-			t.Fatalf("request with matching names: got the status %d, the body %q and the error %v, want 200 from shop.test within %s", status, body, err, patience)
-		}
-		time.Sleep(50 * time.Millisecond)
 	}
 	type request struct {
 		name, serverName, host string
