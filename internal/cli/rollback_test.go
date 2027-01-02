@@ -68,11 +68,11 @@ func TestRollback_UsageErrors(t *testing.T) {
 // Spec: REL-038, REL-043
 func TestRollback_NotBuilt(t *testing.T) {
 	s := newSite(t, map[string]string{"starshift.yaml": rollbackConfiguration}, nil)
-	got := s.run(invocation{args: []string{"rollback", "--dry-run", "--skip-hook", "pre-deploy", "--skip-capacity-check", "--allow-ipv6-route-hazard"}})
+	got := s.run(invocation{args: []string{"rollback", "--dry-run", "--skip-hook", "pre-deploy", "--skip-capacity-check"}})
 	if got.class != exit.Refused || codeOf(got.err) != string(exit.RollbackNotBuilt) || got.stdout != "" {
 		t.Fatalf("got the class %d, the code %q and the standard output %q, want 4, %s and no output", got.class, codeOf(got.err), got.stdout, exit.RollbackNotBuilt)
 	}
-	for _, want := range []string{"--dry-run", "--skip-hook", "--skip-capacity-check", "--allow-ipv6-route-hazard", "no server was contacted"} {
+	for _, want := range []string{"--dry-run", "--skip-hook", "--skip-capacity-check", "no server was contacted"} {
 		if !strings.Contains(got.stderr, want) {
 			t.Errorf("standard error: got no %q in %q", want, got.stderr)
 		}

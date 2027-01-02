@@ -100,6 +100,8 @@ type rollbackOptions struct {
 	// release is the release identifier that the command line names, or
 	// empty for the previous release of the targeted servers.
 	release string
+	// allowRouteHazard is the option --allow-ipv6-route-hazard (NET-036).
+	allowRouteHazard bool
 	// unbuilt names the options of the command line that select a part
 	// which this version does not hold yet.
 	unbuilt []string
@@ -120,11 +122,13 @@ func readRollbackOptions(a *app, cmd *cobra.Command) (rollbackOptions, error) {
 	for name, part := range map[string]string{
 		optionDryRun:            "the dry run of a rollback, which reads the servers",
 		optionSkipCapacityCheck: "the capacity check",
-		optionAllowIPv6Hazard:   "the check of the IPv6 default route",
 	} {
 		if set, err := cmd.Flags().GetBool(name); err == nil && set {
 			o.unbuilt = append(o.unbuilt, "--"+name+": "+part)
 		}
+	}
+	if set, err := cmd.Flags().GetBool(optionAllowIPv6Hazard); err == nil {
+		o.allowRouteHazard = set
 	}
 	if len(a.line.given[optionSkipHook]) > 0 {
 		o.unbuilt = append(o.unbuilt, "--"+optionSkipHook+": hook entries")
@@ -190,6 +194,8 @@ func runRollback(a *app, cmd *cobra.Command) error {
 					Engines:     s.engines,
 					Redact:      redactor(s.known),
 					Hooks:       s.hooks,
+
+					AllowRouteHazard: options.allowRouteHazard,
 				}))
 			},
 		})

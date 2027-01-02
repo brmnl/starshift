@@ -119,6 +119,12 @@
 // interfaces of the server, and ReadAddresses drives it. It starts no
 // program and changes nothing.
 //
+// # The default routes of a server
+//
+// One further script prints the IPv6 default routes that come from
+// router advertisements, and ReadRoutes drives it. It starts no program
+// and changes nothing.
+//
 // # The shell as root
 //
 // RootCommand is the one command line that raises rights: the shell of
@@ -185,7 +191,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners(), ServerPaths(), ServerAddresses())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners(), ServerPaths(), ServerAddresses(), ServerRoutes())
 }
 
 // changeScripts returns the scripts that change a file of the state

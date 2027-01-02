@@ -1027,6 +1027,7 @@ func notYetReachable() map[exit.Code]string {
 		// internal/operation against the model server, and the
 		// integration tests of the ingress.
 		exit.IngAdminExposed:              "#98",
+		exit.NetIPv6RouteHazard:           "#98",
 		exit.IngHostConflict:              "#98",
 		exit.TLSHostSettingConflict:       "#98",
 		exit.IngImageIncompatible:         "#98",

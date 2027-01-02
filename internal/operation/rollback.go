@@ -35,6 +35,9 @@ type RollbackRequest struct {
 	// a rollback always shows its plan and asks before a lock is taken
 	// (REL-038).
 	Yes bool
+	// AllowRouteHazard is the option --allow-ipv6-route-hazard, as for
+	// Request.
+	AllowRouteHazard bool
 	// Answers is the standard input, from which the answer to the
 	// question is read.
 	Answers io.Reader
@@ -127,6 +130,8 @@ func Rollback(ctx context.Context, request RollbackRequest) Result {
 		Redact:      request.Redact,
 		Hooks:       request.Hooks,
 		take:        request.take,
+
+		AllowRouteHazard: request.AllowRouteHazard,
 	})
 	d.rollback, d.services = &plan, slices.Clone(plan.Services)
 	if err == nil && plan.DryRun {

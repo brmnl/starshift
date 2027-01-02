@@ -201,8 +201,13 @@ type Runner struct {
 
 // Run runs the script as the LocalRunner does. In the lines of the facts
 // that state the rights of a path, "NAME UID GID MODE USER GROUP", it
-// replaces the user of the test by root.
+// replaces the user of the test by root. The default routes of the
+// machine of the test are not those of a model server, which has none
+// from a router advertisement and is reached over IPv4.
 func (r Runner) Run(ctx context.Context, s script.Script, values []byte) (script.Output, error) {
+	if s.Name() == script.ServerRoutes().Name() {
+		return script.Output{Stdout: []byte("starshift routes yes ipv4\n")}, ctx.Err()
+	}
 	out, err := r.LocalRunner.Run(ctx, s, values)
 	if err != nil || s.Name() != script.ServerFacts().Name() {
 		return out, err

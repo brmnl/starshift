@@ -46,13 +46,13 @@ services:
 
 // The boundaries of one server in a rollback from the second release to
 // the first one, by their number on that server: the run of
-// TestScenario_RollbackInterrupted has 54 on each server. A rollback
+// TestScenario_RollbackInterrupted has 55 on each server. A rollback
 // reads every release record, so it reads one record more than the
 // deployment over a previous release.
 const (
-	atRollbackWebCurrent = 23 // the write that makes the restored container of web current
-	atRollbackWorkerMark = 31 // the point of no return of worker
-	atRollbackEndEntry   = 54 // the end entry of the audit log
+	atRollbackWebCurrent = 24 // the write that makes the restored container of web current
+	atRollbackWorkerMark = 32 // the point of no return of worker
+	atRollbackEndEntry   = 55 // the end entry of the audit log
 )
 
 // The steps of a rollback from the second release to the first one on a
@@ -63,7 +63,7 @@ const (
 const (
 	rollbackRead      = "state-list state-read state-read state-list " + imageSteps + " " + compareSteps + " " + compareSteps
 	rollbackRetention = "state-list state-read state-read state-read ContainerList state-list state-read state-read state-list state-list"
-	rollbackSteps     = startSteps + " " + rollbackRead + " state-write " + overlapSteps + " " + stopFirstSteps + " state-write " + rollbackRetention + " " + endSteps
+	rollbackSteps     = startSteps + " " + rollbackRead + " " + routeSteps + " state-write " + overlapSteps + " " + stopFirstSteps + " state-write " + rollbackRetention + " " + endSteps
 )
 
 // The records of the servers after a rollback from the second release to
@@ -562,7 +562,7 @@ func TestRollback_AfterAFailedDeployment(t *testing.T) {
 		}
 	}
 	// A server that is unchanged is read and nothing else.
-	if got, want := run.boundaries(web3), startSteps+" "+rollbackRead+" "+endSteps; got != want {
+	if got, want := run.boundaries(web3), startSteps+" "+rollbackRead+" "+routeSteps+" "+endSteps; got != want {
 		t.Errorf("boundaries of %s:\n got %q\nwant %q", web3, got, want)
 	}
 	// With --yes the plan is computed under the lock, printed and carried

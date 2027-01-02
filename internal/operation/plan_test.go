@@ -534,7 +534,7 @@ func TestDeploy_RetentionFails(t *testing.T) {
 	w := newWorld(t, shop)
 	// The connection to web2 is lost when its retention begins, after
 	// its record was closed.
-	const atRetention = 38
+	const atRetention = 39
 	run := w.attempt(t.Context(), 1, w.one(), at(fault.LostBefore, web2, atRetention), nil)
 	w.check(t, run, expectation{
 		outcomes: "web1:succeeded web2:succeeded web3:succeeded", class: exit.LiveWithFailures, outcome: output.OutcomeLiveWithFailures, state: output.AfterChanged,

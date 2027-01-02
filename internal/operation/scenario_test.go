@@ -282,7 +282,7 @@ func TestScenario_OverAPreviousRelease(t *testing.T) {
 	t.Parallel()
 	s := matrix(shop, (*world).deployed, (*world).two)
 	result := run(t, s, part{kinds: []fault.Kind{fault.DeathAfter, fault.Signal}, only: on(web2, atWebCurrent, atWorkerMark)})
-	steps := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + imageSteps +
+	steps := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + routeSteps + " " + imageSteps +
 		" state-write " + overlapSteps + " " + stopFirstSteps +
 		" state-write state-list state-read state-read state-list " + endSteps
 	for _, name := range []string{web1, web2, web3} {
@@ -302,8 +302,9 @@ func TestScenario_NothingDeployed(t *testing.T) {
 	s := matrix(shop, func(*world) {}, (*world).one)
 	// The directories follow the request to the engine, the start entry,
 	// the checks of the server, the listing of the records, the
-	// comparison of the two services and the look-up of the image.
-	const secondDirectory = 14
+	// comparison of the two services, the reading of the routes and the
+	// look-up of the image.
+	const secondDirectory = 15
 	result := run(t, s, part{kinds: []fault.Kind{fault.DeathAfter}, only: on(web1, secondDirectory)})
 	if call := result.Calls; !full() && (result.Cases != 1 || boundariesOf(call, web1) == "" || strings.Fields(boundariesOf(call, web1))[secondDirectory-1] != "state-mkdir") {
 		t.Errorf("interrupted runs: got %d with the boundaries %q of %s, want one at the creation of a directory", result.Cases, boundariesOf(call, web1), web1)
@@ -319,7 +320,7 @@ func TestScenario_SameVersionAgain(t *testing.T) {
 	t.Parallel()
 	s := matrix(shop, (*world).deployed, (*world).one)
 	result := run(t, s, part{kinds: []fault.Kind{fault.DeathAfter}, only: on(web2, atStartEntry)})
-	steps := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + endSteps
+	steps := startSteps + " state-list state-read state-list " + compareSteps + " " + compareSteps + " " + routeSteps + " " + endSteps
 	if got := boundariesOf(result.Calls, web2); got != steps {
 		t.Errorf("boundaries of %s in the run without an interruption:\n got %q\nwant %q", web2, got, steps)
 	}

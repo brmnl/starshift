@@ -282,6 +282,9 @@ type Request struct {
 	// settings of one that the operation creates, and the image of the
 	// project.
 	Ingress Ingress
+	// AllowRouteHazard is the option --allow-ipv6-route-hazard: the
+	// finding of NET-036 is then a warning.
+	AllowRouteHazard bool
 	// Redact returns a text that came from a container with every known
 	// form of a resolved secret replaced (docs/spec/12-secrets.md,
 	// SCT-028). Nil leaves the text as it is.
@@ -340,6 +343,9 @@ type site struct {
 	// networkMissing states that the server holds no default network of
 	// the project and environment: the prepare phase creates it.
 	networkMissing bool
+	// networks holds the names of all networks of the server, as the
+	// preflight phase listed them.
+	networks []string
 	// volumesMissing holds the application services of the run with a
 	// managed volume that the server lacks: the prepare phase creates
 	// those volumes.
@@ -1654,7 +1660,7 @@ func (d *deployment) preflight(ctx context.Context, shown *computed, asked bool)
 	d.emit(output.ReleaseDecided{Release: plan.Decision.Release})
 	d.emit(under.notice())
 	d.warn(plan.Warnings)
-	if !d.checked(under) || !d.built(plan) {
+	if !d.checked(under) || !d.built(plan) || !d.routeHazard(ctx) {
 		return d.ends(false)
 	}
 	impact := under.impact()

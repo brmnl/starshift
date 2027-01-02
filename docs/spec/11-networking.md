@@ -356,7 +356,9 @@ On a server with IPv6 on which no interface outside Docker has a global unicast 
 ### NET-036 IPv6 default route from router advertisements
 **Tier:** Core
 `starshift` shall detect on each targeted server the hazard that the IPv6 default route was installed from a router advertisement while the setting `accept_ra` of its interface is 1; the values 0 and 2 are no hazard. The finding `net.ipv6_route_hazard` states the interface, the values of `accept_ra` and of IPv6 forwarding, and the two remedies, neither of which `starshift` applies: set `accept_ra` to 2 for the interface, or configure the default route statically. The option `--allow-ipv6-route-hazard` of `deploy`, `rollback` and `ingress setup` lowers the finding from `blocking` to a `warning` that names the option, for that invocation; it is accepted only on the command line, not in an alias ([13-hooks.md](13-hooks.md), HKS-027).
-Why: a network with IPv6 switches IPv6 forwarding on; such a route is then no longer renewed and expires, and an IPv6-only server becomes unreachable.
+Why: a network with IPv6 switches IPv6 forwarding on; the kernel then removes such a route and takes no other from an advertisement, and an IPv6-only server becomes unreachable.
+
+`deploy`, `rollback` and `ingress setup` make the check, because they are the operations that can create a network, on each targeted server. They make it in the preflight phase when the plan is known, before a confirmation and before an image is pulled. The networks that count are the default network, the ingress network of the project and environment, and the edge network of the ingress. A server is IPv6-only when it has no IPv4 default route. The address family of the connection is the one that the SSH server of the targeted server states; behind a jump server that is the family of the last hop. Where it states none, the finding is treated as for IPv6. A server that does not state its routes refuses the operation with exit class 4.
 
 | Condition | Severity |
 |---|---|
