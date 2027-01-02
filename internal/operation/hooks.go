@@ -122,12 +122,14 @@ func (h *Hooks) Built(reference, digest string, platforms []string) {
 func (h *Hooks) Declared(point hook.Point) bool { return len(h.entries(point)) > 0 }
 
 // ResolveBuild resolves the secrets of the entries of pre-build and
-// post-build, before the first of them runs, and returns every failure
+// post-build together with the build secrets of the build, before the
+// first entry runs, and returns every failure
 // (docs/spec/12-secrets.md, SCT-013): a secret without a value, and one
-// that cannot be the environment variable of an entry.
-func (h *Hooks) ResolveBuild(ctx context.Context) []*exit.StructuredError {
+// that cannot be the environment variable of an entry. Whether a build
+// secret can be delivered to the build is for the build to check.
+func (h *Hooks) ResolveBuild(ctx context.Context, build []string) []*exit.StructuredError {
 	entries := slices.Concat(h.entries(hook.PreBuild), h.entries(hook.PostBuild))
-	var names []string
+	names := slices.Clone(build)
 	for _, entry := range entries {
 		for _, name := range entry.Secrets {
 			if !slices.Contains(names, name) {

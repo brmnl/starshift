@@ -9,7 +9,33 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/brmnl/starshift/internal/secret"
 )
+
+// secretVariablePrefix begins the name of the environment variable that
+// carries a build secret to the docker program. A secret name never
+// begins with STARSHIFT_ (docs/spec/12-secrets.md, SCT-001), so no
+// variable of the operator has that name.
+const secretVariablePrefix = "STARSHIFT_BUILD_SECRET_"
+
+// BuildSecret is a build secret: a secret of the configuration that a
+// build step mounts with RUN --mount=type=secret,id=<name>
+// (docs/spec/03-build-and-images.md, IMG-014).
+type BuildSecret struct {
+	// Name is the name of the secret, which is its identifier in the
+	// build. It matches ^[A-Za-z_][A-Za-z0-9_]*$.
+	Name string
+	// Sealed is the value, which reaches the docker program in its
+	// environment alone.
+	Sealed secret.Value
+}
+
+// variable returns the name of the environment variable that carries the
+// secret.
+func (s BuildSecret) variable() string {
+	return secretVariablePrefix + s.Name
+}
 
 // BuildTimeout limits one build. The limit of the invocation (--timeout)
 // ends a build as well.
@@ -46,6 +72,10 @@ type BuildRequest struct {
 	// Metadata is the path of the file into which Buildx writes what it
 	// built. It lies in the runtime directory of the invocation.
 	Metadata string
+	// Secrets are the build secrets (build.secrets). Each value reaches
+	// the docker program in its environment, and Buildx reads it from
+	// there (F-1116): no value is an argument or the content of a file.
+	Secrets []BuildSecret
 	// Output receives what the build prints, as it is produced.
 	Output io.Writer
 }
@@ -80,7 +110,23 @@ func (r BuildRequest) arguments() []string {
 	if r.SBOM {
 		arguments = append(arguments, "--sbom=true")
 	}
+	for _, s := range r.Secrets {
+		// The argument names the secret and its variable, never its value.
+		arguments = append(arguments, "--secret", "id="+s.Name+",env="+s.variable())
+	}
 	return append(arguments, "--", r.Context)
+}
+
+// environment returns the variables that carry the build secrets, each in
+// the form "name=value". It is the one place at which a build secret
+// leaves its type: the environment of the build, its declared consumer
+// (docs/spec/12-secrets.md, SCT-030).
+func (r BuildRequest) environment() []string {
+	variables := make([]string, 0, len(r.Secrets))
+	for _, s := range r.Secrets {
+		variables = append(variables, s.variable()+"="+string(s.Sealed.Reveal()))
+	}
+	return variables
 }
 
 // sortedKeys returns the keys of a map in ascending order.
@@ -112,6 +158,7 @@ func (c *Client) Build(ctx context.Context, r BuildRequest, store ImageStore) (s
 	}
 	a, err := c.run(ctx, invocation{
 		arguments: r.arguments(),
+		replaced:  r.environment(),
 		timeout:   BuildTimeout,
 		output:    output,
 		shown:     Program + " buildx build",

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -75,6 +76,8 @@ type buildPlan struct {
 	builder     string
 	provenance  string
 	sbom        bool
+	// secrets are the names of build.secrets (IMG-014).
+	secrets []string
 	// port and image are registry.transfer.port and .image.
 	port  int
 	image string
@@ -100,6 +103,7 @@ func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, option
 		builder:    textAt(build, "builder"),
 		provenance: textAt(build, "provenance"),
 		sbom:       textAt(build, "sbom") == "true",
+		secrets:    textList(valueAt(build, "secrets")),
 		port:       transfer.DefaultPort,
 		image:      textAt(document, "registry", "transfer", "image"),
 	}
@@ -151,7 +155,7 @@ func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, option
 	case plan.registry == "" && plan.image == "":
 		plan.unbuilt = append(plan.unbuilt, "a build without a registry and without the key registry.transfer.image: this version of starshift fixes no image of the local registry")
 	}
-	for _, key := range []string{"secrets", "ssh", "cache_from", "cache_to"} {
+	for _, key := range []string{"ssh", "cache_from", "cache_to"} {
 		if filled(valueAt(build, key)) {
 			plan.unbuilt = append(plan.unbuilt, "the key build."+key)
 		}
@@ -543,9 +547,11 @@ func present(dir, path string) error {
 	return errors.Join(err, root.Close())
 }
 
-// build builds the project image from the prepared source and returns its
-// image ID (IMG-013, IMG-023).
-func (p *publisher) build(ctx context.Context, src prepared, runtime string) (string, error) {
+// build builds the project image from the prepared source with the build
+// secrets and returns its image ID (IMG-013, IMG-014, IMG-023). What the
+// build prints passes the filter of the known secret values on its way to
+// the standard error, and so does the cause of a failure (SCT-028).
+func (p *publisher) build(ctx context.Context, src prepared, runtime string, secrets []localdocker.BuildSecret, known *secret.Set) (string, error) {
 	contextDir := filepath.Join(src.dir, p.plan.context)
 	dockerfile := filepath.Join(contextDir, p.plan.dockerfile)
 	// The paths come from the configuration: they are local to the folder
@@ -583,8 +589,13 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 		Provenance: p.plan.provenance,
 		SBOM:       p.plan.sbom,
 		Metadata:   filepath.Join(runtime, "build-"+strings.ToLower(rand.Text())+".json"),
-		Output:     p.a.inv.Stderr,
+		Secrets:    secrets,
 	}
+	if known == nil {
+		known = &secret.Set{}
+	}
+	filtered := secret.NewFilter(p.a.inv.Stderr, known)
+	request.Output = filtered
 	var id string
 	var err error
 	if p.a.inv.hooks.build != nil {
@@ -592,6 +603,9 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 	} else {
 		id, err = p.docker.Build(ctx, request, p.info.Engine.Store)
 	}
+	// What the filter holds back is written; a failure of the standard
+	// error is noted there.
+	_ = filtered.Close()
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", err
@@ -599,7 +613,7 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 		return "", &exit.StructuredError{
 			Class: exit.Failed, Code: exit.BuildFailed,
 			Message:  "the build of the image " + p.plan.repository + " failed",
-			Cause:    err.Error(),
+			Cause:    redactor(known)(err.Error()),
 			Observed: "nothing was published, no server was contacted, and nothing was changed",
 			Next:     []exit.Action{{Action: "correct the cause that the output of the build shows, then run the command again"}},
 		}
@@ -644,8 +658,9 @@ func (p *publisher) publish(ctx context.Context, s *session) error {
 		s.hooks.Built(p.result.published.Reference, p.result.published.Digest, p.platforms())
 		return nil
 	}
-	if err = p.before(ctx, s); err == nil {
-		p.result.imageID, err = p.build(ctx, src, runtime)
+	var secrets []localdocker.BuildSecret
+	if secrets, err = p.before(ctx, s); err == nil {
+		p.result.imageID, err = p.build(ctx, src, runtime, secrets, s.known)
 	}
 	if err != nil {
 		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateFailed})
@@ -692,22 +707,92 @@ func (p *publisher) publish(ctx context.Context, s *session) error {
 	return nil
 }
 
-// before resolves the secrets of the entries of pre-build and post-build
-// and runs those of pre-build.
-func (p *publisher) before(ctx context.Context, s *session) error {
-	if failures := s.hooks.ResolveBuild(ctx); len(failures) > 0 {
+// before resolves the build secrets and the secrets of the entries of
+// pre-build and post-build, checks that every build secret can be
+// delivered to the build, and runs the entries of pre-build. It returns
+// the build secrets. A secret that fails ends the command before any
+// entry runs and before the build starts (IMG-014; SCT-013).
+func (p *publisher) before(ctx context.Context, s *session) ([]localdocker.BuildSecret, error) {
+	failures := s.hooks.ResolveBuild(ctx, p.plan.secrets)
+	var secrets []localdocker.BuildSecret
+	if len(failures) == 0 {
+		secrets, failures = buildSecrets(p.plan.secrets, s.resolver)
+	}
+	if len(failures) > 0 {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 		_ = p.a.report(failures)
-		return &reportedError{err: failures[0]}
+		return nil, &reportedError{err: failures[0]}
 	}
 	s.at = string(hook.PreBuild)
 	if err := s.hooks.RunBuild(ctx, hook.PreBuild, output.PhaseBuild); err != nil {
-		return err
+		return nil, err
 	}
 	s.at = string(output.PhaseBuild)
-	return nil
+	return secrets, nil
+}
+
+// The limits of the build secrets of one build (IMG-014): each value, and
+// all values together. An environment variable of Linux holds at most
+// 128 KiB, and the environment with the arguments at most the limit of
+// the system (F-639).
+const (
+	buildSecretLimit  = 64 << 10
+	buildSecretsLimit = 256 << 10
+)
+
+// buildSecrets returns the build secrets of a build with their values,
+// which the resolver holds, and an error for each one that cannot be
+// delivered to the build: a value with a NUL byte or of more than 64 KiB,
+// and the last ones that take the values of the build beyond 256 KiB
+// together (IMG-014; SCT-014, SCT-016). No error holds a value.
+func buildSecrets(names []string, resolver *secret.Resolver) ([]localdocker.BuildSecret, []*exit.StructuredError) {
+	var secrets []localdocker.BuildSecret
+	var failures []*exit.StructuredError
+	refuse := func(name, why string) {
+		failures = append(failures, &exit.StructuredError{
+			Class:    exit.Refused,
+			Code:     exit.SecretNotDeliverable,
+			Message:  "the build secret " + name + " cannot be delivered to the build: " + why,
+			Cause:    "a build secret reaches the build in an environment variable, whose value holds no NUL byte and has at most 64 KiB; the build secrets of one build have at most 256 KiB together",
+			Observed: "no hook entry ran, nothing was built, no server was contacted, and nothing was changed",
+			Next:     []exit.Action{{Action: "give the secret a smaller value without a NUL byte, or remove it from build.secrets"}},
+		})
+	}
+	total := 0
+	for _, name := range names {
+		if resolver == nil {
+			refuse(name, "it is not resolved")
+			continue
+		}
+		value, resolved := resolver.Value(name)
+		if !resolved {
+			refuse(name, "it is not resolved")
+			continue
+		}
+		size, nul := measure(value)
+		switch {
+		case nul:
+			refuse(name, "its value holds a NUL byte")
+		case size > buildSecretLimit:
+			refuse(name, "its value is larger than 64 KiB")
+		case total+size > buildSecretsLimit:
+			refuse(name, "with it the build secrets of the build are larger than 256 KiB together")
+		default:
+			total += size
+			secrets = append(secrets, localdocker.BuildSecret{Name: name, Sealed: value})
+		}
+	}
+	return secrets, failures
+}
+
+// measure returns the size of a value and whether it holds a NUL byte.
+// It keeps no copy of the value.
+func measure(value secret.Value) (int, bool) {
+	content := value.Reveal()
+	defer clear(content)
+	return len(content), bytes.IndexByte(content, 0) >= 0
 }
 
 // platforms returns the platforms of the project image: those that its
