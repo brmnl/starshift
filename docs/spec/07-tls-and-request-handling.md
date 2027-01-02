@@ -91,11 +91,14 @@ While a certificate is pending, a TLS handshake for the host name fails and HTTP
 
 In the preflight phase of a deployment, for every host name with `tls: auto` for which the server holds no certificate yet, `starshift` shall resolve the name on the operator machine and compare the result with the address of the server in the inventory and the addresses assigned to its interfaces. The findings below are warnings and never block. Whether the ports can be reached from outside is tested by `doctor --reachability` ([11-networking.md](11-networking.md), NET-038).
 
+The address of the inventory is the key `host` of the server: an IP address, or a name that is resolved on the operator machine in the same way. An address of a loopback interface is not an address of the server here, because every machine has it. A server that does not state the addresses of its interfaces is compared with the address of the inventory alone, and a finding says so. Each name is resolved once per command, as a complete name without the search domains of the operator machine, within `5s`. On a server without an ingress every host name with `tls: auto` has no certificate yet.
+
 Why: a server can be behind address translation or another proxy, where the comparison does not apply.
 
 | Observation | Finding |
 |---|---|
 | The name has neither an A nor an AAAA record | `tls.dns_no_record` |
+| The name could not be resolved on the operator machine, for example because no name server answered, or no address of the server is known | `tls.dns_unresolved`. It states the cause. Nothing is stated about the records of the name. |
 | No record of the name points to an address of the server | `tls.dns_mismatch` |
 | An A record points to the server and an AAAA record to an address that is not one of the server's | `tls.dns_stale_aaaa`. It shows both records and states that the default certificate authority validates over IPv6 when an AAAA record exists and falls back to IPv4 only on a timeout. |
 | The ingress does not publish ports 80 and 443 on a public address: `ingress.publish` is `false`, `ingress.bind` is `loopback`, or `ingress.http_port` or `ingress.https_port` differs from the default | `tls.challenge_ports`. It states that port 80 or 443 of the public address must be forwarded to the ingress. It is not reported while DNS validation is in effect on the server (TLS-008). |
@@ -458,6 +461,7 @@ The checks of this document shall be reported as findings ([14-operations.md](14
 | `tls.host_setting_conflict` | `blocking` | Preflight phase | TLS-002 |
 | `tls.certificate_pending` | `warning` | A deployment, after the wait for certificates | TLS-005 |
 | `tls.dns_no_record` | `warning` | Preflight phase | TLS-006 |
+| `tls.dns_unresolved` | `warning` | Preflight phase | TLS-006 |
 | `tls.dns_mismatch` | `warning` | Preflight phase | TLS-006 |
 | `tls.dns_stale_aaaa` | `warning` | Preflight phase | TLS-006 |
 | `tls.challenge_ports` | `warning` | Preflight phase | TLS-006, TLS-022 |

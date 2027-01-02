@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress"
+	"github.com/brmnl/starshift/internal/lookup"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/stop"
 	"github.com/brmnl/starshift/internal/transport"
@@ -815,6 +817,10 @@ type invocation struct {
 	// acme names the ACME test server of the test, from which
 	// certificates of the mode auto come. Nil means Let's Encrypt.
 	acme *ingress.ACME
+	// lookup answers the questions for the addresses of host names of
+	// routes. Without it no name has a record: no test asks a name
+	// server.
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // run runs one invocation on the site, with a fixed clock and build. The
@@ -911,6 +917,7 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 			ingressRepository: in.ingressRepository,
 			build:             in.build,
 			acme:              in.acme,
+			lookup:            in.lookup,
 		},
 		queryLimit: in.queryLimit,
 		setupLimit: in.setupLimit,
@@ -918,6 +925,9 @@ func (s *site) runTo(in invocation, stdout standardOutput) result {
 	}
 	if in.limitReached {
 		inv.hooks.after = func(time.Duration) <-chan time.Time { return limit }
+	}
+	if inv.hooks.lookup == nil {
+		inv.hooks.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, lookup.ErrNoRecord }
 	}
 	held := make(chan *heldLimit, 1)
 	if in.limitHeld {

@@ -450,7 +450,7 @@ TLS-001 partial
 TLS-002 partial
 TLS-003 partial
 TLS-005 partial
-TLS-006
+TLS-006 partial
 TLS-007 partial
 TLS-013 partial
 TLS-014 partial
@@ -461,7 +461,7 @@ TLS-025 partial
 TLS-028 partial
 TLS-029 partial
 TLS-030 partial
-TLS-032
+TLS-032 partial
 TSK-001 partial
 TSK-002 partial
 TSK-003 partial

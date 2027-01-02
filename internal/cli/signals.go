@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -59,6 +60,9 @@ type frameHooks struct {
 	// certificates of the mode auto come from in place of Let's Encrypt.
 	// Nil means Let's Encrypt.
 	acme *ingress.ACME
+	// lookup, when set, takes the place of the resolver of the operator
+	// machine for the host names of routes: a test asks no name server.
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // ending is the state of the end of one invocation. The frame, which

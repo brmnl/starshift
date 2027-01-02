@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/check"
+	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress"
@@ -46,6 +48,10 @@ type Ingress struct {
 	// Cosign is the path of the program cosign on the operator machine,
 	// which the output names, or empty where it is not found there.
 	Cosign string
+	// Lookup resolves a host name on the operator machine (TLS-006), with
+	// an error that wraps lookup.ErrNoRecord for a name without a record.
+	// Nil means the resolver of the machine; a test gives its own.
+	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // edge is what an operation holds about the ingress of one server.
@@ -56,8 +62,13 @@ type edge struct {
 	// server, with settings.
 	create   bool
 	settings ingress.Settings
-	// hosts holds the host names of the routes of the run.
+	// config holds the settings of an ingress that the operation creates,
+	// as the configuration states them.
+	config ingress.Config
+	// hosts holds the host names of the routes of the run, and auto those
+	// of the TLS mode auto.
 	hosts []string
+	auto  []string
 }
 
 // routed returns the sites on which the run of the plan holds a selected
@@ -70,13 +81,16 @@ func (d *deployment) routed(sites []*site) []*site {
 		if !runs {
 			continue
 		}
-		var hosts []string
+		var hosts, auto []string
 		for _, member := range run.Members {
 			if member.NotSelected {
 				continue
 			}
 			for _, route := range member.Container.Routes {
 				hosts = append(hosts, route.Hosts...)
+				if route.TLS == definition.TLSAuto {
+					auto = append(auto, route.Hosts...)
+				}
 			}
 		}
 		if len(hosts) == 0 {
@@ -86,7 +100,8 @@ func (d *deployment) routed(sites []*site) []*site {
 			s.edge = &edge{}
 		}
 		slices.Sort(hosts)
-		s.edge.hosts = slices.Compact(hosts)
+		slices.Sort(auto)
+		s.edge.hosts, s.edge.auto = slices.Compact(hosts), slices.Compact(auto)
 		using = append(using, s)
 	}
 	return using
@@ -135,7 +150,8 @@ func (d *deployment) failIngress(ctx context.Context, s *site, err error) bool {
 // with those of every other project and environment (ING-025). For a
 // server without one it establishes the image once, for all such servers
 // (ING-002), verifies its signature where that is possible, and checks it
-// on each server before anything is created (ING-003, ING-012).
+// on each server before anything is created (ING-003, ING-012). It then
+// checks the host names of the mode auto (TLS-006).
 func (d *deployment) checkIngress(ctx context.Context) bool {
 	sites := d.routed(d.rolling())
 	if len(sites) == 0 {
@@ -158,7 +174,7 @@ func (d *deployment) checkIngress(ctx context.Context) bool {
 		s.edge.observed = observed
 		switch observed.State {
 		case ingress.NotInstalled:
-			s.edge.create = true
+			s.edge.create, s.edge.config = true, d.request.Ingress.Config
 			found[index] = append(found[index], s.reached.Ingress.Kernel(s.observed.Info.Kernel)...)
 			return nil
 		case ingress.NotRunning:
@@ -190,6 +206,17 @@ func (d *deployment) checkIngress(ctx context.Context) bool {
 	if passed && len(creating) > 0 && len(check.Blockers(all)) == 0 {
 		findings, ok := d.newIngress(ctx, creating)
 		all, passed = append(all, findings...), ok
+	}
+	// The host names of the mode auto are checked also where another
+	// check blocks, so that one run reports both (TLS-006, TLS-032).
+	if passed {
+		findings, lost := d.checkNames(ctx, sites)
+		all = append(all, findings...)
+		for index, s := range sites {
+			if d.failIngress(ctx, s, lost[index]) {
+				passed = false
+			}
+		}
 	}
 	if !d.findings(all, output.PhasePreflight) {
 		passed = false
