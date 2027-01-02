@@ -68,14 +68,37 @@ func TestSecurityPolicy_StatesWhatTheSpecificationLists(t *testing.T) {
 
 // workflow is what the checks read of a workflow file.
 type workflow struct {
+	On          any                `yaml:"on"`
 	Permissions *map[string]string `yaml:"permissions"`
 	Jobs        map[string]struct {
+		If          string             `yaml:"if"`
+		Environment any                `yaml:"environment"`
 		Permissions *map[string]string `yaml:"permissions"`
 		Uses        string             `yaml:"uses"`
 		Steps       []struct {
 			Uses string `yaml:"uses"`
 		} `yaml:"steps"`
 	} `yaml:"jobs"`
+}
+
+// events returns the names of the events for which a workflow runs: the
+// value of the key "on" as one name, a list of names or a mapping.
+func (w workflow) events() []string {
+	var names []string
+	switch on := w.On.(type) {
+	case string:
+		names = append(names, on)
+	case []any:
+		for _, name := range on {
+			names = append(names, fmt.Sprint(name))
+		}
+	case map[string]any:
+		for name := range on {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // writePermissions returns the permissions to write that a job of a
@@ -107,9 +130,11 @@ var pinnedStep = regexp.MustCompile(`^[\w.-]+/[\w./-]+@[0-9a-f]{40}$`)
 
 // checkWorkflow returns what a workflow file does against SEC-031: a step
 // of a third party that is named by a tag or a branch, a workflow or a job
-// that does not state its permissions, and a permission to write that the
-// table does not name. used collects the entries of the table that were
-// needed.
+// that does not state its permissions, a permission to write that the
+// table does not name, and the event pull_request_target, which runs the
+// workflow of the base branch with the token and the secrets of the
+// repository for a pull request from any fork. used collects the entries
+// of the table that were needed.
 func checkWorkflow(name, text string, writes map[string]string, used map[string]bool) ([]string, error) {
 	var w workflow
 	if err := yaml.Unmarshal([]byte(text), &w); err != nil {
@@ -118,6 +143,9 @@ func checkWorkflow(name, text string, writes map[string]string, used map[string]
 	var problems []string
 	if w.Permissions == nil || len(*w.Permissions) > 0 {
 		problems = append(problems, "the workflow does not begin with no permission at all (permissions: {})")
+	}
+	if slices.Contains(w.events(), "pull_request_target") {
+		problems = append(problems, "the workflow runs for the event pull_request_target")
 	}
 	for job, held := range w.Jobs {
 		if held.Permissions == nil {
@@ -186,12 +214,164 @@ func TestCheckWorkflow(t *testing.T) {
 		{name: "reusable_workflow_by_branch", text: "permissions: {}\njobs: {a: {permissions: {}, uses: other/repo/.github/workflows/x.yml@main}}\n", want: []string{"the job a uses other/repo/.github/workflows/x.yml@main, which is not the hash of a commit"}},
 		{name: "no_permissions", text: "jobs: {a: {steps: [{run: make}]}}\n", want: []string{"the job a does not state its permissions", "the workflow does not begin with no permission at all (permissions: {})"}},
 		{name: "unlisted_permission", text: strings.Replace(good, "contents: read", "packages: write", 1), want: []string{"the job a has the permission packages: write, which the table of the permissions does not name"}},
+		{name: "pull_request", text: "on: [push, pull_request]\n" + good},
+		{name: "pull_request_target", text: "on: {push: {}, pull_request_target: {branches: [main]}}\n" + good, want: []string{"the workflow runs for the event pull_request_target"}},
+		{name: "pull_request_target_alone", text: "on: pull_request_target\n" + good, want: []string{"the workflow runs for the event pull_request_target"}},
+		{name: "pull_request_target_in_a_list", text: "on: [pull_request_target]\n" + good, want: []string{"the workflow runs for the event pull_request_target"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := checkWorkflow("x.yml", tt.text, map[string]string{"x.yml: a: contents": "a reason"}, map[string]bool{})
 			if err != nil || !slices.Equal(got, tt.want) {
 				t.Errorf("checkWorkflow: got %q and error %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// releaseGuard is the condition of a job of the release workflow that runs
+// for the push of a tag v* only, and never in a rehearsal of the pipeline
+// on a pull request or on the schedule.
+const releaseGuard = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+
+// checkReleaseJobs returns what the release workflow does against the
+// rehearsal of its pipeline (docs/spec/17-distribution-and-
+// compatibility.md, DST-009): a rehearsal runs for a pull request and on a
+// schedule and holds the permission to read the content at most, so every
+// job that holds another permission or names an environment, which the
+// jobs that sign, attest and publish do, carries releaseGuard as its
+// condition, alone or followed by "&&" and a further condition. A
+// condition with "||" could hold without the guard and does not count. The
+// check reads the condition of the job itself: a job that runs after a
+// guarded job only because it needs it counts as unguarded, since a
+// condition such as always() lets it run when the guarded job is skipped.
+func checkReleaseJobs(text string) ([]string, error) {
+	var w workflow
+	if err := yaml.Unmarshal([]byte(text), &w); err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, event := range []string{"pull_request", "schedule"} {
+		if !slices.Contains(w.events(), event) {
+			problems = append(problems, "the pipeline is not rehearsed for the event "+event)
+		}
+	}
+	for job, held := range w.Jobs {
+		var beyond []string
+		if held.Environment != nil {
+			beyond = append(beyond, fmt.Sprintf("the environment %v", held.Environment))
+		}
+		if held.Permissions != nil {
+			for permission, access := range *held.Permissions {
+				if access != "none" && (permission != "contents" || access != "read") {
+					beyond = append(beyond, "the permission "+permission+": "+access)
+				}
+			}
+		}
+		if len(beyond) == 0 || guardedForATag(held.If) {
+			continue
+		}
+		slices.Sort(beyond)
+		problems = append(problems, fmt.Sprintf("the job %s holds %s and can run in a rehearsal: its condition is %q, not %q", job, strings.Join(beyond, " and "), held.If, releaseGuard))
+	}
+	slices.Sort(problems)
+	return problems, nil
+}
+
+// guardedForATag reports whether the condition of a job holds only for the
+// push of a tag v*.
+func guardedForATag(condition string) bool {
+	condition = strings.TrimSpace(condition)
+	if inner, found := strings.CutPrefix(condition, "${{"); found {
+		inner, found = strings.CutSuffix(inner, "}}")
+		if !found {
+			return false
+		}
+		condition = strings.TrimSpace(inner)
+	}
+	if strings.Contains(condition, "||") {
+		return false
+	}
+	rest, found := strings.CutPrefix(condition, releaseGuard)
+	return found && (rest == "" || strings.HasPrefix(rest, " && "))
+}
+
+// A job of the release workflow that signs, attests or publishes runs only
+// for the push of a tag v*: no rehearsal on a pull request or on the
+// schedule reaches it.
+//
+// Spec: DST-009, SEC-031
+func TestReleaseWorkflow_SignsAndPublishesForATagOnly(t *testing.T) {
+	const name = ".github/workflows/release.yml"
+	problems, err := checkReleaseJobs(repositoryFile(t, name))
+	if err != nil {
+		t.Fatalf("read %s: got error %v, want none", name, err)
+	}
+	for _, problem := range problems {
+		t.Errorf("%s: %s", name, problem)
+	}
+}
+
+// Spec: DST-009, SEC-031
+func TestCheckReleaseJobs(t *testing.T) {
+	const (
+		on      = "on: {push: {tags: [\"v*\"]}, pull_request: {branches: [main]}, schedule: [{cron: \"41 3 * * 1\"}]}\n"
+		guarded = "if: " + releaseGuard + "\n"
+		signs   = "permissions: {contents: read, id-token: write}\n"
+	)
+	job := func(lines ...string) string {
+		return on + "jobs:\n  sign:\n    " + strings.Join(lines, "    ")
+	}
+	unguarded := func(held, condition string) string {
+		return fmt.Sprintf("the job sign holds %s and can run in a rehearsal: its condition is %q, not %q", held, condition, releaseGuard)
+	}
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{name: "reads_only", text: job("permissions: {contents: read}\n")},
+		{name: "no_permission", text: job("permissions: {}\n")},
+		{name: "none", text: job("permissions: {id-token: none}\n")},
+		{name: "guarded", text: job(guarded, signs)},
+		{name: "guarded_in_an_expression", text: job("if: ${{ "+releaseGuard+" }}\n", signs)},
+		{name: "guarded_and_more", text: job("if: "+releaseGuard+" && always()\n", signs)},
+		{name: "guarded_environment", text: job(guarded, "environment: release\n", "permissions: {contents: read}\n")},
+		{name: "unguarded", text: job(signs), want: []string{unguarded("the permission id-token: write", "")}},
+		{
+			name: "environment", text: job("environment: {name: release}\n", "permissions: {contents: read}\n"),
+			want: []string{unguarded("the environment map[name:release]", "")},
+		},
+		{
+			name: "reads_more_than_the_content", text: job("permissions: {contents: read, attestations: read}\n"),
+			want: []string{unguarded("the permission attestations: read", "")},
+		},
+		{
+			name: "writes_the_content", text: job("if: github.ref_type == 'tag'\n", "permissions: {contents: write}\n"),
+			want: []string{unguarded("the permission contents: write", "github.ref_type == 'tag'")},
+		},
+		{
+			name: "guard_or_else", text: job("if: "+releaseGuard+" || github.event_name == 'schedule'\n", signs),
+			want: []string{unguarded("the permission id-token: write", releaseGuard+" || github.event_name == 'schedule'")},
+		},
+		{
+			name: "guard_later", text: job("if: always() && "+releaseGuard+"\n", signs),
+			want: []string{unguarded("the permission id-token: write", "always() && "+releaseGuard)},
+		},
+		{
+			name: "guard_with_a_suffix", text: job("if: \""+releaseGuard+"x\"\n", signs),
+			want: []string{unguarded("the permission id-token: write", releaseGuard+"x")},
+		},
+		{
+			name: "no_rehearsal", text: "on: {push: {tags: [\"v*\"]}}\njobs: {}\n",
+			want: []string{"the pipeline is not rehearsed for the event pull_request", "the pipeline is not rehearsed for the event schedule"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := checkReleaseJobs(tt.text)
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("checkReleaseJobs: got %q and error %v, want %q", got, err, tt.want)
 			}
 		})
 	}
