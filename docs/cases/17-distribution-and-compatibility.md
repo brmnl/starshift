@@ -136,4 +136,6 @@ Test cases for the requirements of [17-distribution-and-compatibility.md](../spe
 | DST-044-11 | DST-044 | An update to a Caddy version that was released less than 3 days before: G3 fails and nothing is merged. |
 | DST-044-12 | DST-044 | The checksum file of the Caddy release is verified with the identity of another version tag, or the archive does not match it: G4 fails. |
 | DST-044-13 | DST-044 | A digest of the build file is not the one that the registry lists for its tag: G6 fails. |
-| DST-044-14 | DST-044 | The image that the pipeline builds on the main branch has another digest than the image that the gates tested on the pull request: nothing is published and an issue names the step. |
+| DST-044-14 | DST-044 | The image that the pipeline builds on the main branch from the tree of `caddy/` that the gates tested on the pull request has another digest than the image that they tested there: nothing is published and an issue names the step. |
+| DST-044-15 | DST-044 | Two updates that change `caddy/` are tested on the same base and merged one after the other, so that the content of the main branch is a tree that neither pull request tested: the pipeline runs G4 to G8 on the main branch, with two builds of equal digests, and publishes the image, whose digest equals the digest of those builds. |
+| DST-044-16 | DST-044 | As DST-044-15, and a gate fails on the main branch, or the two builds on the main branch give different digests: nothing is published, no tag is created or moved, and an issue names the failed gate. |

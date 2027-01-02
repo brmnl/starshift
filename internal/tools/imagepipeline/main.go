@@ -8,6 +8,7 @@
 //	imagepipeline line -line <n> -withdrawn FILE < tags
 //	imagepipeline pins -base REV -head REV [-repo DIR]
 //	imagepipeline age -base REV -head REV [-repo DIR] [-proxy URL]
+//	imagepipeline gates -revision REV [-record DIR] [-repo DIR]
 //	imagepipeline inputs [-repo DIR] [-proxy URL]
 //	imagepipeline compare-programs -ours FILE -official FILE
 //	imagepipeline sbom -program FILE -image NAME -digest D -base REF -created TIME
@@ -31,6 +32,12 @@
 // file and go.sum list already, and the tags and digests of the lines FROM
 // of the build file. "age" is gate G3: a new Caddy version was released at
 // least 72 hours ago, as the module proxy states it.
+//
+// "gates" states where the gates G4 to G8 pass for the image of a revision
+// of the main branch: on its pull request, when the record that the gate G7
+// of that pull request kept names the tree of caddy/ of the revision, or
+// otherwise on the main branch. The output has the lines "gates=", "tree="
+// and "reason=".
 //
 // "inputs" prints the values of a build that follow from the inputs in the
 // working tree: the version label, and the release time of the Caddy version
@@ -149,6 +156,11 @@ func main() {
 		proxy := flags.String("proxy", goProxy, "the module proxy")
 		parse(flags)
 		err = runAge(ctx, os.Stdout, *repo, *base, *head, *proxy, time.Now())
+	case "gates":
+		revision := flags.String("revision", "", "the commit of the content")
+		record := flags.String("record", "", "directory with the record of the gates of the pull request; empty when none was found")
+		parse(flags)
+		err = runGates(ctx, os.Stdout, *repo, *revision, *record)
 	case "inputs":
 		proxy := flags.String("proxy", goProxy, "the module proxy")
 		parse(flags)
@@ -182,7 +194,7 @@ func parse(flags *flag.FlagSet) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: imagepipeline plan|tag|line|pins [options]; the package comment names the options")
+	fmt.Fprintln(os.Stderr, "usage: imagepipeline plan|tag|line|pins|age|gates|inputs|compare-programs|sbom [options]; the package comment names the options")
 	os.Exit(2)
 }
 

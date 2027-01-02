@@ -1,9 +1,14 @@
 # The image pipeline of the ingress (DST-043, DST-044; docs/design/
 # ingress.md, section 7.6). On the main branch it builds the image of the
 # folder caddy again, for linux/amd64 and linux/arm64, reproducibly from its
-# four inputs, and confirms that its digests equal those of the image that
-# the gates G1 to G8 passed on the pull request of the content. It runs the
-# tests of DST-044 against that image, publishes exactly those bytes to the
+# four inputs, on a runner of each architecture, and confirms that both
+# runners built the same digests (G7). Where the pull request of the content
+# tested the tree of caddy/ of the content, the digests must equal those of
+# the image that the gates G4 to G8 passed there. Where it tested another
+# tree, because two changes reached the main branch close together, or
+# where no record of its gates is found, this workflow passes the gates G4
+# to G8 itself on the image of the main branch. It runs the tests of
+# DST-044 against that image, publishes exactly those bytes to the
 # container registry of GitHub under the precise tag, signs the digest with
 # Sigstore keyless signing under the identity of this workflow on the main
 # branch, attests the provenance and the bill of materials, and moves the tag
@@ -30,9 +35,10 @@
 #
 # From outside the runners the jobs reach GitHub, the container registry of
 # GitHub, Docker Hub for the base images and the official image of Caddy,
-# the proxy and the checksum database of Go, and, in the job "publish", the
-# signing and transparency services of Sigstore. The only credential is the
-# token of the run. No job uses a cache.
+# the proxy and the checksum database of Go, the signing and transparency
+# services of Sigstore for the verification of G4 and, in the job
+# "publish", for the signature, and the images of the test servers. The
+# only credential is the token of the run. No job uses a cache.
 name: ingress-image
 
 on:
@@ -224,20 +230,96 @@ jobs:
               ;;
           esac
 
-  # The image, built again on the main branch as the gate G7 of ci.yml built
-  # it for the pull request: reproducibly from its four inputs, both
-  # platforms on one runner, as one OCI archive (DST-043). The test jobs load
-  # the archive, and the job "publish" pushes the same archive unchanged.
-  # The runners of Ubuntu 26.04 use the containerd image store, which exports
-  # and loads the archive with its digests (F-809, F-1251).
-  build:
-    name: build
+  # Where the gates G4 to G8 pass for the image of the content: on the pull
+  # request of the content, when the record that its job "G7 identical
+  # build" of ci.yml kept names the tree of caddy/ of the content, or
+  # otherwise in this run. The record is only ever a reason to test less
+  # here: a pull request, a run or a record that is not found leaves the
+  # gates to this run, never an image without gates.
+  tested:
+    name: the tested tree
     needs: plan
     if: needs.plan.outputs.state == 'build'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To find the run of ci.yml of the pull request and its artifact.
+      actions: read
+      pull-requests: read
+    outputs:
+      gates: ${{ steps.gates.outputs.gates }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REVISION: ${{ needs.plan.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The record of the gates of the pull request of the content
+        id: record
+        run: |
+          record=""
+          if ! pr=$(gh api "repos/$GH_REPO/commits/$REVISION/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty'); then
+            echo "::warning::The pull requests of the commit $REVISION could not be read."
+            pr=""
+          fi
+          if [ -z "$pr" ]; then
+            echo "The commit $REVISION came to the main branch through no merged pull request that can be found."
+          elif ! head=$(gh api "repos/$GH_REPO/pulls/$pr" --jq .head.sha) || [ -z "$head" ]; then
+            echo "::warning::The head of the pull request #$pr could not be read."
+          elif ! run=$(gh run list --workflow ci.yml --commit "$head" --event pull_request --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty') || [ -z "$run" ]; then
+            echo "No successful run of ci.yml is found for the head $head of the pull request #$pr."
+          elif ! gh run download "$run" --name ingress-tested --dir "$RUNNER_TEMP/record"; then
+            echo "::warning::The record ingress-tested of the run $run of the pull request #$pr could not be downloaded."
+          else
+            echo "The run $run of ci.yml tested the head $head of the pull request #$pr."
+            record="$RUNNER_TEMP/record"
+          fi
+          echo "record=$record" >>"$GITHUB_OUTPUT"
+      - name: Where the gates pass
+        id: gates
+        env:
+          RECORD: ${{ steps.record.outputs.record }}
+        run: |
+          go run ./internal/tools/imagepipeline gates -revision "$REVISION" -record "$RECORD" | tee "$RUNNER_TEMP/gates"
+          cat "$RUNNER_TEMP/gates" >>"$GITHUB_OUTPUT"
+          sed -n 's/^reason=//p' "$RUNNER_TEMP/gates" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.gates.outputs.gates == 'pull-request'
+        with:
+          name: tested-record
+          path: ${{ runner.temp }}/record
+          if-no-files-found: error
+          retention-days: 7
+
+  # The image, built again on the main branch as the gate G7 of ci.yml built
+  # it for the pull request: reproducibly from its four inputs, on a runner
+  # of each architecture, both platforms on each runner, as one OCI archive
+  # (DST-043). The test jobs load the archive of the runner of amd64, and the
+  # job "publish" pushes that archive unchanged. The runners of Ubuntu 26.04
+  # use the containerd image store, which exports and loads the archive with
+  # its digests (F-809, F-1251).
+  build:
+    name: G7 build (${{ matrix.runner }})
+    needs: plan
+    if: needs.plan.outputs.state == 'build'
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -255,70 +337,166 @@ jobs:
         run: .github/ingress-image/build.sh "$RUNNER_TEMP/candidate"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate
+          name: candidate-${{ matrix.runner }}
           path: |
             ${{ runner.temp }}/candidate/image.tar
             ${{ runner.temp }}/candidate/digests
           if-no-files-found: error
           retention-days: 7
 
-  # The image of the main branch is the image that the gates G1 to G8 passed
-  # on the pull request of the content: its digests equal those that the job
-  # "G7 identical build" of ci.yml kept for the head of that pull request,
-  # whose tree of caddy/ is the tree of the content. Otherwise nothing is
+  # G7: both runners built the same bytes. Where the gates passed on the
+  # pull request of the content, the digests also equal those that its gate
+  # G7 kept with the tree of caddy/ of the content. Otherwise nothing is
   # published.
-  tested:
-    name: the tested image
-    needs: [plan, build]
+  identical:
+    name: G7 identical build
+    needs: [plan, tested, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: candidate-*
+          path: ${{ runner.temp }}/candidates
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.tested.outputs.gates == 'pull-request'
+        with:
+          name: tested-record
+          path: ${{ runner.temp }}/record
+      - name: The digests of both runners are equal
+        run: |
+          amd64="$RUNNER_TEMP/candidates/candidate-ubuntu-26.04/digests"
+          arm64="$RUNNER_TEMP/candidates/candidate-ubuntu-26.04-arm/digests"
+          echo "Runner of amd64:"; cat "$amd64"
+          echo "Runner of arm64:"; cat "$arm64"
+          if ! diff "$amd64" "$arm64"; then
+            echo "::error::G7: the two runners built different images from the same inputs."
+            exit 1
+          fi
+          echo "G7: both runners built the same image." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The digests equal those of the tested pull request
+        if: needs.tested.outputs.gates == 'pull-request'
+        run: |
+          if ! diff "$RUNNER_TEMP/record/digests" "$RUNNER_TEMP/candidates/candidate-ubuntu-26.04/digests"; then
+            echo "::error::The image of the main branch differs from the image that the gates tested on the pull request of the content, whose tree of caddy/ is the tree of the content."
+            exit 1
+          fi
+          echo "The image of the main branch is the image that the gates tested on the pull request of the content:" | tee -a "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" <"$RUNNER_TEMP/record/digests"
+      - name: The gates G4 to G8 pass in this run
+        if: needs.tested.outputs.gates == 'main'
+        run: |
+          echo "No pull request tested the tree of caddy/ of the content: the gates G4 to G8 pass in this run before anything is published." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # G4 and G5 for each platform, in this run when no pull request tested
+  # the tree of the content, as the job "G4 G5 official Caddy" of ci.yml
+  # runs them: the official program of the Caddy version, verified by the
+  # signature of the release workflow of Caddy and by its checksum, holds
+  # the same modules as the program of the image, which adds the switch
+  # module only; and every module is checked against the checksum database
+  # of Go.
+  official:
+    name: G4 G5 official Caddy (${{ matrix.arch }})
+    needs: [plan, tested, build]
+    if: needs.tested.outputs.gates == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-ubuntu-26.04
+          path: ${{ runner.temp }}/candidate
+      - name: cosign, verified against its recorded checksum
+        run: make cosign
+      - name: G4 the official release of Caddy
+        env:
+          ARCH: ${{ matrix.arch }}
+          CADDY: ${{ needs.plan.outputs.caddy }}
+        run: .github/ingress-image/official-caddy.sh "$CADDY" "$ARCH" "$RUNNER_TEMP/official" "$PWD/bin/cosign"
+      - name: G5 the program of the image against the official program
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          .github/ingress-image/program-from-archive.sh "$RUNNER_TEMP/candidate/image.tar" "linux/$ARCH" "$RUNNER_TEMP/ours"
+          go version -m "$RUNNER_TEMP/ours" | head -n 3
+          go run ./internal/tools/imagepipeline compare-programs -ours "$RUNNER_TEMP/ours" -official "$RUNNER_TEMP/official/caddy"
+      - name: G5 every module against the checksum database of Go
+        run: |
+          go -C caddy mod verify
+          go run ./internal/tools/sumcheck -module caddy
+
+  # G6 in this run when no pull request tested the tree of the content: each
+  # base image of the build file and the image of BuildKit is named by the
+  # digest that the official registry lists for its tag. No pull request
+  # names a base against which a change of the files could be found, so
+  # every line FROM of both files is checked.
+  base-images:
+    name: G6 base images
+    needs: [plan, tested]
+    if: needs.tested.outputs.gates == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      # To find the run of ci.yml of the pull request and its artifact.
-      actions: read
-      pull-requests: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      REVISION: ${{ needs.plan.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: G6 the digests of the base images and of BuildKit
+        run: .github/ingress-image/base-images.sh caddy/Dockerfile caddy/buildkit.Dockerfile
+
+  # G8 in this run when no pull request tested the tree of the content:
+  # every check of the repository, as the jobs "check" of ci.yml run them,
+  # on each architecture. The checks of the image and the integration test
+  # of the ingress of starshift run against the image of G7 in the jobs
+  # "test", and the full form of the traffic switch in the jobs
+  # "acceptance" stands for the short form of G8; both run in every run
+  # that builds an image.
+  checks:
+    name: G8 checks (${{ matrix.arch }})
+    needs: [plan, tested]
+    if: needs.tested.outputs.gates == 'main'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          name: candidate
-          path: ${{ runner.temp }}/candidate
-      - name: The digests equal those of the tested pull request
-        run: |
-          pr=$(gh api "repos/$GH_REPO/commits/$REVISION/pulls" \
-            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
-          if [ -z "$pr" ]; then
-            echo "::error::The commit $REVISION came to the main branch through no merged pull request, so no gate tested its image."
-            exit 1
-          fi
-          head=$(gh api "repos/$GH_REPO/pulls/$pr" --jq .head.sha)
-          run=$(gh run list --workflow ci.yml --commit "$head" --event pull_request --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run" ]; then
-            echo "::error::No successful run of ci.yml exists for the head $head of the pull request #$pr."
-            exit 1
-          fi
-          gh run download "$run" --name ingress-tested --dir "$RUNNER_TEMP/tested"
-          tree=$(git rev-parse "$REVISION:caddy")
-          if [ "$(cat "$RUNNER_TEMP/tested/tree")" != "$tree" ]; then
-            echo "::error::The pull request #$pr tested the tree $(cat "$RUNNER_TEMP/tested/tree") of caddy/; the content of the main branch is $tree."
-            exit 1
-          fi
-          if ! diff "$RUNNER_TEMP/tested/digests" "$RUNNER_TEMP/candidate/digests"; then
-            echo "::error::The image of the main branch differs from the image that the gates tested on the pull request #$pr."
-            exit 1
-          fi
-          echo "The image of the main branch is the image that the gates tested on #$pr (run $run):" | tee -a "$GITHUB_STEP_SUMMARY"
-          tee -a "$GITHUB_STEP_SUMMARY" <"$RUNNER_TEMP/candidate/digests"
+          go-version-file: go.mod
+          cache: false
+      - name: Checks
+        run: make check
 
   # The tests of DST-044 on each architecture, except the acceptance test
-  # of the traffic switch, which has a job of its own.
+  # of the traffic switch, which has a job of its own. Both run against the
+  # archive of the runner of amd64, which the job "publish" pushes.
   test:
     name: test (${{ matrix.arch }})
     needs: [plan, build]
@@ -349,7 +527,7 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: candidate-ubuntu-26.04
           path: ${{ runner.temp }}/candidate
       - name: Load the candidate
         run: |
@@ -413,7 +591,7 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: candidate-ubuntu-26.04
           path: ${{ runner.temp }}/candidate
       - name: Load the candidate
         env:
@@ -429,20 +607,24 @@ jobs:
           STARSHIFT_SWITCHTEST_IMAGE: ${{ env.CANDIDATE }}
         run: go test -tags integration -count=1 -timeout 140m -run '^TestTrafficSwitch$' -v ./internal/ingress/switchtest
 
-  # Publishes what is missing, after the tested image was confirmed and every
-  # test passed: exactly the bytes of the archive under the precise tag, the
-  # signature, the provenance, the bill of materials, and the tag of the
-  # line. Each part is looked for first, so a run after a failure completes
-  # what the earlier run left undone and repeats nothing that exists. This
-  # is the one job of the pipeline that can write to the registry and sign.
+  # Publishes what is missing, after the gates passed on the image, on the
+  # pull request of the content or in this run, and every test passed:
+  # exactly the bytes of the archive under the precise tag, the signature,
+  # the provenance, the bill of materials, and the tag of the line. Each part
+  # is looked for first, so a run after a failure completes what the earlier
+  # run left undone and repeats nothing that exists. This is the one job of
+  # the pipeline that can write to the registry and sign.
   publish:
     name: publish
-    needs: [plan, build, tested, test, acceptance]
+    needs: [plan, tested, build, identical, official, base-images, checks, test, acceptance]
     if: >-
       always() && needs.plan.result == 'success' &&
       (needs.plan.outputs.state == 'published' ||
-      (needs.plan.outputs.state == 'build' && needs.build.result == 'success' && needs.tested.result == 'success' &&
-      needs.test.result == 'success' && needs.acceptance.result == 'success'))
+      (needs.plan.outputs.state == 'build' && needs.tested.result == 'success' && needs.build.result == 'success' &&
+      needs.identical.result == 'success' && needs.test.result == 'success' && needs.acceptance.result == 'success' &&
+      (needs.tested.outputs.gates == 'pull-request' ||
+      (needs.tested.outputs.gates == 'main' && needs.official.result == 'success' &&
+      needs.base-images.result == 'success' && needs.checks.result == 'success'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -481,7 +663,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.plan.outputs.state == 'build'
         with:
-          name: candidate
+          name: candidate-ubuntu-26.04
           path: ${{ runner.temp }}/candidate
       - name: Push the image under its precise tag
         if: needs.plan.outputs.state == 'build'
@@ -704,7 +886,7 @@ jobs:
   # failed jobs and steps, and the run, or adds it to the open issue.
   report:
     name: report
-    needs: [tag, plan, build, test, acceptance, publish, vulnerabilities]
+    needs: [tag, plan, tested, build, identical, official, base-images, checks, test, acceptance, publish, vulnerabilities]
     if: always() && contains(needs.*.result, 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
