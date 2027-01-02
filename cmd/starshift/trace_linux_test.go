@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +47,17 @@ hooks:
     - touch marker-of-finally
 aliases:
   ship: deploy
+  check: config validate
 `
+
+// templateOfHostileProject returns the same project as a template file,
+// whose output holds the value of a variable and a name that a lookup
+// would show.
+func templateOfHostileProject() string {
+	return `{{ $region := envOr "REGION" "$(touch marker-of-template)" }}` +
+		strings.Replace(hostileProject, "REGION: ${REGION:-eu}", "REGION: {{ $region | quote }}", 1) +
+		`{{ range split "," "a,b" }}# {{ . }}{{ end }}` + "\n"
+}
 
 // injectedProject is a configuration that is not valid and holds shell
 // syntax in keys and values.
@@ -82,9 +93,10 @@ func buildProgram(t *testing.T) string {
 }
 
 // traceProgram runs the program as a process of its own under a trace, in
-// a project with a configuration and with stand-ins for the programs that
+// a project that holds the given files, a file named as a secret source,
+// and with stand-ins for the programs that
 // starshift starts, and returns what it asked of the kernel.
-func traceProgram(t *testing.T, binary, configuration string, args ...string) (events []systrace.Event, project string, exit int, stderr string) {
+func traceProgram(t *testing.T, binary string, files map[string]string, args ...string) (events []systrace.Event, project string, exit int, stderr string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -99,7 +111,9 @@ func traceProgram(t *testing.T, binary, configuration string, args ...string) (e
 			t.Fatalf("create a folder of the test: got error %v, want none", err)
 		}
 	}
-	for name, content := range map[string]string{"starshift.yaml": configuration, "secret-source": "content-of-the-secret-file\n"} {
+	all := map[string]string{"secret-source": "content-of-the-secret-file\n"}
+	maps.Copy(all, files)
+	for name, content := range all {
 		if err := os.WriteFile(filepath.Join(project, name), []byte(content), 0o600); err != nil {
 			t.Fatalf("write %s: got error %v, want none", name, err)
 		}
@@ -147,6 +161,8 @@ func forbidden(events []systrace.Event, project string) []string {
 func TestProgram_UnderATrace(t *testing.T) {
 	binary := buildProgram(t)
 	t.Run("static_commands", func(t *testing.T) { checkStaticCommands(t, binary) })
+	t.Run("template_file", func(t *testing.T) { checkTemplateFile(t, binary) })
+	t.Run("init", func(t *testing.T) { checkInit(t, binary) })
 	t.Run("command_that_is_not_static", func(t *testing.T) { checkCommandThatIsNotStatic(t, binary) })
 }
 
@@ -166,6 +182,8 @@ func checkStaticCommands(t *testing.T, binary string) {
 		{"--help"},
 		{"config", "validate"},
 		{"config", "validate", "--strict", "-vv"},
+		{"config", "render"},
+		{"check"},
 		{"config", "show"},
 		{"config", "show", "secrets", "--output", "json"},
 		{"deploy", "--help"},
@@ -178,10 +196,16 @@ func checkStaticCommands(t *testing.T, binary string) {
 		for _, args := range commands {
 			t.Run(name+"/starshift_"+strings.Join(args, "_"), func(t *testing.T) {
 				t.Parallel()
-				events, project, exit, stderr := traceProgram(t, binary, configuration, args...)
-				reads := args[0] == "config"
+				events, project, exit, stderr := traceProgram(t, binary, map[string]string{"starshift.yaml": configuration}, args...)
+				// The word check is an alias of the first configuration
+				// and is unknown in the second.
+				reads := args[0] == "config" || args[0] == "check"
 				want := 0
-				if reads && configuration == injectedProject {
+				switch {
+				case configuration != injectedProject || !reads || slices.Contains(args, "render"):
+				case args[0] == "check":
+					want = 2
+				default:
 					want = 3
 				}
 				if exit != want {
@@ -203,13 +227,74 @@ func checkStaticCommands(t *testing.T, binary string) {
 	}
 }
 
+// checkTemplateFile checks that a command which renders a template file
+// starts no process, creates no socket, changes no file, and opens no file
+// of the project but the template file.
+//
+// Case CFG-021-5, and case SEC-010-1 for a template file.
+//
+// Spec: CFG-021
+func checkTemplateFile(t *testing.T, binary string) {
+	t.Helper()
+	const name = "starshift.yaml.tmpl"
+	for _, args := range [][]string{{"config", "validate"}, {"config", "render"}, {"config", "show"}, {"check"}, {"--help"}} {
+		t.Run("starshift_"+strings.Join(args, "_"), func(t *testing.T) {
+			t.Parallel()
+			events, project, exit, stderr := traceProgram(t, binary, map[string]string{name: templateOfHostileProject()}, args...)
+			if exit != 0 {
+				t.Errorf("status: got %d, want 0\nstandard error: %s", exit, stderr)
+			}
+			if found := forbidden(events, project); len(found) > 0 {
+				t.Errorf("trace: got %q, want no process, socket or change", found)
+			}
+			var opened []string
+			for _, event := range events {
+				if inside, found := strings.CutPrefix(event.Name, project+"/"); found && event.Kind == systrace.Read && !slices.Contains(opened, inside) {
+					opened = append(opened, inside)
+				}
+			}
+			if !slices.Equal(opened, []string{name}) {
+				t.Errorf("files of the project that were opened: got %q, want the template file alone", opened)
+			}
+		})
+	}
+}
+
+// checkInit checks that init starts no process, creates no socket, changes
+// no file but the one that it creates, and reads no content of the project.
+//
+// Spec: CFG-040
+func checkInit(t *testing.T, binary string) {
+	t.Helper()
+	files := map[string]string{"Dockerfile": "FROM scratch\n", "compose.yaml": "services: {}\n"}
+	events, project, exit, stderr := traceProgram(t, binary, files, "init", "--project", "app", "--address", "server.example.com")
+	if exit != 0 {
+		t.Errorf("status: got %d, want 0\nstandard error: %s", exit, stderr)
+	}
+	created := filepath.Join(project, "starshift.yaml")
+	changed := false
+	for _, event := range events {
+		switch {
+		case event.Kind == systrace.Change && event.Name == created:
+			changed = true
+		case event.Kind != systrace.Read:
+			t.Errorf("trace: got %q, want the creation of starshift.yaml alone", event)
+		case strings.HasPrefix(event.Name, project+"/"):
+			t.Errorf("trace: got %q, want no file of the project opened to be read", event)
+		}
+	}
+	if !changed {
+		t.Errorf("trace: got no creation of %s, want it", created)
+	}
+}
+
 // checkCommandThatIsNotStatic checks that the trace shows what a command
 // does that is not static: server trust starts the OpenSSH client. Without
 // this the check of the static commands would also pass with a trace that
 // sees nothing.
 func checkCommandThatIsNotStatic(t *testing.T, binary string) {
 	t.Helper()
-	events, project, _, stderr := traceProgram(t, binary, hostileProject, "server", "trust", "--accept-new")
+	events, project, _, stderr := traceProgram(t, binary, map[string]string{"starshift.yaml": hostileProject}, "server", "trust", "--accept-new")
 	client := filepath.Join(filepath.Dir(project), "bin", "ssh")
 	if !slices.ContainsFunc(events, func(e systrace.Event) bool { return e.Kind == systrace.Start && e.Name == client }) {
 		t.Errorf("trace of server trust: got %q, want the start of %s\nstandard error: %s", forbidden(events, project), client, stderr)
