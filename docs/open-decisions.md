@@ -251,12 +251,6 @@ The answer to the finding O-05 of [design/threat-model.md](design/threat-model.m
 |---|---|---|---|---|---|
 | D-600 | TLS-005, SEC-020 | By TLS-005 the warning `tls.certificate_pending` gives the result of a TCP connection from the operator machine to ports 80 and 443 of each address that the host name resolves to. The table of SEC-020 has no row for such a connection. Its row for TLS-006 covers the resolution of the names only and states that no connection to a resolved address is opened for that purpose. An address that a record names can belong to a machine that has nothing to do with the project | a: SEC-020 gets a row for these connections: to ports 80 and 443, only after the wait ended with a pending certificate, with no byte sent. The same row can later hold the checks of `doctor --reachability` (NET-038), which open connections of this kind. b: TLS-005 gives the connections up, and the warning names the command for the reachability of the ports instead | a | The warning names the host name and quotes the issuance errors, and opens no connection |
 
-## Question from the certificate check
-
-| No. | Subject | Question | Options | Recommendation | Reading in the code |
-|---|---|---|---|---|---|
-| D-344 | TLS-005, TLS-004 | The certificate check after an activation verifies the certificate of a host name of the mode auto against the root certificates of the ingress image. The key `ingress.acme.ca` of TLS-004 may name a private certificate authority, whose certificates lead to no such root, so the check would find no certificate and warn with `tls.certificate_pending` after every such activation. `ingress.acme.ca_root` names the root to trust when talking to the directory, which need not be the root of the certificates that the authority issues | a: where `ingress.acme.ca_root` is set, the check also trusts that file, and TLS-004 states that it names the root of the issued certificates as well. b: a further key names the root of the issued certificates. c: the check trusts the roots of the image only, and the warning stands for a private authority | a | TLS-004 is not built; the check trusts the roots of the image and, for a test, the root file of the hook `acme` |
-
 ## Questions from the connections through jump servers
 
 | No. | Subject | Question | Options | Recommendation | Reading in the code |
