@@ -3,9 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
-	"net"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -245,7 +243,7 @@ func (r *remote) identify(ctx context.Context, examinations []*examination) ([]s
 	var engines []checks.Engines
 	for _, x := range examinations {
 		if x.done && x.examined.Asked && x.examined.Refused == nil {
-			engines = append(engines, checks.Engines{Server: x.server.Name, Address: x.server.Host, Route: routeOf(x.server), ID: x.examined.Info.ID})
+			engines = append(engines, checks.Engines{Server: x.server.Name, Address: x.server.Host, Route: x.server.Route(), ID: x.examined.Info.ID})
 		}
 	}
 	if len(engines) == 0 {
@@ -318,23 +316,6 @@ func (r *remote) identify(ctx context.Context, examinations []*examination) ([]s
 	return notes, nil
 }
 
-// routeOf names the jump servers of a server in the order of its route.
-// It is empty for a server that is reached directly.
-func routeOf(server inventory.Server) string {
-	names := make([]string, 0, len(server.Jump))
-	for _, jump := range server.Jump {
-		name := jump.Host
-		if jump.Port != 0 {
-			name = net.JoinHostPort(jump.Host, strconv.Itoa(jump.Port))
-		}
-		if jump.User != "" {
-			name = jump.User + "@" + name
-		}
-		names = append(names, name)
-	}
-	return strings.Join(names, ", then ")
-}
-
 // firstLineOf returns the line of a server that states the account, the
 // address, the port and the SSH profile (HST-043), in the form of
 // HST-008.
@@ -350,7 +331,7 @@ func (r *remote) firstLineOf(server inventory.Server) string {
 	case r.profile == transport.ProfileIsolated:
 		port = "port 22"
 	}
-	if through := routeOf(server); through != "" {
+	if through := server.Route(); through != "" {
 		port += ", through " + through
 	}
 	return fmt.Sprintf("%s (%s, %s, SSH profile %s)", server.Name, account, port, r.profile)

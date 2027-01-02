@@ -176,7 +176,7 @@ func (d *deployment) identify(ctx context.Context) bool {
 			continue
 		}
 		found = append(found, check.Registries(s.server.Name, s.observed.Info, d.registries()))
-		engines = append(engines, check.Engines{Server: s.server.Name, Address: s.server.Host, ID: s.observed.Info.ID})
+		engines = append(engines, check.Engines{Server: s.server.Name, Address: s.server.Host, Route: s.server.Route(), ID: s.observed.Info.ID})
 	}
 	if d.request.Engines != nil {
 		recorded, err := d.request.Engines.Identities(d.namespace.Environment())
