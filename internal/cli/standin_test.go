@@ -503,11 +503,11 @@ func (s *site) sessions() []standInSessionRecord {
 // sharedOpenAttempts limits the opens of a file that several stand-ins
 // create and append to at the same moment. On macOS such an open can fail
 // with "no such file or directory" while another process creates the
-// file (docs/design/assumptions.md, F-1252); a later open finds it.
+// file (docs/design/assumptions.md, F-1270); a later open finds it.
 const sharedOpenAttempts = 5
 
 // openShared opens a file for appending and creates it when it is
-// missing, with the opens that F-1252 needs.
+// missing, with the opens that F-1270 needs.
 func openShared(open func() (*os.File, error)) (*os.File, error) {
 	file, err := open()
 	for attempt := 1; errors.Is(err, fs.ErrNotExist) && attempt < sharedOpenAttempts; attempt++ {

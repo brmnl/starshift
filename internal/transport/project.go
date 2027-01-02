@@ -85,7 +85,7 @@ type projectFile struct {
 // lockOpenAttempts limits the opens of the lock file. On macOS an open
 // that creates a file can fail with "no such file or directory" while
 // another process creates the same file at the same moment
-// (docs/design/assumptions.md, F-1252); a later open finds the file.
+// (docs/design/assumptions.md, F-1270); a later open finds the file.
 const lockOpenAttempts = 5
 
 // openLockFile opens the lock file of the project for reading and creates
