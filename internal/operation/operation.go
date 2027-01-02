@@ -1892,7 +1892,7 @@ func (d *deployment) notStarted(ctx context.Context, sites []*site) {
 			cause = d.halted()
 		}
 		report, err := s.rollout.NotStarted(work, cause)
-		d.close(s, report, err)
+		d.close(ctx, s, report, err)
 	}
 }
 
@@ -1950,7 +1950,7 @@ func (d *deployment) rollout(ctx context.Context) {
 			return err
 		})
 		for index, s := range batch {
-			d.close(s, reports[index], errs[index])
+			d.close(ctx, s, reports[index], errs[index])
 			if s.result.Outcome != output.ServerSucceeded {
 				stop = true
 			}
@@ -1970,7 +1970,7 @@ func (d *deployment) rollout(ctx context.Context) {
 // close takes the report of the run of a server: it reports the error of
 // the server, its later failures, the services that the run did not tell
 // of, and the outcome.
-func (d *deployment) close(s *site, report deploy.Report, err error) {
+func (d *deployment) close(ctx context.Context, s *site, report deploy.Report, err error) {
 	outcome := output.ServerOutcome(report.Outcome)
 	detail := ""
 	switch failure, lost := d.ran(s.server.Name, err); {
@@ -1999,6 +1999,11 @@ func (d *deployment) close(s *site, report deploy.Report, err error) {
 	for _, service := range report.Services {
 		// A warning of a procedure changes no outcome (TLS-005).
 		for _, warning := range service.Outcome.Warnings {
+			if warning.Host != "" {
+				if reached := d.connections(ctx, warning.Host); reached != "" {
+					warning.Message += "; " + reached
+				}
+			}
 			d.emit(output.Warned{
 				Place:   output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: service.Name},
 				Code:    output.WarningCode(warning.Code),

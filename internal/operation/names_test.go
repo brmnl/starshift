@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/brmnl/starshift/internal/check"
+	"github.com/brmnl/starshift/internal/dial"
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/ingress"
@@ -50,6 +51,18 @@ type records struct {
 	// failing holds the names about which it gives no answer.
 	failing map[string]error
 	asked   []string
+	// closed holds the addresses with their port that give no connection,
+	// and opened those to which one was tried.
+	closed map[string]error
+	opened []string
+}
+
+// connect answers in the place of an address.
+func (r *records) connect(_ context.Context, to netip.AddrPort) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.opened = append(r.opened, to.String())
+	return r.closed[to.String()]
 }
 
 func (r *records) lookup(_ context.Context, host string) ([]netip.Addr, error) {
@@ -76,7 +89,7 @@ func (r *records) lookup(_ context.Context, host string) ([]netip.Addr, error) {
 func (r *records) resolving(change func(*Ingress)) func(*Request, fleet) {
 	return func(request *Request, reach fleet) {
 		shared(request, reach)
-		request.Ingress.Lookup = r.lookup
+		request.Ingress.Lookup, request.Ingress.Connect = r.lookup, r.connect
 		if change != nil {
 			change(&request.Ingress)
 		}
@@ -200,6 +213,59 @@ func TestDeploy_RecordsOnlyWithoutACertificate(t *testing.T) {
 	}
 	if slices.Contains(resolver.asked, "api.example.com") {
 		t.Errorf("questions: got %q, want none for api.example.com, whose certificate web2 holds", resolver.asked)
+	}
+}
+
+// A certificate that is still pending after the wait gives the results of
+// TCP connections from the operator machine to the ports 80 and 443 of
+// each address of the host name. Nothing is connected to while the
+// certificates are present, and nothing where the name has no record.
+//
+// Spec: TLS-005, SEC-020
+func TestDeploy_ConnectionsWhileACertificateIsPending(t *testing.T) {
+	t.Parallel()
+	pending := func(got attempt) []string {
+		return slices.DeleteFunc(about(got.events), func(text string) bool { return !strings.HasPrefix(text, "tls.certificate_pending ") })
+	}
+	tests := []struct {
+		name    string
+		held    bool
+		names   []string
+		failing error
+		closed  map[string]error
+		want    string
+		opened  []string
+	}{
+		{name: "held", held: true, names: []string{"203.0.113.11"}},
+		{
+			name: "two_addresses", names: []string{"203.0.113.11", "2001:db8::11"},
+			closed: map[string]error{"203.0.113.11:443": dial.ErrRefused, "[2001:db8::11]:80": dial.ErrNoAnswer, "[2001:db8::11]:443": dial.ErrNoAnswer},
+			want:   "TCP connections from this machine: 203.0.113.11:80 connected, 203.0.113.11:443 refused, [2001:db8::11]:80 no answer within 5s, [2001:db8::11]:443 no answer within 5s",
+			opened: []string{"203.0.113.11:443", "203.0.113.11:80", "[2001:db8::11]:443", "[2001:db8::11]:80"},
+		},
+		{name: "no_record", want: "shop.example.com has neither an A nor an AAAA record, so no connection to it was tried"},
+		{name: "no_resolver", failing: errors.New("no name server answers"), want: "could not be resolved on this machine, so no connection to it was tried: no name server answers"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newRoutedWorldOf(t, automaticShop, edgeRepository)
+			w.caddies[web1].Certificate = func(string, string) bool { return tt.held }
+			resolver := &records{names: correct(), closed: tt.closed, failing: map[string]error{"shop.example.com": tt.failing}}
+			resolver.names["shop.example.com"] = tt.names
+			got := w.attempt(t.Context(), 1, w.one(), plain(), resolver.resolving(nil))
+			warnings := pending(got)
+			if got.result.Class != exit.Success || (len(warnings) == 1) == tt.held || len(warnings) > 1 {
+				t.Fatalf("deployment: got the class %d with %s and the warnings %q, want 0 and one warning for a pending certificate", got.result.Class, codes(got.result), warnings)
+			}
+			if !tt.held && !strings.HasSuffix(warnings[0], tt.want) {
+				t.Errorf("warning: got %q, want %q at its end", warnings[0], tt.want)
+			}
+			slices.Sort(resolver.opened)
+			if !slices.Equal(resolver.opened, tt.opened) {
+				t.Errorf("connections: got %q, want %q", resolver.opened, tt.opened)
+			}
+		})
 	}
 }
 

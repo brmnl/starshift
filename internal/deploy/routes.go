@@ -97,7 +97,7 @@ func (r *run) awaitCertificates(ctx context.Context, before *view, definition De
 		if issued, err := r.server.Ingress.IssuanceErrors(ctx, container, host, certificateErrors); err == nil && len(issued) > 0 {
 			text += "; the most recent issuance errors: " + strings.Join(issued, "; ")
 		}
-		r.out.Warnings = append(r.out.Warnings, Warning{Code: codeCertificatePending, Message: text})
+		r.out.Warnings = append(r.out.Warnings, Warning{Code: codeCertificatePending, Message: text, Host: host})
 	}
 }
 

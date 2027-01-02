@@ -237,6 +237,7 @@ A managed component is a component that `starshift` starts for its own purposes:
 | From the ingress to the certificate authority and, with DNS validation, to the service of the DNS provider, to obtain and renew certificates | The ingress container ([07-tls-and-request-handling.md](07-tls-and-request-handling.md), TLS-003, TLS-004, TLS-008) |
 | Name resolution for these destinations | The resolver of the machine that connects |
 | Resolution of the host names of routes with `tls: auto`, and of the address of their server in the inventory, before certificates are requested ([07-tls-and-request-handling.md](07-tls-and-request-handling.md), TLS-006) | The resolver of the operator machine, which `starshift` asks. No connection to a resolved address is opened for this purpose |
+| TCP connections to the ports 80 and 443 of the addresses of a host name, after its resolution, only when its certificate is still pending at the end of the wait ([07-tls-and-request-handling.md](07-tls-and-request-handling.md), TLS-005) | `starshift` on the operator machine. It closes each connection as soon as it is open and sends no byte |
 
 ### SEC-021 Reach of the local registry
 **Tier:** Core

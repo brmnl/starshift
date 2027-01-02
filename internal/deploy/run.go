@@ -79,10 +79,12 @@ type Outcome struct {
 }
 
 // Warning is one warning of a procedure: the identifier of its finding
-// and its text.
+// and its text. Host is the host name of a certificate that is still
+// pending, and empty for every other warning.
 type Warning struct {
 	Code    string
 	Message string
+	Host    string
 }
 
 // run is one run of a procedure for one service.

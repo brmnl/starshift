@@ -82,7 +82,7 @@ The presence of a certificate shall never be a condition for a traffic switch, a
 | After the wait | Result |
 |---|---|
 | Every certificate is present | The deployment continues without a remark. |
-| A certificate is still pending | The deployment continues and ends as it otherwise would; the exit class is not affected. `tls.certificate_pending` (`warning`) names the host name, quotes at most 3 of the most recent issuance errors for it from the log of the ingress, and gives the result of a TCP connection from the operator machine to ports 80 and 443 of each address the name resolves to, limited to `5s` each. |
+| A certificate is still pending | The deployment continues and ends as it otherwise would; the exit class is not affected. `tls.certificate_pending` (`warning`) names the host name, quotes at most 3 of the most recent issuance errors for it from the log of the ingress, and gives the result of a TCP connection from the operator machine to ports 80 and 443 of each address the name resolves to, limited to `5s` each. The result is `connected`, `refused`, `no answer within 5s` or the error of the operator machine. Where the name has no record, or cannot be resolved, the warning states that instead. |
 
 While a certificate is pending, a TLS handshake for the host name fails and HTTP requests are redirected to HTTPS. Issuance continues in the background; a change of the ingress configuration, by any project, interrupts a certificate request in progress, which then starts again.
 

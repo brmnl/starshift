@@ -12,6 +12,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/definition"
+	"github.com/brmnl/starshift/internal/dial"
 	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/lookup"
 	"github.com/brmnl/starshift/internal/script"
@@ -20,14 +21,17 @@ import (
 
 // This file holds the checks of the preflight phase on the host names of
 // routes with the TLS mode auto (docs/spec/07-tls-and-request-handling.md,
-// TLS-006), and those of the host names and routes of every mode (TLS-002,
+// TLS-006), the connections to one whose certificate is still pending after
+// the wait (TLS-005), and those of the host names and routes of every mode (TLS-002,
 // TLS-013).
 
 // The numbers of questions that are open at the same time: to the
-// resolver of this machine, and to the ingress of one server.
+// resolver of this machine, to the ingress of one server, and to the
+// addresses of a host name.
 const (
-	openLookups = 16
-	openChecks  = 4
+	openLookups     = 16
+	openChecks      = 4
+	openConnections = 16
 )
 
 // bounded calls f once for each index below count, at most limit calls at
@@ -68,6 +72,42 @@ func (d *deployment) resolveNames(ctx context.Context, names []string) map[strin
 		resolved[name] = answers[index]
 	}
 	return resolved
+}
+
+// connections returns what a TCP connection from this machine to the ports
+// 80 and 443 of each address of a host name gives, for the warning about a
+// certificate that the ingress does not hold after the wait (TLS-005,
+// SEC-020). It is empty when the work of the invocation has ended.
+func (d *deployment) connections(ctx context.Context, host string) string {
+	resolved := d.resolveNames(ctx, []string{host})[host]
+	switch {
+	case ctx.Err() != nil:
+		return ""
+	case errors.Is(resolved.err, lookup.ErrNoRecord):
+		return host + " has neither an A nor an AAAA record, so no connection to it was tried"
+	case resolved.err != nil:
+		return host + " could not be resolved on this machine, so no connection to it was tried: " + resolved.err.Error()
+	}
+	open := dial.Open
+	if d.request.Ingress.Connect != nil {
+		open = d.request.Ingress.Connect
+	}
+	var targets []netip.AddrPort
+	for _, address := range resolved.addresses {
+		targets = append(targets, netip.AddrPortFrom(address, 80), netip.AddrPortFrom(address, 443))
+	}
+	results := make([]string, len(targets))
+	bounded(len(targets), openConnections, func(index int) {
+		result := "connected"
+		if err := open(ctx, targets[index]); err != nil {
+			result = err.Error()
+		}
+		results[index] = targets[index].String() + " " + result
+	})
+	if ctx.Err() != nil {
+		return ""
+	}
+	return "TCP connections from this machine: " + strings.Join(results, ", ")
 }
 
 // pendingHosts returns the host names of the mode auto of the run for
