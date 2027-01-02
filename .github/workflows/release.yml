@@ -31,10 +31,31 @@
 #
 # Nothing is published before the settings of the repository that
 # docs/plans/0001-first-release.md lists for the release workflow are made:
-# the job "tag" fails while the environment "release" does not limit its
-# deployments to the tags v*, and while no active ruleset restricts the
-# creation of these tags and blocks their update and deletion. The jobs that
-# sign and publish run in that environment.
+# the job "settings" fails while the environment "release" does not limit
+# its deployments to the tags v*, and while no active ruleset restricts the
+# creation of these tags and blocks their update and deletion, and the job
+# "sign" needs it. The jobs that sign and publish run in that environment.
+#
+# The pipeline is rehearsed without signing or publishing (DST-009): on a
+# pull request to the main branch that changes the files of the release,
+# and once a week on the main branch. A rehearsal builds the files of the
+# commit under the version 0.0.0, which no release uses: the job "tag"
+# refuses a tag v0.0.0. A tag in the checkout of the job "build" gives the
+# version to the Go command, and the binary records the commit as its
+# revision; no tag of the repository is created. 0.0.0 is newer than the
+# version 0.0.0-0 from which the job "packages" upgrades, and, having no
+# pre-release identifier, it is a version that the install script installs,
+# so the job "install-script" runs its full tests. Every
+# job runs except those that sign, attest and publish: each of them, and
+# every job that holds more than the permission to read the content, runs
+# only for a push of a tag v*, which the condition of the job states and a
+# test in internal/rules checks. The job "verify unsigned" verifies the files
+# against the checksums.txt that is not signed, with the script of the job
+# "verify", and states that it skips the signature and the provenance. A
+# rehearsal skips the release notes and the check for an existing release,
+# needs no credential and no environment, holds the permission to read the
+# content at most, keeps its files in the artifacts of the run, and reaches
+# no service of Sigstore.
 #
 # From outside the runners the jobs reach GitHub, the proxy and the checksum
 # database of Go, Docker Hub for the images of the tests, the package
@@ -52,12 +73,27 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # A rehearsal.
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/release/**"
+      - ".github/install-script/**"
+      - "install.sh"
+      - "internal/tools/release/**"
+      - "tools/**"
+      - "Makefile"
+  # A rehearsal, once a week.
+  schedule:
+    - cron: "41 3 * * 1"
 
 permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer commit of a pull request replaces the rehearsal of the older.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -65,19 +101,18 @@ defaults:
 
 jobs:
   # The tag names a version on the main branch, the changelog has its
-  # section, no release of the tag exists, and the settings that publishing
-  # needs are made.
+  # section, and no release of the tag exists. In a rehearsal the job
+  # derives the version from the commit and checks nothing else.
   tag:
     name: tag
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      # To read the environment "release" and its deployment policies.
-      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      rehearsal: ${{ steps.version.outputs.rehearsal }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -92,9 +127,27 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: The tag names a version on the main branch
+      - name: The version of the tag on the main branch, or of the rehearsal
         id: version
         run: |
+          commit=$(git rev-parse HEAD)
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | schedule)
+              version=0.0.0
+              {
+                echo "version=$version"
+                echo "prerelease=false"
+                echo "rehearsal=true"
+              } >>"$GITHUB_OUTPUT"
+              echo "A rehearsal of the release pipeline with the version $version and the commit $commit. No job signs, attests or publishes, and the release notes and the check for an existing release are skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            push) ;;
+            *)
+              echo "::error::The release pipeline runs for a push of a tag, a pull request and the schedule, not for the event $GITHUB_EVENT_NAME."
+              exit 1
+              ;;
+          esac
           if [ "$GITHUB_REF_TYPE" != tag ]; then
             echo "::error::The release pipeline runs for a tag v<version> only."
             exit 1
@@ -105,6 +158,10 @@ jobs:
             echo "::error::The tag $TAG is no version of a release, such as v1.4.2 or v1.5.0-rc.1."
             exit 1
           fi
+          if [ "$version" = 0.0.0 ]; then
+            echo "::error::The version 0.0.0 is that of a rehearsal of the release pipeline, which no release uses."
+            exit 1
+          fi
           # The Go command records the version of a tag only for a major
           # version that the module path allows: 0 and 1 for a path without
           # a suffix /v<major>.
@@ -112,7 +169,6 @@ jobs:
             echo "::error::The version $version needs the module path github.com/brmnl/starshift/v${version%%.*}; the binary would not report it."
             exit 1
           fi
-          commit=$(git rev-parse HEAD)
           if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
             echo "::error::The tag $TAG names the commit $commit, which the main branch does not hold. A release is made from the main branch only."
             exit 1
@@ -121,22 +177,28 @@ jobs:
           if [[ $version == *-* ]]; then
             prerelease=true
           fi
-          echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "prerelease=$prerelease" >>"$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "rehearsal=false"
+          } >>"$GITHUB_OUTPUT"
           echo "The release $version of the commit $commit; pre-release: $prerelease." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The release notes
+        if: steps.version.outputs.rehearsal == 'false'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           go run ./internal/tools/release notes -version "$VERSION" >"$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.version.outputs.rehearsal == 'false'
         with:
           name: notes
           path: ${{ runner.temp }}/notes.md
           if-no-files-found: error
           retention-days: 7
       - name: No published release of the tag exists
+        if: steps.version.outputs.rehearsal == 'false'
         run: |
           # A published release is never replaced (DST-009). A draft is not
           # visible to the token of this job; the job "publish" looks for one.
@@ -145,6 +207,24 @@ jobs:
             exit 1
           fi
           echo "No release $TAG is published."
+
+  # The settings that publishing needs are made. The job "sign" needs this
+  # job, which runs for a tag only: it reads the settings of the
+  # environment, which a rehearsal does not read.
+  settings:
+    name: settings
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To read the environment "release" and its deployment policies.
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
       - name: The ruleset for the tags of releases
         run: |
           # An active ruleset for the tags v* restricts their creation and
@@ -231,6 +311,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: The tag of a rehearsal, in this checkout only
+        if: needs.tag.outputs.rehearsal == 'true'
+        run: |
+          # The Go command records the version of a tag of the commit, the
+          # highest where several name it, so the tags of a release on the
+          # same commit leave this checkout first, and a tag v0.0.0 on
+          # another commit is replaced. The tags stay in the checkout of
+          # this job: the job can push nothing.
+          for tag in $(git tag --points-at HEAD); do
+            git tag --delete -- "$tag"
+          done
+          git -c tag.gpgSign=false tag --force -- "v$VERSION" HEAD
+          git tag --points-at HEAD
       - name: nFPM, verified against its recorded checksum
         run: |
           make nfpm
@@ -370,14 +463,14 @@ jobs:
           done
 
   # The packages on their architectures in the official container images of
-  # Debian 13 and Ubuntu 24.04 for .deb and of the current release of Fedora
-  # and AlmaLinux 10 for .rpm (DST-013, DST-042, DST-020): each is checked
-  # against checksums.txt, refused for the missing OpenSSH client alone,
-  # installed, upgraded from the package of the version 0.0.0-0 that the same
-  # build made, and removed; after the installation "starshift version" and
-  # the completion scripts work, and after the removal no path of the package
-  # is left (.github/release/package-test.sh). The containers have no
-  # network.
+  # Debian 13, Ubuntu 24.04 and Ubuntu 26.04 for .deb and of the current
+  # release of Fedora and AlmaLinux 10 for .rpm (DST-013, DST-042, DST-020):
+  # each is checked against checksums.txt, refused for the missing OpenSSH
+  # client alone, installed, upgraded from the package of the version 0.0.0-0
+  # that the same build made, and removed; after the installation "starshift
+  # version" and the completion scripts work, and after the removal no path
+  # of the package is left (.github/release/package-test.sh). The containers
+  # have no network.
   packages:
     name: packages (${{ matrix.platform }})
     needs: [tag, build]
@@ -411,7 +504,7 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Install, upgrade and remove each package
         run: |
-          for test in deb:debian:13 deb:ubuntu:24.04 rpm:fedora:latest rpm:almalinux:10; do
+          for test in deb:debian:13 deb:ubuntu:24.04 deb:ubuntu:26.04 rpm:fedora:latest rpm:almalinux:10; do
             format=${test%%:*}
             image=${test#*:}
             if [ "$format" = deb ]; then
@@ -581,7 +674,10 @@ jobs:
   # in containers of the userspaces of Tier 1 (DST-020) and as the account
   # of the runner on macOS. The signature does not exist yet, so the script
   # checks the checksum only here; the job "install-script-signed" tests
-  # the verification with cosign and with gh on the signed files.
+  # the verification with cosign and with gh on the signed files. For a
+  # pre-release the test shows instead that the script refuses the version
+  # and installs nothing (DST-045). A rehearsal, with the version 0.0.0,
+  # runs the full tests.
   install-script:
     name: install script (${{ matrix.platform }})
     needs: [tag, build]
@@ -663,10 +759,11 @@ jobs:
   # The signature and the provenance enter the transparency log of Sigstore;
   # the files are published by the job "publish" only. A repeated run
   # attests only the files that have no provenance of this workflow at the
-  # tag yet.
+  # tag yet. A rehearsal does not reach this job.
   sign:
     name: sign
-    needs: [tag, reproducible, artefacts, packages, checks, integration, security, fuzz, install-script]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [tag, settings, reproducible, artefacts, packages, checks, integration, security, fuzz, install-script]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
@@ -769,9 +866,12 @@ jobs:
   # DST-001, on the files that are published: the signature of the checksum
   # file, the checksum of the archive, the provenance of the archive, and
   # the binary of the archive; on Linux also the checksums and the
-  # provenance of the packages of the architecture (DST-013, DST-042).
+  # provenance of the packages of the architecture (DST-013, DST-042)
+  # (.github/release/verify.sh). A rehearsal runs the job "verify unsigned"
+  # instead.
   verify:
     name: verify (${{ matrix.platform }})
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [tag, sign]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -792,7 +892,6 @@ jobs:
     env:
       VERSION: ${{ needs.tag.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
-      ISSUER: https://token.actions.githubusercontent.com
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -829,55 +928,60 @@ jobs:
       - name: The steps of DST-008
         env:
           GH_TOKEN: ${{ github.token }}
+          COSIGN: ${{ runner.temp }}/bin/cosign
         run: |
           cd "$RUNNER_TEMP/download"
-          archive="starshift_${VERSION}_${PLATFORM}.tar.gz"
-          # Step 2: the signature of the checksum file.
-          "$RUNNER_TEMP/bin/cosign" verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
-            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/v$VERSION" \
-            --certificate-oidc-issuer "$ISSUER"
-          # Step 3: the archive against the checksum file, with the archive
-          # of this platform alone in the folder.
-          mkdir one
-          cp checksums.txt "$archive" one/
-          (cd one && sha256sum --check --ignore-missing checksums.txt)
-          # The alternative to steps 2 and 3: the provenance of the archive.
-          gh attestation verify "$archive" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"
-          # Step 4: unpack and start the binary.
-          mkdir unpacked
-          tar -xzf "$archive" -C unpacked
-          unpacked/starshift version
-          if [ "$(unpacked/starshift version --short)" != "$VERSION" ]; then
-            echo "::error::The binary does not report the version $VERSION."
-            exit 1
-          fi
-          echo "The steps of DST-008 succeed for $archive on $RUNNER_OS." | tee -a "$GITHUB_STEP_SUMMARY"
-          # The packages of the architecture: step 3 with the package alone
-          # in the folder, and the provenance.
-          case "$PLATFORM" in
-            linux_amd64) packages=("starshift_${VERSION}_amd64.deb" "starshift-${VERSION}-1.x86_64.rpm") ;;
-            linux_arm64) packages=("starshift_${VERSION}_arm64.deb" "starshift-${VERSION}-1.aarch64.rpm") ;;
-            *) packages=() ;;
-          esac
-          for package in "${packages[@]}"; do
-            rm -rf one
-            mkdir one
-            cp checksums.txt "$package" one/
-            (cd one && sha256sum --check --ignore-missing checksums.txt)
-            gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" >/dev/null
-            echo "The package $package matches the signed checksums.txt and has its provenance." | tee -a "$GITHUB_STEP_SUMMARY"
-          done
+          bash "$GITHUB_WORKSPACE/.github/release/verify.sh" signed "$VERSION" "$PLATFORM"
+
+  # In a rehearsal, the script of the job "verify" on the files that both
+  # builds made, with the checksums.txt that is not signed: the checksum of
+  # the archive, the binary of the archive, and on Linux the checksums of
+  # the packages. It skips the signature of checksums.txt and the
+  # provenance, which a rehearsal does not make, and states it.
+  verify-unsigned:
+    name: verify unsigned (${{ matrix.platform }})
+    if: needs.tag.outputs.rehearsal == 'true'
+    needs: [tag, reproducible]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-24.04
+          - platform: linux_arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin_arm64
+            runner: xcode-27
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-amd64
+          path: ${{ runner.temp }}/release
+      - name: The steps of DST-008 without the signature
+        run: |
+          cd "$RUNNER_TEMP/release/assets"
+          bash "$GITHUB_WORKSPACE/.github/release/verify.sh" unsigned "$VERSION" "$PLATFORM"
 
   # The install script (DST-045) with the signed files, on each platform of
   # DST-001: once with cosign, which verifies the signature of checksums.txt
   # as step 2 of DST-008 states, and once without cosign and with gh logged
   # in through the token of the run, which verifies the provenance of the
   # archive. The files are served on the loopback address as in the job
-  # "install-script".
+  # "install-script". A rehearsal does not reach this job; it runs the job
+  # "install-script", which checks the checksum only.
   install-script-signed:
     name: install script signed (${{ matrix.platform }})
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [tag, sign]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -966,9 +1070,11 @@ jobs:
           sh .github/install-script/test.sh "$assets/install.sh" "$base" "$VERSION" "$assets/$archive" gh
 
   # Publishes the release: a draft with every file, checked against the
-  # list of DST-002, then published. A published release is immutable.
+  # list of DST-002, then published. A published release is immutable. A
+  # rehearsal does not reach this job.
   publish:
     name: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [tag, sign, verify, install-script-signed]
     runs-on: ubuntu-24.04
     timeout-minutes: 15

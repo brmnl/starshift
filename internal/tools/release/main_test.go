@@ -609,6 +609,26 @@ func TestReleaseNotes(t *testing.T) {
 	}
 }
 
+// The version of a rehearsal is no version of a release: notes, which only
+// a release runs, refuses it even where the changelog has its section, and
+// accepts a version next to it.
+//
+// Spec: DST-009
+func TestRunNotes_RefusesTheVersionOfARehearsal(t *testing.T) {
+	repo := t.TempDir()
+	changelog := "# Changelog\n\n## [0.0.1]\n\n- A change.\n\n## [0.0.0]\n\n- A change.\n"
+	if err := os.WriteFile(filepath.Join(repo, changelogFile), []byte(changelog), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := runNotes(io.Discard, repo, rehearsalVersion)
+	if err == nil || !strings.Contains(err.Error(), "is the version of a rehearsal of the release pipeline, which no release uses") {
+		t.Errorf("runNotes of %s: got error %v, want the refusal of the version of a rehearsal", rehearsalVersion, err)
+	}
+	if err := runNotes(io.Discard, repo, "0.0.1"); err != nil {
+		t.Errorf("runNotes of 0.0.1: got error %v, want none", err)
+	}
+}
+
 func TestParseAccepted(t *testing.T) {
 	got, err := parseAccepted("# comment\n\nexample.test/a  MIT  direct  docs/decisions/x.md\nexample.test/b  ISC  indirect  example.test/a\n")
 	if err != nil || len(got) != 2 || got["example.test/a"] != "MIT" || got["example.test/b"] != "ISC" {

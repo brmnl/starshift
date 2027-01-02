@@ -73,6 +73,7 @@ Why: a check against the repository alone accepts an archive of any other releas
 ### DST-009 Integrity of releases
 **Tier:** Core
 Artefacts shall be produced only by the release pipeline, from a tag of the repository `brmnl/starshift`, and images of the ingress only by the image pipeline, from a commit of its main branch (DST-044); none is built or uploaded by hand. A published artefact shall never be replaced, and a precise tag of the ingress image shall never be moved or deleted: a faulty release is marked as withdrawn in its release notes and followed by a new version, and a faulty image is withdrawn as DST-044 states. Every released version shall stay available for download, so that a version can be pinned. A version that is not meant for production use carries a pre-release identifier of Semantic Versioning, for example `1.5.0-rc.1`.
+The release pipeline is rehearsed without signing or publishing: on a pull request that changes it and once a week, it builds and tests the files of a commit under the version `0.0.0`, which no release uses, and no job that signs, attests or publishes runs. The binaries of a rehearsal record the commit as their revision, and the release pipeline refuses a tag `v0.0.0`. A rehearsal needs no credential, holds no permission to write, creates no tag or release of the repository, and its files stay in the run; they are no artefacts.
 
 ### DST-043 The ingress image
 **Tier:** Core
@@ -144,7 +145,7 @@ The project shall maintain a package named `starshift-bin` in the Arch User Repo
 ### DST-013 Debian and Ubuntu packages
 **Tier:** Release 1
 Every release shall contain packages in the `.deb` format for amd64 and arm64 that install on the Debian and Ubuntu releases of Tier 1 in DST-020. A package shall contain no script that runs at installation or removal, start no service and add no package source. It is listed in `checksums.txt` and verified like an archive (DST-008) before it is installed with the package manager. An upgrade is the installation of the package of a newer release; a package repository is not part of Release 1 ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)).
-The release pipeline builds the packages from the binaries of the archives. A package depends only on the inputs of DST-007 and on the version of the packaging tool, and the two build machines of DST-007 shall give the same bytes for it. Before a release is published, each package is installed, upgraded from a package of a lower version that the same run built, and removed in containers of the official images of Debian 13 and Ubuntu 24.04 on amd64 and on arm64; after the removal no path of the package is left.
+The release pipeline builds the packages from the binaries of the archives. A package depends only on the inputs of DST-007 and on the version of the packaging tool, and the two build machines of DST-007 shall give the same bytes for it. Before a release is published, each package is installed, upgraded from a package of a lower version that the same run built, and removed in containers of the official images of Debian 13, Ubuntu 24.04 and Ubuntu 26.04 on amd64 and on arm64; after the removal no path of the package is left.
 
 | Property | Value |
 |---|---|
@@ -206,6 +207,7 @@ Why: a person who installs with one command gets the checksum of DST-008 always,
 | A second run, and a run with the version pinned: up to date, nothing changed | The same |
 | An update of an older binary: a new file replaces it | The same |
 | A fresh installation from the signed files, once verified with `cosign` and once with `gh` | Linux amd64 and arm64 and macOS arm64 on the runners |
+| For a version with a pre-release identifier, which the script never installs, in place of the other rows: the script refuses the version as the latest release with exit status 1 and as `--version` with exit status 2, and installs nothing | Where each of the other rows runs |
 
 ### DST-015 Explicit upgrades and no resident process
 **Tier:** Core

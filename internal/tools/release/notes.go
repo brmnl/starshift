@@ -16,6 +16,9 @@ func runNotes(out io.Writer, repo, version string) error {
 	if err := checkVersion(version); err != nil {
 		return err
 	}
+	if version == rehearsalVersion {
+		return fmt.Errorf("-version: %s is the version of a rehearsal of the release pipeline, which no release uses", version)
+	}
 	content, err := os.ReadFile(filepath.Join(repo, changelogFile)) //nolint:gosec // The path is an argument of the person who runs the command.
 	if err != nil {
 		return err
