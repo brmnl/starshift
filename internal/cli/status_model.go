@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/exit"
@@ -151,6 +152,7 @@ const (
 	problemDrift          problemKind = "drift"
 	problemInterruptedRun problemKind = "interrupted run"
 	problemOutcomeUnknown problemKind = "outcome unknown"
+	problemInheritedLabel problemKind = "inherited label"
 
 	driftContainerMissing    driftKind = "container_missing"
 	driftContainerNotRunning driftKind = "container_not_running"
@@ -353,10 +355,14 @@ type serverSight struct {
 	// inspected holds the inspection of each container of the survey that
 	// answered, by its identifier.
 	inspected map[string]engine.Container
-	open      []openEntry
-	gatesErr  error
-	ingress   []engine.ContainerSummary
-	ingressOK bool
+	// labelled holds the containers that inherited reserved labels from
+	// their image.
+	labelled    []deploy.Inherited
+	labelledErr error
+	open        []openEntry
+	gatesErr    error
+	ingress     []engine.ContainerSummary
+	ingressOK   bool
 	// others holds every container of the server, for the list of the
 	// containers that are not managed (OPR-014), where it was asked for.
 	others []engine.ContainerSummary
@@ -381,6 +387,10 @@ type statusView struct {
 	// update did not complete and whose record holds a previous
 	// definition, to which the service can return.
 	returnable []string
+	// document is the effective configuration, and labelled holds the
+	// problems of inherited labels of each server.
+	document *config.Node
+	labelled map[string][]inheritedProblem
 }
 
 // text returns a pointer to the text, for a member that is a string or
@@ -488,6 +498,13 @@ func (v *statusView) server(s *serverSight) statusServer {
 		v.miss(unobserved(name, "the containers and the records of the services", s.surveyErr))
 		return entry
 	}
+	if s.labelledErr != nil {
+		v.miss(unobserved(name, "the labels of the images of its containers", s.labelledErr))
+	}
+	if v.labelled == nil {
+		v.labelled = map[string][]inheritedProblem{}
+	}
+	v.labelled[name] = v.inherited(s)
 	entry.Drift = statusDrift{State: stateNone, Entries: []driftEntry{}}
 	entry.Services = []statusService{}
 	for _, tail := range s.survey.Tails {
@@ -819,10 +836,14 @@ func (v *statusView) service(s *serverSight, name string) statusService {
 	case !hasCurrent:
 		entry.State = serviceNoContainer
 		if named != nil {
-			entry.Drift.Entries = append(entry.Drift.Entries, driftEntry{
+			missing := driftEntry{
 				Kind: driftContainerMissing, Object: objectOf(named.Name, named.ID), Expected: "the container that the record of the service names",
 				Observed: "no such container", Next: "starshift service start " + name,
-			})
+			}
+			if _, found := s.inheritedCurrent(name); found {
+				missing.Observed, missing.Next = "a container with a label that it inherited from its image", seeInherited
+			}
+			entry.Drift.Entries = append(entry.Drift.Entries, missing)
 		}
 	case current.State == engine.StateRunning || current.State == engine.StateRestarting:
 		entry.State = serviceRunning
@@ -903,7 +924,11 @@ func (v *statusView) problems(servers []statusServer) []statusProblem {
 			case serviceDown:
 				add(name, problemDown, "the current container does not run", "starshift logs --services "+name+"; starshift service start "+name)
 			case serviceNoContainer:
-				add(name, problemNoContainer, "the service has no current container", "starshift service start "+name)
+				next := "starshift service start " + name
+				if slices.ContainsFunc(v.labelled[server.Name], func(p inheritedProblem) bool { return p.current && p.service == name }) {
+					next = seeInherited
+				}
+				add(name, problemNoContainer, "the service has no current container", next)
 			case serviceReplaced:
 				if free {
 					add(name, problemReplaced, "the service is being replaced and no operation holds the lock", "run the interrupted command again, starshift rollback or starshift recover")
@@ -935,6 +960,9 @@ func (v *statusView) problems(servers []statusServer) []statusProblem {
 			for _, entry := range service.Drift.Entries {
 				add(name, problemDrift, string(entry.Kind)+": "+entry.Object+": expected "+entry.Expected+", observed "+entry.Observed, entry.Next)
 			}
+		}
+		for _, label := range v.labelled[server.Name] {
+			add(label.service, problemInheritedLabel, label.observed, label.next)
 		}
 		for _, entry := range server.Drift.Entries {
 			add("", problemDrift, string(entry.Kind)+": "+entry.Object+": "+entry.Observed, entry.Next)

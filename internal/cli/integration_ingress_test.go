@@ -68,6 +68,8 @@ type webProject struct {
 	// plainDigest that of the official image of Caddy.
 	ingressDigest string
 	plainDigest   string
+	// app is the folder from which the images of the application are built.
+	app string
 	// built names the images that the fixture built on the machine.
 	built []string
 }
@@ -154,6 +156,7 @@ func startWebShop(ctx context.Context, t *testing.T, image string) *webProject {
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\nCOPY app /app\nENTRYPOINT [\"/app\"]\n"), 0o600); err != nil {
 		t.Fatalf("write the build file of the application: %v", err)
 	}
+	project.app = dir
 	for _, version := range []string{"v1", "v2", "v3", "stream"} {
 		name := project.registry.Name() + "-app:" + version
 		hostDocker(ctx, t, 5*time.Minute, "build", "--quiet", "--label", "build="+version, "--tag", name, "--", dir)
@@ -995,6 +998,10 @@ func TestIntegrationIngress(t *testing.T) {
 			t.Errorf("helper container of web2: got %q, want none left", leftover)
 		}
 	})
+
+	// The repair of a container that inherited a label, for a service with
+	// a route.
+	t.Run("inherited_labels", func(t *testing.T) { project.inheritedLabels(ctx, t) })
 
 	// A route with the TLS mode auto, the default: the ingress obtains a
 	// certificate from the ACME test server, which validates a challenge

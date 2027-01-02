@@ -10,6 +10,7 @@ import (
 
 	"github.com/brmnl/starshift/internal/deploy"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/lock"
 	operations "github.com/brmnl/starshift/internal/operation"
@@ -45,11 +46,14 @@ func watch(ctx context.Context, reached *reach, contacts []*contact) []*watched 
 			continue
 		}
 		servers[i].link = link
+		reader := script.Reader{Runner: link.Runner, Root: state.Dir}
 		servers[i].held = &deploy.Server{
 			Name:   c.server.Name,
 			Engine: link.Engine,
-			Reader: script.Reader{Runner: link.Runner, Root: state.Dir},
+			Reader: reader,
 			Clock:  deploy.SystemClock{},
+			// Without a lock the ingress is only read.
+			Ingress: &ingress.Server{Name: c.server.Name, Engine: link.Engine, Reader: reader, Clock: deploy.SystemClock{}, Root: state.Dir},
 		}
 	}
 	return servers

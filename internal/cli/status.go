@@ -297,10 +297,20 @@ func (st *statusRun) observeServer(ctx context.Context, s *serverSight) {
 				inspect(c)
 			}
 		}
+		if !st.options.containers {
+			s.labelled, s.labelledErr = s.held.InheritedLabels(ctx, st.namespace, s.survey, holder)
+			for _, c := range s.labelled {
+				if _, found := s.inspected[c.ID]; !found {
+					inspect(c.ContainerSummary)
+				}
+			}
+		}
 	}
 	s.open, s.gatesErr = openEntries(ctx, s.held.Reader, st.namespace)
 	ingress, err := docker.ContainerList(ctx, map[string]string{labelComponent: componentIngress})
-	s.ingress, s.ingressOK = ingress, err == nil
+	// The ingress belongs to no project. A container of a project with its
+	// label inherited it from an image.
+	s.ingress, s.ingressOK = slices.DeleteFunc(ingress, func(c engine.ContainerSummary) bool { return c.Labels[deploy.LabelProject] != "" }), err == nil
 	if st.options.all {
 		// The containers that have a name of the project and environment
 		// and lack its labels are found in the list of all containers.
@@ -374,7 +384,7 @@ func (st *statusRun) end(ctx context.Context, sights []*serverSight) error {
 		st.shown = shownServices{all: true}
 	}
 
-	view := &statusView{project: st.r.config.Project, environment: st.r.environment, inventory: st.r.inventory, shown: st.shown}
+	view := &statusView{project: st.r.config.Project, environment: st.r.environment, inventory: st.r.inventory, document: st.r.effective.Document, shown: st.shown}
 	servers := make([]statusServer, 0, len(sights))
 	for _, s := range sights {
 		servers = append(servers, view.server(s))
