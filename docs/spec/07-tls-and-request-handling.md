@@ -69,7 +69,7 @@ The key `ingress.acme` shall set the certificate authority for every route with 
 |---|---|---|---|
 | `ingress.acme.email` | string | none | An email address, given to the certificate authority as the account contact. Only with an email address is ZeroSSL used as a second certificate authority. |
 | `ingress.acme.ca` | string | The production directory of Let's Encrypt | The `https` URL of an ACME directory, for example a staging directory or a private certificate authority |
-| `ingress.acme.ca_root` | string | none | Path ([01-configuration.md](01-configuration.md), CFG-038) of a PEM file with the root certificate to trust when talking to `ca`. Allowed only together with `ca`. |
+| `ingress.acme.ca_root` | string | none | Path ([01-configuration.md](01-configuration.md), CFG-038) of a PEM file with the root certificate to trust when talking to `ca`. It also names the root of the certificates that `ca` issues: the certificate check after an activation (TLS-005) trusts it as well. Allowed only together with `ca`. |
 | `ingress.acme.dns` | map | none | DNS validation (TLS-008) |
 
 The file of `ca_root` is read on the operator machine at every run of `ingress setup` ([06-ingress.md](06-ingress.md), ING-041) and delivered as in TLS-011, so changed content under an unchanged path is applied by that run.
@@ -77,7 +77,7 @@ The file of `ca_root` is read on the operator machine at every run of `ingress s
 ### TLS-005 First deployment while a certificate is pending
 **Tier:** Core
 
-The presence of a certificate shall never be a condition for a traffic switch, and a missing certificate shall never fail or revert a deployment. After a change of the ingress configuration that adds a host name with `tls: auto`, `starshift` shall wait up to `60s` until the ingress holds, for every added host name, a certificate whose validity period includes the current time. This is determined on the server, not by a connection from the operator machine: a process in the ingress container makes one TLS handshake with the HTTPS port of the ingress for the host name and verifies the certificate that it presents against the root certificates of the ingress image. A certificate counts as held when it names the host name, its validity period includes the current time and its chain leads to one of these roots.
+The presence of a certificate shall never be a condition for a traffic switch, and a missing certificate shall never fail or revert a deployment. After a change of the ingress configuration that adds a host name with `tls: auto`, `starshift` shall wait up to `60s` until the ingress holds, for every added host name, a certificate whose validity period includes the current time. This is determined on the server, not by a connection from the operator machine: a process in the ingress container makes one TLS handshake with the HTTPS port of the ingress for the host name and verifies the certificate that it presents against the root certificates of the ingress image and, where `ingress.acme.ca_root` is set (TLS-004), the root certificate of that file. A certificate counts as held when it names the host name, its validity period includes the current time and its chain leads to one of these roots.
 
 | After the wait | Result |
 |---|---|
