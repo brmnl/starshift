@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/brmnl/starshift/internal/audit"
@@ -12,6 +13,7 @@ import (
 	"github.com/brmnl/starshift/internal/engine"
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/volumes"
 )
@@ -261,6 +263,71 @@ func TestVolumeRemove_Refusals(t *testing.T) {
 				if got := a.events.phases() + w.entries(web1, 1) + w.entries(web2, 1); got != "" || len(a.events.questions) != 0 {
 					t.Errorf("got the phases and the audit entries %q and %d questions, want none", got, len(a.events.questions))
 				}
+			}
+		})
+	}
+}
+
+// counted counts the servers that an operation asks for.
+type counted struct {
+	Reach
+	asked atomic.Int64
+}
+
+func (c *counted) Server(ctx context.Context, server inventory.Server) (Link, error) {
+	c.asked.Add(1)
+	return c.Reach.Server(ctx, server)
+}
+
+// An entry that was managed and is now declared as external by its Docker
+// name protects the volume, which still carries the labels of the project
+// and environment. The short name that stands for it is refused before a
+// server is contacted, for an entry of a service and for one of a task,
+// and the list of the volumes that exist does not offer it.
+//
+// Case DAT-041-5.
+//
+// Spec: DAT-023, DAT-041
+func TestVolumeRemove_ExternalByItsDockerName(t *testing.T) {
+	t.Parallel()
+	const entry = "{source: " + pgdataVolume + ", target: /data, external: true}"
+	for name, text := range map[string]string{
+		"service": shopJobs + "      - " + entry + "\n",
+		"task":    shopJobs + "tasks:\n  export:\n    service: web\n    command: [bin/export]\n    volumes:\n      - " + entry + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, text)
+			w.volume(web1, jobsVolume, createdBy(7))
+			w.volume(web1, pgdataVolume, createdBy(7))
+			before := w.volumes(web1)
+			for run, tt := range []struct {
+				names    []string
+				code     exit.Code
+				wanted   string
+				contacts bool
+			}{
+				{[]string{"jobs", "pgdata"}, exit.VolumeExternal, "the configuration declares " + pgdataVolume + " with external: true", false},
+				{[]string{pgdataVolume}, exit.VolumeExternal, "the configuration declares " + pgdataVolume + " with external: true", false},
+				{[]string{"pgdatta"}, exit.VolumeNotFound, "that exist: web1: jobs; web2: none", true},
+			} {
+				reach := &counted{}
+				result, _ := w.volumeRemove(run+1, plain(), nil, tt.names, func(request *VolumeRemoveRequest, _ fleet, _ *recorder) {
+					reach.Reach = request.Reach
+					request.Reach = reach
+				})
+				if result.Class != exit.Refused || len(result.Errors) != 1 || result.Errors[0].Code != tt.code {
+					t.Fatalf("%q: got the class %d with %s, want 4 and %s alone", tt.names, result.Class, codes(result.Result), tt.code)
+				}
+				if message := messageOf(result.Result); !strings.Contains(message, tt.wanted) {
+					t.Errorf("%q: got no %q in\n%s", tt.names, tt.wanted, message)
+				}
+				if asked := reach.asked.Load(); (asked > 0) != tt.contacts {
+					t.Errorf("%q: got %d servers contacted, want servers contacted: %t", tt.names, asked, tt.contacts)
+				}
+			}
+			if after := w.volumes(web1); after != before {
+				t.Errorf("volumes: got %q, want %q", after, before)
 			}
 		})
 	}

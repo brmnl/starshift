@@ -523,9 +523,11 @@ When the outcome of a deletion is unknown, the message shall warn against creati
 **Tier:** Release 1
 `volume remove` shall refuse each case of the table with exit class 4 and without deleting anything. A name that matches without the labels is never sufficient for a deletion.
 
+An entry with `external: true` protects its volume under both names: the command refuses the `source` as written, and a name whose Docker name `<project>-<environment>-<name>` is the `source` of such an entry of a service or a task. This holds also when the volume carries the labels of the project and environment, as it does when a managed entry was changed to an external one. The list of existing volumes in the error for an unknown name leaves such a volume out.
+
 | Case | The message states |
 |---|---|
-| The name is that of an entry with `external: true` | External volumes are never deleted by `starshift` |
+| The name, or the Docker name that it stands for, is that of an entry with `external: true` | External volumes are never deleted by `starshift`, and the entry as written |
 | The name is a bind mount path | Bind mount sources are never deleted by `starshift` |
 | The volume does not carry the complete labels of this project and environment | The volume was not created by `starshift` for this project and environment |
 | A container, running or stopped, references the volume | The containers, and the command that removes them ([14-operations.md](14-operations.md), OPR-030) |

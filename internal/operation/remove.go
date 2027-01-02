@@ -22,6 +22,7 @@ import (
 	"github.com/brmnl/starshift/internal/planner"
 	"github.com/brmnl/starshift/internal/removal"
 	"github.com/brmnl/starshift/internal/state"
+	"github.com/brmnl/starshift/internal/volumes"
 )
 
 // RemoveRequest is what the command "remove" is run from
@@ -450,7 +451,7 @@ func (r *removing) observe(ctx context.Context, s *site) (held, error) {
 // which --stateful names.
 func (r *removing) selected(found []held) (removal.Request, error) {
 	inv := r.request.Inventory
-	request := removal.Request{Namespace: r.d.namespace, ServiceScope: r.scoped, Marks: map[string]removal.Mark{}}
+	request := removal.Request{Namespace: r.d.namespace, ServiceScope: r.scoped, Marks: map[string]removal.Mark{}, External: volumes.Read(r.request.Effective.Document).Externals()}
 	var recorded []string
 	for _, server := range found {
 		for _, name := range server.recorded {

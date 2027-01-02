@@ -157,6 +157,9 @@ type Refusal struct {
 	Docker string
 	// Containers holds the containers that reference the volume.
 	Containers []Container
+	// Declared holds, for an external volume, the source of its entry as
+	// the configuration writes it.
+	Declared string
 	// Existing holds, for a name that matches nothing, the names of the
 	// volumes of the project and environment by their server.
 	Existing []Existing
@@ -260,17 +263,39 @@ func sourceOf(entry *config.Node) (source string, external bool) {
 	return source, external
 }
 
+// Externals returns the sources of the entries that declare an external
+// volume. Each is the name of the volume in Docker (DAT-023).
+func (c Configured) Externals() []string {
+	return slices.Sorted(maps.Keys(c.external))
+}
+
+// protecting returns the source of the entry that protects the volume
+// with a name as external: one with the name itself, or one with the name
+// that the volume has in Docker. An entry that was managed and is now
+// declared as external has the second form, and its volume still carries
+// the labels of the project and environment.
+func (c Configured) protecting(namespace state.Namespace, name string) (source string, external bool) {
+	for _, source := range []string{name, prefix(namespace) + name} {
+		if c.external[source] {
+			return source, true
+		}
+	}
+	return "", false
+}
+
 // Forbidden returns the refusals that the command line and the
-// configuration decide alone: the name of an external volume, and a path
+// configuration decide alone: the name of an external volume, also where
+// its entry gives the Docker name that the name stands for, and a path
 // (DAT-041). No server is needed for them.
-func (c Configured) Forbidden(names []string) []Refusal {
+func (c Configured) Forbidden(namespace state.Namespace, names []string) []Refusal {
 	var refusals []Refusal
 	for _, name := range names {
+		source, external := c.protecting(namespace, name)
 		switch {
 		case c.binds[name], strings.Contains(name, "/"):
 			refusals = append(refusals, Refusal{Reason: BindMount, Name: name})
-		case c.external[name]:
-			refusals = append(refusals, Refusal{Reason: External, Name: name})
+		case external:
+			refusals = append(refusals, Refusal{Reason: External, Name: name, Declared: source})
 		}
 	}
 	return refusals
@@ -338,7 +363,7 @@ func Compute(namespace state.Namespace, configured Configured, names []string, o
 	}
 	for _, name := range names {
 		if !matched[name] {
-			refusals = append(refusals, Refusal{Reason: Missing, Name: name, Existing: existing(namespace, observed)})
+			refusals = append(refusals, Refusal{Reason: Missing, Name: name, Existing: configured.existing(namespace, observed)})
 		}
 	}
 	return plan, refusals
@@ -417,14 +442,17 @@ func (c Configured) referencing(namespace state.Namespace, server Observed, volu
 }
 
 // existing names the volumes of the project and environment, as the
-// command line names them.
-func existing(namespace state.Namespace, observed []Observed) []Existing {
+// command line names them. A volume that the configuration protects as
+// external is left out, because the command refuses its name.
+func (c Configured) existing(namespace state.Namespace, observed []Observed) []Existing {
 	var found []Existing
 	for _, server := range observed {
 		part := Existing{Server: server.Server}
 		for _, volume := range server.Volumes {
 			if name, named := strings.CutPrefix(volume.Name, prefix(namespace)); named && owned(namespace, volume.Labels) {
-				part.Names = append(part.Names, name)
+				if _, external := c.protecting(namespace, name); !external {
+					part.Names = append(part.Names, name)
+				}
 			}
 		}
 		slices.Sort(part.Names)

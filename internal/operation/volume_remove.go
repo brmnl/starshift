@@ -112,7 +112,8 @@ const sizeLimit = 10 * time.Second
 // VolumesForbidden reports whether the configuration and the names alone
 // refuse the deletion, so that VolumeRemove contacts no server (DAT-041).
 func VolumesForbidden(effective *config.Effective, names []string) bool {
-	return len(volumes.Read(effective.Document).Forbidden(names)) > 0
+	namespace, err := namespaceOf(effective)
+	return err == nil && len(volumes.Read(effective.Document).Forbidden(namespace, names)) > 0
 }
 
 // VolumeRemove deletes the named volumes of the project and environment
@@ -178,7 +179,7 @@ func VolumeRemove(ctx context.Context, request VolumeRemoveRequest) VolumeRemove
 // run makes the steps of the command up to its last deletion.
 func (r *volumeRemover) run(ctx context.Context) {
 	d := r.d
-	if refusals := r.configured.Forbidden(r.request.Names); len(refusals) > 0 {
+	if refusals := r.configured.Forbidden(d.namespace, r.request.Names); len(refusals) > 0 {
 		r.refuse(refusals)
 		return
 	}

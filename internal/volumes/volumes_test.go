@@ -1,11 +1,15 @@
 package volumes
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/brmnl/starshift/internal/config"
+	"github.com/brmnl/starshift/internal/deploy"
+	"github.com/brmnl/starshift/internal/engine"
+	"github.com/brmnl/starshift/internal/state"
 )
 
 // read returns what a configuration states about volumes.
@@ -16,6 +20,16 @@ func read(t *testing.T, text string) Configured {
 		t.Fatalf("parse the configuration: got %v, want no diagnostic", problems)
 	}
 	return Read(document)
+}
+
+// shop returns the project shop in the environment production.
+func shop(t *testing.T) state.Namespace {
+	t.Helper()
+	namespace, err := state.NewNamespace("shop", "production")
+	if err != nil {
+		t.Fatalf("NewNamespace: got %v, want no error", err)
+	}
+	return namespace
 }
 
 const configuration = `services:
@@ -51,7 +65,7 @@ func TestRead(t *testing.T) {
 		}
 	}
 	var got []string
-	for _, refusal := range c.Forbidden([]string{"uploads", "legacy", "/srv/exports", "../data", "web-assets"}) {
+	for _, refusal := range c.Forbidden(shop(t), []string{"uploads", "legacy", "/srv/exports", "../data", "web-assets"}) {
 		got = append(got, refusal.Name)
 		if external := refusal.Reason == External; external != (refusal.Name == "legacy") {
 			t.Errorf("refusal of %s: got the reason %d, want the one of its kind", refusal.Name, refusal.Reason)
@@ -59,6 +73,41 @@ func TestRead(t *testing.T) {
 	}
 	if want := []string{"legacy", "/srv/exports", "../data"}; !slices.Equal(got, want) {
 		t.Errorf("forbidden names: got %q, want %q", got, want)
+	}
+}
+
+// An external entry protects the volume that it names in Docker, also
+// under the short name that stands for it, and only the volume of this
+// project and environment. The refusal names the entry as written, and the
+// list of the volumes that exist does not offer the volume.
+//
+// Case DAT-041-5.
+//
+// Spec: DAT-023, DAT-041
+func TestForbidden_ExternalByItsDockerName(t *testing.T) {
+	for _, part := range []string{"services", "tasks"} {
+		c := read(t, part+`:
+  db:
+    volumes:
+      - {source: shop-production-pgdata, target: /data, external: true}
+      - {source: shop-staging-cache, target: /cache, external: true}
+      - uploads:/uploads
+`)
+		got := c.Forbidden(shop(t), []string{"uploads", "pgdata", "cache", "shop-production-pgdata"})
+		want := []Refusal{
+			{Reason: External, Name: "pgdata", Declared: "shop-production-pgdata"},
+			{Reason: External, Name: "shop-production-pgdata", Declared: "shop-production-pgdata"},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: forbidden names: got %+v, want %+v", part, got, want)
+		}
+		labels := map[string]string{deploy.LabelProject: "shop", deploy.LabelEnvironment: "production"}
+		_, refusals := Compute(shop(t), c, []string{"pgdatta"}, []Observed{{Server: "db1", Volumes: []engine.Volume{
+			{Name: "shop-production-pgdata", Labels: labels}, {Name: "shop-production-uploads", Labels: labels},
+		}}})
+		if len(refusals) != 1 || !reflect.DeepEqual(refusals[0].Existing, []Existing{{Server: "db1", Names: []string{"uploads"}}}) {
+			t.Errorf("%s: got the refusals %+v, want the volume uploads alone as existing", part, refusals)
+		}
 	}
 }
 

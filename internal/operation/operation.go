@@ -547,16 +547,22 @@ func begin(request Request) (*deployment, error) {
 	case request.LockWait < 0:
 		return d, &inputError{field: "lock wait", problem: "the duration is negative"}
 	}
-	project := ""
-	if entry, found := request.Plan.Effective.Document.Entry("project"); found && entry.Value != nil {
-		project = entry.Value.Text
-	}
-	namespace, err := state.NewNamespace(project, request.Plan.Effective.Environment)
+	namespace, err := namespaceOf(request.Plan.Effective)
 	if err != nil {
 		return d, err
 	}
 	d.namespace = namespace
 	return d, nil
+}
+
+// namespaceOf returns the project and environment of an effective
+// configuration.
+func namespaceOf(effective *config.Effective) (state.Namespace, error) {
+	project := ""
+	if entry, found := effective.Document.Entry("project"); found && entry.Value != nil {
+		project = entry.Value.Text
+	}
+	return state.NewNamespace(project, effective.Environment)
 }
 
 // inputError reports a value of a request that is not valid. It is an

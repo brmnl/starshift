@@ -39,7 +39,10 @@ func (r *volumeRemover) refused(refusal volumes.Refusal) *exit.StructuredError {
 	case volumes.External:
 		failure.Code = exit.VolumeExternal
 		failure.Message = "external volumes are never deleted by starshift"
-		failure.Cause = "the configuration declares " + refusal.Name + " with external: true"
+		failure.Cause = "the configuration declares " + refusal.Declared + " with external: true"
+		if refusal.Declared != refusal.Name {
+			failure.Cause += ", which is the name in Docker of the volume " + refusal.Name
+		}
 		failure.Observed = "no server was contacted, and nothing was deleted"
 		failure.Next = []exit.Action{own}
 	case volumes.BindMount:

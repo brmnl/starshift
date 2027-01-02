@@ -11,6 +11,7 @@ import (
 const volumeConfiguration = removeConfiguration + `    volumes:
       - pgdata:/var/lib/postgresql
       - {source: archive, target: /archive, external: true}
+      - {source: shop-default-reports, target: /reports, external: true}
 `
 
 // The usage errors of volume remove end the command with exit class 2
@@ -75,7 +76,7 @@ func TestVolumeRemove_NotBuilt(t *testing.T) {
 // An external volume of the configuration and a path are refused before
 // a server is contacted, and --yes and --dry-run change nothing of it.
 //
-// Cases DAT-041-1 and DAT-041-2 at the level of the command.
+// Cases DAT-041-2 and DAT-041-5 at the level of the command.
 //
 // Spec: DAT-041
 func TestVolumeRemove_RefusedByTheConfiguration(t *testing.T) {
@@ -85,6 +86,7 @@ func TestVolumeRemove_RefusedByTheConfiguration(t *testing.T) {
 		want string
 	}{
 		{"archive", exit.VolumeExternal, "external volumes are never deleted by starshift"},
+		{"reports", exit.VolumeExternal, "declares shop-default-reports with external: true"},
 		{"/srv/data", exit.VolumeBindMount, "bind mount sources are never deleted by starshift"},
 	} {
 		for _, mode := range []string{"--yes", "--dry-run"} {

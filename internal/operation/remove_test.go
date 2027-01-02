@@ -633,6 +633,32 @@ func TestRemove_WhatStays(t *testing.T) {
 	}
 }
 
+// A volume that carries the labels of the project and environment and that
+// the configuration declares as external by its Docker name is kept as an
+// external volume, and no command is named that deletes it.
+//
+// Case OPR-034-9.
+//
+// Spec: DAT-023, OPR-034
+func TestRemove_ExternalVolumeWithLabels(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, shop+"    volumes:\n      - jobs:/jobs\n      - {source: "+pgdataVolume+", target: /data, external: true}\n")
+	w.volume(web1, jobsVolume, createdBy(7))
+	w.volume(web1, pgdataVolume, createdBy(7))
+	result, _ := w.removeOnce(1, func(request *RemoveRequest) { request.DryRun = true })
+	planned, _ := result.Removal.Server(web1)
+	var kept []string
+	for _, line := range planned.Lines() {
+		if strings.Contains(line, "volume "+jobsVolume) || strings.Contains(line, pgdataVolume) {
+			kept = append(kept, strings.TrimSpace(line))
+		}
+	}
+	got := strings.Join(kept, "\n")
+	if len(kept) != 2 || !strings.Contains(got, jobsVolume+": volume; removed by starshift volume remove") || !strings.HasSuffix(got, pgdataVolume+": external volume") {
+		t.Errorf("plan of %s: got the volumes\n%s\nwant jobs with its command, and pgdata once, as external and without a command", web1, got)
+	}
+}
+
 // Task containers are cleared with the scope: one that has exited, and
 // one that runs, which gets its stop signal first. A log tail that the
 // removal keeps of a container goes with the state.

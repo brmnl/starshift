@@ -1405,7 +1405,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    VolumeExternal,
 			Classes: []Class{Refused},
-			Meaning: "An argument of `volume remove` is the name of an entry with `external: true`. `starshift` never deletes an external volume. No server was contacted",
+			Meaning: "An argument of `volume remove` is the name of an entry with `external: true`, or stands for the Docker name that such an entry gives. `starshift` never deletes an external volume. No server was contacted",
 			Next:    "Delete the volume on the server with your own tools, if it is no longer needed",
 		},
 		{

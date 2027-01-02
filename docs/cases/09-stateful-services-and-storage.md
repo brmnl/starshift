@@ -197,6 +197,7 @@ Test cases for [09-stateful-services-and-storage.md](../spec/09-stateful-service
 | DAT-041-2 | DAT-041 | An entry `legacy_reports` with `external: true`; `volume remove legacy_reports --yes` runs: it ends with exit class 4, and the volume is unchanged. |
 | DAT-041-3 | DAT-041 | A volume `<project>-<environment>-pgdata` created by hand without labels; `volume remove pgdata --yes` runs: it ends with exit class 4, and the volume is unchanged. |
 | DAT-041-4 | DAT-041 | A container of another project references `<project>-<environment>-pgdata`; `volume remove pgdata --yes` runs: it ends with exit class 4 and names the container and its project, and the volume is unchanged. |
+| DAT-041-5 | DAT-041 | A volume `shop-production-pgdata` that `starshift` created, and an entry of a service or a task with `source: shop-production-pgdata` and `external: true`; `volume remove pgdata --yes` runs: it ends with exit class 4, names the entry as written and contacts no server, and the volume is unchanged. `volume remove pgdatta --yes` does not list `pgdata` among the volumes that exist. |
 | DAT-042-1 | DAT-042 | An interactive session for project `shop`, environment `production`; the operator types `shop-production` after the plan: the named volumes are deleted. |
 | DAT-042-2 | DAT-042 | The same session; the operator types `yes`: nothing is deleted, and the command ends with exit class 4. |
 | DAT-042-3 | DAT-042 | A CI system; `volume remove pgdata` runs without `--yes`: nothing is deleted, and the command ends with exit class 4. |
