@@ -136,6 +136,19 @@ func (s *Server) read(ctx context.Context, file string) (content []byte, found b
 	return nil, false, err
 }
 
+// owned reports whether a container is the ingress container or the helper
+// container of starshift: it has the label of the component and the fixed
+// name, and no label of a project or environment
+// (docs/spec/16-security.md, SEC-023). Any other container with one of
+// these labels, such as one that inherited it from its image, is never
+// changed or removed.
+func owned(c engine.ContainerSummary, component string) bool {
+	names := map[string]string{ComponentIngress: ContainerName, ComponentHelper: HelperName}
+	_, project := c.Labels[LabelProject]
+	_, environment := c.Labels[LabelEnvironment]
+	return c.Labels[LabelComponent] == component && c.Name == names[component] && !project && !environment
+}
+
 // Observe reads the state of the ingress of the server. It changes
 // nothing and needs no lock.
 func (s *Server) Observe(ctx context.Context) (Observed, error) {
@@ -157,9 +170,9 @@ func (s *Server) Observe(ctx context.Context) (Observed, error) {
 	}
 	for _, c := range listed {
 		switch {
-		case c.Labels[LabelComponent] == ComponentIngress && c.Name == ContainerName:
+		case owned(c, ComponentIngress):
 			obs.Container = &c
-		case c.Labels[LabelComponent] == ComponentHelper:
+		case owned(c, ComponentHelper):
 			obs.Helpers = append(obs.Helpers, c)
 		case c.Name == ContainerName:
 			obs.Collision = c.ID
@@ -238,7 +251,7 @@ func (s *Server) Settle(ctx context.Context) (Observed, error) {
 	obs.Helpers = nil
 	if obs.Collision != "" {
 		return obs, s.finding(check.NameCollision,
-			"a container named "+ContainerName+" exists on "+s.Name+" without the label "+LabelComponent+"="+ComponentIngress,
+			"a container named "+ContainerName+" exists on "+s.Name+" without the label "+LabelComponent+"="+ComponentIngress+", or with the label of a project or environment",
 			"the name "+ContainerName+" is free, or held by the ingress container of starshift",
 			"remove or rename that container on the server; starshift never uses, changes or removes it")
 	}
@@ -811,7 +824,7 @@ func (s *Server) Create(ctx context.Context, settings Settings) error {
 	}
 	for _, c := range listed {
 		switch {
-		case c.Labels[LabelComponent] == ComponentIngress || c.Labels[LabelComponent] == ComponentHelper:
+		case owned(c, ComponentIngress), owned(c, ComponentHelper):
 			if err := s.removeForced(ctx, c.ID); err != nil {
 				return err
 			}

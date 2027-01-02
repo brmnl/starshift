@@ -186,7 +186,7 @@ The ingress is behind one internal interface of the engine. Its operations are: 
 
 Every operation that obtains the server-wide lock does this first, in this order:
 
-1. A container named `starshift-ingress-helper` with its label is removed with force (section 6).
+1. A container named `starshift-ingress-helper` with its label and without a label of a project or environment is removed with force (section 6). A container that fails one of these checks, for example one that has the label from its image, is never removed; one that holds the name is the finding `name.collision`.
 2. **Not installed:** if neither `live.caddy` nor a marker exists (nothing was installed), or the marker is `started` with `previous` `null` (a first creation that did not end), nothing is settled. A `live.caddy` that is missing on an existing installation is not this case: section 10 applies. An operation that needs the ingress, and `ingress setup`, create it from step 1 of section 7.2; any other operation proceeds without it.
 3. **`ingress setup`** on an installed ingress does not settle either: its own steps (section 7.3) write the settings and the marker new and include the forced removal.
 4. **Otherwise**, if the marker is `started` or unreadable, the ingress container is replaced (section 4.3).

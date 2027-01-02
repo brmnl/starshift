@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -714,6 +715,62 @@ type creations struct {
 func (c *creations) ContainerCreate(ctx context.Context, spec engine.ContainerSpec) (string, error) {
 	c.specs = append(c.specs, spec)
 	return c.Engine.ContainerCreate(ctx, spec)
+}
+
+// A container is one of the ingress only by its label, its fixed name and
+// the absence of the labels of a project and environment. One that fails a
+// check is never removed, by no act that removes the ingress container or
+// a helper container: a container of a project can have the label from its
+// image.
+//
+// Case SEC-023-12.
+//
+// Spec: SEC-023, SEC-024, ING-001
+func TestOwnedContainers(t *testing.T) {
+	const other = "registry.example.com/other@" + nextDigest
+	project := map[string]string{LabelProject: "shop", LabelEnvironment: "production"}
+	tests := []struct {
+		name      string
+		component string
+		container string
+		more      map[string]string
+		// collides states that the container holds a name of the ingress.
+		collides bool
+	}{
+		{name: "helper_label_and_another_name", component: ComponentHelper, container: "shop-production-web-1"},
+		{name: "helper_label_of_a_project", component: ComponentHelper, container: "shop-production-web-1", more: project},
+		{name: "ingress_label_and_another_name", component: ComponentIngress, container: "shop-production-web-1", more: project},
+		{name: "helper_name_of_a_project", component: ComponentHelper, container: HelperName, more: project, collides: true},
+		{name: "ingress_name_of_a_project", component: ComponentIngress, container: ContainerName, more: project, collides: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.server.AddImage(model.Image{}, other)
+			labels := map[string]string{LabelComponent: tt.component}
+			maps.Copy(labels, tt.more)
+			id, err := w.server.ContainerCreate(t.Context(), engine.ContainerSpec{Name: tt.container, Image: other, Labels: labels})
+			if err != nil {
+				t.Fatalf("ContainerCreate: got %v, want no error", err)
+			}
+			_, settled := w.shared.Settle(t.Context())
+			_, checked := w.shared.Check(t.Context(), Image{Reference: firstImage, Line: 1}, settings(), "linux/amd64")
+			created := w.shared.Create(t.Context(), settings())
+			if !tt.collides {
+				if settled != nil || checked != nil || created != nil {
+					t.Errorf("Settle, Check and Create: got %v, %v and %v, want no error", settled, checked, created)
+				}
+			} else if tt.container == HelperName {
+				findingOf(t, checked, check.NameCollision)
+			} else {
+				findingOf(t, settled, check.NameCollision)
+				findingOf(t, created, check.NameCollision)
+			}
+			if _, err := w.server.ContainerInspect(t.Context(), id); err != nil {
+				t.Errorf("container %s: got %v, want it untouched", tt.container, err)
+			}
+		})
+	}
 }
 
 // A running ingress states its Caddy version and the line of its switch
