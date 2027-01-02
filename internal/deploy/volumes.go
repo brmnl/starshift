@@ -2,6 +2,8 @@ package deploy
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,6 +27,16 @@ func VolumeCreated(labels map[string]string) time.Time {
 		return time.Time{}
 	}
 	return created.UTC()
+}
+
+// volumeHash returns the definition hash of a managed volume: the hash of
+// what it is created from, which is its name in Docker, the driver local
+// and no driver options (DAT-022; docs/spec/00-overview.md, section 4.4).
+// Nothing compares it: a volume without the label, or with the hash of
+// another version, is the same volume.
+func volumeHash(name string) string {
+	sum := sha256.Sum256([]byte("volume|driver=local|options=none|name=" + name))
+	return "1:" + hex.EncodeToString(sum[:])
 }
 
 // RemoveVolume deletes a volume by its name, its only identifier (design,
