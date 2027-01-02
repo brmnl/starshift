@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"strconv"
 	"strings"
@@ -399,7 +400,15 @@ func readCpioGz(content []byte) (map[string][]byte, error) {
 		}
 		field := func(i int) (int, error) {
 			v, err := strconv.ParseUint(string(header[6+i*8:14+i*8]), 16, 32)
-			return int(v), err
+			if err != nil {
+				return 0, err
+			}
+			// An int holds 31 bits on every platform; a larger value is
+			// no size or mode that a package of the release can have.
+			if v > math.MaxInt32 {
+				return 0, fmt.Errorf("the value %d is larger than %d", v, math.MaxInt32)
+			}
+			return int(v), nil
 		}
 		mode, err1 := field(1)
 		size, err2 := field(6)
