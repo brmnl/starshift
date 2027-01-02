@@ -5,7 +5,6 @@ package transfer
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,20 +16,6 @@ import (
 	"github.com/brmnl/starshift/internal/lock"
 	"github.com/brmnl/starshift/internal/testserver"
 )
-
-// freePort returns a port on 127.0.0.1 that was free a moment ago.
-func freePort(t *testing.T) int {
-	t.Helper()
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", Address+":0")
-	if err != nil {
-		t.Fatalf("find a free port: %v", err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatalf("close the listener: %v", err)
-	}
-	return port
-}
 
 // machineDocker returns the docker program of the machine with the
 // environment of the test process.

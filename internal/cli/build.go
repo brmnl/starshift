@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -75,6 +76,8 @@ type buildPlan struct {
 	builder     string
 	provenance  string
 	sbom        bool
+	// secrets are the names of build.secrets (IMG-014).
+	secrets []string
 	// port and image are registry.transfer.port and .image.
 	port  int
 	image string
@@ -100,6 +103,7 @@ func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, option
 		builder:    textAt(build, "builder"),
 		provenance: textAt(build, "provenance"),
 		sbom:       textAt(build, "sbom") == "true",
+		secrets:    textList(valueAt(build, "secrets")),
 		port:       transfer.DefaultPort,
 		image:      textAt(document, "registry", "transfer", "image"),
 	}
@@ -151,7 +155,7 @@ func readBuildPlan(effective *config.Effective, inv *inventory.Inventory, option
 	case plan.registry == "" && plan.image == "":
 		plan.unbuilt = append(plan.unbuilt, "a build without a registry and without the key registry.transfer.image: this version of starshift fixes no image of the local registry")
 	}
-	for _, key := range []string{"secrets", "ssh", "cache_from", "cache_to"} {
+	for _, key := range []string{"ssh", "cache_from", "cache_to"} {
 		if filled(valueAt(build, key)) {
 			plan.unbuilt = append(plan.unbuilt, "the key build."+key)
 		}
@@ -370,28 +374,39 @@ var errTransferLeft = errors.New("the directory names a local registry that its 
 // registry: only an invocation that uses the local registry removes the
 // registry, and the directory is the one proof that the invocation which
 // created the registry no longer runs (IMG-037).
-func keepTransfers(entries []string) error {
-	if len(transfer.Leftovers(entries)) > 0 {
+func keepTransfers(stale transport.Stale) error {
+	if len(transfer.Leftovers(stale.Entries)) > 0 {
 		return errTransferLeft
 	}
 	return nil
 }
 
 // removeLeftovers removes the local registries that killed invocations of
-// the user left on the operator machine, each with the runtime directory
-// that names it (IMG-037). A registry that cannot be removed stays with
-// its directory, and a later invocation tries again; the check of the
-// port reports it while it holds the port. A registry of another user is
-// not found: its runtime directory is private.
+// the user left on the operator machine, and the tags of their pushes in
+// the local image store, each with the runtime directory that names them
+// (IMG-037). A registry or a tag that cannot be removed stays with its
+// directory, and a later invocation tries again; the check of the port
+// reports a registry while it holds the port. A registry of another user
+// is not found: its runtime directory is private.
 func (p *publisher) removeLeftovers(ctx context.Context) {
 	environment := transport.NewEnvironment(p.a.inv.Getenv)
-	err := transport.RemoveStaleRuntimeDirs(environment, func(entries []string) error {
-		for _, operation := range transfer.Leftovers(entries) {
-			name := transfer.Name(operation)
-			if err := p.docker.RemoveContainer(ctx, name); err != nil {
-				return fmt.Errorf("remove the local registry %s: %w", name, err)
+	err := transport.RemoveStaleRuntimeDirs(environment, func(stale transport.Stale) error {
+		leftovers, err := transfer.ReadLeftovers(stale.Entries, stale.ReadFile)
+		if err != nil {
+			return err
+		}
+		for _, left := range leftovers {
+			cleaned, err := transfer.Clean(ctx, p.docker, left)
+			for _, tag := range cleaned.Untagged {
+				_ = p.a.messages.Notice("Removed the tag " + tag + " from the local image store, which the push of an earlier invocation left.")
 			}
-			_ = p.a.messages.Notice("Removed the local registry " + name + ", which an earlier invocation left when it was killed.")
+			for _, tag := range cleaned.Kept {
+				_ = p.a.messages.Notice("The tag " + tag + ", which the push of an earlier invocation left, stays in the local image store: it is the last name of its image, which starshift does not remove.")
+			}
+			if err != nil {
+				return err
+			}
+			_ = p.a.messages.Notice("Removed the local registry " + cleaned.Container + ", which an earlier invocation left when it was killed or ended at once.")
 		}
 		return nil
 	})
@@ -490,7 +505,15 @@ func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, erro
 	if len(changes) > 0 {
 		_ = p.a.messages.Notice(fmt.Sprintf("%d uncommitted or untracked paths are not part of the build: %s.", len(changes), list))
 	}
-	relative, err := filepath.Rel(top, filepath.Join(p.r.root, p.plan.context))
+	// Git names the top directory with every link resolved (F-1120), so
+	// the project root is compared in the same form: a project that is
+	// reached through a link, such as a temporary folder of macOS, lies
+	// in its work tree all the same.
+	root, err := filepath.EvalSymlinks(p.r.root)
+	if err != nil {
+		return prepared{}, fmt.Errorf("resolve the links of the project root: %w", err)
+	}
+	relative, err := filepath.Rel(top, filepath.Join(root, p.plan.context))
 	if err != nil || !filepath.IsLocal(relative) && relative != "." {
 		return prepared{}, refused("the build context is outside the Git work tree", "build.context is "+quote(p.plan.context), "correct build.context")
 	}
@@ -501,6 +524,24 @@ func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, erro
 	if len(submodules) > 0 {
 		return prepared{}, refused("the build context holds a submodule", strings.Join(submodules, ", "), "use build.source: working_tree")
 	}
+	// The content of a file that a large-file filter provides depends on
+	// the operator machine (IMG-011).
+	large, err := p.git.LargeFiles(ctx, top, commit, filepath.ToSlash(relative))
+	if err != nil {
+		return prepared{}, err
+	}
+	if len(large) > 0 {
+		shown, more := worktree.Listed(large)
+		list := strings.Join(shown, ", ")
+		if more > 0 {
+			list += fmt.Sprintf(" and %d more", more)
+		}
+		counted := fmt.Sprintf("%d files of the build context have the attribute filter=lfs, and their content", len(large))
+		if len(large) == 1 {
+			counted = "1 file of the build context has the attribute filter=lfs, and its content"
+		}
+		_ = p.a.messages.Warning(counted + " in the build depends on the large-file objects available on this machine: " + list + ".")
+	}
 	folder := "source-" + strings.ToLower(rand.Text())
 	if err := makePrivateDir(runtime, folder); err != nil {
 		return prepared{}, fmt.Errorf("create the directory of the snapshot: %w", err)
@@ -510,7 +551,7 @@ func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, erro
 		return prepared{}, err
 	}
 	// The folder of the configuration file, within the snapshot.
-	within, err := filepath.Rel(top, p.r.root)
+	within, err := filepath.Rel(top, root)
 	if err != nil {
 		return prepared{}, fmt.Errorf("find the project root in the work tree: %w", err)
 	}
@@ -543,9 +584,11 @@ func present(dir, path string) error {
 	return errors.Join(err, root.Close())
 }
 
-// build builds the project image from the prepared source and returns its
-// image ID (IMG-013, IMG-023).
-func (p *publisher) build(ctx context.Context, src prepared, runtime string) (string, error) {
+// build builds the project image from the prepared source with the build
+// secrets and returns its image ID (IMG-013, IMG-014, IMG-023). What the
+// build prints passes the filter of the known secret values on its way to
+// the standard error, and so does the cause of a failure (SCT-028).
+func (p *publisher) build(ctx context.Context, src prepared, runtime string, secrets []localdocker.BuildSecret, known *secret.Set) (string, error) {
 	contextDir := filepath.Join(src.dir, p.plan.context)
 	dockerfile := filepath.Join(contextDir, p.plan.dockerfile)
 	// The paths come from the configuration: they are local to the folder
@@ -583,8 +626,13 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 		Provenance: p.plan.provenance,
 		SBOM:       p.plan.sbom,
 		Metadata:   filepath.Join(runtime, "build-"+strings.ToLower(rand.Text())+".json"),
-		Output:     p.a.inv.Stderr,
+		Secrets:    secrets,
 	}
+	if known == nil {
+		known = &secret.Set{}
+	}
+	filtered := secret.NewFilter(p.a.inv.Stderr, known)
+	request.Output = filtered
 	var id string
 	var err error
 	if p.a.inv.hooks.build != nil {
@@ -592,6 +640,9 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 	} else {
 		id, err = p.docker.Build(ctx, request, p.info.Engine.Store)
 	}
+	// What the filter holds back is written; a failure of the standard
+	// error is noted there.
+	_ = filtered.Close()
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", err
@@ -599,7 +650,7 @@ func (p *publisher) build(ctx context.Context, src prepared, runtime string) (st
 		return "", &exit.StructuredError{
 			Class: exit.Failed, Code: exit.BuildFailed,
 			Message:  "the build of the image " + p.plan.repository + " failed",
-			Cause:    err.Error(),
+			Cause:    redactor(known)(err.Error()),
 			Observed: "nothing was published, no server was contacted, and nothing was changed",
 			Next:     []exit.Action{{Action: "correct the cause that the output of the build shows, then run the command again"}},
 		}
@@ -644,8 +695,9 @@ func (p *publisher) publish(ctx context.Context, s *session) error {
 		s.hooks.Built(p.result.published.Reference, p.result.published.Digest, p.platforms())
 		return nil
 	}
-	if err = p.before(ctx, s); err == nil {
-		p.result.imageID, err = p.build(ctx, src, runtime)
+	var secrets []localdocker.BuildSecret
+	if secrets, err = p.before(ctx, s); err == nil {
+		p.result.imageID, err = p.build(ctx, src, runtime, secrets, s.known)
 	}
 	if err != nil {
 		events.Emit(output.PhaseFinished{Phase: output.PhaseBuild, State: output.StateFailed})
@@ -692,22 +744,92 @@ func (p *publisher) publish(ctx context.Context, s *session) error {
 	return nil
 }
 
-// before resolves the secrets of the entries of pre-build and post-build
-// and runs those of pre-build.
-func (p *publisher) before(ctx context.Context, s *session) error {
-	if failures := s.hooks.ResolveBuild(ctx); len(failures) > 0 {
+// before resolves the build secrets and the secrets of the entries of
+// pre-build and post-build, checks that every build secret can be
+// delivered to the build, and runs the entries of pre-build. It returns
+// the build secrets. A secret that fails ends the command before any
+// entry runs and before the build starts (IMG-014; SCT-013).
+func (p *publisher) before(ctx context.Context, s *session) ([]localdocker.BuildSecret, error) {
+	failures := s.hooks.ResolveBuild(ctx, p.plan.secrets)
+	var secrets []localdocker.BuildSecret
+	if len(failures) == 0 {
+		secrets, failures = buildSecrets(p.plan.secrets, s.resolver)
+	}
+	if len(failures) > 0 {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 		_ = p.a.report(failures)
-		return &reportedError{err: failures[0]}
+		return nil, &reportedError{err: failures[0]}
 	}
 	s.at = string(hook.PreBuild)
 	if err := s.hooks.RunBuild(ctx, hook.PreBuild, output.PhaseBuild); err != nil {
-		return err
+		return nil, err
 	}
 	s.at = string(output.PhaseBuild)
-	return nil
+	return secrets, nil
+}
+
+// The limits of the build secrets of one build (IMG-014): each value, and
+// all values together. An environment variable of Linux holds at most
+// 128 KiB, and the environment with the arguments at most the limit of
+// the system (F-639).
+const (
+	buildSecretLimit  = 64 << 10
+	buildSecretsLimit = 256 << 10
+)
+
+// buildSecrets returns the build secrets of a build with their values,
+// which the resolver holds, and an error for each one that cannot be
+// delivered to the build: a value with a NUL byte or of more than 64 KiB,
+// and the last ones that take the values of the build beyond 256 KiB
+// together (IMG-014; SCT-014, SCT-016). No error holds a value.
+func buildSecrets(names []string, resolver *secret.Resolver) ([]localdocker.BuildSecret, []*exit.StructuredError) {
+	var secrets []localdocker.BuildSecret
+	var failures []*exit.StructuredError
+	refuse := func(name, why string) {
+		failures = append(failures, &exit.StructuredError{
+			Class:    exit.Refused,
+			Code:     exit.SecretNotDeliverable,
+			Message:  "the build secret " + name + " cannot be delivered to the build: " + why,
+			Cause:    "a build secret reaches the build in an environment variable, whose value holds no NUL byte and has at most 64 KiB; the build secrets of one build have at most 256 KiB together",
+			Observed: "no hook entry ran, nothing was built, no server was contacted, and nothing was changed",
+			Next:     []exit.Action{{Action: "give the secret a smaller value without a NUL byte, or remove it from build.secrets"}},
+		})
+	}
+	total := 0
+	for _, name := range names {
+		if resolver == nil {
+			refuse(name, "it is not resolved")
+			continue
+		}
+		value, resolved := resolver.Value(name)
+		if !resolved {
+			refuse(name, "it is not resolved")
+			continue
+		}
+		size, nul := measure(value)
+		switch {
+		case nul:
+			refuse(name, "its value holds a NUL byte")
+		case size > buildSecretLimit:
+			refuse(name, "its value is larger than 64 KiB")
+		case total+size > buildSecretsLimit:
+			refuse(name, "with it the build secrets of the build are larger than 256 KiB together")
+		default:
+			total += size
+			secrets = append(secrets, localdocker.BuildSecret{Name: name, Sealed: value})
+		}
+	}
+	return secrets, failures
+}
+
+// measure returns the size of a value and whether it holds a NUL byte.
+// It keeps no copy of the value.
+func measure(value secret.Value) (int, bool) {
+	content := value.Reveal()
+	defer clear(content)
+	return len(content), bytes.IndexByte(content, 0) >= 0
 }
 
 // platforms returns the platforms of the project image: those that its

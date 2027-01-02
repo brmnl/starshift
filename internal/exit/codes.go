@@ -241,7 +241,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    BuildNotBuilt,
 			Classes: []Class{Refused},
-			Meaning: "The build needs what this version of `starshift` does not carry out yet: build secrets, further build settings of Release 1, `--skip-hook`, or a service with an image of its own. Nothing was built",
+			Meaning: "The build needs what this version of `starshift` does not carry out yet: build settings of Release 1 (`build.ssh`, `build.cache_from`, `build.cache_to`, `build: false`), `--skip-hook`, or a service with an image of its own. Nothing was built",
 			Next:    "Remove what the message names from the configuration, or use a later version of `starshift`",
 		},
 		{

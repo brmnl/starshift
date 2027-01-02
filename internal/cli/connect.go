@@ -14,6 +14,7 @@ import (
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/stop"
+	"github.com/brmnl/starshift/internal/transfer"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -253,8 +254,11 @@ func (a *app) open(ctx context.Context, limit timeLimit) (*remote, error) {
 	}
 	// An invocation that ends at once removes the directory without
 	// waiting for the command. A directory that cannot be removed then is
-	// removed by a later invocation.
-	r.forget = stop.AtOnce(ctx, func() { _ = runtime.Remove() })
+	// removed by a later invocation. The marker of a local registry stays,
+	// because the registry cannot be removed without a wait: the
+	// directory then names it to the next invocation that uses the local
+	// registry, as that of a killed invocation does (IMG-037).
+	r.forget = stop.AtOnce(ctx, func() { _ = runtime.Abandon(transfer.IsMarker) })
 	r.runtimeDir = runtime.Path()
 	// From the dialer on, Close removes the runtime directory. Until then
 	// every failure removes it here.

@@ -45,6 +45,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,6 +104,8 @@ const (
 	// defaultContext is the name of the context of Docker that the
 	// operator has not chosen.
 	defaultContext = "default"
+	// markerLimit is the number of bytes of a marker that are read.
+	markerLimit = 64 << 10
 )
 
 // Name returns the name of the container of the local registry of an
@@ -115,17 +118,159 @@ func Name(operation string) string {
 // runtime directory name by their markers (IMG-037). An invocation writes
 // the marker of its operation into its runtime directory before it
 // creates the container and removes it after the container was removed,
-// so the runtime directory of an invocation that was killed names every
-// local registry that it may have left.
+// so the runtime directory of an invocation that was killed, or that
+// ended at once, names every local registry that it may have left.
 func Leftovers(entries []string) []string {
 	var operations []string
 	for _, entry := range entries {
-		if operation, marked := strings.CutPrefix(entry, markerPrefix); marked && state.ValidOperation(operation) {
+		if operation, marked := markerOf(entry); marked {
 			operations = append(operations, operation)
 		}
 	}
 	slices.Sort(operations)
 	return operations
+}
+
+// IsMarker reports whether the name of an entry of a runtime directory is
+// the marker of a local registry. An invocation that ends at once keeps
+// its markers (IMG-037).
+func IsMarker(name string) bool {
+	_, marked := markerOf(name)
+	return marked
+}
+
+// markerOf returns the operation of a marker by its name, and false for
+// a name that is no marker.
+func markerOf(name string) (string, bool) {
+	operation, marked := strings.CutPrefix(name, markerPrefix)
+	return operation, marked && state.ValidOperation(operation)
+}
+
+// Tagged is a tag that the push of a local registry gives an image of the
+// local image store: 127.0.0.1:<port>/<image>:<version> (IMG-033).
+type Tagged struct {
+	// ImageID is the image ID of the image that was given the tag.
+	ImageID string
+	// Tag is the tag.
+	Tag string
+}
+
+// port returns the port of the local registry that the tag names.
+func (t Tagged) port() (int, bool) {
+	rest, found := strings.CutPrefix(t.Tag, Address+":")
+	if !found {
+		return 0, false
+	}
+	text, _, found := strings.Cut(rest, "/")
+	if !found {
+		return 0, false
+	}
+	port, err := strconv.Atoi(text)
+	return port, err == nil && port > 0 && port <= 65535
+}
+
+// Leftover is a local registry that a killed invocation may have left, as
+// the marker of its runtime directory names it, with the tags that its
+// push gave images of the local image store.
+type Leftover struct {
+	Operation string
+	Tags      []Tagged
+}
+
+// ReadLeftovers returns the local registries that the markers among the
+// entries of a stale runtime directory name, each with the tags of its
+// push that the marker records. read returns at most limit bytes of the
+// content of an entry. A line that is not a record of a tag of the local
+// registry is left out.
+func ReadLeftovers(entries []string, read func(name string, limit int64) ([]byte, error)) ([]Leftover, error) {
+	var leftovers []Leftover
+	for _, operation := range Leftovers(entries) {
+		content, err := read(markerPrefix+operation, markerLimit)
+		if err != nil {
+			return nil, err
+		}
+		left := Leftover{Operation: operation}
+		for line := range strings.Lines(string(content)) {
+			fields := strings.Fields(line)
+			if len(fields) != 2 || !digestPattern.MatchString(fields[0]) {
+				continue
+			}
+			tagged := Tagged{ImageID: fields[0], Tag: fields[1]}
+			if _, valid := tagged.port(); valid {
+				left.Tags = append(left.Tags, tagged)
+			}
+		}
+		leftovers = append(leftovers, left)
+	}
+	return leftovers, nil
+}
+
+// digestPattern matches an image ID: a digest of SHA-256.
+var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// Cleaner is the docker program of the operator machine as the removal
+// of a leftover local registry needs it. *localdocker.Client is one.
+type Cleaner interface {
+	RemoveContainer(ctx context.Context, container string) error
+	InspectImage(ctx context.Context, reference string) (localdocker.Image, error)
+	Untag(ctx context.Context, tag string) error
+}
+
+// Cleaned is what Clean did with a leftover local registry.
+type Cleaned struct {
+	// Container is the name of the container that was removed, or that
+	// did not exist any more.
+	Container string
+	// Untagged holds the tags that were removed from the local image
+	// store, and Kept those that stay because each is the last name of
+	// its image.
+	Untagged []string
+	Kept     []string
+}
+
+// ErrPortHeld reports that the port of a tag of a leftover is in use: the
+// tag may be that of the push of an invocation that runs, so it is not
+// removed now.
+var ErrPortHeld = errors.New("the port of the local registry is in use, so a tag of that name may belong to a push that runs")
+
+// Clean removes the container of a local registry that a killed
+// invocation left, with its storage, and then each tag of its push that
+// the local image store still holds (IMG-037). A tag is removed only
+// where it is known to be that of the push: the marker records it with
+// the image before the tag is set, the tag still names that image, and no
+// local registry holds the port of the tag, so no invocation that runs
+// pushes under that name. A tag that names another image, or none, is
+// left; a tag that is the last name of its image stays, because no image
+// is removed from the local image store (IMG-023). An error means that
+// something of the leftover may remain: the caller keeps the marker, and
+// a later invocation calls Clean again.
+func Clean(ctx context.Context, docker Cleaner, left Leftover) (Cleaned, error) {
+	cleaned := Cleaned{Container: Name(left.Operation)}
+	if err := docker.RemoveContainer(ctx, cleaned.Container); err != nil {
+		return cleaned, fmt.Errorf("remove the local registry %s: %w", cleaned.Container, err)
+	}
+	for _, tagged := range left.Tags {
+		image, err := docker.InspectImage(ctx, tagged.Tag)
+		switch {
+		case errors.Is(err, localdocker.ErrNoSuchImage):
+			continue
+		case err != nil:
+			return cleaned, fmt.Errorf("inspect the tag %s: %w", tagged.Tag, err)
+		case image.ID != tagged.ImageID:
+			continue
+		case len(image.Tags) < 2:
+			cleaned.Kept = append(cleaned.Kept, tagged.Tag)
+			continue
+		}
+		if port, _ := tagged.port(); !PortFree(ctx, port) {
+			return cleaned, fmt.Errorf("remove the tag %s: %w", tagged.Tag, ErrPortHeld)
+		}
+		if err := docker.Untag(ctx, tagged.Tag); err != nil {
+			return cleaned, fmt.Errorf("remove the tag %s: %w", tagged.Tag, err)
+		}
+		cleaned.Untagged = append(cleaned.Untagged, tagged.Tag)
+	}
+	return cleaned, nil
 }
 
 // Registry returns the registry address of the local registry for a port,
@@ -326,6 +471,12 @@ func (r *LocalRegistry) Push(ctx context.Context, imageID, image, version string
 		}
 	}
 	tag := r.Registry() + "/" + image + ":" + version
+	// The marker records the tag before it is set, so that a later
+	// invocation removes it where this one is killed before it removes
+	// the tag itself (IMG-037).
+	if err := r.note(Tagged{ImageID: imageID, Tag: tag}); err != nil {
+		return fail("record the tag "+tag+" in the marker of the runtime directory", err)
+	}
 	if err := r.docker.TagImage(ctx, imageID, tag); err != nil {
 		return fail("tag the image "+imageID, err)
 	}
@@ -430,6 +581,28 @@ func (r *LocalRegistry) mark() error {
 	}
 	r.marked = true
 	return nil
+}
+
+// note appends the record of a tag to the marker of the operation: the
+// image ID and the tag, on one line.
+func (r *LocalRegistry) note(tagged Tagged) error {
+	if !r.marked {
+		return errors.New("the runtime directory holds no marker of the operation")
+	}
+	if !digestPattern.MatchString(tagged.ImageID) || strings.ContainsAny(tagged.Tag, " \t\n") {
+		return fmt.Errorf("the image ID %q or the tag %q cannot be recorded", tagged.ImageID, tagged.Tag)
+	}
+	root, err := os.OpenRoot(r.settings.Runtime)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }() // The file was closed before.
+	file, err := root.OpenFile(markerPrefix+r.settings.Operation, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(tagged.ImageID + " " + tagged.Tag + "\n")
+	return errors.Join(err, file.Close())
 }
 
 // newCredential returns a new random credential: 32 bytes of the secure

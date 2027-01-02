@@ -438,8 +438,8 @@ func TestRemoveStaleRuntimeDirs(t *testing.T) {
 			}
 
 			var seen [][]string
-			leftover := func(entries []string) error {
-				seen = append(seen, entries)
+			leftover := func(stale Stale) error {
+				seen = append(seen, stale.Entries)
 				return nil
 			}
 			if err := RemoveStaleRuntimeDirs(isolated(t, env), leftover); err != nil {
@@ -494,14 +494,14 @@ func TestRemoveStaleRuntimeDirs_Leftover(t *testing.T) {
 	}
 	abandon(t, stale)
 	refusal := errors.New("the local registry was not removed")
-	refuse := func([]string) error { return refusal }
+	refuse := func(Stale) error { return refusal }
 	if err := RemoveStaleRuntimeDirs(isolated(t, env), refuse); !errors.Is(err, refusal) {
 		t.Errorf("RemoveStaleRuntimeDirs with a leftover that fails: got the error %v, want the error of the leftover", err)
 	}
 	if !exists(t, filepath.Join(stale.Path(), "transfer-1")) {
 		t.Errorf("the stale directory after a leftover that failed: got it removed, want it kept with its entries")
 	}
-	if err := RemoveStaleRuntimeDirs(isolated(t, env), func([]string) error { return nil }); err != nil {
+	if err := RemoveStaleRuntimeDirs(isolated(t, env), func(Stale) error { return nil }); err != nil {
 		t.Errorf("RemoveStaleRuntimeDirs with a leftover that succeeds: got the error %v, want none", err)
 	}
 	if exists(t, stale.Path()) {
@@ -514,6 +514,69 @@ func TestRemoveStaleRuntimeDirs_Leftover(t *testing.T) {
 	abandon(t, again)
 	if err := RemoveStaleRuntimeDirs(isolated(t, env), nil); err != nil || exists(t, again.Path()) {
 		t.Errorf("RemoveStaleRuntimeDirs without a leftover: got the error %v and the directory kept %t, want it removed", err, exists(t, again.Path()))
+	}
+}
+
+// A runtime directory that an invocation abandons keeps the entries that
+// the function accepts, with their content, and loses every other one; a
+// later invocation finds it stale and reads the kept entries. A directory
+// without a kept entry is removed, and a second call does nothing.
+//
+// Spec: SEC-026, IMG-037
+func TestRuntimeDir_Abandon(t *testing.T) {
+	env := Environment{RuntimeDir: privateDir(t), TempDir: t.TempDir()}
+	marked := func(name string) bool { return strings.HasPrefix(name, "transfer-") }
+
+	directory, err := NewRuntimeDir(isolated(t, env))
+	if err != nil {
+		t.Fatalf("NewRuntimeDir: got the error %v, want none", err)
+	}
+	for name, content := range map[string]string{"transfer-1": "noted\n", "ssh_config": "Host *\n"} {
+		if _, err := directory.WriteFile(name, []byte(content)); err != nil {
+			t.Fatalf("WriteFile: got the error %v, want none", err)
+		}
+	}
+	if err := directory.root.Mkdir("docker-abc", 0o700); err != nil {
+		t.Fatalf("Mkdir: got the error %v, want none", err)
+	}
+	if _, err := directory.WriteFile("docker-abc/config.json", nil); err == nil {
+		t.Fatalf("WriteFile of a path: got no error, want one")
+	}
+	if err := directory.Abandon(marked); err != nil {
+		t.Fatalf("Abandon: got the error %v, want none", err)
+	}
+	if err := directory.Abandon(marked); err != nil {
+		t.Errorf("a second Abandon: got the error %v, want none", err)
+	}
+	if err := directory.Remove(); err != nil {
+		t.Errorf("Remove after Abandon: got the error %v, want none", err)
+	}
+	entries, err := os.ReadDir(directory.Path())
+	if err != nil || len(entries) != 1 || entries[0].Name() != "transfer-1" {
+		t.Fatalf("the abandoned directory: got %v and the error %v, want the marker alone", entries, err)
+	}
+	var content []byte
+	err = RemoveStaleRuntimeDirs(isolated(t, env), func(stale Stale) error {
+		var readErr error
+		content, readErr = stale.ReadFile("transfer-1", 1<<10)
+		return readErr
+	})
+	if err != nil || string(content) != "noted\n" {
+		t.Errorf("the kept marker read by a later invocation: got %q and the error %v, want its content", content, err)
+	}
+	if exists(t, directory.Path()) {
+		t.Errorf("the abandoned directory after the later invocation: got it kept, want it removed")
+	}
+
+	unmarked, err := NewRuntimeDir(isolated(t, env))
+	if err != nil {
+		t.Fatalf("NewRuntimeDir: got the error %v, want none", err)
+	}
+	if _, err := unmarked.WriteFile("ssh_config", nil); err != nil {
+		t.Fatalf("WriteFile: got the error %v, want none", err)
+	}
+	if err := unmarked.Abandon(marked); err != nil || exists(t, unmarked.Path()) {
+		t.Errorf("Abandon without a kept entry: got the error %v and the directory kept %t, want it removed", err, exists(t, unmarked.Path()))
 	}
 }
 

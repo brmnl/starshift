@@ -77,6 +77,8 @@ type fakeDocker struct {
 	// was created.
 	runtime string
 	marked  bool
+	// recorded is the content of the marker when the image was tagged.
+	recorded string
 
 	calls   []string
 	spec    localdocker.RegistryContainer
@@ -151,6 +153,10 @@ func (d *fakeDocker) RemoveContainer(ctx context.Context, container string) erro
 }
 
 func (d *fakeDocker) TagImage(_ context.Context, image, tag string) error {
+	if d.runtime != "" {
+		content, _ := os.ReadFile(filepath.Join(d.runtime, "transfer-"+testOperation))
+		d.recorded = string(content)
+	}
 	return d.call("TagImage", image, tag)
 }
 
@@ -1017,6 +1023,186 @@ func TestMarker(t *testing.T) {
 			t.Errorf("CreateRegistry: got %d calls, want none", got)
 		}
 	})
+}
+
+// The push records its tag with the image in the marker before it tags
+// the image, so that the runtime directory of an invocation that is
+// killed between the tag and its removal names the tag (IMG-037).
+//
+// Spec: IMG-037
+func TestMarker_Tag(t *testing.T) {
+	t.Parallel()
+	d, r := newDocker(t), newRegistry(t)
+	d.digest = imageID
+	r.holds(imageID, otherDigest, imageID)
+	settings := settingsOf(t, r)
+	d.runtime = settings.Runtime
+	registry, err := Start(t.Context(), d, settings)
+	if err != nil {
+		t.Fatalf("Start: got error %v, want none", err)
+	}
+	if _, err := registry.Push(t.Context(), imageID, "app", "1.0"); err != nil {
+		t.Fatalf("Push: got error %v, want none", err)
+	}
+	want := imageID + " 127.0.0.1:" + strconv.Itoa(r.port) + "/app:1.0\n"
+	if d.recorded != want {
+		t.Errorf("marker when the image was tagged: got %q, want %q", d.recorded, want)
+	}
+	leftovers, err := ReadLeftovers([]string{"transfer-" + testOperation}, func(name string, _ int64) ([]byte, error) {
+		return os.ReadFile(filepath.Join(settings.Runtime, name)) //nolint:gosec // A file of the runtime directory of the test.
+	})
+	wantLeft := []Leftover{{Operation: testOperation, Tags: []Tagged{{ImageID: imageID, Tag: "127.0.0.1:" + strconv.Itoa(r.port) + "/app:1.0"}}}}
+	if err != nil || !reflect.DeepEqual(leftovers, wantLeft) {
+		t.Errorf("ReadLeftovers of the marker: got %+v and %v, want %+v", leftovers, err, wantLeft)
+	}
+	if err := registry.Close(t.Context()); err != nil {
+		t.Fatalf("Close: got error %v, want none", err)
+	}
+	wantEmpty(t, settings.Runtime)
+}
+
+// ReadLeftovers reads the tags that a marker records and leaves out every
+// line that is no such record.
+//
+// Spec: IMG-037
+func TestReadLeftovers(t *testing.T) {
+	t.Parallel()
+	other := strings.Repeat("f", 32)
+	markers := map[string]string{
+		"transfer-" + testOperation: imageID + " 127.0.0.1:15050/app:1.0\n" +
+			"garbage\n" + pushedDigest + " registry.example.com/app:1.0\n" + "sha256:abc 127.0.0.1:15050/app:2.0\n" +
+			otherDigest + " 127.0.0.1:99999/app:3.0\n" + otherDigest + " 127.0.0.1:15051/shop/app:4.0",
+		"transfer-" + other: "",
+	}
+	read := func(name string, _ int64) ([]byte, error) { return []byte(markers[name]), nil }
+	got, err := ReadLeftovers([]string{"ssh_config", "transfer-" + other, "transfer-" + testOperation}, read)
+	want := []Leftover{
+		{Operation: testOperation, Tags: []Tagged{{ImageID: imageID, Tag: "127.0.0.1:15050/app:1.0"}, {ImageID: otherDigest, Tag: "127.0.0.1:15051/shop/app:4.0"}}},
+		{Operation: other},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadLeftovers:\n got %+v and %v\nwant %+v", got, err, want)
+	}
+	if _, err := ReadLeftovers([]string{"transfer-" + testOperation}, func(string, int64) ([]byte, error) { return nil, errInjected }); !errors.Is(err, errInjected) {
+		t.Errorf("ReadLeftovers with a marker that cannot be read: got %v, want the error of the read", err)
+	}
+}
+
+// fakeCleaner stands in for the docker program in the removal of a
+// leftover local registry: it holds the images by their tags.
+type fakeCleaner struct {
+	images map[string]localdocker.Image
+	// failOn names the method whose calls fail with errInjected.
+	failOn string
+	calls  []string
+}
+
+func (c *fakeCleaner) RemoveContainer(_ context.Context, container string) error {
+	c.calls = append(c.calls, "RemoveContainer "+container)
+	if c.failOn == "RemoveContainer" {
+		return errInjected
+	}
+	return nil
+}
+
+func (c *fakeCleaner) InspectImage(_ context.Context, reference string) (localdocker.Image, error) {
+	c.calls = append(c.calls, "InspectImage "+reference)
+	if c.failOn == "InspectImage" {
+		return localdocker.Image{}, errInjected
+	}
+	image, found := c.images[reference]
+	if !found {
+		return localdocker.Image{}, localdocker.ErrNoSuchImage
+	}
+	return image, nil
+}
+
+func (c *fakeCleaner) Untag(_ context.Context, tag string) error {
+	c.calls = append(c.calls, "Untag "+tag)
+	return nil
+}
+
+// freePort returns a port on 127.0.0.1 that was free a moment ago.
+func freePort(t *testing.T) int {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("find a free port: %v", err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		t.Fatalf("close the listener: %v", err)
+	}
+	return port
+}
+
+// Clean removes the container of a leftover local registry and then each
+// tag of its push that still names the recorded image while its port is
+// free. A tag that names another image or none is left, a tag that is the
+// last name of its image stays, and a port in use or a failure keeps the
+// leftover for a later invocation.
+//
+// Spec: IMG-037, IMG-023
+func TestClean(t *testing.T) {
+	t.Parallel()
+	port := freePort(t)
+	tagOf := func(version string) string { return "127.0.0.1:" + strconv.Itoa(port) + "/app:" + version }
+	named := localdocker.Image{ID: imageID, Tags: []string{"app:1.0", tagOf("1.0")}}
+	images := map[string]localdocker.Image{
+		tagOf("1.0"): named,
+		tagOf("2.0"): {ID: otherDigest, Tags: []string{"app:2.0", tagOf("2.0")}},
+		tagOf("3.0"): {ID: imageID, Tags: []string{tagOf("3.0")}},
+	}
+	left := Leftover{Operation: testOperation, Tags: []Tagged{
+		{ImageID: imageID, Tag: tagOf("1.0")},
+		{ImageID: imageID, Tag: tagOf("2.0")},
+		{ImageID: imageID, Tag: tagOf("3.0")},
+		{ImageID: imageID, Tag: tagOf("4.0")},
+	}}
+	t.Run("tags", func(t *testing.T) {
+		t.Parallel()
+		c := &fakeCleaner{images: images}
+		got, err := Clean(t.Context(), c, left)
+		want := Cleaned{Container: Name(testOperation), Untagged: []string{tagOf("1.0")}, Kept: []string{tagOf("3.0")}}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Clean: got %+v and %v, want %+v", got, err, want)
+		}
+		if c.calls[0] != "RemoveContainer "+Name(testOperation) {
+			t.Errorf("calls: got %q, want the container removed first", c.calls)
+		}
+	})
+	t.Run("port_in_use", func(t *testing.T) {
+		listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		defer func() { _ = listener.Close() }()
+		held := "127.0.0.1:" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port) + "/app:1.0"
+		c := &fakeCleaner{images: map[string]localdocker.Image{held: named}}
+		_, err = Clean(t.Context(), c, Leftover{Operation: testOperation, Tags: []Tagged{{ImageID: imageID, Tag: held}}})
+		if !errors.Is(err, ErrPortHeld) {
+			t.Errorf("Clean while the port is in use: got %v, want ErrPortHeld", err)
+		}
+		for _, call := range c.calls {
+			if strings.HasPrefix(call, "Untag") {
+				t.Errorf("calls: got %q, want no tag removed", c.calls)
+			}
+		}
+	})
+	for _, method := range []string{"RemoveContainer", "InspectImage"} {
+		t.Run(method+"_fails", func(t *testing.T) {
+			t.Parallel()
+			c := &fakeCleaner{images: images, failOn: method}
+			if _, err := Clean(t.Context(), c, left); !errors.Is(err, errInjected) {
+				t.Errorf("Clean: got %v, want the error of %s", err, method)
+			}
+			for _, call := range c.calls {
+				if strings.HasPrefix(call, "Untag") {
+					t.Errorf("calls: got %q, want no tag removed", c.calls)
+				}
+			}
+		})
+	}
 }
 
 // Leftovers reads the operations of the markers among the entries of a

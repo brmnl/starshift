@@ -139,6 +139,12 @@ func pathSites() []pathSite {
 				"the name is a constant of the program, only its existence is read, and nothing is opened",
 		},
 		{
+			pkg: "internal/cli", function: "publisher.prepare", call: "filepath.EvalSymlinks",
+			reason: "a build from the commit (IMG-011): resolves the links of the project root, the folder of the configuration file that the command line " +
+				"or the working directory names, to compare it with the top directory of the work tree, which Git names with every link resolved (F-1120); " +
+				"no path of the configuration takes part, and nothing is opened",
+		},
+		{
 			pkg: "internal/cli", function: "shellProblem", call: "os.Stat",
 			reason: "the check local.shell of doctor (OPR-024): looks at the shell that runs hook entries and secret commands on the operator machine " +
 				"(DST-017); the path is a constant of the program, the one by which hook entries start the shell, or a file that a test names in its place, " +
