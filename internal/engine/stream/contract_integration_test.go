@@ -789,6 +789,8 @@ func situations() []situation {
 			want(t, "ContainerRemove with force", e.ContainerRemove(w.request(t), missingID, engine.RemoveOptions{Force: true}), noContainer)
 			_, err = e.ContainerLogs(w.request(t), missingID, 10)
 			want(t, "ContainerLogs", err, noContainer)
+			_, err = e.ContainerMemory(w.request(t), missingID)
+			want(t, "ContainerMemory", err, noContainer)
 			_, err = e.ContainerStatPath(w.request(t), missingID, "/usr/bin")
 			want(t, "ContainerStatPath", err, noContainer)
 			want(t, "ContainerUpload", e.ContainerUpload(w.request(t), missingID, "/usr/bin", archive(t, "file")), noContainer)
@@ -874,6 +876,22 @@ func situations() []situation {
 			logs, err := e.ContainerLogs(w.request(t), ended, 10)
 			if err != nil || strings.Count(string(logs), "\n") != 4 {
 				t.Errorf("log after two starts: got %q and %v, want the two lines of each start", logs, err)
+			}
+		}},
+		{"memory_of_a_container", func(s *scene) {
+			t, w := s.T, s.world
+			// F-2910.
+			id := w.start(t, engine.ContainerSpec{Name: "contract-memory", Image: runImage, Command: sleeping()})
+			used, err := w.engine.ContainerMemory(w.request(t), id)
+			if err != nil || used <= 0 || used > 64<<20 {
+				t.Errorf("ContainerMemory of a container that sleeps: got %d bytes and %v, want more than 0 and at most 64 MiB", used, err)
+			}
+			want(t, "ContainerKill", w.engine.ContainerKill(w.request(t), id, engine.SignalKill), ok)
+			if _, err := w.engine.ContainerWait(w.request(t), id); err != nil {
+				t.Errorf("ContainerWait: got %v, want no error", err)
+			}
+			if used, err = w.engine.ContainerMemory(w.request(t), id); err != nil || used != 0 {
+				t.Errorf("ContainerMemory of a container that has ended: got %d bytes and %v, want 0", used, err)
 			}
 		}},
 		{"start_with_a_port_in_use", func(s *scene) {

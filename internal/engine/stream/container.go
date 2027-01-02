@@ -4,9 +4,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -342,6 +344,46 @@ func (e *Engine) ContainerLogs(ctx context.Context, id string, tail int) ([]byte
 		return nil, c.noAnswer(ctx, err)
 	}
 	return lines.buffer.Bytes(), nil
+}
+
+// maxStats bounds the answer with the use of a container.
+const maxStats = 1 << 20
+
+// ContainerMemory returns the memory that a container uses without the file
+// cache that the kernel can give back. The engine answers once, without the
+// pause of a second reading, and states zero for a container that does not run
+// (F-2910).
+func (e *Engine) ContainerMemory(ctx context.Context, id string) (int64, error) {
+	if id == "" {
+		return 0, missing(objectContainer, id)
+	}
+	ctx, c, err := e.begin(ctx, "ContainerMemory")
+	if err != nil {
+		return 0, err
+	}
+	defer c.end()
+	answer, err := e.client.ContainerStats(ctx, id, client.ContainerStatsOptions{})
+	if err != nil {
+		return 0, c.fail(ctx, err, expectation{missing: []subject{{objectContainer, id}}})
+	}
+	var stats container.StatsResponse
+	err = json.NewDecoder(io.LimitReader(answer.Body, maxStats)).Decode(&stats)
+	_ = answer.Body.Close()
+	if err != nil {
+		return 0, c.noAnswer(ctx, err)
+	}
+	used := stats.MemoryStats.Usage
+	// The name of the cache differs between the two versions of the control
+	// groups.
+	for _, name := range []string{"total_inactive_file", "inactive_file"} {
+		if cache, stated := stats.MemoryStats.Stats[name]; stated {
+			if cache < used {
+				used -= cache
+			}
+			break
+		}
+	}
+	return int64(min(used, math.MaxInt64)), nil
 }
 
 // ContainerFollow copies the log of a container to the streams, from its

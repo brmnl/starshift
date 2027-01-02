@@ -165,6 +165,13 @@ func TestErrors_RecordedAnswers(t *testing.T) {
 			want:  &engine.ResponseError{Status: 501, Message: "configured logging driver does not support reading"},
 		},
 		{
+			// F-2910.
+			name: "memory_of_an_absent_container", request: "GET /containers/" + containerID + "/stats",
+			reply: reply{status: 404, body: message("No such container: " + containerID)},
+			send:  func(e *Engine) error { _, err := e.ContainerMemory(ctx, containerID); return err },
+			want:  &engine.NotFoundError{Kind: engine.KindContainer, ID: containerID},
+		},
+		{
 			// F-675.
 			name: "log_of_a_container_that_is_being_removed", request: "GET /containers/" + containerID + "/logs",
 			reply: reply{status: 409, body: message("can not get logs from container which is dead or marked for removal")},
@@ -1223,4 +1230,41 @@ func TestContainerInspect_Times(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The memory of a container is its usage without the inactive file cache,
+// which the two versions of the control groups name differently. A cache that
+// is not smaller than the usage is not taken off, and an answer without a
+// breakdown counts as a whole (F-2910).
+//
+// Spec: SVC-037
+func TestContainerMemory_Answer(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want int64
+	}{
+		{"control_groups_version_1", `{"memory_stats":{"usage":104857600,"stats":{"cache":41943040,"inactive_file":1048576,"total_inactive_file":31457280}}}`, 73400320},
+		{"control_groups_version_2", `{"memory_stats":{"usage":104857600,"stats":{"anon":62914560,"file":41943040,"inactive_file":31457280}}}`, 73400320},
+		{"cache_larger_than_the_usage", `{"memory_stats":{"usage":1048576,"stats":{"inactive_file":2097152}}}`, 1048576},
+		{"no_breakdown", `{"memory_stats":{"usage":104857600}}`, 104857600},
+		{"container_that_does_not_run", `{"memory_stats":{}}`, 0},
+	}
+	const request = "GET /containers/" + containerID + "/stats"
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStandin(t, map[string]reply{request: {status: http.StatusOK, body: tt.body}})
+			if got, err := s.engine().ContainerMemory(t.Context(), containerID); err != nil || got != tt.want {
+				t.Errorf("ContainerMemory: got %d and error %v, want %d and none", got, err, tt.want)
+			}
+		})
+	}
+	t.Run("no_json", func(t *testing.T) {
+		s := newStandin(t, map[string]reply{request: {status: http.StatusOK, body: "the engine is busy"}})
+		got, err := s.engine().ContainerMemory(t.Context(), containerID)
+		var unanswered *engine.NoAnswerError
+		if got != 0 || !errors.As(err, &unanswered) || unanswered.Request != "ContainerMemory" {
+			t.Errorf("ContainerMemory: got %d and error %v, want 0 and a *engine.NoAnswerError of the request", got, err)
+		}
+	})
 }

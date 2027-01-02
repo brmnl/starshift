@@ -54,6 +54,7 @@ func requests(t *testing.T, s *Server) map[string]func(context.Context) error {
 			return s.ContainerRemove(ctx, container, engine.RemoveOptions{Force: true})
 		},
 		"ContainerLogs":   func(ctx context.Context) error { _, err := s.ContainerLogs(ctx, container, 200); return err },
+		"ContainerMemory": func(ctx context.Context) error { _, err := s.ContainerMemory(ctx, container); return err },
 		"ContainerFollow": func(ctx context.Context) error { return s.ContainerFollow(ctx, container, engine.Streams{}) },
 		"ContainerTail": func(ctx context.Context) error {
 			return s.ContainerTail(ctx, container, engine.LogSelection{Tail: engine.AllLines}, engine.Streams{})

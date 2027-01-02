@@ -123,6 +123,12 @@ type Engine interface {
 	// NotFoundError (404, F-743).
 	ContainerLogs(ctx context.Context, id string, tail int) ([]byte, error)
 
+	// ContainerMemory returns the memory that a running container uses, in
+	// bytes and without the file cache that the kernel can give back (GET
+	// /containers/{id}/stats, one reading; F-2910). A container that does not
+	// run uses none. One that does not exist is a NotFoundError.
+	ContainerMemory(ctx context.Context, id string) (int64, error)
+
 	// ContainerFollow copies the log of a container to the streams, from
 	// its beginning and as the engine writes it, until the container has
 	// stopped and its log has ended (GET /containers/{id}/logs with

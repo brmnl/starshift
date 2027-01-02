@@ -107,6 +107,12 @@
 // that holds a path, and ReadSpace drives it. It starts df and changes
 // nothing.
 //
+// # The available memory of a server
+//
+// One further script prints the memory that the kernel estimates as
+// available for new programs, and ReadMemory drives it. It starts no program
+// besides the shell and changes nothing.
+//
 // # Paths of a server
 //
 // One further script states whether paths of a server exist and resolves
@@ -191,7 +197,7 @@ func (s Script) Input(values []byte) io.Reader {
 // Scripts returns every fixed script of this package.
 func Scripts() []Script {
 	all := append(changeScripts(), LockSession(), AuditAppend(), AuditRead(), SetupScript(AllSetupSteps()))
-	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners(), ServerPaths(), ServerAddresses(), ServerRoutes())
+	return append(append(all, readScripts()...), LockStatus(), TailWrite(), ServerClock(), ServerFacts(), ServerSurvey(), SessionProbe(), ServerSpace(), ServerListeners(), ServerPaths(), ServerAddresses(), ServerRoutes(), ServerMemory())
 }
 
 // changeScripts returns the scripts that change a file of the state
