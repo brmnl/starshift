@@ -210,7 +210,7 @@
     {
       "feature": "hooks",
       "milestone": "M9",
-      "detail": "the entries are listed with the names of their secrets; pre-switch entries with in: release do not run yet"
+      "detail": "the entries are listed with the names of their secrets; pre-switch entries with in: release do not run yet, and the plan does not state the recorded state of the pre-switch entries"
     },
     {
       "feature": "builds",

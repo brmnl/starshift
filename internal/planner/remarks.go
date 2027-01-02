@@ -50,7 +50,7 @@ func unbuilt() []Unbuilt {
 		},
 		{
 			Feature: "hooks", Milestone: "M9",
-			Detail: "the entries are listed with the names of their secrets; pre-switch entries with in: release do not run yet",
+			Detail: "the entries are listed with the names of their secrets; pre-switch entries with in: release do not run yet, and the plan does not state the recorded state of the pre-switch entries",
 		},
 		{
 			Feature: "builds", Milestone: "M10",
