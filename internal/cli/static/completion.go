@@ -207,9 +207,9 @@ type candidate struct {
 // Complete answers a request for completion candidates: it writes the
 // candidates of the last word, one on each line, followed by the line of
 // the directive to the shell, in the form that the completion scripts of
-// the command-line library read (docs/design/assumptions.md, F-1120). The
+// the command-line library read (docs/design/assumptions.md, F-1122). The
 // hidden request command of that library is not used: it reads variables
-// that are no input of starshift and can write a file (F-1121).
+// that are no input of starshift and can write a file (F-1123).
 //
 // Producing candidates has no side effects: Complete contacts nothing,
 // resolves no secret, runs no hook, alias or other command of the
