@@ -348,7 +348,7 @@ SCT-019 partial
 SCT-021 partial
 SCT-022 partial
 SCT-023 partial
-SCT-025
+SCT-025 partial
 SCT-026 partial
 SCT-027 partial
 SCT-028 partial

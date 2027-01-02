@@ -27,14 +27,59 @@ type project struct {
 // image of the ingress.
 func newProject(t *testing.T, s *server, account string) *project {
 	t.Helper()
+	p := emptyProject(t, s, account)
+	p.configure(t, "")
+	return p
+}
+
+// emptyProject creates the folders of a project without a configuration.
+func emptyProject(t *testing.T, s *server, account string) *project {
+	t.Helper()
 	p := &project{server: s, account: account, folders: t.TempDir()}
 	for _, name := range []string{"home", "run", "state", "project"} {
 		if err := os.Mkdir(filepath.Join(p.folders, name), 0o700); err != nil {
 			t.Fatalf("folders of the project: %v", err)
 		}
 	}
-	p.configure(t, "")
 	return p
+}
+
+// sibling creates a further project on the same server, which trusts the
+// host key and knows the engine as p does. services is the text of the
+// configuration that follows the inventory.
+func (p *project) sibling(t *testing.T, name, services string) *project {
+	t.Helper()
+	other := emptyProject(t, p.server, p.account)
+	if err := os.CopyFS(filepath.Join(other.folders, "project", ".starshift"), os.DirFS(filepath.Join(p.folders, "project", ".starshift"))); err != nil {
+		t.Fatalf("trust of the project %s: %v", name, err)
+	}
+	other.declare(t, name, services)
+	return other
+}
+
+// declare writes the configuration of a sibling.
+func (p *project) declare(t *testing.T, name, services string) {
+	t.Helper()
+	p.file(t, "starshift.yaml", p.head(name)+p.inventory()+services)
+}
+
+// file writes a file of the project.
+func (p *project) file(t *testing.T, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(p.folders, "project", name), []byte(content), 0o600); err != nil {
+		t.Fatalf("file %s of the project: %v", name, err)
+	}
+}
+
+// head is the beginning of a configuration.
+func (p *project) head(name string) string {
+	return "version: 1\nproject: " + name + "\nregistry:\n  server: " + registryAddress + "\nimage: shop/app\n"
+}
+
+// inventory is the part of a configuration that names the one server.
+func (p *project) inventory() string {
+	return "servers:\n  web1:\n    host: \"" + p.server.address + "\"\n    user: " + p.account + "\n    port: " + strconv.Itoa(p.server.port) +
+		"\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + filepath.Join(p.server.dir, "identity") + "\n"
 }
 
 // configure writes the configuration: the one server and the service web
@@ -45,18 +90,33 @@ func newProject(t *testing.T, s *server, account string) *project {
 func (p *project) configure(t *testing.T, ingress string) {
 	t.Helper()
 	var b strings.Builder
-	b.WriteString("version: 1\nproject: shop\nregistry:\n  server: " + registryAddress + "\nimage: shop/app\n")
+	b.WriteString(p.head("shop"))
 	b.WriteString("ingress:\n  bind: [\"" + p.server.address + "\"]\n")
 	if ingress != "" {
 		b.WriteString("  image: " + ingress + "\n")
 	}
-	b.WriteString("servers:\n  web1:\n    host: \"" + p.server.address + "\"\n    user: " + p.account + "\n    port: " + strconv.Itoa(p.server.port) +
-		"\n    platform: linux/" + runtime.GOARCH + "\n    identity:\n      file: " + filepath.Join(p.server.dir, "identity") + "\n")
+	b.WriteString(p.inventory())
 	b.WriteString("services:\n  web:\n    port: 8080\n    stop_timeout: 2s\n    health:\n      path: /ready\n      readiness_timeout: 30s\n" +
 		"    routes:\n      - hosts: [" + webHost + "]\n        tls: \"off\"\n")
-	if err := os.WriteFile(filepath.Join(p.folders, "project", "starshift.yaml"), []byte(b.String()), 0o600); err != nil {
-		t.Fatalf("configuration of the project: %v", err)
+	p.file(t, "starshift.yaml", b.String())
+}
+
+// command returns the command that runs the binary with arguments. A
+// folder in first stands before the entries of PATH.
+func (p *project) command(ctx context.Context, first string, args ...string) *exec.Cmd {
+	path := os.Getenv("PATH")
+	if first != "" {
+		path = first + string(os.PathListSeparator) + path
 	}
+	process := exec.CommandContext(ctx, filepath.Join(p.server.dir, "starshift"), append(args, "--ssh-profile", "isolated")...) //nolint:gosec // The program is the binary that was built for the suite.
+	process.Dir = filepath.Join(p.folders, "project")
+	process.Env = []string{
+		"PATH=" + path,
+		"HOME=" + filepath.Join(p.folders, "home"),
+		"XDG_RUNTIME_DIR=" + filepath.Join(p.folders, "run"),
+		"XDG_STATE_HOME=" + filepath.Join(p.folders, "state"),
+	}
+	return process
 }
 
 // starshift runs the binary and returns its streams. The test ends when
@@ -66,14 +126,7 @@ func (p *project) starshift(ctx context.Context, t *testing.T, wantClass int, ar
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	var out, diagnostics strings.Builder
-	process := exec.CommandContext(ctx, filepath.Join(p.server.dir, "starshift"), append(args, "--ssh-profile", "isolated")...) //nolint:gosec // The program is the binary that was built for the suite.
-	process.Dir = filepath.Join(p.folders, "project")
-	process.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + filepath.Join(p.folders, "home"),
-		"XDG_RUNTIME_DIR=" + filepath.Join(p.folders, "run"),
-		"XDG_STATE_HOME=" + filepath.Join(p.folders, "state"),
-	}
+	process := p.command(ctx, "", args...)
 	process.Stdout, process.Stderr = &out, &diagnostics
 	start := time.Now()
 	err := process.Run()

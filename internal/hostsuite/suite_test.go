@@ -81,10 +81,12 @@ exit 0
 // server boots, the engine uses the systemd driver of the control groups,
 // and AppArmor is active (cases DST-019-5, HST-043-2, HST-048-3, HST-048-8 and, for
 // the account without a rule, HST-048-18). Two versions are then deployed
-// through the ingress, whose containers AppArmor confines. At the end a
-// network file system takes the place of the state directory (STA-002-2).
+// through the ingress, whose containers AppArmor confines. The Docker
+// service is restarted (DST-019-6, and the cases that outage names). At the
+// end a network file system takes the place of the state directory (STA-002-2).
 //
 // Spec: DST-019, HST-043, HST-044, HST-045, HST-046, HST-047, HST-048, STA-002, STA-003
+// Spec: SVC-025, SVC-028, SVC-029, DAT-007, SCT-021, SCT-025
 func TestHostSuite(t *testing.T) {
 	where, err := readSettings(os.Getenv)
 	if err != nil {
@@ -208,15 +210,7 @@ func TestHostSuite(t *testing.T) {
 				t.Errorf("request for %s: got the status %d, the release %q and error %v, want 200 from the version %s", webHost, status, release, err, version)
 			}
 		}
-		// This version does not read the state of the ingress: status names
-		// it unknown and ends with exit class 5 and status.unobserved.
-		stdout, stderr := shop.starshift(ctx, t, 5, "status")
-		if strings.Count(stderr, "Error: ") != strings.Count(stderr, "(status.unobserved)") {
-			t.Errorf("status: got %q, want no error but status.unobserved", stderr)
-		}
-		if row := strings.Fields(line(stdout, "web1    web ")); len(row) != 9 || row[3] != "running" || row[8] != "none" {
-			t.Errorf("status of web: got %v, want it running and without drift", row)
-		}
+		shop.withoutDrift(ctx, t)
 	}))
 
 	// AppArmor confines the containers that starshift creates: each has the
@@ -240,6 +234,8 @@ done
 			}
 		}
 	}))
+
+	proceed(t, t.Run("outage", func(t *testing.T) { outage(ctx, t, s, shop) }))
 
 	proceed(t, t.Run("state_directory_on_a_network_file_system", func(t *testing.T) { networkFileSystem(ctx, t, s, shop) }))
 }
@@ -270,6 +266,21 @@ func line(text, start string) string {
 		}
 	}
 	return ""
+}
+
+// withoutDrift checks that status shows the service web of the project shop
+// running and without drift. This version does not read the state of the
+// ingress: status names it unknown and ends with exit class 5, and no other
+// error than status.unobserved is accepted.
+func (p *project) withoutDrift(ctx context.Context, t *testing.T) {
+	t.Helper()
+	stdout, stderr := p.starshift(ctx, t, 5, "status")
+	if strings.Count(stderr, "Error: ") != strings.Count(stderr, "(status.unobserved)") {
+		t.Errorf("status: got %q, want no error but status.unobserved", stderr)
+	}
+	if row := strings.Fields(line(stdout, "web1    web ")); len(row) != 9 || row[3] != "running" || row[8] != "none" {
+		t.Errorf("status of web: got %v, want it running and without drift", row)
+	}
 }
 
 // request sends one request for the host name of the route to the ingress
