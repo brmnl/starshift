@@ -578,10 +578,12 @@ func TestRunStartTime(t *testing.T) {
 	}
 }
 
-// The release notes are the section of the version in the changelog and
-// the values of the verification; a version without a section has none.
+// The release notes are the section of the version in the changelog, the
+// values of the verification, and the state of verification of every
+// platform of Tier 1 with the address of the compatibility matrix of the
+// release; a version without a section has none.
 //
-// Spec: DST-040
+// Spec: DST-040, DST-019, DST-020
 func TestReleaseNotes(t *testing.T) {
 	changelog := "# Changelog\n\n## Unreleased\n\n- Later.\n\n## [1.2.3] - 2027-01-04\n\n### Fixed\n\n- A fix.\n\n## [1.2.2] - 2026-12-01\n\n- Earlier.\n\n## [1.2.4]\n"
 	got, err := releaseNotes(changelog, "1.2.3")
@@ -592,6 +594,10 @@ func TestReleaseNotes(t *testing.T) {
 		"### Fixed\n\n- A fix.\n\n## Verification",
 		"--certificate-identity https://github.com/brmnl/starshift/.github/workflows/release.yml@refs/tags/v1.2.3 ",
 		"--signer-workflow brmnl/starshift/.github/workflows/release.yml --source-ref refs/tags/v1.2.3\n",
+		"```\n\n## Platforms\n\n",
+		"The compatibility matrix of this release is https://github.com/brmnl/starshift/blob/v1.2.3/docs/compatibility.md.\n\n" + platformTable(tier1()),
+		"| Server | Debian 13 | arm64 | not verified | ",
+		"| Operator machine | macOS, runner `macos-latest` | arm64 | verified on a host | ",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("notes: got\n%s\nwant it to contain %q", got, want)
