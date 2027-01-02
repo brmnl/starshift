@@ -1341,6 +1341,11 @@ type answers struct {
 	// createUnanswered and startUnanswered carry the request out and
 	// lose its answer at the deadline of the request.
 	createUnanswered, startUnanswered bool
+	// createLost loses the answer to every creation without carrying the
+	// request out, and listErrAfter is the answer to every listing after
+	// the first such creation.
+	createLost   *bool
+	listErrAfter error
 	// killErr is the answer to a signal, by the name of the signal.
 	killErr map[string]error
 	// removeBusy is the number of removals that are answered as already
@@ -1352,10 +1357,17 @@ func (a answers) ContainerList(ctx context.Context, labels map[string]string) ([
 	if a.listErr != nil {
 		return nil, a.listErr
 	}
+	if a.listErrAfter != nil && a.createLost != nil && *a.createLost {
+		return nil, a.listErrAfter
+	}
 	return a.Engine.ContainerList(ctx, labels)
 }
 
 func (a answers) ContainerCreate(ctx context.Context, spec engine.ContainerSpec) (string, error) {
+	if a.createLost != nil {
+		*a.createLost = true
+		return "", &engine.NoAnswerError{Request: "ContainerCreate", Err: context.DeadlineExceeded}
+	}
 	id, err := a.Engine.ContainerCreate(ctx, spec)
 	if err == nil && a.createUnanswered {
 		return "", &engine.NoAnswerError{Request: "ContainerCreate", Err: context.DeadlineExceeded}
@@ -1414,6 +1426,18 @@ func TestDeploy_AnswersOfTheEngine(t *testing.T) {
 			name:    "creation_stays_unanswered",
 			answers: answers{createUnanswered: true},
 			class:   exit.Failed, code: exit.RolloutCreateFailed, observed: "the new container was removed", changed: true,
+		},
+		{
+			name:    "creation_stays_unanswered_without_a_container",
+			answers: answers{createLost: new(bool)},
+			class:   exit.Failed, code: exit.RolloutCreateFailed, observed: "no container of that name was found afterwards", changed: true,
+		},
+		{
+			// Nothing is established when the listing fails, and the error
+			// does not say that there is no container.
+			name:    "listing_fails_after_an_unanswered_creation",
+			answers: answers{createLost: new(bool), listErrAfter: &engine.ResponseError{Status: 500, Message: "the daemon is not ready"}},
+			class:   exit.Failed, code: exit.RolloutCreateFailed, observed: "whether a container of that name exists could not be established", changed: true,
 		},
 		{
 			name:    "start_stays_unanswered",
