@@ -2,10 +2,18 @@
 //
 // The test server is a container on the Docker Engine of the machine that
 // runs the tests. It holds what a server provides: an OpenSSH server that
-// accepts one public key for one unprivileged account, Bash, flock, GNU
-// coreutils and a Docker Engine of its own, whose socket the account may
+// accepts one public key for one unprivileged account, Bash, flock, the
+// core utilities and a Docker Engine of its own, whose socket the account may
 // use. The image is built from the directory "image" by the tests
 // themselves, with the engine at the requested version.
+//
+// Options of Start choose what a server is. Userspace holds the packages,
+// the shell and the utilities of another distribution of Tier 1 than Debian
+// 13. Reachable gives the server a network with IPv6 alone or with both
+// address families. Restartable prepares a server for Restart, which stops
+// the server and starts it again, as a reboot does. A test that starts
+// several servers gets independent ones: each has an engine, a key, a
+// network and a volume of its own.
 //
 // The server holds sudo, and no rule of sudo names the account unless a
 // test asks for one with an option of Start: RootWithoutPassword lets the
@@ -21,7 +29,7 @@
 // The container is privileged, because an engine inside a container needs
 // that. It shares no namespace and no directory with the machine, has a
 // control group namespace and a network of its own, and its SSH port is
-// published on the loopback address only.
+// published on the loopback addresses of the machine only.
 //
 // A test that needs a registry starts one with StartRegistry: the
 // official registry image as a container on the networks of its test
