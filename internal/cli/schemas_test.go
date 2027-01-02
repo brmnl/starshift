@@ -189,6 +189,7 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		reflect.TypeFor[entryState]():                jsonschema.Closed(entries...),
 		reflect.TypeFor[storedDefinition]():          jsonschema.Any("The stored definition of the service as an object, as the release record holds it, or null without --definition."),
 		reflect.TypeFor[static.ShownJSON]():          jsonschema.Any("The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."),
+		reflect.TypeFor[static.ProvenanceJSON]():     jsonschema.Any("With --provenance an object that maps the key path of each scalar, each list and each empty map of config to its origin, otherwise null. An origin has the members kind (default, base, environment, server_environment, variable or option), file, line, anchor_line, environment, selector, variables and option; a member that does not apply is null, and variables is then empty."),
 	}
 	maps.Copy(types, statusMemberTypes())
 	return types

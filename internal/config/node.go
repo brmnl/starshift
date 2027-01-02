@@ -109,7 +109,9 @@ type Entry struct {
 	Environment string
 	// Selector names the server or the group whose server_environment
 	// entry supplied the entry, in the configuration as it applies to one
-	// server. It is empty everywhere else.
+	// server. It is empty everywhere else. Environment, Merge and Anchor of
+	// such an entry are those of the place where server_environment holds
+	// it.
 	Selector string
 	// Default is true for an entry of an effective configuration that the
 	// built-in default of its key supplied. No file holds such an entry:

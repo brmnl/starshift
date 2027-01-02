@@ -8,4 +8,4 @@ Error: the environment "staging" is not declared: the configuration declares no 
   Next:      leave the option --environment out, or declare the environment under environments
              see the help of the command
                starshift config show --help
-Usage: starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]
+Usage: starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--provenance] [--config <file>] [--output text|json]
