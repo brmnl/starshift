@@ -23,6 +23,11 @@ const ownerVariable = "TESTSERVER_LEFTOVERS_OWNER"
 // kinds returns the kinds of the objects that a test server has.
 func kinds() []string { return []string{"container", "image", "volume", "network"} }
 
+// imageOf returns the name of the image of the objects with the name. It
+// begins with no prefix of the tests, as the name of an image that the
+// program under test builds.
+func imageOf(name string) string { return "app-of-" + name }
+
 // TestLeftoversOwner is the other process of TestSweep and no test of its
 // own.
 func TestLeftoversOwner(t *testing.T) {
@@ -33,7 +38,7 @@ func TestLeftoversOwner(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	create := func(command string, args ...string) {
-		if err := create(ctx, t, commandTimeout, command, args...); err != nil {
+		if _, err := Create(ctx, t, commandTimeout, command, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -45,9 +50,9 @@ func TestLeftoversOwner(t *testing.T) {
 	}
 	create("network create", "--", name)
 	create("volume create", "--", name)
-	create("build", "--tag", name, "--", directory)
+	create("build", "--tag", imageOf(name), "--", directory)
 	// The container is never started: its image holds no program.
-	create("container create", "--name", name, "--network", name, "--mount", "type=volume,src="+name+",dst=/data", "--", name, "/name")
+	create("container create", "--name", name, "--network", name, "--mount", "type=volume,src="+name+",dst=/data", "--", imageOf(name), "/name")
 	if _, err := os.Stdout.WriteString("\ncreated\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +116,11 @@ func existing(ctx context.Context, t *testing.T, name string) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if slices.Contains(strings.Fields(output), name) {
+		object := name
+		if kind == "image" {
+			object = imageOf(name)
+		}
+		if slices.Contains(strings.Fields(output), object) {
 			found = append(found, kind)
 		}
 	}
@@ -155,7 +164,11 @@ func TestSweep(t *testing.T) {
 	for _, name := range names {
 		t.Cleanup(func() {
 			for _, kind := range existing(context.WithoutCancel(ctx), t, name) {
-				if _, err := docker(context.WithoutCancel(ctx), removeTimeout, kind, "rm", "--force", "--", name); err != nil {
+				object := name
+				if kind == "image" {
+					object = imageOf(name)
+				}
+				if _, err := docker(context.WithoutCancel(ctx), removeTimeout, kind, "rm", "--force", "--", object); err != nil {
 					t.Errorf("clean-up: %v", err)
 				}
 			}
@@ -270,7 +283,7 @@ func TestCreate_PassesTheLockAndTheLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := create(ctx, t, commandTimeout, "network create", "--", "name"); err != nil {
+	if _, err := Create(ctx, t, commandTimeout, "network create", "--", "name"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := docker(ctx, commandTimeout, "network", "ls"); err != nil {
@@ -282,5 +295,93 @@ func TestCreate_PassesTheLockAndTheLabel(t *testing.T) {
 	}
 	if want := "network create --label " + ownerLabel + "=" + own.name + " -- name with the lock\nnetwork ls without\n"; string(got) != want {
 		t.Errorf("starts of docker: got %q, want %q", got, want)
+	}
+}
+
+// An image with the label is removed with all its names, and so is an
+// image that was built from it, which inherits the label. An image that a
+// container uses stays with its names until the container is gone, and an
+// image without the label stays, whatever its name is.
+func TestSweep_Images(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	// The owner of this test is a lock file of its own, which is released
+	// as the kernel does it at the end of a process.
+	own, err := newOwner(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := newName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, parent, child, plain := imageOf(base)+"-used", imageOf(base)+"-parent", imageOf(base)+"-child", imageOf(base)+"-plain"
+	further := parent + ":further"
+	container := "user-of-" + base
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(ctx)
+		if _, err := docker(ctx, removeTimeout, "container", "rm", "--force", "--", container); err != nil {
+			t.Errorf("clean-up: %v", err)
+		}
+		if _, err := docker(ctx, removeTimeout, "image", "rm", "--force", "--", used, parent, further, child, plain); err != nil {
+			t.Errorf("clean-up: %v", err)
+		}
+	})
+	build := func(name, from string, options ...string) {
+		t.Helper()
+		directory := t.TempDir()
+		// The content differs, so that no two of them are one image.
+		for file, content := range map[string]string{"Dockerfile": "FROM " + from + "\nCOPY name /" + name + "\n", "name": name} {
+			if err := os.WriteFile(filepath.Join(directory, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := docker(ctx, buildTimeout, slices.Concat([]string{"build", "--tag", name}, options, []string{"--", directory})...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	label := []string{"--label", ownerLabel + "=" + own.name}
+	build(used, "scratch", label...)
+	build(parent, "scratch", label...)
+	build(child, parent)
+	build(plain, "scratch")
+	for _, args := range [][]string{
+		{"image", "tag", "--", parent, further},
+		// Its name has no prefix of the tests, so that it stays itself.
+		{"container", "create", "--name", container, "--", used, "/name"},
+	} {
+		if _, err := docker(ctx, commandTimeout, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// left returns the names that remain.
+	left := func() []string {
+		t.Helper()
+		output, err := docker(ctx, commandTimeout, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []string
+		for _, name := range strings.Fields(output) {
+			if strings.HasPrefix(name, imageOf(base)) {
+				found = append(found, name)
+			}
+		}
+		slices.Sort(found)
+		return found
+	}
+	if err := own.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sweepNow(ctx, t)
+	if got, want := left(), []string{plain + ":latest", used + ":latest"}; !slices.Equal(got, want) {
+		t.Errorf("images while a container uses one: got %q, want %q", got, want)
+	}
+	if _, err := docker(ctx, removeTimeout, "container", "rm", "--", container); err != nil {
+		t.Fatal(err)
+	}
+	sweepNow(ctx, t)
+	if got, want := left(), []string{plain + ":latest"}; !slices.Equal(got, want) {
+		t.Errorf("images after the container is gone: got %q, want %q", got, want)
 	}
 }

@@ -267,8 +267,10 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		}
 		left := transfer.Name(operation)
 		t.Cleanup(func() { _, _ = dockerList(context.WithoutCancel(ctx), "container", "rm", "--force", "--", left) })
-		dockerOutput(ctx, t, "container", "run", "--detach", "--name", left, "--label", "dev.starshift.operation="+operation,
-			"--publish", "127.0.0.1:"+strconv.Itoa(port)+":5000", "--", testserver.RegistryImage())
+		if _, err := testserver.Create(ctx, t, time.Minute, "container run", "--detach", "--name", left, "--label", "dev.starshift.operation="+operation,
+			"--publish", "127.0.0.1:"+strconv.Itoa(port)+":5000", "--", testserver.RegistryImage()); err != nil {
+			t.Fatalf("start the registry of the killed invocation: %v", err)
+		}
 		stale := filepath.Join(s.runtime, "starshift", rand.Text())
 		if err := os.Mkdir(stale, 0o700); err != nil {
 			t.Fatalf("create the runtime directory of the killed invocation: %v", err)

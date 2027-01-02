@@ -87,6 +87,15 @@ func hostDocker(ctx context.Context, t *testing.T, limit time.Duration, args ...
 	}
 }
 
+// hostBuild builds an image on the machine of the test. What a killed test
+// leaves of it is removed by a later one.
+func hostBuild(ctx context.Context, t *testing.T, limit time.Duration, args ...string) {
+	t.Helper()
+	if _, err := testserver.Create(ctx, t, limit, "build", args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // startWebShop starts the fixture. image is the image of the ingress on
 // the machine.
 func startWebShop(ctx context.Context, t *testing.T, image string) *webProject {
@@ -159,7 +168,7 @@ func startWebShop(ctx context.Context, t *testing.T, image string) *webProject {
 	project.app = dir
 	for _, version := range []string{"v1", "v2", "v3", "stream"} {
 		name := project.registry.Name() + "-app:" + version
-		hostDocker(ctx, t, 5*time.Minute, "build", "--quiet", "--label", "build="+version, "--tag", name, "--", dir)
+		hostBuild(ctx, t, 5*time.Minute, "--quiet", "--label", "build="+version, "--tag", name, "--", dir)
 		project.built = append(project.built, name)
 		project.registry.PublishLocal(ctx, t, name, "shop/app", version)
 	}
@@ -944,7 +953,7 @@ func TestIntegrationIngress(t *testing.T) {
 	// newer one, and the final report shows the notice.
 	t.Run("existing_ingress_keeps_its_image", func(t *testing.T) {
 		newer := project.registry.Name() + "-ingress:newer"
-		hostDocker(ctx, t, 20*time.Minute, "build", "--quiet", "--label", "test=newer", "--tag", newer, "--", filepath.Join(packageDir, "..", "..", "caddy"))
+		hostBuild(ctx, t, 20*time.Minute, "--quiet", "--label", "test=newer", "--tag", newer, "--", filepath.Join(packageDir, "..", "..", "caddy"))
 		project.built = append(project.built, newer)
 		moved := project.registry.PublishLocal(ctx, t, newer, "starshift-ingress", "line-1")
 		if moved == project.ingressDigest {

@@ -363,7 +363,7 @@ func (s *server) startFront(ctx context.Context, t *testing.T) {
 			t.Errorf("remove the second instance: %v", err)
 		}
 	})
-	id, err := docker(ctx, commandTimeout, "run", "--detach",
+	id, err := s.create(ctx, commandTimeout, "run", "--detach",
 		"--name", name,
 		"--label", componentLabel,
 		"--network", s.name,

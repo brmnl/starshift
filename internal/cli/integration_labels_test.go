@@ -377,11 +377,11 @@ func (p *webProject) inheritedLabels(ctx context.Context, t *testing.T) {
 		t.Run(strconv.Itoa(len(labels))+"_labels", func(t *testing.T) {
 			deploy()
 			name := p.registry.Name() + "-app:labelled" + strconv.Itoa(len(labels))
-			arguments := []string{"build", "--quiet", "--tag", name}
+			arguments := []string{"--quiet", "--tag", name}
 			for _, label := range labels {
 				arguments = append(arguments, "--label", label)
 			}
-			hostDocker(ctx, t, 5*time.Minute, append(arguments, "--", p.app)...)
+			hostBuild(ctx, t, 5*time.Minute, append(arguments, "--", p.app)...)
 			p.built = append(p.built, name)
 			digest := p.registry.PublishLocal(ctx, t, name, "shop/app", "labelled"+strconv.Itoa(len(labels)))
 			olderContainer(ctx, t, server, "web", p.registry.Address+"/shop/app@"+digest)
