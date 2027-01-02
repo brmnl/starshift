@@ -263,9 +263,9 @@ func (r *Runner) RunEntry(ctx context.Context, point Point, entry Entry, variabl
 	}
 	defer group.Leave()
 
-	sink := &lines{emit: func(line string) {
+	sink := output.NewLines(func(line string) {
 		r.emit(output.HookOutput{Place: place, Point: string(point), Entry: entry.ID, Line: line})
-	}}
+	})
 	relayed := make(chan struct{})
 	go func() {
 		defer close(relayed)
@@ -276,7 +276,7 @@ func (r *Runner) RunEntry(ctx context.Context, point Point, entry Entry, variabl
 			relay(reader, filter)
 			_ = filter.Close()
 		}
-		sink.flush()
+		sink.Flush()
 	}()
 
 	// The output is complete first, as for every command whose output is
