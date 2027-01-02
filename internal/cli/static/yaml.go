@@ -8,31 +8,60 @@ import (
 	"strings"
 
 	"github.com/brmnl/starshift/internal/config"
+	"github.com/brmnl/starshift/internal/output"
 )
 
 // yamlIndent is the number of spaces by which a nested map or list is
 // indented.
 const yamlIndent = 2
 
+// yamlWriter writes a value of an effective configuration as YAML.
+type yamlWriter struct {
+	*printer
+	// origins adds the origin of each value as a comment at the end of its
+	// line (CFG-044).
+	origins bool
+}
+
 // writeYAML writes a value of an effective configuration as a YAML
 // document in block style. A map without an entry is written as {}, and a
 // list without an item as [].
-func writeYAML(p *printer, v config.Shown) {
-	switch {
-	case v.Kind == config.KindScalar:
-		p.printf("%s\n", yamlScalar(v))
-	case isEmptyCollection(v):
-		p.printf("%s\n", emptyCollection(v))
-	default:
-		writeYAMLBlock(p, v, 0, "")
+func writeYAML(p *printer, v config.Shown) { (&yamlWriter{printer: p}).document(v) }
+
+// document writes a value as a whole document.
+func (w *yamlWriter) document(v config.Shown) {
+	if text, one := oneLine(v); one {
+		w.printf("%s%s\n", text, w.origin(v))
+		return
 	}
+	w.block(v, 0, "")
 }
 
-// writeYAMLBlock writes the lines of a map or a list that is not empty.
-// Each line is indented by indent spaces, except the first, which follows
-// lead when lead is not empty: the "- " of the list item that holds the
-// value.
-func writeYAMLBlock(p *printer, v config.Shown, indent int, lead string) {
+// oneLine returns a value that one line holds: a scalar or an empty map or
+// list.
+func oneLine(v config.Shown) (string, bool) {
+	switch {
+	case v.Kind == config.KindScalar:
+		return yamlScalar(v), true
+	case isEmptyCollection(v):
+		return emptyCollection(v), true
+	}
+	return "", false
+}
+
+// origin returns the comment that ends the line of a value. A map that
+// holds an entry has none: each of its values has its own.
+func (w *yamlWriter) origin(v config.Shown) string {
+	if !w.origins || v.Kind == config.KindMap && len(v.Entries) > 0 {
+		return ""
+	}
+	return " # " + v.Origin.String()
+}
+
+// block writes the lines of a map or a list that is not empty. Each line
+// is indented by indent spaces, except the first, which follows lead when
+// lead is not empty: the "- " of the list item that holds the value.
+func (w *yamlWriter) block(v config.Shown, indent int, lead string) {
 	prefix := func(i int) string {
 		if i == 0 && lead != "" {
 			return ""
@@ -42,34 +71,28 @@ func writeYAMLBlock(p *printer, v config.Shown, indent int, lead string) {
 	if v.Kind == config.KindMap {
 		for i, e := range v.Entries {
 			key := prefix(i) + yamlString(e.Key) + ":"
-			switch {
-			case e.Value.Kind == config.KindScalar:
-				p.printf("%s %s\n", key, yamlScalar(e.Value))
-			case isEmptyCollection(e.Value):
-				p.printf("%s %s\n", key, emptyCollection(e.Value))
-			default:
-				p.printf("%s\n", key)
-				writeYAMLBlock(p, e.Value, indent+yamlIndent, "")
+			if text, one := oneLine(e.Value); one {
+				w.printf("%s %s%s\n", key, text, w.origin(e.Value))
+				continue
 			}
+			w.printf("%s%s\n", key, w.origin(e.Value))
+			w.block(e.Value, indent+yamlIndent, "")
 		}
 		// A default that is no value of its key is stated in words, as a
 		// comment below the keys of the map.
 		for _, d := range v.InWords {
-			p.printf("%s# %s: %s\n", strings.Repeat(" ", indent), d.Key, d.Words)
+			w.printf("%s# %s: %s\n", strings.Repeat(" ", indent), d.Key, d.Words)
 		}
 		return
 	}
 	for i, item := range v.Items {
 		dash := prefix(i) + "- "
-		switch {
-		case item.Kind == config.KindScalar:
-			p.printf("%s%s\n", dash, yamlScalar(item))
-		case isEmptyCollection(item):
-			p.printf("%s%s\n", dash, emptyCollection(item))
-		default:
-			p.printf("%s", dash)
-			writeYAMLBlock(p, item, indent+yamlIndent, dash)
+		if text, one := oneLine(item); one {
+			w.printf("%s%s%s\n", dash, text, w.origin(item))
+			continue
 		}
+		w.printf("%s", dash)
+		w.block(item, indent+yamlIndent, dash)
 	}
 }
 
@@ -248,5 +271,97 @@ func encodeString(b *bytes.Buffer, text string) error {
 		return fmt.Errorf("encode a string of the effective configuration: %w", err)
 	}
 	b.Write(encoded)
+	return nil
+}
+
+// ProvenanceJSON holds the origins of the values of an effective
+// configuration as a JSON document writes them (CFG-044): an object with
+// one member for each scalar, each list and each empty map, in the order of
+// the configuration. The name of a member is the key path of the value, as a
+// diagnostic writes one.
+type ProvenanceJSON struct {
+	value config.Shown
+	// path is the key path of value in the effective configuration.
+	path string
+	// asked states that the origins were asked for. Without it the value is
+	// null.
+	asked bool
+}
+
+// originEntry is the origin of one value in a JSON document.
+type originEntry struct {
+	Kind        config.OriginKind `json:"kind"`
+	File        *string           `json:"file"`
+	Line        *int              `json:"line"`
+	AnchorLine  *int              `json:"anchor_line"`
+	Environment *string           `json:"environment"`
+	Selector    *string           `json:"selector"`
+	Variables   []string          `json:"variables"`
+	Option      *string           `json:"option"`
+}
+
+// MarshalJSON writes the origins.
+func (o ProvenanceJSON) MarshalJSON() ([]byte, error) {
+	if !o.asked {
+		return []byte("null"), nil
+	}
+	var b bytes.Buffer
+	b.WriteByte('{')
+	if err := encodeOrigins(&b, o.value, o.path); err != nil {
+		return nil, err
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+// encodeOrigins writes the members of a value at a key path and of
+// everything below it.
+func encodeOrigins(b *bytes.Buffer, v config.Shown, path string) error {
+	if v.Kind != config.KindMap || len(v.Entries) == 0 {
+		if err := encodeOrigin(b, v.Origin, path); err != nil {
+			return err
+		}
+	}
+	for _, e := range v.Entries {
+		below := e.Key
+		if path != "" {
+			below = path + "." + e.Key
+		}
+		if err := encodeOrigins(b, e.Value, below); err != nil {
+			return err
+		}
+	}
+	for i, item := range v.Items {
+		if err := encodeOrigins(b, item, path+"["+strconv.Itoa(i)+"]"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// encodeOrigin writes one member.
+func encodeOrigin(b *bytes.Buffer, origin config.Origin, path string) error {
+	number := func(line int) *int {
+		if line == 0 {
+			return nil
+		}
+		return &line
+	}
+	entry, err := json.Marshal(originEntry{
+		Kind: origin.Kind, File: output.Optional(origin.File), Line: number(origin.Line), AnchorLine: number(origin.Anchor),
+		Environment: output.Optional(origin.Environment), Selector: output.Optional(origin.Selector),
+		Variables: append([]string{}, origin.Variables...), Option: output.Optional(origin.Option),
+	})
+	if err != nil {
+		return fmt.Errorf("encode an origin of the effective configuration: %w", err)
+	}
+	if b.Len() > 1 {
+		b.WriteByte(',')
+	}
+	if err := encodeString(b, path); err != nil {
+		return err
+	}
+	b.WriteByte(':')
+	b.Write(entry)
 	return nil
 }

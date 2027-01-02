@@ -42,6 +42,7 @@ func (e *Effective) OnServer(server string) (*Effective, bool) {
 	if !found || services.Value.Kind != KindMap {
 		return &applied, true
 	}
+	held := top(e.Document).member(services)
 	changed := clone(services.Value)
 	changed.Entries = slices.Clone(services.Value.Entries)
 	for i, definition := range changed.Entries {
@@ -49,7 +50,7 @@ func (e *Effective) OnServer(server string) (*Effective, bool) {
 			return placed.Name == definition.Key && placed.Enabled && slices.Contains(placed.Servers, place)
 		})
 		if runs && definition.Value.Kind == KindMap {
-			changed.Entries[i].Value = withServerEnvironment(definition.Value, selectors)
+			changed.Entries[i].Value = withServerEnvironment(held.member(definition), selectors)
 		}
 	}
 	document := clone(e.Document)
@@ -66,8 +67,11 @@ func (e *Effective) OnServer(server string) (*Effective, bool) {
 // withServerEnvironment returns the definition of a service with the
 // variables of the server_environment entries of the selectors merged into
 // its key environment, a later selector over an earlier one. It returns
-// the definition itself when no entry applies.
-func withServerEnvironment(definition *Node, selectors []string) *Node {
+// the definition itself when no entry applies. Each merged variable names
+// its selector, and the environment and the alias through which the file
+// holds it.
+func withServerEnvironment(service value, selectors []string) *Node {
+	definition := service.node
 	perServer, found := definition.Entry(keyServerEnvironment)
 	if !found || perServer.Value.Kind != KindMap {
 		return definition
@@ -86,7 +90,9 @@ func withServerEnvironment(definition *Node, selectors []string) *Node {
 		}
 		for _, variable := range entry.Value.Entries {
 			applies = true
-			variable.Selector = selector
+			written := service.member(perServer).member(entry).member(variable)
+			variable.Selector, variable.Environment = selector, written.environment
+			variable.Merge, variable.Anchor = written.alias, written.anchor
 			if at := slices.IndexFunc(merged.Entries, func(e Entry) bool { return e.Key == variable.Key }); at >= 0 {
 				merged.Entries[at] = variable
 			} else {

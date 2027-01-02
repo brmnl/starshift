@@ -619,6 +619,7 @@ func TestConfigShow_Document(t *testing.T) {
 		{member: "file", want: "starshift.yaml"},
 		{member: "template", want: false},
 		{member: "server", want: nil},
+		{member: "provenance", want: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.member, func(t *testing.T) {
@@ -865,5 +866,170 @@ services:
 	}
 	if asJSON := run(t, nil, "config", "show", "services.web", "--output", "json").stdout; strings.Contains(asJSON, "unlimited") || strings.Contains(asJSON, "#") {
 		t.Errorf("JSON document: got\n%s\nwant values only", asJSON)
+	}
+}
+
+// originsConfiguration holds a value of every origin that a file can give:
+// the base, the entry of an environment, server_environment in both, an
+// alias, a merge key and references to variables.
+const originsConfiguration = `version: 1
+project: myapp
+x-common: &common
+  LANGUAGE: en
+x-stop: &stop 45s
+servers:
+  web-1: 192.0.2.10
+services:
+  web:
+    image: registry.example.com/web:${TAG:-1}
+    stop_timeout: 20s
+    command: [bin/server, "${REGION}"]
+    environment:
+      <<: *common
+      LOG_LEVEL: info
+    server_environment:
+      web-1: {REGION: base}
+  worker:
+    image: registry.example.com/web:1
+    stop_timeout: *stop
+environments:
+  staging:
+    services:
+      web:
+        stop_timeout: 60s
+        environment: {LOG_LEVEL: "${REGION}-${TAG:-1}", UPSTREAM: "${API_TOKEN}"}
+        server_environment:
+          web-1: {ZONE: a}
+`
+
+// With --provenance every line of a value states its origin.
+//
+// Cases CFG-044-1 to CFG-044-4, CFG-044-7, CFG-044-8 and CFG-029-1.
+//
+// Spec: CFG-044, CFG-029
+func TestConfigShow_Provenance(t *testing.T) {
+	enter(t, map[string]string{"starshift.yaml": originsConfiguration})
+	env := map[string]string{"REGION": "a-value-of-the-variable", "API_TOKEN": "hidden"}
+	shown := func(t *testing.T, args ...string) string {
+		t.Helper()
+		got := run(t, env, append([]string{"config", "show", "--environment", "staging", "--provenance"}, args...)...)
+		if got.class != exit.Success {
+			t.Fatalf("config show %s: got the exit class %d and %q, want 0", strings.Join(args, " "), got.class, got.stderr)
+		}
+		return got.stdout
+	}
+	whole := shown(t, "--servers", "web-1")
+	for _, want := range []string{
+		"\nversion: 1 # starshift.yaml:1\n",
+		"\n  web-1: \"192.0.2.10\" # starshift.yaml:7\n",
+		"\n    image: registry.example.com/web:1 # starshift.yaml:10, variable TAG\n",
+		"\n    stop_timeout: 60s # environment staging, starshift.yaml:25\n",
+		"\n    command: # starshift.yaml:12\n      - bin/server # starshift.yaml:12\n      - a-value-of-the-variable # starshift.yaml:12, variable REGION\n",
+		"\n      LOG_LEVEL: a-value-of-the-variable-1 # environment staging, starshift.yaml:26, variables REGION TAG\n",
+		"\n      LANGUAGE: en # starshift.yaml:14, anchor on line 3\n",
+		"\n      REGION: base # server_environment web-1, starshift.yaml:17\n",
+		"\n      ZONE: a # server_environment web-1 of the environment staging, starshift.yaml:28\n",
+		"\n        REGION: base # starshift.yaml:17\n",
+		"\n    stop_timeout: 45s # starshift.yaml:20, anchor on line 5\n",
+		"\n      UPSTREAM: \"[redacted]\" # environment staging, starshift.yaml:26, variable API_TOKEN\n",
+		"\n    restart: unless-stopped # default\n",
+		"\n    labels: {} # default\n",
+		"\n    cap_drop: # default\n      - ALL # default\n",
+		"\n    # mem_limit: unlimited\n",
+	} {
+		if !strings.Contains(whole, want) {
+			t.Errorf("output: got\n%s\nwant it to contain %q", whole, want)
+		}
+	}
+	for line := range strings.Lines(whole) {
+		if _, origin, commented := strings.Cut(line, " # "); commented && strings.Contains(origin, "a-value-of-the-variable") || strings.Contains(line, "hidden") {
+			t.Errorf("line %q: got the value of a variable in its origin or a sensitive one in the output, want its name alone", line)
+		}
+	}
+	// Without its comments the output is that without the option.
+	plain := run(t, env, "config", "show", "--environment", "staging", "--servers", "web-1")
+	var lines []string
+	for line := range strings.Lines(whole) {
+		if text, _, commented := strings.Cut(line, " # "); commented && !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			line = text + "\n"
+		}
+		lines = append(lines, line)
+	}
+	if got := strings.Join(lines, ""); got != plain.stdout {
+		t.Errorf("output without its comments: got\n%s\nwant\n%s", got, plain.stdout)
+	}
+
+	t.Run("part", func(t *testing.T) {
+		if got := shown(t, "services.web.command"); !strings.HasSuffix(got, "# Key path: services.web.command\n# Origin: starshift.yaml:12\n- bin/server # starshift.yaml:12\n- a-value-of-the-variable # starshift.yaml:12, variable REGION\n") {
+			t.Errorf("list: got\n%s\nwant its origin in a comment before it", got)
+		}
+		if got := shown(t, "services.web.stop_timeout"); !strings.HasSuffix(got, "\n60s # environment staging, starshift.yaml:25\n") {
+			t.Errorf("scalar: got\n%s\nwant its origin at the end of the line", got)
+		}
+	})
+}
+
+// The JSON document maps the key path of each value to its origin, also
+// where the command line names a part, and names variables without their
+// values. Without the option the member is null.
+//
+// Cases CFG-044-4, CFG-044-7 and CFG-044-9.
+//
+// Spec: CFG-044, CFG-043
+func TestConfigShow_ProvenanceDocument(t *testing.T) {
+	enter(t, map[string]string{"starshift.yaml": originsConfiguration})
+	env := map[string]string{"REGION": "a-value-of-the-variable", "API_TOKEN": "hidden"}
+	origins := func(t *testing.T, args ...string) map[string]any {
+		t.Helper()
+		got := run(t, env, append([]string{"config", "show", "--environment", "staging", "--output", "json"}, args...)...)
+		if got.class != exit.Success {
+			t.Fatalf("config show: got the exit class %d and %q, want 0", got.class, got.stderr)
+		}
+		value, present := decode(t, got.stdout)["provenance"]
+		if !present {
+			t.Fatalf("document: got no member provenance, want one")
+		}
+		object, _ := value.(map[string]any)
+		if strings.Contains(mustJSON(t, object), "a-value-of-the-variable") {
+			t.Errorf("provenance: got the value of a variable in it, want its name alone")
+		}
+		return object
+	}
+	if got := origins(t); got != nil {
+		t.Errorf("provenance without the option: got %v, want null", got)
+	}
+	whole := origins(t, "--provenance", "--servers", "web-1")
+	for path, want := range map[string]string{
+		"services.web.stop_timeout":         `{"anchor_line":null,"environment":"staging","file":"starshift.yaml","kind":"environment","line":25,"option":null,"selector":null,"variables":[]}`,
+		"services.web.restart":              `{"anchor_line":null,"environment":null,"file":null,"kind":"default","line":null,"option":null,"selector":null,"variables":[]}`,
+		"services.web.command":              `{"anchor_line":null,"environment":null,"file":"starshift.yaml","kind":"base","line":12,"option":null,"selector":null,"variables":[]}`,
+		"services.web.command[1]":           `{"anchor_line":null,"environment":null,"file":"starshift.yaml","kind":"base","line":12,"option":null,"selector":null,"variables":["REGION"]}`,
+		"services.web.environment.LANGUAGE": `{"anchor_line":3,"environment":null,"file":"starshift.yaml","kind":"base","line":14,"option":null,"selector":null,"variables":[]}`,
+		"services.web.environment.ZONE":     `{"anchor_line":null,"environment":"staging","file":"starshift.yaml","kind":"server_environment","line":28,"option":null,"selector":"web-1","variables":[]}`,
+	} {
+		if got := mustJSON(t, whole[path]); got != want {
+			t.Errorf("origin of %s: got %s, want %s", path, got, want)
+		}
+	}
+	if origin, present := whole["services.web"]; present {
+		t.Errorf("origin of a map with entries: got %v, want none", origin)
+	}
+	part := origins(t, "services.web.command", "--provenance")
+	if len(part) != 3 || mustJSON(t, part["services.web.command[1]"]) != mustJSON(t, whole["services.web.command[1]"]) {
+		t.Errorf("provenance of a part: got %v, want the list and its two items by their whole key paths", part)
+	}
+}
+
+// For a template file the lines are those of the rendered output, and the
+// name of the file says so.
+//
+// Case CFG-044-6.
+//
+// Spec: CFG-044
+func TestConfigShow_ProvenanceOfATemplate(t *testing.T) {
+	enter(t, map[string]string{"starshift.yaml.tmpl": "{{ range list 1 2 3 }}# {{ . }}\n{{ end }}version: 1\nproject: myapp\nservers: {web-1: 192.0.2.10}\nservices:\n  web: {image: \"registry.example.com/web:1\"}\n"})
+	got := run(t, nil, "config", "show", "project", "--provenance")
+	if want := "\nmyapp # starshift.yaml.tmpl (rendered):5\n"; got.class != exit.Success || !strings.HasSuffix(got.stdout, want) {
+		t.Errorf("config show: got the exit class %d, %q and\n%s\nwant the line of the rendered output as %q", got.class, got.stderr, got.stdout, want)
 	}
 }

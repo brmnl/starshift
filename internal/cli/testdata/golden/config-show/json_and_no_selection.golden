@@ -51,4 +51,4 @@ Error: no environment is selected: the configuration declares staging and produc
   Next:      select an environment with --environment <name>
              see the help of the command
                starshift config show --help
-Usage: starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]
+Usage: starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--provenance] [--config <file>] [--output text|json]

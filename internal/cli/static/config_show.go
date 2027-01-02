@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/brmnl/starshift/internal/config"
 	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/inventory"
 	"github.com/brmnl/starshift/internal/output"
@@ -25,6 +26,10 @@ type ConfigShowDocument struct {
 	// Config is the effective configuration as a JSON object, or the part
 	// of it at the key path that the command line names.
 	Config ShownJSON `json:"config"`
+	// Provenance maps the key path of every scalar, every list and every
+	// empty map of Config to its origin, or is null without the option
+	// --provenance.
+	Provenance ProvenanceJSON `json:"provenance"`
 }
 
 // unknownKeyPath returns the usage error of a key path that names no part
@@ -46,8 +51,9 @@ func (c *Call) unknownKeyPath(path, environment string) *exit.StructuredError {
 
 // ConfigShow runs the command config show: it prints the effective
 // configuration of the selected environment, or the part of it at the key
-// path that the command line names as its argument.
-func ConfigShow(ctx context.Context, c *Call) error {
+// path that the command line names as its argument. provenance adds the
+// origin of every value (CFG-044).
+func ConfigShow(ctx context.Context, c *Call, provenance bool) error {
 	loaded, err := Load(ctx, c)
 	if err != nil {
 		return err
@@ -94,6 +100,8 @@ func ConfigShow(ctx context.Context, c *Call) error {
 			File:     cfg.Source.Name,
 			Template: cfg.Source.Template,
 			Config:   ShownJSON{value: shown},
+
+			Provenance: ProvenanceJSON{value: shown, path: path, asked: provenance},
 		}
 		doc.Project = output.Optional(cfg.Project)
 		doc.Environment = output.Optional(environment)
@@ -118,7 +126,11 @@ func ConfigShow(ctx context.Context, c *Call) error {
 	if path != "" {
 		p.printf("# Key path: %s\n", yamlString(path))
 	}
-	writeYAML(p, shown)
+	if provenance && shown.Kind == config.KindList && len(shown.Items) > 0 {
+		// No line of the output holds the list itself.
+		p.printf("# Origin: %s\n", shown.Origin)
+	}
+	(&yamlWriter{printer: p, origins: provenance}).document(shown)
 	if p.err != nil {
 		return fmt.Errorf("write the effective configuration: %w", p.err)
 	}

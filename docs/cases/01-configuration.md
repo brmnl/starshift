@@ -193,6 +193,12 @@ Test cases for the requirements of [01-configuration.md](../spec/01-configuratio
 | CFG-044-1 | CFG-044 | A value set in the base on line 9 and replaced by the entry of `staging` on line 19: `config show --environment staging --provenance` gives the origin `environment staging` with line 19. |
 | CFG-044-2 | CFG-044 | A key that the file does not set: the same command shows it with the origin `default`. |
 | CFG-044-3 | CFG-044 | A value written as `${REGION:-eu}`: the origin names the line of the reference and the variable `REGION`. |
+| CFG-044-4 | CFG-044 | A value written as an alias on line 20, whose anchor is on line 5: the YAML comment names both lines, and the JSON origin has `line` 20 and `anchor_line` 5. An entry that a merge key brings has the line of the alias of the merge key and the line of the anchored map. |
+| CFG-044-5 | CFG-044 | A setting that a command-line option supplied: its origin is that option, by its name, and holds no file and no line. The other keys of the same map keep their origins. |
+| CFG-044-6 | CFG-044 | A template file whose first lines are produced by a loop: the origin names the line of the rendered output, and the name of the file is marked `(rendered)`. |
+| CFG-044-7 | CFG-044 | A value that refers to the variable `REGION`, which is set: the origin names `REGION` in the YAML comment and in the JSON member `variables`, and neither holds the value of the variable. Where the variable has a sensitive name, the value itself is shown as `[redacted]` beside its origin. |
+| CFG-044-8 | CFG-044 | `config show --servers web-1 --provenance` with a variable from the entry `web-1` of `server_environment`: its origin is `server_environment web-1` with its line, and names the environment where the entry of an environment holds it. |
+| CFG-044-9 | CFG-044 | `config show --output json` without `--provenance`: the member `provenance` is `null`. With the option and a key path, the object holds the values of that part under their whole key paths. |
 | CFG-045-1 | CFG-045 | A service with `environment: {API_TOKEN: abc123}`: `config show` prints `API_TOKEN: "[redacted]"` and does not contain `abc123`. |
 | CFG-045-2 | CFG-045 | The value `postgres://app:s3cret@db.internal/app` under the name `DATABASE_URL`: `config show` prints `postgres://app:[redacted]@db.internal/app`. |
 | CFG-045-3 | CFG-045 | An `environment` entry that refers to a secret by name: `config show` shows the name of the secret and no value. |

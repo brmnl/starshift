@@ -42,7 +42,8 @@ exit class: 0
   "file": "starshift.yaml",
   "template": false,
   "server": null,
-  "config": 8080
+  "config": 8080,
+  "provenance": null
 }
 --- standard error ---
 starshift.yaml:10:16: warning: build.args.NPM_TOKEN: the name of the build argument suggests a secret, and build arguments are recorded in the image history (pass the value as a build secret with build.secrets)

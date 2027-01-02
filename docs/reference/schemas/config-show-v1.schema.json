@@ -265,6 +265,9 @@
     },
     "config": {
       "description": "The effective configuration as an object with the keys of the configuration, or the part of it at a key path, which can be a value of any type."
+    },
+    "provenance": {
+      "description": "With --provenance an object that maps the key path of each scalar, each list and each empty map of config to its origin, otherwise null. An origin has the members kind (default, base, environment, server_environment, variable or option), file, line, anchor_line, environment, selector, variables and option; a member that does not apply is null, and variables is then empty."
     }
   },
   "required": [
@@ -285,7 +288,8 @@
     "file",
     "template",
     "server",
-    "config"
+    "config",
+    "provenance"
   ],
   "additionalProperties": true
 }

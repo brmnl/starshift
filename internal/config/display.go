@@ -27,7 +27,7 @@ const (
 
 // Shown is a value of an effective configuration as output shows it: with
 // the type of its key, and without what the rules of redaction keep out of
-// output. It holds no place in the file.
+// output.
 type Shown struct {
 	Kind Kind
 	// Type is the type of a scalar.
@@ -45,6 +45,9 @@ type Shown struct {
 	// default is no value of the key, each with what applies, in the
 	// order of the index. Output states them as comments.
 	InWords []ShownDefault
+	// Origin states where the value comes from. For a map that holds an
+	// entry it concerns the map itself; its entries have their own.
+	Origin Origin
 }
 
 // ShownDefault is a default that is no value of its key, in words.
@@ -83,8 +86,8 @@ func (c *Config) Display(e *Effective) Shown {
 	if index == nil {
 		index = newSchema()
 	}
-	d := &displayer{inWords: defaultsInWords(), sensitive: c.sensitive}
-	return d.show(top(e.Document), index.top, false)
+	d := &displayer{inWords: defaultsInWords(), sensitive: c.sensitive, file: c.Source.shown()}
+	return d.show(top(e.Document), index.top, false, Origin{})
 }
 
 // displayer turns an effective configuration into what output shows.
@@ -95,6 +98,8 @@ type displayer struct {
 	// sensitive holds the values of variables with a sensitive name that
 	// the template file read.
 	sensitive []string
+	// file is the name of the configuration file in an origin.
+	file string
 }
 
 // minRedacted is the smallest number of characters of a value that is
@@ -113,8 +118,16 @@ func holdsOne(text string, values []string) bool {
 
 // show returns a value as output shows it. f is the form of the key that
 // holds the value, or nil where the index states none, and named is true
-// for the value of a key that is a name chosen by the user.
-func (d *displayer) show(v value, f *form, named bool) Shown {
+// for the value of a key that is a name chosen by the user. from is what
+// the entries above the value state about its origin.
+func (d *displayer) show(v value, f *form, named bool, from Origin) Shown {
+	shown := d.content(v, f, named, from)
+	shown.Origin = from.of(v, d.file)
+	return shown
+}
+
+// content returns a value as output shows it, without its origin.
+func (d *displayer) content(v value, f *form, named bool, from Origin) Shown {
 	if f != nil && f.narrow != nil {
 		if narrowed := f.narrow(v.effectivePath()); narrowed != nil {
 			f = narrowed
@@ -125,7 +138,7 @@ func (d *displayer) show(v value, f *form, named bool) Shown {
 		shown := Shown{Kind: KindMap, Entries: make([]ShownEntry, 0, len(n.Entries))}
 		for _, e := range n.Entries {
 			child, isName := memberForm(f, e.Key)
-			shown.Entries = append(shown.Entries, ShownEntry{Key: e.Key, Value: d.show(v.member(e), child, isName)})
+			shown.Entries = append(shown.Entries, ShownEntry{Key: e.Key, Value: d.show(v.member(e), child, isName, from.below(e))})
 		}
 		shown.InWords = d.defaultsOf(n, f)
 		return shown
@@ -136,7 +149,7 @@ func (d *displayer) show(v value, f *form, named bool) Shown {
 		}
 		shown := Shown{Kind: KindList, Items: make([]Shown, 0, len(n.Items))}
 		for i := range n.Items {
-			shown.Items = append(shown.Items, d.show(v.item(i), element, false))
+			shown.Items = append(shown.Items, d.show(v.item(i), element, false, from))
 		}
 		return shown
 	default:

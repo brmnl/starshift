@@ -437,7 +437,7 @@ func TestHelp(t *testing.T) {
 			args: []string{"config", "show", "--help"},
 			want: []string{
 				"Print the effective configuration\n",
-				"Usage:\n  starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--config <file>] [--output text|json]\n",
+				"Usage:\n  starshift config show [<key-path>] [--environment <name>] [--servers <selection>] [--provenance] [--config <file>] [--output text|json]\n",
 				"changes no server and asks for no\nconfirmation",
 				"printed as [redacted]; no option\nturns this off",
 				"--environment <name>   Select the environment. Default: the only environment of the configuration, unless it is named production.\n",
@@ -1013,7 +1013,7 @@ func TestOptionsThatDoNotApply(t *testing.T) {
 		{name: "services_for_config_show", args: []string{"config", "show", "--services", "web"}, wantCode: "usage.option_not_applicable", want: "--services does not apply to config show"},
 		{name: "yes_for_config_show", args: []string{"config", "show", "--yes"}, wantCode: "usage.option_not_applicable", want: "--yes does not apply to config show"},
 		{name: "strict_for_config_show", args: []string{"config", "show", "--strict"}, wantCode: "usage.unknown_option", want: "--strict is not an option of config show"},
-		{name: "provenance_for_config_show", args: []string{"config", "show", "--provenance"}, wantCode: "usage.unknown_option", want: "--provenance is not an option of config show"},
+		{name: "provenance_for_config_validate", args: []string{"config", "validate", "--provenance"}, wantCode: "usage.unknown_option", want: "--provenance is not an option of config validate"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
