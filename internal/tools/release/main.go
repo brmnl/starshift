@@ -1,9 +1,10 @@
 // Command release makes and checks the artefacts of a release of starshift
 // for the release workflow .github/workflows/release.yml
-// (docs/spec/17-distribution-and-compatibility.md, DST-001 to DST-007 and
+// (docs/spec/17-distribution-and-compatibility.md, DST-001 to DST-007,
+// DST-013, DST-042 and
 // DST-033).
 //
-//	release dist -version <version> -out DIR [-repo DIR]
+//	release dist -version <version> -out DIR -nfpm FILE [-repo DIR]
 //	release check -version <version> -dir DIR [-repo DIR]
 //	release starttime -binary FILE [-runs 20] [-limit 50ms]
 //	release notes -version <version> [-repo DIR]
@@ -11,17 +12,25 @@
 // "dist" builds the binaries of the platforms of DST-001 from the commit of
 // the tag v<version>, which is the commit of the clean working tree of the
 // repository, and writes the files of the release into DIR/assets: one
-// archive for each platform with the binary, LICENSE and NOTICE, one bill
-// of materials for each archive, the schema files of the JSON documents, and
-// checksums.txt. The binaries stay in DIR/binaries. The files depend only on
-// the source at the tag and on the version of the Go toolchain: two runs on
-// two machines give the same bytes (DST-007).
+// archive for each platform with the binary, LICENSE and NOTICE, a Debian
+// and an RPM package for each Linux platform, built by the program nFPM
+// from the files of the archive and the completion scripts of the binary
+// (DST-013, DST-042), one bill of materials for each archive and package,
+// the schema files of the JSON documents, and checksums.txt. The binaries
+// stay in DIR/binaries, and DIR/upgrade holds the packages of the version
+// 0.0.0-0, with which the package tests start an upgrade. The files depend
+// only on the source at the tag, on the version of the Go toolchain and on
+// the version of nFPM: two runs on two machines give the same bytes
+// (DST-007).
 //
-// "check" checks the files of DIR/assets against DST-001 to DST-005 and
-// DST-033: the set of files, the checksums, the content of each archive, the
-// size and the linked libraries of each binary, the version that it
-// records, and its bill of materials and its notices against the modules
-// that the binary records.
+// "check" checks the files of DIR/assets against DST-001 to DST-005,
+// DST-013, DST-033 and DST-042: the set of files, the checksums, the content
+// of each archive, the size and the linked libraries of each binary, the
+// version that it records, and its bill of materials and its notices
+// against the modules that the binary records; and the content, the fields
+// and the bill of materials of each package, whose files are those of the
+// archive of its architecture and the completion scripts that the binary of
+// the machine that runs the check writes.
 //
 // "starttime" starts "starshift version" once without counting it and then
 // RUNS times, and fails when the median of the counted starts exceeds LIMIT
@@ -62,14 +71,15 @@ func main() {
 		version := flags.String("version", "", "the version of the release, without the leading v")
 		out := flags.String("out", "", "the directory to write, which must not exist")
 		repo := flags.String("repo", ".", "the directory of the repository")
+		nfpm := flags.String("nfpm", "", "the program nFPM, which builds the packages (make nfpm)")
 		parse(flags)
-		err = runDist(ctx, os.Stdout, *repo, *version, *out)
+		err = runDist(ctx, os.Stdout, *repo, *version, *out, *nfpm)
 	case "check":
 		version := flags.String("version", "", "the version of the release, without the leading v")
 		dir := flags.String("dir", "", "the directory that dist wrote")
 		repo := flags.String("repo", ".", "the directory of the repository")
 		parse(flags)
-		err = runCheck(os.Stdout, *repo, *version, *dir)
+		err = runCheck(ctx, os.Stdout, *repo, *version, *dir)
 	case "starttime":
 		binary := flags.String("binary", "", "the binary of starshift")
 		runs := flags.Int("runs", 20, "the number of counted starts")
@@ -97,7 +107,7 @@ func parse(flags *flag.FlagSet) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: release dist -version V -out DIR [-repo DIR]")
+	fmt.Fprintln(os.Stderr, "usage: release dist -version V -out DIR -nfpm FILE [-repo DIR]")
 	fmt.Fprintln(os.Stderr, "       release check -version V -dir DIR [-repo DIR]")
 	fmt.Fprintln(os.Stderr, "       release starttime -binary FILE [-runs N] [-limit D]")
 	fmt.Fprintln(os.Stderr, "       release notes -version V [-repo DIR]")

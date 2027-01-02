@@ -69,13 +69,16 @@ const (
 	toolchainID = "SPDXRef-Toolchain"
 )
 
-// sbomInput is what the bill of materials of an archive states.
+// sbomInput is what the bill of materials of an archive or a package
+// states.
 type sbomInput struct {
-	// artefact is the file name of the archive, and digest its SHA-256
-	// checksum in hexadecimal.
+	// artefact is the file name of the archive or package, and digest
+	// its SHA-256 checksum in hexadecimal.
 	artefact, digest string
-	version          string
-	revision         string
+	// kind describes the artefact: "The release archive" when empty.
+	kind     string
+	version  string
+	revision string
 	// created is the commit time of the tag, so that the document depends
 	// on the source only.
 	created  time.Time
@@ -106,15 +109,19 @@ func sbom(in sbomInput) ([]byte, error) {
 		d.Packages = append(d.Packages, p)
 		return p.SPDXID
 	}
+	id, kind, holder := "SPDXRef-Archive", "The release archive", "archive"
+	if in.kind != "" {
+		id, kind, holder = "SPDXRef-Package", in.kind, "package"
+	}
 	archive := add(spdxPackage{
-		SPDXID: "SPDXRef-Archive", Name: in.artefact, VersionInfo: in.version, PackageFileName: in.artefact,
-		LicenseDeclared: "Apache-2.0", Comment: "The release archive",
+		SPDXID: id, Name: in.artefact, VersionInfo: in.version, PackageFileName: in.artefact,
+		LicenseDeclared: "Apache-2.0", Comment: kind,
 		Checksums: []spdxChecksum{{Algorithm: "SHA256", Value: in.digest}},
 	})
 	d.Relationships = append(d.Relationships, spdxRelationship{Element: "SPDXRef-DOCUMENT", Type: "DESCRIBES", Related: archive})
 	program := add(spdxPackage{
 		SPDXID: programID, Name: in.info.Main.Path, VersionInfo: in.info.Main.Version, LicenseDeclared: "Apache-2.0",
-		Comment:      "The program starshift of the archive, built from the commit " + in.revision + " with " + in.info.GoVersion,
+		Comment:      "The program starshift of the " + holder + ", built from the commit " + in.revision + " with " + in.info.GoVersion,
 		ExternalRefs: []spdxRef{{Category: "PACKAGE-MANAGER", Type: "purl", Locator: "pkg:golang/" + in.info.Main.Path + "@" + in.info.Main.Version}},
 	})
 	d.Relationships = append(d.Relationships, spdxRelationship{Element: archive, Type: "CONTAINS", Related: program})

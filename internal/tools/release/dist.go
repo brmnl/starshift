@@ -72,12 +72,18 @@ type source struct {
 }
 
 // runDist builds the binaries and writes the files of the release.
-func runDist(ctx context.Context, out io.Writer, repo, version, dir string) error {
+func runDist(ctx context.Context, out io.Writer, repo, version, dir, nfpm string) error {
 	if err := checkVersion(version); err != nil {
 		return err
 	}
 	if dir == "" {
 		return errors.New("-out is needed")
+	}
+	if nfpm == "" {
+		return errors.New("-nfpm is needed: the packages of a release are built by nFPM (make nfpm)")
+	}
+	if version == upgradeVersion {
+		return fmt.Errorf("-version: %s is the version from which the package tests upgrade, which is older than every release", version)
 	}
 	src, err := tagSource(ctx, repo, version)
 	if err != nil {
@@ -86,8 +92,8 @@ func runDist(ctx context.Context, out io.Writer, repo, version, dir string) erro
 	if err := os.Mkdir(dir, 0o750); err != nil { //nolint:gosec // The folder is an argument of the person who runs the command.
 		return fmt.Errorf("-out: %w", err)
 	}
-	assets, binaries := filepath.Join(dir, assetsDir), filepath.Join(dir, binariesDir)
-	for _, d := range []string{assets, binaries} {
+	assets, binaries, upgrade := filepath.Join(dir, assetsDir), filepath.Join(dir, binariesDir), filepath.Join(dir, upgradeDir)
+	for _, d := range []string{assets, binaries, upgrade} {
 		if err := os.Mkdir(d, 0o750); err != nil { //nolint:gosec // A folder below the one of the person who runs the command.
 			return err
 		}
@@ -126,6 +132,7 @@ func runDist(ctx context.Context, out io.Writer, repo, version, dir string) erro
 	if err != nil {
 		return err
 	}
+	inputs := map[platform]packageInput{}
 	for _, p := range platforms() {
 		binary := filepath.Join(binaries, p.goos+"_"+p.goarch, binaryName)
 		content, err := os.ReadFile(binary) //nolint:gosec // The path is one that this command wrote.
@@ -136,6 +143,7 @@ func runDist(ctx context.Context, out io.Writer, repo, version, dir string) erro
 		if err != nil {
 			return fmt.Errorf("the notices for %s: %w", p, err)
 		}
+		inputs[p] = packageInput{binary: content, licence: licence, notice: notices}
 		archive, err := makeArchive(src.time, []archiveFile{
 			{name: binaryName, mode: 0o755, content: content},
 			{name: "LICENSE", mode: 0o644, content: licence},
@@ -160,6 +168,9 @@ func runDist(ctx context.Context, out io.Writer, repo, version, dir string) erro
 			return err
 		}
 	}
+	if err := writePackages(ctx, out, nfpm, version, src, infos, accepted, inputs, dir); err != nil {
+		return err
+	}
 	if err := copySchemas(repo, assets); err != nil {
 		return err
 	}
@@ -172,6 +183,61 @@ func runDist(ctx context.Context, out io.Writer, repo, version, dir string) erro
 	}
 	_, err = fmt.Fprintf(out, "wrote the files of the release %s of the commit %s into %s:\n%s", version, src.revision, assets, sums)
 	return err
+}
+
+// writePackages builds the packages of the Linux platforms from the files of
+// their archives and the completion scripts of the binary of the build
+// machine, with their bills of materials, and the packages with which the
+// package tests start an upgrade.
+func writePackages(ctx context.Context, out io.Writer, nfpm, version string, src source, infos map[platform]*debug.BuildInfo, accepted map[string]string, inputs map[platform]packageInput, dir string) error {
+	host, err := hostBinary(filepath.Join(dir, binariesDir))
+	if err != nil {
+		return err
+	}
+	scripts, err := completionScripts(ctx, host)
+	if err != nil {
+		return err
+	}
+	for _, p := range packagePlatforms() {
+		in := inputs[p]
+		in.completions = scripts
+		inputs[p] = in
+	}
+	work := filepath.Join(dir, stagingDir)
+	if err := os.Mkdir(work, 0o750); err != nil { //nolint:gosec // A folder below the one of the person who runs the command.
+		return err
+	}
+	assets := filepath.Join(dir, assetsDir)
+	if err := buildPackages(ctx, nfpm, version, src.time, inputs, work, assets, filepath.Join(dir, upgradeDir)); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(work); err != nil { //nolint:gosec // The folder that this command made.
+		return err
+	}
+	for _, p := range packagePlatforms() {
+		for _, f := range packageFormats() {
+			name := f.fileName(version, p)
+			content, err := os.ReadFile(filepath.Join(assets, name)) //nolint:gosec // The path is one that this command wrote.
+			if err != nil {
+				return err
+			}
+			sum := sha256.Sum256(content)
+			document, err := sbom(sbomInput{
+				artefact: name, digest: hex.EncodeToString(sum[:]), kind: f.kind(), version: version,
+				revision: src.revision, created: src.time, info: infos[p], accepted: accepted,
+			})
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(assets, name+".spdx.json"), document, 0o644); err != nil { //nolint:gosec // A release file is readable by everyone.
+				return err
+			}
+			if _, err := fmt.Fprintf(out, "built %s with nFPM\n", name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // tagSource returns the commit of the tag v<version> and its time. The tag

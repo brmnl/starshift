@@ -135,18 +135,22 @@ The project shall maintain a package named `starshift-bin` in the Arch User Repo
 
 | Property | Value |
 |---|---|
-| Installs | The binary of the release archive for the architecture, the licence text, completion scripts for Bash, Zsh and Fish |
+| Installs | The binary of the release archive for the architecture as `/usr/bin/starshift`, the licence text as `/usr/share/licenses/starshift-bin/LICENSE`, and the completion scripts for Bash, Zsh and Fish that this binary writes with `starshift completion` (CLI-039) when the package is built, as `/usr/share/bash-completion/completions/starshift`, `/usr/share/zsh/site-functions/_starshift` and `/usr/share/fish/vendor_completions.d/starshift.fish` |
 | Integrity | The definition contains the SHA-256 checksum of each archive; the build fails when a downloaded archive does not match |
 | Dependencies | The OpenSSH client; optional: Git, Docker with Buildx |
 
 ### DST-013 Debian and Ubuntu packages
 **Tier:** Release 1
 Every release shall contain packages in the `.deb` format for amd64 and arm64 that install on the Debian and Ubuntu releases of Tier 1 in DST-020. A package shall contain no script that runs at installation or removal, start no service and add no package source. It is listed in `checksums.txt` and verified like an archive (DST-008) before it is installed with the package manager. An upgrade is the installation of the package of a newer release; a package repository is not part of Release 1 ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)).
+The release pipeline builds the packages from the binaries of the archives. A package depends only on the inputs of DST-007 and on the version of the packaging tool, and the two build machines of DST-007 shall give the same bytes for it. Before a release is published, each package is installed, upgraded from a package of a lower version that the same run built, and removed in containers of the official images of Debian 13 and Ubuntu 24.04 on amd64 and on arm64; after the removal no path of the package is left.
 
 | Property | Value |
 |---|---|
-| Installs | `/usr/bin/starshift`, completion scripts for Bash, Zsh and Fish, the licence text under `/usr/share/doc/starshift/` |
+| Installs | `/usr/bin/starshift`; the completion scripts that the same binary writes with `starshift completion` (CLI-039), as `/usr/share/bash-completion/completions/starshift`, `/usr/share/zsh/vendor-completions/_starshift` and `/usr/share/fish/vendor_completions.d/starshift.fish`; the licence text under `/usr/share/doc/starshift/`, in the file `copyright` that Debian Policy names, which holds the notices file of the archive, an empty line and the licence text (DST-033). The minimised images of Ubuntu keep no other file of that folder |
+| Content | The binary and the texts of the copyright file are those of the archive of the same architecture, byte for byte. Every file belongs to root and has the commit time of the tag |
 | Dependencies | The OpenSSH client; recommended: Git |
+| Version and file name | The file name holds `<version>` as the tag writes it. The package records `<version>` with a tilde in place of the hyphen before the pre-release identifier, such as `1.5.0~rc.1`, so that the package manager orders a pre-release before its release |
+| Signature | None of its own: `checksums.txt`, which lists the package, is signed (DST-004), and the project holds no key for packages |
 
 ### DST-041 Homebrew formula
 **Tier:** Release 1
@@ -161,11 +165,15 @@ The project shall maintain a Homebrew tap, and the release pipeline shall update
 ### DST-042 RPM packages
 **Tier:** Release 1
 Every release shall contain packages in the `.rpm` format for x86_64 and aarch64 that install on the RPM-based distributions of Tier 1 in DST-020. A package shall contain no script that runs at installation or removal, start no service and add no package source. It is listed in `checksums.txt` and verified like an archive (DST-008) before it is installed with the package manager; an upgrade is the installation of the package of a newer release. A package repository is not part of Release 1 ([18-deferred-and-excluded.md](18-deferred-and-excluded.md)), and the package states nothing about RPM-based distributions as servers (DST-019).
+The packages are built and compared as DST-013 states for the `.deb` packages, and tested in the same way in containers of the official images of the current release of Fedora and of AlmaLinux 10. The documented installation is `dnf install ./<file>`: dnf checks the digests of a package that its command line names and installs it without an OpenPGP signature, while `rpm --install` of rpm 6, which the current release of Fedora ships, refuses a package without one unless an option switches that check off, which the documentation does not name (DST-008).
 
 | Property | Value |
 |---|---|
-| Installs | `/usr/bin/starshift`, completion scripts for Bash, Zsh and Fish, the licence text under `/usr/share/licenses/starshift/` |
+| Installs | `/usr/bin/starshift`; the completion scripts that the same binary writes with `starshift completion` (CLI-039), as `/usr/share/bash-completion/completions/starshift`, `/usr/share/zsh/site-functions/_starshift` and `/usr/share/fish/vendor_completions.d/starshift.fish`; the licence text and the notices file of the archive (DST-033) as `LICENSE` and `NOTICE` under `/usr/share/licenses/starshift/`, marked as licence files. The package owns that folder, so that its removal removes it |
+| Content | The binary, the licence text and the notices file are those of the archive of the same architecture, byte for byte. Every file belongs to root and has the commit time of the tag |
 | Dependencies | The OpenSSH client; recommended: Git |
+| Version and file name | The file name holds `<version>` as the tag writes it. The package records the release `1` and `<version>` with a tilde in place of the hyphen before the pre-release identifier and an underscore in place of each further hyphen, such as `1.5.0~rc.1`, so that the package manager orders a pre-release before its release |
+| Signature | None of its own, as for a `.deb` package (DST-013) |
 
 ### DST-015 Explicit upgrades and no resident process
 **Tier:** Core
