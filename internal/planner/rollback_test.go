@@ -339,6 +339,16 @@ func rollbackScenarios() map[string]func(t *testing.T) *Rollback {
 			_, plan := rolledBack(t, s.request(shopDatabase, nil, ""))
 			return plan
 		},
+		// Case REL-040-3 is the one above. Here the container of the
+		// stateful service is gone: it is created again from its record
+		// (DAT-007).
+		"with_a_stateful_service_without_a_container": func(t *testing.T) *Rollback {
+			t.Helper()
+			s := newStory(t)
+			s.deploy(shopDatabase, versionOne, manifestOne, digestOne, nil, nil)
+			s.deploy(shopDatabase, versionTwo, manifestTwo, digestTwo, nil, nil)
+			return withoutDatabase(t, s.request(shopDatabase, nil, ""))
+		},
 		"dry_run_with_a_server_that_was_not_observed": func(t *testing.T) *Rollback {
 			t.Helper()
 			r := twoReleases(t).request(shop, nil, "")
@@ -1185,4 +1195,45 @@ func TestPrepareRollback_RequestThatIsNotValid(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A rollback that would create the container of a stateful service, which
+// the plan that was shown did not state, is refused.
+//
+// Spec: REL-038, DAT-007
+func TestRollbackConfirmed_StatefulService(t *testing.T) {
+	s := newStory(t)
+	s.deploy(shopDatabase, versionOne, manifestOne, digestOne, nil, nil)
+	s.deploy(shopDatabase, versionTwo, manifestTwo, digestTwo, nil, nil)
+	_, shown := rolledBack(t, s.request(shopDatabase, nil, ""))
+	r := s.request(shopDatabase, nil, "")
+	r.Resolved = shown.Target.Release
+	computed := withoutDatabase(t, r)
+	err := RollbackConfirmed(shown, computed)
+	var refused *exit.StructuredError
+	if !errors.As(err, &refused) || refused.Code != exit.PlanNotConfirmed || !strings.Contains(refused.Message, "the stateful service db on web1: create again from its record") {
+		t.Errorf("RollbackConfirmed: got %v, want a refusal that names the creation of db", err)
+	}
+	if err := RollbackConfirmed(computed, computed); err != nil {
+		t.Errorf("RollbackConfirmed: got %v, want no error for the plan that was shown", err)
+	}
+}
+
+// withoutDatabase returns the plan of a rollback on servers on which the
+// stateful service db has its record and no container.
+func withoutDatabase(t *testing.T, r RollbackRequest) *Rollback {
+	t.Helper()
+	draft, err := PrepareRollback(r)
+	if err != nil {
+		t.Fatalf("PrepareRollback: got error %v, want a draft", err)
+	}
+	compared := seen(draft.inner)
+	compared["web1"]["db"] = Compared{Action: statefulFromRecord, Stateful: &Found{
+		State: "no_container", Image: databaseImage, Volumes: []Volume{{Name: "shop-default-pgdata", Exists: true}},
+	}}
+	plan, err := draft.Plan(compared)
+	if err != nil {
+		t.Fatalf("Plan: got error %v, want a plan", err)
+	}
+	return plan
 }

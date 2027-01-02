@@ -943,13 +943,17 @@ func PrepareRollback(r RollbackRequest) (*RollbackDraft, error) {
 		s := &site{server: server, observed: !past.Unobserved, obs: obs}
 		for _, service := range r.Inventory.Services {
 			if service.Enabled && service.Stateful && slices.Contains(service.Servers, server.Name) {
-				// A rollback holds the definition of no stateful service:
-				// it leaves every one as it is (REL-040).
+				// A rollback restores the definition of no stateful service
+				// and leaves an existing one as it is (REL-040). One that has
+				// a record and no container is created again from its record
+				// (DAT-007), unless --services limits the rollback.
 				s.stateful = append(s.stateful, Stateful{
-					Name:   service.Name,
-					Action: statefulNone,
-					Left:   slices.Contains(past.Left, service.Name),
-					Needs:  needsOf(r.Effective.Document, service.Name),
+					Name:       service.Name,
+					Action:     statefulNone,
+					Left:       slices.Contains(past.Left, service.Name),
+					Needs:      needsOf(r.Effective.Document, service.Name),
+					RecordOnly: !r.limited(),
+					Platform:   server.Platform,
 				})
 			}
 		}
@@ -1032,6 +1036,16 @@ func PrepareRollback(r RollbackRequest) (*RollbackDraft, error) {
 		}
 	}
 	d.Runs = slices.Clone(d.inner.Runs)
+	// A server without a run, such as one on which a check failed, is not
+	// compared, and its stateful services are left as they are.
+	for _, s := range d.inner.sites {
+		if slices.ContainsFunc(d.Runs, func(run Run) bool { return run.Server == s.server.Name }) {
+			continue
+		}
+		for i := range s.stateful {
+			s.stateful[i].RecordOnly = false
+		}
+	}
 	return d, nil
 }
 
@@ -1155,11 +1169,12 @@ func (d *RollbackDraft) Plan(compared map[string]map[string]Compared) (*Rollback
 				step.Reason = "these settings of the record that is restored differ from the definition of the current container: " + strings.Join(step.Changes, ", ")
 			}
 		}
-		// A rollback compares no stateful service. A service whose update
-		// was interrupted keeps the reason that holds services back.
+		// A stateful service that runs, and one that a limited rollback does
+		// not compare, is left as it is because of what a rollback is. Every
+		// other one keeps the reason of its comparison.
 		for j := range plan.Servers[i].Stateful {
 			entry := &plan.Servers[i].Stateful[j]
-			if entry.Action == statefulNone && !entry.Left {
+			if entry.Action == statefulNone && !entry.Left && (!entry.Compared || entry.Why == whyRuns) {
 				entry.Why = whyNotRolledBack
 				entry.Reason = "a rollback never restores or changes a stateful service; starshift service update " + entry.Name + " --previous returns it to its previous definition"
 			}
@@ -1262,7 +1277,7 @@ func rollbackUnbuilt() []Unbuilt {
 		},
 		{
 			Feature: "stateful services", Milestone: "Release 1",
-			Detail: "the stateful services of a server are listed and left as they are, as a rollback leaves them in every case; one that a server lacks is not created by a rollback yet",
+			Detail: "a stateful service that has a record and no container is created again from its record; every other one is left as it is, as a rollback leaves it in every case, and no update is planned",
 		},
 		{
 			Feature: "removal of services that the record does not hold", Milestone: "Release 1",

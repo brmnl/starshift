@@ -217,6 +217,8 @@ func after(obs Observation, record state.Release) Observation {
 // the wanted definition hash and image is unchanged, unless the release
 // recreates it and another release created it; every other one is
 // replaced.
+//
+// A stateful service of a rollback runs.
 func seen(d *Draft) map[string]map[string]Compared {
 	compared := map[string]map[string]Compared{}
 	for _, run := range d.Runs {
@@ -235,6 +237,11 @@ func seen(d *Draft) map[string]map[string]Compared {
 				compared[run.Server][member.Name] = Compared{Action: comparedUnchanged}
 			default:
 				compared[run.Server][member.Name] = Compared{Action: comparedReplace}
+			}
+		}
+		for _, stateful := range run.Stateful {
+			if stateful.RecordOnly {
+				compared[run.Server][stateful.Name] = Compared{Action: statefulNone, Stateful: &Found{State: foundRunning, Image: databaseImage}}
 			}
 		}
 	}
@@ -302,3 +309,7 @@ func indented(t *testing.T, value any) []byte {
 	}
 	return append(encoded, '\n')
 }
+
+// databaseImage is the image that the record of the stateful service db
+// names.
+const databaseImage = "docker.io/library/postgres@sha256:5555555555555555555555555555555555555555555555555555555555555555"

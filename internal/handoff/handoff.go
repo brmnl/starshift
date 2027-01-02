@@ -172,6 +172,15 @@ func convert(run planner.Run, secrets definition.Secrets) (deploy.Plan, error) {
 				Secrets:   secrets,
 			}
 		}
+		if stateful.RecordOnly {
+			entry.Service = &deploy.StatefulService{
+				Target:     deploy.Target{Namespace: namespace, Name: stateful.Name},
+				RecordOnly: true,
+				Platform:   stateful.Platform,
+				Operator:   run.Operator,
+				Secrets:    secrets,
+			}
+		}
 		plan.Stateful = append(plan.Stateful, entry)
 	}
 	return plan, nil
@@ -179,8 +188,8 @@ func convert(run planner.Run, secrets definition.Secrets) (deploy.Plan, error) {
 
 // Stateful returns the wanted state of each stateful service that a run
 // handles, in the order of the run: what the comparison of a stateful
-// service takes. A stateful service whose definition the run does not
-// hold is left out: the run lists it and leaves it as it is.
+// service takes. A stateful service that the run does not handle is left
+// out: the run lists it and leaves it as it is.
 func Stateful(run planner.Run) ([]deploy.StatefulService, error) {
 	plan, err := convert(run, nil)
 	if err != nil {

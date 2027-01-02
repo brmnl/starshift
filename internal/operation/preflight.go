@@ -695,7 +695,7 @@ func (d *deployment) createdStateful(s *site) map[string]deploy.StatefulComparis
 	}
 	for _, stateful := range run.Stateful {
 		comparison, compared := s.stateful[stateful.Name]
-		if compared && stateful.Container != nil && creates(comparison.Action) {
+		if compared && creates(comparison.Action) {
 			created[stateful.Name] = comparison
 		}
 	}

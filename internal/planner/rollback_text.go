@@ -270,6 +270,12 @@ func RollbackConfirmed(shown, computed *Rollback) error {
 				beyond = append(beyond, "another definition for "+step.Service+" on "+server.Name)
 			}
 		}
+		for _, entry := range server.Stateful {
+			at := slices.IndexFunc(earlier.Stateful, func(other Stateful) bool { return other.Name == entry.Name })
+			if entry.changes() && (at < 0 || !earlier.Stateful[at].changes() || earlier.Stateful[at].Action != entry.Action) {
+				beyond = append(beyond, "a change of the stateful service "+entry.Name+" on "+server.Name+": "+entry.words())
+			}
+		}
 	}
 	if len(beyond) == 0 {
 		return nil
