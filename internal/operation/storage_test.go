@@ -153,6 +153,69 @@ func TestDeploy_VolumesOfAnApplicationService(t *testing.T) {
 	}
 }
 
+// A created volume carries the hash of its definition. A volume without
+// that label, and one with another hash, is the same volume for every
+// command: a deployment uses it as it is and reports nothing, a removal
+// keeps it as a managed volume, and volume remove deletes it.
+//
+// Case DAT-022-4.
+//
+// Spec: DAT-022, DAT-040, OPR-034
+func TestVolumes_DefinitionHash(t *testing.T) {
+	t.Parallel()
+	w := volumesWorld(t, web1, web2, web3)
+	given := map[string]string{web1: "", web2: "1:" + strings.Repeat("0", 64)}
+	for name, hash := range given {
+		labels := shopLabels()
+		if hash != "" {
+			labels[deploy.LabelHash] = hash
+		}
+		w.volume(name, uploadsVolume, labels)
+	}
+	result, events := w.deployOnce(1, w.one())
+	if result.Class != exit.Success {
+		t.Fatalf("deployment: got the class %d with %s, want 0", result.Class, codes(result))
+	}
+	for _, event := range events.events {
+		if warned, is := event.(output.Warned); is {
+			t.Errorf("deployment: got the warning %s: %s, want none", warned.Code, warned.Message)
+		}
+	}
+	hashes := map[string]string{}
+	for _, name := range w.names {
+		held, err := w.servers[name].VolumeInspect(t.Context(), uploadsVolume)
+		if err != nil {
+			t.Fatalf("the volume on %s: got %v, want it", name, err)
+		}
+		hashes[name] = held.Labels[deploy.LabelHash]
+	}
+	if hashes[web1] != given[web1] || hashes[web2] != given[web2] {
+		t.Errorf("hashes of the volumes that existed: got %q, want them as they were", hashes)
+	}
+	if hash := hashes[web3]; len(hash) != 66 || !strings.HasPrefix(hash, "1:") || hash == given[web2] {
+		t.Errorf("hash of the created volume: got %q, want the version 1 and a SHA-256 hash", hash)
+	}
+	removed, _ := w.removeOnce(2, nil)
+	if removed.Class != exit.Success {
+		t.Fatalf("removal: got the class %d with %s, want 0", removed.Class, codes(removed.Result))
+	}
+	for _, name := range w.names {
+		planned, _ := removed.Removal.Server(name)
+		if kept := strings.Join(planned.Lines(), "\n"); !strings.Contains(kept, "volume "+uploadsVolume+": volume; removed by starshift volume remove") {
+			t.Errorf("plan of the removal on %s: got\n%s\nwant the volume as a managed one", name, kept)
+		}
+	}
+	deleted, _ := w.volumeRemove(3, plain(), []string{uploadsVolume}, []string{"uploads"}, nil)
+	if deleted.Class != exit.Success {
+		t.Fatalf("deletion: got the class %d with %s, want 0", deleted.Class, codes(deleted.Result))
+	}
+	for _, name := range w.names {
+		if left := w.volumes(name); strings.Contains(left, uploadsVolume) {
+			t.Errorf("volumes of %s: got %q, want %s deleted", name, left, uploadsVolume)
+		}
+	}
+}
+
 // A check of the storage that fails on one server ends the deployment in
 // the preflight phase, and no server is changed.
 //

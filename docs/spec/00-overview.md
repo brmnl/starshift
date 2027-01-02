@@ -181,13 +181,13 @@ Every container, network and volume that `starshift` creates for a project and e
 | `dev.starshift.environment` | Environment name |
 | `dev.starshift.service` | Service name, where applicable |
 | `dev.starshift.release` | Identifier of the release that created the object, where applicable (REL-007) |
-| `dev.starshift.config-hash` | The definition hash of the container: the hash of the rendered definition it was created from (REL-002). On a network or volume, the hash of its definition |
+| `dev.starshift.config-hash` | The definition hash of the container: the hash of the rendered definition it was created from (REL-002). On a network or volume, the hash of its definition; for a managed volume this is its Docker name, the driver `local` and no driver options (DAT-022) |
 | `dev.starshift.operation` | Identifier of the operation that created the object |
 | `dev.starshift.task` | Task containers only: the task name, or `-` for an ad hoc command and for a hook entry with `in: release` |
 | `dev.starshift.run` | Task containers only: the run identifier |
 | `dev.starshift.created` | Managed volumes and asset volumes only: the time at which `starshift` created the volume, by the clock of the server, in RFC 3339 and UTC. Docker itself records no such time: the one that it shows for a volume changes with the directory of the volume |
 
-The labels of a volume cannot be changed after its creation. A volume that was created without `dev.starshift.created`, for example by an earlier version, therefore never gets it, and its absence is no difference to the configuration and no finding of any command.
+The labels of a volume cannot be changed after its creation. A volume that was created without `dev.starshift.created`, for example by an earlier version, therefore never gets it, and its absence is no difference to the configuration and no finding of any command. The same holds for `dev.starshift.config-hash` of a volume: no command compares it, and a volume without it, or with another hash, belongs to the project and environment when it carries the labels of both.
 
 A label that does not apply to an object is absent from it and is never set with an empty value (SEC-022).
 
