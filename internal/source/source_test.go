@@ -117,6 +117,53 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
+// The files with the attribute filter=lfs are those of the commit below
+// the prefix, by the attributes of the commit: a change of the attributes
+// in the work tree does not count (case IMG-011-6).
+//
+// Spec: IMG-011
+func TestLargeFiles(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, map[string]string{
+		".gitattributes":      "*.bin filter=lfs diff=lfs merge=lfs -text\nassets/keep.txt filter=lfs\n",
+		"app/Dockerfile":      "FROM scratch\n",
+		"app/assets/big.bin":  "version https://git-lfs.github.com/spec/v1\n",
+		"app/assets/keep.txt": "plain\n",
+		"app/docs/notes.txt":  "plain\n",
+		"other/big.bin":       "version https://git-lfs.github.com/spec/v1\n",
+	})
+	git, err := Find(getenv(t))
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	top, err := git.WorkTree(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("WorkTree: %v", err)
+	}
+	commit, err := git.Commit(t.Context(), top)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	// The attributes of the work tree name no file.
+	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		prefix string
+		want   []string
+	}{
+		{prefix: "app", want: []string{"app/assets/big.bin"}},
+		{prefix: ".", want: []string{"app/assets/big.bin", "other/big.bin"}},
+		{prefix: "app/docs", want: nil},
+	}
+	for _, tt := range tests {
+		got, err := git.LargeFiles(t.Context(), top, commit, tt.prefix)
+		if err != nil || !slices.Equal(got, tt.want) {
+			t.Errorf("LargeFiles of %s: got %q and %v, want %q", tt.prefix, got, err, tt.want)
+		}
+	}
+}
+
 func TestListed(t *testing.T) {
 	t.Parallel()
 	paths := make([]string, 25)

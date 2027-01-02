@@ -1,8 +1,9 @@
 // Package source prepares the source of a build from Git
 // (docs/spec/03-build-and-images.md, IMG-010 to IMG-012): it finds the
-// work tree and the commit, lists the paths with uncommitted changes, and
-// writes a snapshot of the commit into a private directory with the
-// archive facility of Git, which leaves out the paths with the attribute
+// work tree and the commit, lists the paths with uncommitted changes and
+// the files whose content a large-file filter provides, and writes a
+// snapshot of the commit into a private directory with the archive
+// facility of Git, which leaves out the paths with the attribute
 // export-ignore.
 //
 // It is the one package that starts the git program. The program is
@@ -51,6 +52,9 @@ const (
 	shownLimit = 20
 	// submoduleMode is the mode of a submodule in a tree of Git.
 	submoduleMode = "160000"
+	// usageStatus is the exit status of git for an option that it does not
+	// know (F-1118).
+	usageStatus = 129
 )
 
 // ErrNotFound reports that no absolute entry of the search path holds the
@@ -62,10 +66,12 @@ var ErrNoWorkTree = errors.New("the directory is not inside a Git work tree")
 
 // CommandError reports a command of git that failed, did not start or did
 // not end in time. Message is the first line of its standard error, in a
-// form that is safe to show.
+// form that is safe to show, and Status the exit status of a command that
+// ended with another status than 0, or 0.
 type CommandError struct {
 	Command string
 	Message string
+	Status  int
 }
 
 // Error states the command and the message.
@@ -135,11 +141,19 @@ func (g Git) command(ctx context.Context, dir string, arguments []string) (*exec
 // run runs git with the arguments in dir and returns its standard output.
 // A failure is a *CommandError.
 func (g Git) run(ctx context.Context, dir string, arguments ...string) ([]byte, error) {
+	return g.runWith(ctx, dir, nil, arguments)
+}
+
+// runWith is run with the standard input stdin, or none where it is nil.
+func (g Git) runWith(ctx context.Context, dir string, stdin []byte, arguments []string) ([]byte, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd, err := g.command(limited, dir, arguments)
 	if err != nil {
 		return nil, err
+	}
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	stdout, stderr := &limitedBuffer{limit: outputLimit}, &limitedBuffer{limit: messageLimit}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -158,7 +172,12 @@ func (g Git) run(ctx context.Context, dir string, arguments ...string) ([]byte, 
 	case stdout.dropped:
 		return nil, &CommandError{Command: shown, Message: "more than " + strconv.Itoa(outputLimit) + " bytes of output"}
 	case err != nil:
-		return nil, &CommandError{Command: shown, Message: firstLine(stderr.String(), err)}
+		failure := &CommandError{Command: shown, Message: firstLine(stderr.String(), err)}
+		var status *exec.ExitError
+		if errors.As(err, &status) && status.Exited() {
+			failure.Status = status.ExitCode()
+		}
+		return nil, failure
 	}
 	return stdout.data, nil
 }
@@ -262,6 +281,50 @@ func (g Git) Submodules(ctx context.Context, top, commit, prefix string) ([]stri
 		}
 	}
 	return paths, nil
+}
+
+// largeFileFilter is the value of the attribute filter that the Git
+// extension for large files sets (IMG-011).
+const largeFileFilter = "lfs"
+
+// LargeFiles returns the paths of the files of the commit below the
+// directory prefix of the work tree, relative to its top directory, that
+// have the attribute filter=lfs; an empty prefix stands for the whole
+// tree. The archive facility of Git passes such a file through the filter
+// that the configuration of the user names for it (F-1119), so its
+// content in a snapshot depends on what that filter provides on the
+// operator machine (IMG-011).
+//
+// The attributes are those of the commit, as the archive reads them
+// (F-1118). A git older than 2.40.0, which cannot read the attributes of
+// a commit, gives those of the index.
+func (g Git) LargeFiles(ctx context.Context, top, commit, prefix string) ([]string, error) {
+	arguments := []string{"ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", commit}
+	if prefix != "" && prefix != "." {
+		arguments = append(arguments, "--", prefix)
+	}
+	paths, err := g.run(ctx, top, arguments...)
+	if err != nil || len(paths) == 0 {
+		return nil, err
+	}
+	out, err := g.runWith(ctx, top, paths, []string{"check-attr", "-z", "--stdin", "--source", commit, "filter"})
+	var failed *CommandError
+	if errors.As(err, &failed) && failed.Status == usageStatus {
+		out, err = g.runWith(ctx, top, paths, []string{"check-attr", "-z", "--stdin", "--cached", "filter"})
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Each path is stated in three fields: the path, the attribute and
+	// its value.
+	fields := bytes.Split(bytes.TrimSuffix(out, []byte{0}), []byte{0})
+	var large []string
+	for i := 0; i+2 < len(fields); i += 3 {
+		if string(fields[i+2]) == largeFileFilter {
+			large = append(large, string(fields[i]))
+		}
+	}
+	return large, nil
 }
 
 // Snapshot writes the files of the commit, as the archive facility of Git

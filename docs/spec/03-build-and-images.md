@@ -138,7 +138,7 @@ With `build.source: commit`, the default, `starshift` shall build from a snapsho
 | Moment | Created before the `pre-build` hooks run. Entries at `pre-build` receive the absolute path of the directory that is built in the variable `STARSHIFT_SOURCE_DIR`: the snapshot, or with a working-tree build the folder of the configuration file |
 | Uncommitted changes or untracked files in the working tree | The build proceeds; a notice states how many paths are not included and lists up to 20 of them |
 | A submodule inside the build context | Refused, exit class 4; the message states that `build.source: working_tree` is needed |
-| Files with the attribute `filter=lfs` in the build context | Warning that their content depends on the large-file objects available on the operator machine |
+| Files with the attribute `filter=lfs` in the build context | Warning that their content depends on the large-file objects available on the operator machine; it names up to 20 of them. The attributes are those of the commit, which the archive facility of Git reads |
 | The configuration file is not inside a Git work tree | Refused, exit class 4; the message names `build.source: working_tree` |
 
 ### IMG-012 Working-tree builds and uncommitted changes

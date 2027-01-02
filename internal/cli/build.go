@@ -505,6 +505,24 @@ func (p *publisher) prepare(ctx context.Context, runtime string) (prepared, erro
 	if len(submodules) > 0 {
 		return prepared{}, refused("the build context holds a submodule", strings.Join(submodules, ", "), "use build.source: working_tree")
 	}
+	// The content of a file that a large-file filter provides depends on
+	// the operator machine (IMG-011).
+	large, err := p.git.LargeFiles(ctx, top, commit, filepath.ToSlash(relative))
+	if err != nil {
+		return prepared{}, err
+	}
+	if len(large) > 0 {
+		shown, more := worktree.Listed(large)
+		list := strings.Join(shown, ", ")
+		if more > 0 {
+			list += fmt.Sprintf(" and %d more", more)
+		}
+		counted := fmt.Sprintf("%d files of the build context have the attribute filter=lfs, and their content", len(large))
+		if len(large) == 1 {
+			counted = "1 file of the build context has the attribute filter=lfs, and its content"
+		}
+		_ = p.a.messages.Warning(counted + " in the build depends on the large-file objects available on this machine: " + list + ".")
+	}
 	folder := "source-" + strings.ToLower(rand.Text())
 	if err := makePrivateDir(runtime, folder); err != nil {
 		return prepared{}, fmt.Errorf("create the directory of the snapshot: %w", err)

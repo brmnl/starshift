@@ -44,6 +44,7 @@ Test cases for the requirements of [03-build-and-images.md](../spec/03-build-and
 | IMG-011-3 | IMG-011 | After a successful or a failed build: the snapshot directory no longer exists, and `git status` reports the same state as before. |
 | IMG-011-4 | IMG-011 | A commit with a submodule under the build context: `build` builds nothing and ends with exit class 4. |
 | IMG-011-5 | IMG-011 | A `pre-build` entry that runs the tests in `$STARSHIFT_SOURCE_DIR`, and a tracked file that is modified but not committed: the tests see the file as committed. |
+| IMG-011-6 | IMG-011 | A commit whose `.gitattributes` gives `*.bin` the attribute `filter=lfs`, with `assets/logo.bin` in the build context and `tools/big.bin` outside it: the build proceeds, and a warning names `assets/logo.bin` and not `tools/big.bin`; a change of `.gitattributes` that is not committed changes nothing. |
 | IMG-012-1 | IMG-012 | `build.source: working_tree` and a modified tracked file: `build` builds nothing, lists the path and ends with exit class 4. |
 | IMG-012-2 | IMG-012 | The same state with `--allow-dirty` at commit `C`, started at 10:15:00 UTC on 29 December 2026: the image contains the modification, and the version is `C-dirty-20261229T101500Z`. |
 | IMG-012-3 | IMG-012 | `build.source: commit` and `--working-tree` on a clean work tree at commit `C`: the image is built from the directory on disk, and the version is `C`. |

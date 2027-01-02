@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,28 +19,6 @@ import (
 	"github.com/brmnl/starshift/internal/testserver"
 	"github.com/brmnl/starshift/internal/transport"
 )
-
-// commitAll makes the project folder of a site a Git work tree with one
-// commit of all its files. The identity of the commit is one of the test,
-// and no configuration of the account is read.
-func commitAll(ctx context.Context, t *testing.T, dir string) {
-	t.Helper()
-	for _, arguments := range [][]string{
-		{"init", "--quiet", "--initial-branch=main"},
-		{"add", "--all"},
-		{"commit", "--quiet", "--no-verify", "--message", "project"},
-	} {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, arguments...)...) //nolint:gosec // The arguments are constants of the test.
-		cmd.Env = []string{
-			"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1",
-			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.invalid",
-			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.invalid",
-		}
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %s: got error %v and %q, want none", arguments[0], err, output)
-		}
-	}
-}
 
 // freeLoopbackPort returns a port on 127.0.0.1 of the machine that was
 // free a moment ago.
