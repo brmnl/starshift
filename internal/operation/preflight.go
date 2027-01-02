@@ -713,7 +713,12 @@ func (d *deployment) images(ctx context.Context) bool {
 	if d.request.Delivery != nil {
 		d.request.Delivery.Delivered(ctx)
 	}
-	return d.answered(ctx, errs, output.PhasePreflight) && d.labels()
+	if !d.answered(ctx, errs, output.PhasePreflight) {
+		return false
+	}
+	// Both checks run, so that one run names everything that they refuse.
+	labelled, covered := d.labels(), d.volumePathsCovered()
+	return labelled && covered
 }
 
 // labels checks the labels of every image from which the operation will

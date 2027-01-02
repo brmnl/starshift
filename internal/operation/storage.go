@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/brmnl/starshift/internal/deploy"
+	"github.com/brmnl/starshift/internal/exit"
 	"github.com/brmnl/starshift/internal/handoff"
 	"github.com/brmnl/starshift/internal/output"
 	"github.com/brmnl/starshift/internal/planner"
@@ -126,6 +128,80 @@ func (d *deployment) provideVolumes(ctx context.Context, sites []*site) bool {
 		}
 	}
 	return provided
+}
+
+// volumePathsCovered checks, on every targeted server and before anything
+// is created, that the image of every stateful service whose container the
+// run creates declares no volume path that its definition leaves uncovered
+// (docs/spec/09-stateful-services-and-storage.md, DAT-030): the engine
+// would attach an anonymous volume there, which is removed with the
+// container. The definition is the one that the container is created from,
+// also where that is the record. Every service that fails is reported.
+func (d *deployment) volumePathsCovered() bool {
+	covered := true
+	for _, s := range d.sites {
+		created := d.createdStateful(s)
+		for _, name := range slices.Sorted(maps.Keys(created)) {
+			comparison := created[name]
+			paths, err := d.uncoveredPaths(s, comparison)
+			if err != nil {
+				covered = false
+				d.fail(d.internal(err))
+				continue
+			}
+			if len(paths) > 0 {
+				covered = false
+				d.fail(d.uncovered(s.server.Name, name, comparison, paths))
+			}
+		}
+	}
+	return covered
+}
+
+// uncoveredPaths returns the volume paths of the image of a comparison that
+// its definition leaves uncovered. An image that was not read on the server
+// is an error, because nothing is known of its paths, and the service must
+// not pass for that. It cannot happen today: images holds and reads the
+// image of every service that createdStateful returns, and the preflight
+// phase ends there when one of them cannot be read.
+func (d *deployment) uncoveredPaths(s *site, comparison deploy.StatefulComparison) ([]string, error) {
+	d.mu.Lock()
+	image, read := s.images[comparison.Image]
+	d.mu.Unlock()
+	if !read {
+		return nil, &inputError{field: "images", problem: "the image " + comparison.Image + " was not read on " + s.server.Name + ", so its volume paths are not known"}
+	}
+	return planner.UncoveredPaths(comparison.Targets, image.Volumes), nil
+}
+
+// uncovered returns the refusal of a stateful service whose image declares
+// the given volume paths without a mount.
+func (d *deployment) uncovered(server, service string, comparison deploy.StatefulComparison, paths []string) *exit.StructuredError {
+	quoted := make([]string, 0, len(paths))
+	for _, uncovered := range paths {
+		quoted = append(quoted, strconv.Quote(uncovered))
+	}
+	next := []exit.Action{{Action: fmt.Sprintf("add an entry to volumes of %s for each path, with exactly this path as its target, for example \"- <volume>:%s\", then run the command again", service, paths[0])}}
+	source := "the configuration of the service"
+	if comparison.Action == deploy.ActionCreateFromRecord {
+		// The configuration takes effect only for a service without a
+		// record.
+		source = "the record of the service, from which its container is created again,"
+		next = []exit.Action{
+			{Action: "remove the record of the service, which has no container; its volumes stay", Command: "starshift remove --servers " + server + " --services " + service},
+			{Action: fmt.Sprintf("add an entry to volumes of %s for each path, with exactly this path as its target, for example \"- <volume>:%s\", then deploy", service, paths[0]), Command: "starshift deploy"},
+		}
+	}
+	return &exit.StructuredError{
+		Class:   exit.Refused,
+		Code:    exit.VolumePathNotCovered,
+		Message: "the image of the stateful service " + service + " declares volume paths on " + server + " that no entry under volumes covers: " + strings.Join(quoted, ", "),
+		Scope:   exit.Scope{Server: server, Service: service, Operation: d.request.Operation, Phase: string(output.PhasePreflight)},
+		Cause: "the image " + comparison.Image + " declares " + strings.Join(quoted, ", ") + ", and " + source +
+			" mounts no volume and no path of the server exactly there; an entry for a directory above or below does not cover a path. Data written there would be deleted with the container",
+		Observed: "no container, no volume and no network was created",
+		Next:     next,
+	}
 }
 
 // volumePaths adds to the plan the warnings about the volume paths that
