@@ -158,7 +158,29 @@ func (c command) allOptions() []option {
 // commands returns every command of starshift, each with the global
 // options that the table of globalsByCommand names for it.
 func commands() []command {
-	all := []command{deployCommand(), rollbackCommand(), buildCommand(), statusCommand(), logsCommand(), runCommand(), releasesCommand(), recoverCommand(), lockStatusCommand(), serverCheckCommand(), serverSetupCommand(), serverTrustCommand(), configValidateCommand(), configShowCommand(), configRenderCommand(), doctorCommand(), removeCommand(), pruneCommand(), versionCommand()}
+	// One command per line, so that a new command changes one line.
+	all := []command{
+		initCommand(),
+		deployCommand(),
+		rollbackCommand(),
+		buildCommand(),
+		statusCommand(),
+		logsCommand(),
+		runCommand(),
+		releasesCommand(),
+		recoverCommand(),
+		lockStatusCommand(),
+		serverCheckCommand(),
+		serverSetupCommand(),
+		serverTrustCommand(),
+		configValidateCommand(),
+		configShowCommand(),
+		configRenderCommand(),
+		doctorCommand(),
+		removeCommand(),
+		pruneCommand(),
+		versionCommand(),
+	}
 	accepted := globalsByCommand()
 	for i := range all {
 		all[i].globals = accepted[all[i].name]

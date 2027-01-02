@@ -78,6 +78,10 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 	for _, severity := range static.DiagnosticSeverities() {
 		severities = append(severities, string(severity))
 	}
+	var sources []string
+	for _, source := range static.InitSources() {
+		sources = append(sources, string(source))
+	}
 	var profiles, results, changes, confirmations []string
 	for _, profile := range sshProfiles() {
 		profiles = append(profiles, string(profile))
@@ -162,6 +166,7 @@ func memberTypes() map[reflect.Type]*jsonschema.Schema {
 		reflect.TypeFor[output.Outcome]():            jsonschema.Closed(outcomes...),
 		reflect.TypeFor[exit.Code]():                 jsonschema.Open("error codes"),
 		reflect.TypeFor[output.WarningCode]():        jsonschema.Open("warning codes"),
+		reflect.TypeFor[static.InitSource]():         jsonschema.Closed(sources...),
 		reflect.TypeFor[static.DiagnosticSeverity](): jsonschema.Closed(severities...),
 		reflect.TypeFor[static.DiagnosticCode]():     jsonschema.Open("codes of the diagnostics of the configuration"),
 		reflect.TypeFor[sshProfile]():                jsonschema.Closed(profiles...),
@@ -329,6 +334,7 @@ func TestDocuments_Declaration(t *testing.T) {
 		commandBuild:          {"operation/v1"},
 		commandDeploy:         {"operation/v1"},
 		commandDoctor:         {"doctor/v1"},
+		commandInit:           {"init/v1"},
 		commandLockStatus:     {"lock-status/v1"},
 		commandReleases:       {"releases/v1"},
 		commandServerCheck:    {"server-check/v1"},
@@ -695,6 +701,14 @@ func TestSchemaFiles_StateTheMembersOfTheSpecification(t *testing.T) {
 	if len(further[static.SchemaConfigShow]) == 0 {
 		t.Fatalf("sentence of CFG-043: got %q, want the members of the document", shown)
 	}
+	// The sentence of CFG-040 about JSON output lists the members of the
+	// document of init.
+	created := sentenceOf(t, configurationSpecification, "CFG-040", "With JSON output the result document contains ")
+	for _, name := range codeNames(created) {
+		if !slices.Contains(commonNames, name) {
+			further[static.SchemaInit] = append(further[static.SchemaInit], name)
+		}
+	}
 	// HST-029 names no member of the document of server trust: the kind
 	// follows from CLI-024, and the members are those of the declaration.
 	further[schemaServerTrust] = []string{"ssh_profile", "known_hosts_file", "changed", "servers"}
@@ -897,6 +911,7 @@ func writtenDocuments(t *testing.T) []written {
 	all = append(all, deployDocuments(t)...)
 	all = append(all, statusDocuments(t)...)
 	all = append(all, removeDocuments(t)...)
+	all = append(all, initDocuments(t)...)
 	all = append(all, pruneDocuments(t)...)
 	inProject(t)
 	for _, args := range [][]string{

@@ -163,6 +163,7 @@ func globalsByCommand() map[string][]string {
 		commandServerCheck:    {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandServerSetup:    {optionConfig, optionEnvironment, optionServers, optionOutput, optionYes, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandServerTrust:    {optionConfig, optionEnvironment, optionServers, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
+		commandInit:           {optionConfig, optionOutput},
 		commandConfigValidate: {optionConfig, optionEnvironment, optionOutput},
 		commandConfigShow:     {optionConfig, optionEnvironment, optionServers, optionOutput},
 		commandConfigRender:   {optionConfig, optionOutput},

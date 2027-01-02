@@ -452,7 +452,7 @@ A path in the configuration that names a location on a server or inside a contai
 
 ### CFG-040 `init`
 **Tier:** Release 1
-`starshift init` shall create a starter configuration file in the current working directory and write nothing else: no `.starshift/` folder and no change to another file. It contacts no server and runs nothing from the project (CFG-036). It shall infer only the project name and the image as the second table states, and its output states each inference with its source.
+`starshift init` shall create a starter configuration file, by default in the current working directory, and write nothing else: no `.starshift/` folder and no change to another file. It contacts no server and runs nothing from the project (CFG-036). It shall infer only the project name and the image as the second table states, and its output states each inference with its source. With JSON output the result document contains `project`, `file`, `project_source`, `image`, `image_source`, `servers`, `to_fill_in` and `not_read`.
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -463,18 +463,18 @@ A path in the configuration that names a location on a server or inside a contai
 
 | Subject | Behaviour |
 |---|---|
-| An existing file | Never overwritten: if the target file or any candidate (CFG-001) exists in the directory, `init` names it, writes nothing and ends with exit class 4. No option changes this, and the creation fails if the file appeared in the meantime |
-| Content of the file | A first line that is a comment associating the file with the published schema (CFG-046); `version`; `project`; a `servers` map with one entry per `--address`, named `server-1`, `server-2` and so on in the order given; one application service `web`. Further sections are comments that point to the configuration reference |
+| An existing file | Never overwritten: if the target file or any candidate (CFG-001) exists in the directory of the target file, `init` names it, writes nothing and ends with exit class 4. No option changes this, and the creation fails if the file appeared in the meantime |
+| Content of the file | A first line that is a comment associating the file with the published schema (CFG-046); `version`; `project`; a `servers` map with one entry per `--address`, named `server-1`, `server-2` and so on in the order given; one application service `web`, whose key `servers` names every entry when there are several ([08-services.md](08-services.md), SVC-009). Further sections are comments that point to the configuration reference |
 | Project name | The name of the current working directory, in lower case, with characters outside the allowed set replaced by hyphens. If no valid name results, `init` ends with exit class 2 and asks for `--project` |
-| Image | Built from the project when a file `Dockerfile` exists in the current working directory; only its existence is checked. Otherwise the output says that none was found and that `--image` or a build setting is needed |
+| Image | Built from the project when a file `Dockerfile` exists in the directory of the target file, which is the project root (CFG-004); only its existence is checked. Otherwise the output says that none was found and that `--image` or a build setting is needed |
 | Never added | A route, a published port, a readiness check path, or a server address that was not given. The output says that no public exposure is configured |
 | No `--address` | `servers` is written as an empty map with a comment, and the output lists it as a value to fill in; `config validate` then reports the missing server |
-| A Docker Compose file in the directory (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`) | Not read. The output names it and refers to the migration guide ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-030) |
+| A Docker Compose file in the directory of the target file (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`) | Not read. The output names it and refers to the migration guide ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-030) |
 
 | Outcome | Exit class |
 |---|---|
 | File created | 0 |
-| The file cannot be written | 1 |
+| The file cannot be written, or the file was created and the result cannot be written ([15-cli-and-output.md](15-cli-and-output.md), CLI-028) | 1 |
 | An option value is invalid, or the project name cannot be derived | 2 |
 | A configuration file already exists | 4 |
 
@@ -573,7 +573,7 @@ With `--provenance`, `config show` shall state for every scalar and every list o
 
 ### CFG-046 Published schema and `config schema`
 **Tier:** Release 1
-A JSON Schema (draft 2020-12) of each supported format version shall be published with every release ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-036), under a stable URL that contains the format version and is its identifier. `starshift config schema` shall print the schema of the newest supported format version to standard output with exit class 0; `--format-version <n>` selects another, and an unsupported one ends the command with exit class 2. Every key in the schema has a description, its type, its default and its allowed values; the descriptions are the built-in configuration reference. The schema applies to plain files and to rendered output, not to a template file, and agrees with the validator by the rules of the table.
+A JSON Schema (draft 2020-12) of each supported format version shall be published with every release ([17-distribution-and-compatibility.md](17-distribution-and-compatibility.md), DST-036), under a stable URL that contains the format version and is its identifier: `https://github.com/brmnl/starshift/releases/latest/download/config-v1.schema.json` for the format version 1, and the same address with its number for another version. Every release carries the schema of each format version that was ever published, also of one that it no longer reads, so the address in an existing file stays valid. `starshift config schema` shall print the schema of the newest supported format version to standard output with exit class 0; `--format-version <n>` selects another, and an unsupported one ends the command with exit class 2. Every key in the schema has a description, its type, its default and its allowed values; the descriptions are the built-in configuration reference. The schema applies to plain files and to rendered output, not to a template file, and agrees with the validator by the rules of the table.
 
 | Subject | Rule |
 |---|---|

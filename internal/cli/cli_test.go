@@ -165,7 +165,7 @@ func TestVersion_Text(t *testing.T) {
 				"Platform:              linux/arm64\n" +
 				"Configuration format:  1\n" +
 				"State format:          1\n" +
-				"Schemas:               config-show/v1, config-validate/v1, containers/v1, doctor/v1, error/v1, lock-status/v1, operation/v1, prune/v1, releases/v1, remove/v1, server-check/v1, server-setup/v1, server-trust/v1, status/v1, version/v1\n" +
+				"Schemas:               config-show/v1, config-validate/v1, containers/v1, doctor/v1, error/v1, init/v1, lock-status/v1, operation/v1, prune/v1, releases/v1, remove/v1, server-check/v1, server-setup/v1, server-trust/v1, status/v1, version/v1\n" +
 				"Docker Engine:         29.8.2 or later\n" +
 				"Ingress:               ghcr.io/brmnl/starshift-ingress, line 1, Caddy 2.11.9 or later\n",
 		},
@@ -278,7 +278,7 @@ func TestVersion_JSON(t *testing.T) {
 		{member: "platform", want: "linux/arm64"},
 		{member: "configuration_formats", want: []any{float64(1)}},
 		{member: "state_formats", want: []any{float64(1)}},
-		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "containers/v1", "doctor/v1", "error/v1", "lock-status/v1", "operation/v1", "prune/v1", "releases/v1", "remove/v1", "server-check/v1", "server-setup/v1", "server-trust/v1", "status/v1", "version/v1"}},
+		{member: "schemas", want: []any{"config-show/v1", "config-validate/v1", "containers/v1", "doctor/v1", "error/v1", "init/v1", "lock-status/v1", "operation/v1", "prune/v1", "releases/v1", "remove/v1", "server-check/v1", "server-setup/v1", "server-trust/v1", "status/v1", "version/v1"}},
 		{member: "minimum_engine_version", want: "29.8.2"},
 		{member: "ingress", want: map[string]any{"repository": "ghcr.io/brmnl/starshift-ingress", "lines": []any{float64(1)}, "minimum_caddy_version": "2.11.9"}},
 	}
@@ -911,9 +911,10 @@ func TestGlobalOptionTable(t *testing.T) {
 		for _, opt := range globals {
 			t.Run(label(cmd.name)+"_"+opt.name, func(t *testing.T) {
 				wantApplies := opt.everywhere || slices.Contains(table[cmd.name], opt.name)
-				// A command that needs an argument is given one, so that its
+				// A command that needs an argument, or a name that the
+				// directory of the test does not give, is given one, so that its
 				// command line is complete.
-				needed := map[string][]string{commandRun: {"migrate"}}[cmd.name]
+				needed := map[string][]string{commandRun: {"migrate"}, commandInit: {"--project", "app"}}[cmd.name]
 				after := run(t, nil, slices.Concat(cmd.words(), use(opt), needed)...)
 				before := run(t, nil, slices.Concat(use(opt), cmd.words(), needed)...)
 				for _, got := range []result{after, before} {
@@ -946,6 +947,15 @@ func TestGlobalOptionTable(t *testing.T) {
 						// is a blocking finding.
 						if got.class != exit.ProblemsFound {
 							t.Errorf("exit class: got %d, want 7, the end of the checks that find no client", got.class)
+						}
+						continue
+					}
+					if applies && cmd.name == commandInit && opt.name != optionHelp {
+						// The command line is accepted, and the directory of
+						// the test holds a configuration file, which init
+						// does not replace.
+						if got.class != exit.Refused {
+							t.Errorf("exit class: got %d, want 4, the end of init beside a configuration file", got.class)
 						}
 						continue
 					}
