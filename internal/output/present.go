@@ -116,6 +116,10 @@ func (r *Run) apply(e Event, at time.Time) []line {
 		text := "command: " + commandText(e.Arguments)
 		r.debug(at, e.Place, text, logDebugData{Kind: "command", Arguments: e.Arguments})
 		return []line{{category: Commands, place: e.Place, after: text}}
+	case CommandEnded:
+		text := "command ended: " + commandText(e.Arguments) + ": " + e.Outcome + " (" + spanText(e.Duration) + ")"
+		r.debug(at, e.Place, text, logDebugData{Kind: "command.ended", Arguments: e.Arguments, Outcome: e.Outcome, DurationMS: milliseconds(e.Duration)})
+		return []line{{category: Diagnostics, place: e.Place, after: text}}
 	case Diagnostic:
 		r.debug(at, e.Place, e.Text, logDebugData{Kind: "diagnostic"})
 		return []line{{category: Diagnostics, place: e.Place, after: e.Text}}

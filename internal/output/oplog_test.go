@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -974,5 +975,52 @@ func TestOperationLog_TypesOfOutputNoticesAndServices(t *testing.T) {
 	}
 	if !outcomes[string(ServiceDone)] || !outcomes["created"] {
 		t.Errorf("outcomes of service.finished: got %v, want done for web and created for the stateful service", outcomes)
+	}
+}
+
+// A command that starshift ran is recorded in the log at every
+// verbosity: a debug event when it starts, with its arguments, and one
+// when it ends, with how it ended and its duration. Standard error shows
+// the start with --verbose and the end at the debug level alone.
+//
+// Spec: CLI-021, CLI-025, CLI-035
+func TestOperationLog_CommandsThatRan(t *testing.T) {
+	command := []string{"docker", "image", "push", "--", "127.0.0.1:15050/shop/app:1.4.0"}
+	for _, level := range []Level{Quiet, Normal, Verbose, Debug} {
+		t.Run(strconv.Itoa(int(level)), func(t *testing.T) {
+			var log, stderr bytes.Buffer
+			run := NewRun(RunSetup{
+				Header: sampleHeader(), Settings: Settings{Level: level, Progress: PlainLines}, Now: sampleStart,
+				Stderr: &stderr, Logs: []LogSink{{Name: "log", Writer: &log}},
+			})
+			publish := Place{Phase: PhasePublish}
+			run.Emit(CommandRun{Place: publish, Arguments: command})
+			run.Emit(CommandEnded{Place: publish, Arguments: command, Outcome: "exit status 1: \"denied\"", Duration: 1500 * time.Millisecond})
+			var kinds []string
+			for _, event := range decodeLog(t, log.String()) {
+				if event.Type != logDebug {
+					continue
+				}
+				data := event.data(t)
+				kind, _ := data["kind"].(string)
+				kinds = append(kinds, kind)
+				if arguments, _ := data["arguments"].([]any); len(arguments) != len(command) || arguments[2] != "push" {
+					t.Errorf("arguments of %s: got %v, want %q", kind, data["arguments"], command)
+				}
+				if kind == "command.ended" && (data["outcome"] != "exit status 1: \"denied\"" || data["duration_ms"] != float64(1500)) {
+					t.Errorf("end of the command: got the outcome %v and the duration %v, want the exit status and 1500", data["outcome"], data["duration_ms"])
+				}
+			}
+			if want := []string{"command", "command.ended"}; !slices.Equal(kinds, want) {
+				t.Errorf("debug events: got %q, want %q", kinds, want)
+			}
+			shown := stderr.String()
+			if got, want := strings.Contains(shown, "command: docker image push"), level >= Verbose; got != want {
+				t.Errorf("standard error at the level %d: got the start shown %t, want %t\n%s", level, got, want, shown)
+			}
+			if got, want := strings.Contains(shown, "command ended: docker image push -- 127.0.0.1:15050/shop/app:1.4.0: exit status 1"), level >= Debug; got != want {
+				t.Errorf("standard error at the level %d: got the end shown %t, want %t\n%s", level, got, want, shown)
+			}
+		})
 	}
 }

@@ -66,6 +66,10 @@ const (
 	StepRemoveImage     Step = "remove_image"
 	StepWriteRecord     Step = "write_record"
 	StepRunHook         Step = "run_hook"
+	// StepBuildImage is the build of an image on the operator machine
+	// (docs/spec/03-build-and-images.md, IMG-023). Its output is the
+	// output of the build.
+	StepBuildImage Step = "build_image"
 	// StepWaitCertificate is the wait for the certificates of host names
 	// of the TLS mode auto (docs/spec/07-tls-and-request-handling.md,
 	// TLS-005).
@@ -459,6 +463,16 @@ type CommandRun struct {
 	Arguments []string
 }
 
+// CommandEnded reports the end of a command that a CommandRun reported:
+// how it ended, in words such as "exit status 0", and how long it ran.
+// The arguments hold no secret value.
+type CommandEnded struct {
+	Place
+	Arguments []string
+	Outcome   string
+	Duration  time.Duration
+}
+
 // Diagnostic is detail for diagnosis: a request to the Docker Engine, a
 // diagnostic of an SSH connection, a timing detail or the stack trace of
 // an internal error. The text may have several lines.
@@ -491,4 +505,5 @@ func (Warned) event()           {}
 func (Errored) event()          {}
 func (Notice) event()           {}
 func (CommandRun) event()       {}
+func (CommandEnded) event()     {}
 func (Diagnostic) event()       {}
