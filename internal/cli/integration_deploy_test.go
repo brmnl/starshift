@@ -56,7 +56,7 @@ type deployProject struct {
 // image of worker. When the test ends, it checks that no container,
 // network, volume or image of the servers and of the registry is left on
 // the machine.
-func startShop(ctx context.Context, t *testing.T) *deployProject {
+func startShop(ctx context.Context, t *testing.T, settings ...testserver.Option) *deployProject {
 	t.Helper()
 	var servers []*testserver.Server
 	var registry *testserver.Registry
@@ -90,9 +90,16 @@ func startShop(ctx context.Context, t *testing.T) *deployProject {
 			t.Logf("no container, network, volume or image of %s is left", strings.Join(names, ", "))
 		}
 	})
-	first := testserver.Start(ctx, t, testserver.EngineMinimum)
+	// An option of the caller belongs to the server with the same place.
+	option := func(index int) []testserver.Option {
+		if index < len(settings) {
+			return settings[index : index+1]
+		}
+		return nil
+	}
+	first := testserver.Start(ctx, t, testserver.EngineMinimum, option(0)...)
 	servers = append(servers, first)
-	second := testserver.Start(ctx, t, testserver.EngineNewest)
+	second := testserver.Start(ctx, t, testserver.EngineNewest, option(1)...)
 	servers = append(servers, second)
 	registry = testserver.StartRegistry(ctx, t, first, second)
 

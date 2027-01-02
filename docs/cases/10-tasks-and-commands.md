@@ -57,6 +57,10 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-010-3 | TSK-010 | A task that the kernel kills for exceeding its memory limit: the final line contains `killed: out of memory`. |
 | TSK-010-4 | TSK-010 | `run web --timeout 5s -- sleep 60` with JSON output: the entry of the server in `runs` has `outcome` `timed_out` and `exit_status` `null`. |
 | TSK-010-5 | TSK-010 | `run web -- no-such-binary` with JSON output: the entry in `runs` has `outcome` `failed_to_start`. |
+| TSK-010-6 | TSK-010 | `run web` for a service with `logging.driver: engine-default` and an engine with the default driver `none`: exit class 4 with `task.output_unreadable`, no container is created, and the message names the server, `logging.driver` and the default driver of the engine. |
+| TSK-010-7 | TSK-010 | The same on `app1` and `app2`, of which only the engine of `app2` has the driver `none`: no container is created on either, and the message names `app2` alone. |
+| TSK-010-8 | TSK-010 | `app1` with a driver that can be read and `app2` with the default driver `gelf` and `cache-disabled=true`: exit class 4, the task ran on neither server, the message names `app2`, and both containers were removed without a start. Without `cache-disabled` the task runs on both and its output is shown. |
+| TSK-010-9 | TSK-010 | An engine with the default driver `none` and a service with the driver `local`, `json-file` or `journald`: the task runs. |
 | TSK-011-1 | TSK-011 | `run web --timeout 5s -- sleep 60`: after 5 seconds the container receives its stop signal, the final line says `timed out`, the container no longer exists, the message names the file that holds the last 200 lines of its log, and the exit class is 1. |
 | TSK-011-2 | TSK-011 | Task `console` with `timeout: 0s` that runs for two hours: `starshift` does not stop it. |
 | TSK-011-3 | TSK-011 | `run -it web -- sh` without `--timeout`, a session of 30 minutes: `starshift` does not stop it. |
@@ -65,6 +69,10 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-012-2 | TSK-012 | `run migrate` with a migration that succeeds: the exit status is 0. |
 | TSK-012-3 | TSK-012 | `run web -- sh -c 'exit 5'` with JSON output: `outcome` is `exited` and `exit_status` is 5. |
 | TSK-012-4 | TSK-012 | A run whose connection is lost and not restored, with JSON output: exit class 5, `outcome` is `unknown`, and `exit_status` is `null`. |
+| TSK-012-5 | TSK-012 | `run web -- sh -c 'echo lost'` with a standard output on a full disk: the task runs to its end, and the exit class is 1. A warning and the error `exec.output_incomplete` state the reason, and the error says that the command completed with status 0. With JSON output the entry of `runs` has the outcome `exited` and `exit_status` 0. |
+| TSK-012-6 | TSK-012 | The same for a command that exits with status 3: the exit status is 3, the warning is shown, and no error is reported. |
+| TSK-012-7 | TSK-012 | The connection is lost before the `end` entry of a command that exited with status 0 is appended: exit class 1 with `audit.command_end_failed`, whose next action does not ask to run the command again. |
+| TSK-012-8 | TSK-012 | A run on `app1` and `app2` whose commands exit with status 0, and the followed log of `app1` ends early: exit class 1, the error names `app1`, and the outcome of `app2` is `succeeded`. |
 | TSK-013-1 | TSK-013 | `run web -- sleep 600` receives SIGINT: the container is stopped and removed, the final line says `cancelled`, and the exit status is 130. |
 | TSK-013-2 | TSK-013 | The same run with a lost connection receives SIGINT: the final line says `outcome unknown` and names `run --status <id>`. |
 | TSK-014-1 | TSK-014 | `run -it console` on a terminal: the operator can type into the console of the application, and the local terminal is in its normal state after the console exits. |
@@ -89,6 +97,8 @@ Test cases for the requirements of [../spec/10-tasks-and-commands.md](../spec/10
 | TSK-017-3 | TSK-017 | 25 finished task containers on a server, then a further `run` there: the 5 oldest are removed and 20 remain. |
 | TSK-017-4 | TSK-017 | A task container that mounted the managed volume `uploads` is removed: the volume and its data are unchanged. |
 | TSK-017-5 | TSK-017 | A server that keeps 20 exited task containers, of which the one that was started first ran for an hour and finished last: the next `run` removes the container that finished first, and the one that was started first is kept. |
+| TSK-017-6 | TSK-017 | `run web -- sh -c 'echo lost'` with a standard output on a full disk: the container of the run exists afterwards, and the error `exec.output_incomplete` names it with the command `docker container logs <name>`. |
+| TSK-017-7 | TSK-017 | A `run` that was killed between the creation of its container and the start, then a further `run` on the server: the container in the state `created` is removed without a start, and the command of the first run never ran. |
 | TSK-018-1 | TSK-018 | `run migrate` and a network failure longer than the reconnection limit: exit class 5, the final line says `outcome unknown`, the run identifier is printed, and the task container still runs on the server. |
 | TSK-018-2 | TSK-018 | That task then exits with 0, and `run --status <id>` runs after the network is back: the state is `exited` with status 0. |
 | TSK-018-3 | TSK-018 | A connection that is restored within the limit, after which the task exits with 0: `run` ends with exit status 0, and the task ran once. |

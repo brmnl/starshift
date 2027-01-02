@@ -61,17 +61,16 @@ func (a *app) unwritten(cause error) *exit.StructuredError {
 // written reports a result that could not be written to standard output,
 // where the command did not report it itself, and returns the error with
 // which the invocation ends. A command that had ended with an error keeps
-// its exit class. Without JSON output, standard output of exec holds the
-// output of the command and no result: the failure is then a part of it
-// that is missing, which the command reports
-// (docs/spec/10-tasks-and-commands.md, TSK-021). The command run ends as
-// TSK-012 states.
+// its exit class. Without JSON output, standard output of run and exec
+// holds the output of the command of the user and no result: the failure is
+// then a part of it that is missing, which the command reports
+// (docs/spec/10-tasks-and-commands.md, TSK-012, TSK-021).
 func (a *app) written(err error) error {
 	cause, passed := a.stdout.failure()
 	if cause == nil {
 		return err
 	}
-	if command := a.line.command; command != nil && (command.name == commandRun || command.name == commandExec && a.form != outputJSON) {
+	if command := a.line.command; command != nil && (command.name == commandRun || command.name == commandExec) && a.form != outputJSON {
 		return err
 	}
 	if !a.reportedUnwritten {

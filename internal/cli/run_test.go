@@ -204,7 +204,9 @@ func TestTaskOutput(t *testing.T) {
 		if got, want := stdout.String(), "first line\nvalue=[redacted]\n"; got != want {
 			t.Errorf("standard output before the end: got %q, want %q", got, want)
 		}
-		shown.end()
+		if err := shown.finish("web1"); err != nil {
+			t.Errorf("finish: got %v, want no error", err)
+		}
 		if got, want := stdout.String(), "first line\nvalue=[redacted]\nlast line without an end"; got != want {
 			t.Errorf("standard output: got %q, want %q", got, want)
 		}
@@ -233,7 +235,7 @@ func TestTaskOutput(t *testing.T) {
 					t.Fatalf("Write: got %d and %v, want the whole piece taken", n, err)
 				}
 			}
-			if err := shown.finish(); !errors.Is(err, syscall.ENOSPC) || full.String() != "written\nthe end" {
+			if err := shown.finish("web1"); !errors.Is(err, syscall.ENOSPC) || full.String() != "written\nthe end" {
 				t.Errorf("finish: got %v after the output %q, want the first error and everything after it", err, full)
 			}
 		})
@@ -244,7 +246,7 @@ func TestTaskOutput(t *testing.T) {
 		if _, err := shown.of("web1").Stdout.Write([]byte("no line ending")); err != nil {
 			t.Fatalf("Write: got %v, want no error", err)
 		}
-		if err := shown.finish(); !errors.Is(err, syscall.ENOSPC) {
+		if err := shown.finish("web1"); !errors.Is(err, syscall.ENOSPC) {
 			t.Errorf("finish: got %v, want the error of the last line", err)
 		}
 	})
@@ -262,7 +264,9 @@ func TestTaskOutput(t *testing.T) {
 			})
 		}
 		writers.Wait()
-		shown.end()
+		if err := shown.finish("web1"); err != nil {
+			t.Errorf("finish: got %v, want no error", err)
+		}
 		lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
 		counts := map[string]int{}
 		for _, line := range lines {
@@ -279,7 +283,9 @@ func TestTaskOutput(t *testing.T) {
 		if _, err := shown.of("web1").Stdout.Write([]byte("output of the task\n")); err != nil {
 			t.Fatalf("Write: got %v, want no error", err)
 		}
-		shown.end()
+		if err := shown.finish("web1"); err != nil {
+			t.Errorf("finish: got %v, want no error", err)
+		}
 		if stdout.Len() != 0 || stderr.String() != "output of the task\n" {
 			t.Errorf("streams: got %q on the standard output and %q on the standard error, want the output of the task on the standard error alone", stdout.String(), stderr.String())
 		}
@@ -295,7 +301,9 @@ func TestTaskOutput(t *testing.T) {
 		if stdout.String() != long {
 			t.Errorf("standard output: got %d bytes, want the %d of a line that is not held back for its end any longer", stdout.Len(), len(long))
 		}
-		shown.end()
+		if err := shown.finish("web1"); err != nil {
+			t.Errorf("finish: got %v, want no error", err)
+		}
 		if stdout.String() != long {
 			t.Errorf("standard output at the end: got %d bytes, want nothing added to the %d of the line", stdout.Len(), len(long))
 		}
@@ -377,12 +385,4 @@ func TestRun_End(t *testing.T) {
 			}
 		})
 	}
-	t.Run("output_that_was_not_followed", func(t *testing.T) {
-		run := exited("web1", 0)
-		run.Followed = false
-		done := (&app{}).ran(operations.TaskResult{Runs: []operations.TaskRun{run}, Outcome: output.OutcomeExited})
-		if len(done.notices) != 2 || !strings.Contains(done.notices[0], "was not followed to its end") {
-			t.Errorf("final lines: got %q, want the statement that the output was not followed before the final line", done.notices)
-		}
-	})
 }

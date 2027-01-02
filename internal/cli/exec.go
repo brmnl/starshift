@@ -239,7 +239,7 @@ func runExec(a *app, cmd *cobra.Command) error {
 					Events:      s.presentation,
 					Engines:     s.engines,
 					Streams:     streams,
-					Written:     shown.finish,
+					Written:     func() error { return shown.finish(server.Name) },
 				})
 				return a.executed(result)
 			},

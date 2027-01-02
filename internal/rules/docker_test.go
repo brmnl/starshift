@@ -69,6 +69,7 @@ func dockerFixtures() []place {
 func dockerPhrases() []phrase {
 	return []phrase{
 		{pkg: "internal/cli", start: "docker container stop ", reason: "the repair that the command status shows for a container with an inherited label: a person runs the command on the server, and starshift starts nothing (docs/spec/14-operations.md, OPR-004)"},
+		{pkg: "internal/operation", start: "docker container logs ", reason: "the next action of an error names the command with which a person reads the log of a kept container on the server"},
 	}
 }
 

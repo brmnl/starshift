@@ -178,7 +178,7 @@ func (e *executing) execute(ctx context.Context) {
 		Streams:    streams,
 	})
 	e.run = run
-	lost := e.lostOutput()
+	lost := lostOutput(e.request.Written, run.Outcome, run.Cut)
 	d.emit(output.StepFinished{Place: place, Step: stepExec, State: stateOf(err)})
 	cut := input.failure()
 	if cut != nil {
@@ -188,9 +188,7 @@ func (e *executing) execute(ctx context.Context) {
 			Message: "the standard input could not be read to its end, so the command received only a part of it: " + cut.Error(),
 		})
 	}
-	for _, cause := range lost {
-		d.emit(output.Warned{Place: place, Code: warningOutput, Message: "a part of the output of the command is missing: " + cause.text + ": " + cause.err.Error()})
-	}
+	d.warnOfOutput(place, lost)
 	entry := audit.Result{Outcome: run.Outcome, Duration: max(d.clock.Now().Sub(s.began), 0), ExitStatus: run.ExitStatus}
 	// A failure of starshift beside a command that ended with the status 0
 	// gives the exit class: the status says nothing of it.
@@ -202,7 +200,7 @@ func (e *executing) execute(ctx context.Context) {
 		d.fail(e.inputCut(cut))
 	}
 	if succeeded && len(lost) > 0 {
-		d.fail(e.outputCut(lost))
+		d.fail(outputCut(e.scope(), e.named(), lost))
 	}
 	if d.first != nil {
 		entry.ExitClass, entry.Error = d.first.Class, d.first.Code
@@ -219,9 +217,8 @@ func (e *executing) execute(ctx context.Context) {
 		if succeeded {
 			class = exit.Success
 		}
-		var missing *audit.AppendError
-		if errors.As(err, &missing) && missing.ExitClass(class) != class {
-			d.fail(e.endMissing(err))
+		if failsWithoutEnd(err, class) {
+			d.fail(endMissing(e.scope(), e.named(), err))
 		}
 	}
 	d.ends(d.first == nil)
@@ -241,17 +238,24 @@ type lostPart struct {
 // it is missing. The output of a command whose outcome is not known is
 // not judged by the end of its stream: the error of the outcome states
 // that.
-func (e *executing) lostOutput() []lostPart {
+func lostOutput(written func() error, outcome audit.Outcome, cut error) []lostPart {
 	var lost []lostPart
-	if e.request.Written != nil {
-		if err := e.request.Written(); err != nil {
+	if written != nil {
+		if err := written(); err != nil {
 			lost = append(lost, lostPart{text: "it could not be written on the operator machine", err: err})
 		}
 	}
-	if e.run.Cut != nil && e.run.Outcome == audit.Exited {
-		lost = append(lost, lostPart{text: "its stream from the server ended early", err: e.run.Cut})
+	if cut != nil && outcome == audit.Exited {
+		lost = append(lost, lostPart{text: "it was not received from the server to its end", err: cut})
 	}
 	return lost
+}
+
+// warnOfOutput warns of every reason why a part of an output is missing.
+func (d *deployment) warnOfOutput(place output.Place, lost []lostPart) {
+	for _, part := range lost {
+		d.emit(output.Warned{Place: place, Code: warningOutput, Message: "a part of the output of the command is missing: " + part.text + ": " + part.err.Error()})
+	}
 }
 
 // warningInput is the code of the warning that the command in the
@@ -310,8 +314,9 @@ func (e *executing) inputCut(cause error) *exit.StructuredError {
 }
 
 // outputCut returns the error of a command that ended with the status 0
-// and of whose output a part is missing (TSK-021).
-func (e *executing) outputCut(lost []lostPart) *exit.StructuredError {
+// and of whose output a part is missing (TSK-012, TSK-021). named names the
+// command.
+func outputCut(scope exit.Scope, named string, lost []lostPart) *exit.StructuredError {
 	var causes []string
 	for _, part := range lost {
 		causes = append(causes, part.text+": "+part.err.Error())
@@ -319,12 +324,20 @@ func (e *executing) outputCut(lost []lostPart) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Failed,
 		Code:     exit.ExecOutputIncomplete,
-		Message:  "a part of the output of the command in " + e.request.Service + " on " + e.request.Server.Name + " is missing",
-		Scope:    e.scope(),
+		Message:  "a part of the output of " + named + " is missing",
+		Scope:    scope,
 		Cause:    strings.Join(causes, "; "),
 		Observed: commandCompleted + "; the output above, or the file that took it, does not hold all that it wrote",
 		Next:     []exit.Action{{Action: "do not use the output as if it were whole; before the command is run again, find out whether its work may be done twice"}},
 	}
+}
+
+// failsWithoutEnd reports whether a command of the user that ended with the
+// exit class fails because its end entry could not be appended, as err
+// states (STA-025).
+func failsWithoutEnd(err error, class exit.Class) bool {
+	var missing *audit.AppendError
+	return errors.As(err, &missing) && missing.ExitClass(class) != class
 }
 
 // commandCompleted states of a command with the status 0 that a failure
@@ -333,17 +346,21 @@ const commandCompleted = "the command itself completed and exited with status 0"
 
 // endMissing returns the error of a command that ended with the status 0
 // and whose end entry could not be appended to the audit log (STA-025).
-func (e *executing) endMissing(cause error) *exit.StructuredError {
-	server := e.request.Server.Name
+func endMissing(scope exit.Scope, named string, cause error) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Failed,
 		Code:     exit.AuditCommandEndFailed,
-		Message:  "the end of the command in " + e.request.Service + " could not be recorded in the audit log of " + server,
-		Scope:    e.scope(),
+		Message:  "the end of " + named + " could not be recorded in the audit log of the server",
+		Scope:    scope,
 		Cause:    cause.Error(),
 		Observed: commandCompleted + "; the audit log of the server holds its start entry without its end entry",
-		Next:     []exit.Action{{Action: "check the state directory of the server; the work of the command is done and is not to be repeated", Command: "starshift server check --servers " + server}},
+		Next:     []exit.Action{{Action: "check the state directory of the server; the work of the command is done and is not to be repeated", Command: "starshift server check --servers " + scope.Server}},
 	}
+}
+
+// named names the command in a message.
+func (e *executing) named() string {
+	return "the command in " + e.request.Service + " on " + e.request.Server.Name
 }
 
 // scope returns the scope of an error of the command.

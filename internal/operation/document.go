@@ -372,7 +372,7 @@ func NewTaskDocument(toolVersion string, summary output.Summary, result TaskResu
 	for _, run := range result.Runs {
 		server := ServerEntry{Name: run.Server, Outcome: output.ServerFailed, Services: []ServiceEntry{}, Stateful: []StatefulEntry{}}
 		switch {
-		case run.Outcome == audit.Exited && run.ExitStatus != nil && *run.ExitStatus == 0:
+		case run.succeeded() && run.Err == nil:
 			server.Outcome = output.ServerSucceeded
 		case run.Outcome == audit.Unknown:
 			server.Outcome = output.ServerUnknown
