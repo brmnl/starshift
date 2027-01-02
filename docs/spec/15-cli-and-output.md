@@ -537,7 +537,14 @@ At the start of every invocation that writes a local log file, `starshift` shall
 
 ### CLI-040 Completion has no side effects
 **Tier:** Release 1
-Producing a completion script or completion candidates shall contact no server, registry or other network service, name resolution included; resolve no secret; run no hook, alias or other command of the configuration; take or inspect no lock; and write no file, log files and caches included. To produce candidates, `starshift` may read the local configuration file and render it if it is a template; when the file is missing, cannot be read or is invalid, completion offers no names from it and prints nothing to standard error. Candidates should be produced within `200ms` for a configuration file of `1 MiB`.
+Producing a completion script or completion candidates shall contact no server, registry or other network service, name resolution included; resolve no secret; run no hook, alias or other command of the configuration; take or inspect no lock; and write no file, log files and caches included. To produce candidates, `starshift` may read the local configuration file and render it if it is a template; when the file is missing, cannot be read or is invalid, completion offers no names from it and prints nothing to standard error. Candidates should be produced within `200ms` for a configuration file of `1 MiB`. The rules of the table complete this requirement.
+
+| Subject | Rule |
+|---|---|
+| Template file | Rendered for the names: its functions read only the environment variables that they name and run nothing ([01-configuration.md](01-configuration.md), CFG-020, CFG-021), so rendering has none of the effects above |
+| Invalid file | A file that cannot be found, read or rendered, or that fails the checks of its structure, gives no names at all. An environment whose effective configuration is not valid gives no names of servers, services and tasks; the names of the environments still complete `--environment` |
+| When the file is read | Only for a word that names something of the configuration: the names of commands, options and fixed values are produced without it |
+| The request for candidates | No command (CLI-004): it checks no variable of CLI-010, reads of them only `STARSHIFT_CONFIG`, and writes nothing to standard error in any case. A result that cannot be written to standard output ends it with exit class 1 and no message |
 
 ### CLI-041 The `version` command
 **Tier:** Core

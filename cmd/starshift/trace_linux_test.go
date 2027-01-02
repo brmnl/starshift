@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -164,6 +165,7 @@ func TestProgram_UnderATrace(t *testing.T) {
 	t.Run("template_file", func(t *testing.T) { checkTemplateFile(t, binary) })
 	t.Run("init", func(t *testing.T) { checkInit(t, binary) })
 	t.Run("command_that_is_not_static", func(t *testing.T) { checkCommandThatIsNotStatic(t, binary) })
+	t.Run("completion_writes_no_file", func(t *testing.T) { checkCompletionWritesNoFile(t, binary) })
 }
 
 // checkStaticCommands checks that a static command and the help of a
@@ -191,6 +193,11 @@ func checkStaticCommands(t *testing.T, binary string) {
 		{"run", "--help"},
 		{"doctor", "--help"},
 		{"server", "setup", "--help"},
+		{"completion", "bash"},
+		{"completion", "zsh"},
+		{"__complete", "deploy", "--servers", ""},
+		{"__complete", "--environment", "production", "logs", "--services", ""},
+		{"__complete", "ship", ""},
 	}
 	for name, configuration := range map[string]string{"declared_commands": hostileProject, "shell_syntax": injectedProject} {
 		for _, args := range commands {
@@ -200,6 +207,11 @@ func checkStaticCommands(t *testing.T, binary string) {
 				// The word check is an alias of the first configuration
 				// and is unknown in the second.
 				reads := args[0] == "config" || args[0] == "check"
+				// A request for completion candidates reads the
+				// configuration for the value of an option that names
+				// something of it, and a file that is not valid gives no
+				// names.
+				request := strings.HasPrefix(args[0], "__")
 				want := 0
 				switch {
 				case configuration != injectedProject || !reads || slices.Contains(args, "render"):
@@ -219,7 +231,7 @@ func checkStaticCommands(t *testing.T, binary string) {
 				opened := slices.ContainsFunc(events, func(e systrace.Event) bool {
 					return e.Kind == systrace.Read && e.Name == filepath.Join(project, "starshift.yaml")
 				})
-				if want := reads || args[0] == "--help"; opened != want {
+				if want := reads || args[0] == "--help" || (request && strings.HasPrefix(args[len(args)-2], "--")); opened != want {
 					t.Errorf("configuration file opened: got %t, want %t", opened, want)
 				}
 			})
@@ -285,6 +297,77 @@ func checkInit(t *testing.T, binary string) {
 	}
 	if !changed {
 		t.Errorf("trace: got no creation of %s, want it", created)
+	}
+}
+
+// checkCompletionWritesNoFile runs the program as a process of its own,
+// with a home directory and a project of the test and without a variable
+// that names a folder of its own, so that every folder of the program lies
+// below the home directory. The command completion and requests for
+// completion candidates, each run ten times, leave every file as it was
+// and write nothing to standard error. Cases CLI-040-2 and CLI-040-4: the
+// host of the server is a name, and the program contacts nothing.
+func checkCompletionWritesNoFile(t *testing.T, binary string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the folder of the test: got error %v, want none", err)
+	}
+	project, home := filepath.Join(root, "project"), filepath.Join(root, "home")
+	for _, folder := range []string{project, home} {
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatalf("create a folder of the test: got error %v, want none", err)
+		}
+	}
+	for name, content := range map[string]string{"starshift.yaml": hostileProject, "secret-source": "content-of-the-secret-file\n"} {
+		if err := os.WriteFile(filepath.Join(project, name), []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: got error %v, want none", name, err)
+		}
+	}
+	tree := func() []string {
+		var entries []string
+		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			entries = append(entries, fmt.Sprintf("%s %v %d %s", path, info.Mode(), info.Size(), info.ModTime()))
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("list %s: got error %v, want none", root, err)
+		}
+		return entries
+	}
+	before := tree()
+	for _, args := range [][]string{
+		{"completion", "bash"},
+		{"completion", "zsh"},
+		{"completion", "fish"},
+		{"__complete", "deploy", "--servers", ""},
+		{"__complete", "logs", "--services", ""},
+		{"__complete", "ship", ""},
+		{"__completeNoDesc", "dep"},
+	} {
+		for range 10 {
+			cmd := exec.CommandContext(t.Context(), binary, args...) //nolint:gosec // The program is the binary that the test built.
+			cmd.Dir = project
+			cmd.Env = []string{"PATH=" + filepath.Join(root, "bin"), "HOME=" + home}
+			var out, errors bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &errors
+			if err := cmd.Run(); err != nil || errors.Len() > 0 {
+				t.Fatalf("starshift %s: got error %v and %q on standard error, want neither", strings.Join(args, " "), err, errors.String())
+			}
+			if args[1] == "deploy" && out.String() != "web-1\tserver\nall\tevery server\n:4\n" {
+				t.Fatalf("candidates of the servers: got %q, want web-1 and all", out.String())
+			}
+		}
+	}
+	if after := tree(); !slices.Equal(before, after) {
+		t.Errorf("files after completion:\n got %q\nwant those before it, %q", after, before)
 	}
 }
 
