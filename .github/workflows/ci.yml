@@ -130,7 +130,8 @@ jobs:
   # has no container runtime. Nothing in the job connects to anything
   # outside its runner, except the downloads of the Go toolchain and
   # modules. The steps that read the runner only print. The job "required"
-  # does not need this job yet.
+  # needs this job: it is the gate for macOS. For a pull request that
+  # changes documentation only it is skipped, which counts as passed.
   macos:
     name: macos
     needs: changes
@@ -562,7 +563,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [changes, check, workflows, dependency-review, ingress-build, ingress-identical, ingress-official, ingress-base-images, ingress-image]
+    needs: [changes, check, macos, workflows, dependency-review, ingress-build, ingress-identical, ingress-official, ingress-base-images, ingress-image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
