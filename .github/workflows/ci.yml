@@ -216,10 +216,9 @@ jobs:
           cache-dependency-path: tools/go.sum
       - name: Syntax and expressions
         run: make workflows
-      # ShellCheck of the runner image (F-1140 states it for the image of
-      # Ubuntu 24.04; the step fails where it is missing): the install script
-      # of the releases (DST-045) and the test that the release pipeline runs
-      # on it.
+      # ShellCheck of the runner image (F-1273; the step fails where it is
+      # missing): the install script of the releases (DST-045) and the test
+      # that the release pipeline runs on it.
       - name: The install script
         run: |
           shellcheck --version
