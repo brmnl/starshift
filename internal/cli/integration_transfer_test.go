@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +19,9 @@ import (
 	"time"
 
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/lock"
 	"github.com/brmnl/starshift/internal/testserver"
+	"github.com/brmnl/starshift/internal/transfer"
 	"github.com/brmnl/starshift/internal/transport"
 )
 
@@ -35,6 +38,68 @@ func freeLoopbackPort(t *testing.T) int {
 		t.Fatalf("close the listener: %v", err)
 	}
 	return port
+}
+
+// ownRegistries looks for the local registries of the deployments of a site
+// and keeps the operations that it has seen. Other tests start local
+// registries on the same machine at the same time, so it looks only for the
+// containers that carry the operations of this site in their names.
+type ownRegistries struct {
+	site       *site
+	operations map[string]bool
+}
+
+// marked adds the operations that the markers in the runtime directories of
+// the site name, and returns their number. A deployment that was ended at
+// once leaves its marker, and may have left no operation in its log file.
+func (o *ownRegistries) marked(t *testing.T) int {
+	t.Helper()
+	markers, err := filepath.Glob(filepath.Join(o.site.runtime, "starshift", "*", "transfer-*"))
+	if err != nil {
+		t.Fatalf("look for the markers of the site: %v", err)
+	}
+	for _, marker := range markers {
+		o.operations[strings.TrimPrefix(filepath.Base(marker), "transfer-")] = true
+	}
+	return len(markers)
+}
+
+// existing returns the local registries of the known operations that exist
+// on the machine.
+func (o *ownRegistries) existing(ctx context.Context, t *testing.T) []string {
+	t.Helper()
+	var names []string
+	for operation := range o.operations {
+		names = append(names, testserver.LocalContainers(ctx, t, transfer.Name(operation))...)
+	}
+	return names
+}
+
+// left returns the local registries of the deployments of the site that
+// exist on the machine. It is called after each deployment, and fails the
+// test when the log files of the site name no further operation: it would
+// then look for nothing.
+func (o *ownRegistries) left(ctx context.Context, t *testing.T) []string {
+	t.Helper()
+	before := len(o.operations)
+	stated := regexp.MustCompile(`"operation":"([0-9a-f]{32})"`)
+	err := filepath.WalkDir(o.site.home, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.Contains(entry.Name(), "-deploy-") {
+			return err
+		}
+		content, err := os.ReadFile(path) //nolint:gosec // a file below the home directory of the test
+		if found := stated.FindSubmatch(content); found != nil {
+			o.operations[string(found[1])] = true
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("read the log files of the site: %v", err)
+	}
+	if len(o.operations) == before {
+		t.Fatalf("operations in the log files of the site: got %d as before the deployment, want one more", before)
+	}
+	return o.existing(ctx, t)
 }
 
 // A deployment that builds, for a project without a registry: the image
@@ -83,6 +148,7 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 	s.env["PATH"] = os.Getenv("PATH")
 	s.env["STARSHIFT_SSH_PROFILE"] = "isolated"
 	commitAll(ctx, t, s.project)
+	registries := &ownRegistries{site: s, operations: map[string]bool{}}
 
 	var built string
 	var contexts []string
@@ -113,7 +179,7 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 	if want := "127.0.0.1:" + strconv.Itoa(port) + "/shelf/app@sha256:"; !strings.HasPrefix(listed, want) || !strings.HasSuffix(listed, " running") {
 		t.Errorf("container of web: got %q, want a running container of %s<digest>", listed, want)
 	}
-	if left := testserver.LocalContainers(ctx, t, "starshift-transfer-"); len(left) > 0 {
+	if left := registries.left(ctx, t); len(left) > 0 {
 		t.Errorf("local registries after the deployment: got %q, want none", left)
 	}
 	// A listening socket has the state 0A and no remote address.
@@ -157,7 +223,7 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		if got.class != class || codeOf(got.err) != string(code) {
 			t.Errorf("deploy: got the exit class %d and the code %q, want %d and %q\nstandard error: %s", got.class, codeOf(got.err), class, code, got.stderr)
 		}
-		if left := testserver.LocalContainers(ctx, t, "starshift-transfer-"); len(left) > 0 {
+		if left := registries.left(ctx, t); len(left) > 0 {
 			t.Errorf("local registries after the run: got %q, want none", left)
 		}
 		if left := s.leftovers(); len(left) != 0 {
@@ -170,8 +236,11 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		// the marker of its operation, and its local registry, which holds
 		// the port (IMG-037). The same commit is built again into another
 		// image (IMG-035).
-		operation := strings.Repeat("e", 32)
-		left := "starshift-transfer-" + operation
+		operation, err := lock.NewOperation()
+		if err != nil {
+			t.Fatalf("NewOperation: %v", err)
+		}
+		left := transfer.Name(operation)
 		t.Cleanup(func() { _, _ = dockerList(context.WithoutCancel(ctx), "container", "rm", "--force", "--", left) })
 		dockerOutput(ctx, t, "container", "run", "--detach", "--name", left, "--label", "dev.starshift.operation="+operation,
 			"--publish", "127.0.0.1:"+strconv.Itoa(port)+":5000", "--", testserver.RegistryImage())
@@ -233,7 +302,7 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		if _, err := dockerList(ctx, "image", "inspect", "--", movedTag); err != nil {
 			t.Errorf("tag that names another image: got %v, want it kept", err)
 		}
-		if names := testserver.LocalContainers(ctx, t, "starshift-transfer-"); len(names) != 0 {
+		if names := append(registries.left(ctx, t), testserver.LocalContainers(ctx, t, left)...); len(names) != 0 {
 			t.Errorf("local registries after the deployment: got %q, want none", names)
 		}
 		if leftovers := s.leftovers(); len(leftovers) != 0 {
@@ -258,7 +327,10 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		// registry stays, and so does the marker in its runtime directory
 		// (IMG-037).
 		t.Cleanup(func() {
-			for _, name := range testserver.LocalContainers(context.WithoutCancel(ctx), t, "starshift-transfer-") {
+			// Only the registries of this site: other tests have theirs on
+			// the same machine.
+			registries.marked(t)
+			for _, name := range registries.existing(context.WithoutCancel(ctx), t) {
 				_, _ = dockerList(context.WithoutCancel(ctx), "container", "rm", "--force", "--", name)
 			}
 		})
@@ -305,7 +377,12 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), "transfer-") {
 			t.Fatalf("entries of the runtime directory after the end at once: got %v and %v, want the marker alone", entries, err)
 		}
-		registry := "starshift-transfer-" + strings.TrimPrefix(entries[0].Name(), "transfer-")
+		registry := transfer.Name(strings.TrimPrefix(entries[0].Name(), "transfer-"))
+		// The operation is known from here on, so that the next deployment
+		// has to add one of its own.
+		if marked := registries.marked(t); marked != 1 {
+			t.Fatalf("markers after the end at once: got %d, want 1", marked)
+		}
 		if names := testserver.LocalContainers(ctx, t, registry); len(names) != 1 {
 			t.Errorf("local registry after the end at once: got %q, want %s kept", names, registry)
 		}
@@ -317,7 +394,7 @@ func TestIntegrationDeployWithoutRegistry(t *testing.T) {
 		if !strings.Contains(again.stderr, "Removed the local registry "+registry) {
 			t.Errorf("message: got %q, want the removal of %s", again.stderr, registry)
 		}
-		if names := testserver.LocalContainers(ctx, t, "starshift-transfer-"); len(names) != 0 {
+		if names := registries.left(ctx, t); len(names) != 0 {
 			t.Errorf("local registries after the deployment: got %q, want none", names)
 		}
 		if leftovers := s.leftovers(); len(leftovers) != 0 {
