@@ -739,7 +739,7 @@ func Codes() []CodeDeclaration {
 		{
 			Code:    RemoveNotBuilt,
 			Classes: []Class{Refused},
-			Meaning: "The command line, the configuration or what a targeted server holds asks `remove` for a part that this version of `starshift` does not hold yet: the removal of a stateful service, the withdrawal of routes from the ingress, or hook entries. Nothing was changed",
+			Meaning: "The command line, the configuration or what a targeted server holds asks `remove` for a part that this version of `starshift` does not hold yet: the withdrawal of routes from the ingress, or hook entries. Nothing was changed",
 			Next:    "Limit the removal with `--services` to services that this version removes, remove what the message names from the command line or the configuration, or use a later version of `starshift`",
 		},
 		{

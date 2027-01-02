@@ -70,6 +70,7 @@ const (
 	ReasonNoService      = "it carries no label of a service"
 	ReasonNoTask         = "it carries the label of a run and not the labels of a task and of a service"
 	ReasonImageInUse     = "image in use"
+	ReasonImageNotNamed  = "no release record names it"
 	ReasonImageStore     = "the engine does not report the containerd image store, and no image is deleted there"
 	ReasonAudit          = "the audit log of a server is never deleted"
 	ReasonLock           = "no command deletes the files of a lock"
@@ -116,6 +117,10 @@ type Kept struct {
 type Selected struct {
 	Name string
 	Mark Mark
+	// Named states that the command line gives the name itself, and not
+	// by a pattern or by the word "all": only then the command removes a
+	// stateful service (OPR-030).
+	Named bool
 }
 
 // Request is what a plan is computed for.
@@ -126,8 +131,9 @@ type Request struct {
 	// Services alone. Without it the command acts on the project and
 	// environment as a whole.
 	ServiceScope bool
-	// Services holds the application services that the command line
-	// names, in the order in which the command removes them.
+	// Services holds the services that the command line names, in the
+	// order in which the command removes them, and in the project scope
+	// the stateful services that the command removes as well.
 	Services []Selected
 	// Order names services in the order in which the project scope
 	// removes them. A service that it does not name is removed first.
@@ -184,6 +190,7 @@ type Server struct {
 
 	// The steps of the removal, in their order.
 	services  []string
+	stateful  map[string]bool
 	tasks     []engine.ContainerSummary
 	networks  []engine.Network
 	images    []string
@@ -194,6 +201,10 @@ type Server struct {
 // Services returns the services that the command removes on the server,
 // each by the procedure of the removal of a service, in their order.
 func (s Server) Services() []string { return slices.Clone(s.services) }
+
+// Stateful reports whether a service that the command removes on the
+// server is a stateful service there.
+func (s Server) Stateful(service string) bool { return s.stateful[service] }
 
 // Tasks returns the task containers that the command clears.
 func (s Server) Tasks() []engine.ContainerSummary { return slices.Clone(s.tasks) }
@@ -222,7 +233,8 @@ type Plan struct {
 	Project     string
 	Environment string
 	// ServiceScope states the scope, and Services the services that the
-	// command line names.
+	// command line names: in the project scope the stateful services that
+	// the command removes as well.
 	ServiceScope bool
 	Services     []Selected
 	// Servers holds the plan of each targeted server, in the order given.
@@ -254,7 +266,7 @@ func Compute(request Request, observed []Observed) Plan {
 		Services:     slices.Clone(request.Services),
 	}
 	for _, server := range observed {
-		c := computing{request: request, observed: server, plan: Server{Name: server.Server}, gone: map[string]bool{}}
+		c := computing{request: request, observed: server, plan: Server{Name: server.Server, stateful: map[string]bool{}}, gone: map[string]bool{}}
 		if request.ServiceScope {
 			c.services()
 		} else {
@@ -306,7 +318,11 @@ func (c *computing) services() {
 	for _, selected := range c.request.Services {
 		service, found := c.observed.Survey.Service(selected.Name)
 		if found {
-			c.service(service, selected.Mark, true)
+			if service.Stateful && !selected.Named {
+				c.keep(Object{Kind: KindService, Name: service.Name, Service: service.Name, Detail: "stateful service"}, ReasonStateful, commandStateful+service.Name)
+			} else {
+				c.service(service, selected.Mark, true)
+			}
 		}
 		c.tasksOf(func(task engine.ContainerSummary) bool { return task.Labels[deploy.LabelService] == selected.Name })
 	}
@@ -314,8 +330,9 @@ func (c *computing) services() {
 }
 
 // project computes the plan of the project scope (OPR-030): every
-// application service and every task container, and, where no stateful
-// service remains on the server, the networks, the images that only its
+// application service, each stateful service that the command line names
+// and every task container, and, where no stateful service remains on the
+// server, the networks, the images that only its
 // release records name, and its state.
 func (c *computing) project() {
 	services := slices.Clone(c.observed.Survey.Services)
@@ -324,7 +341,15 @@ func (c *computing) project() {
 		return cmp.Or(cmp.Compare(place(a.Name), place(b.Name)), cmp.Compare(a.Name, b.Name))
 	})
 	for _, service := range services {
-		if service.Stateful {
+		named := slices.ContainsFunc(c.request.Services, func(selected Selected) bool { return selected.Name == service.Name })
+		if service.Stateful && named && !service.Recorded() {
+			// A record that cannot be read leaves the service as it is
+			// (design, section 3.4), and with it the state around it.
+			c.plan.Present = true
+			c.service(service, c.request.Marks[service.Name], true)
+			continue
+		}
+		if service.Stateful && !named {
 			c.plan.Present = true
 			c.keep(Object{Kind: KindService, Name: service.Name, Service: service.Name, Detail: "stateful service with its container, its record and its networks"},
 				ReasonStateful, commandStateful+service.Name)
@@ -353,15 +378,11 @@ func (c *computing) project() {
 	c.state()
 }
 
-// service plans one application service: its current container and its
+// service plans the removal of one service: its current container and its
 // leftovers are deleted where the service has a record, and the record
 // with them (OPR-031). scoped states the service scope, in which the
 // record of a service that cannot be read stays.
 func (c *computing) service(service deploy.Surveyed, mark Mark, scoped bool) {
-	if service.Stateful {
-		c.keep(Object{Kind: KindService, Name: service.Name, Service: service.Name, Detail: "stateful service"}, ReasonStateful, commandStateful+service.Name)
-		return
-	}
 	if !service.Recorded() {
 		reason := ReasonNoRecord
 		if service.Unreadable != nil {
@@ -388,6 +409,7 @@ func (c *computing) service(service deploy.Surveyed, mark Mark, scoped bool) {
 	}
 	c.remove(Object{Kind: KindState, Name: service.File, Service: service.Name, Detail: detail})
 	c.plan.services = append(c.plan.services, service.Name)
+	c.plan.stateful[service.Name] = service.Stateful
 	if running {
 		c.plan.Effect = append(c.plan.Effect, service.Name)
 	}
@@ -500,7 +522,9 @@ func digestOf(reference string) string {
 // images plans the images that the release records name: each is deleted
 // by its digest reference unless a container that stays uses it
 // (OPR-031). On a server without the containerd image store no image is
-// deleted (design, section 7.2, rule 5).
+// deleted (design, section 7.2, rule 5). The image of a stateful service is
+// named by the record of the service and by no release record, so it stays
+// and is listed as kept.
 func (c *computing) images() {
 	var references []string
 	for _, record := range c.observed.History.Records {
@@ -511,6 +535,15 @@ func (c *computing) images() {
 		}
 	}
 	slices.Sort(references)
+	defer func() {
+		for _, name := range c.plan.services {
+			service, _ := c.observed.Survey.Service(name)
+			if service.Definition == nil || slices.ContainsFunc(references, func(reference string) bool { return digestOf(reference) == digestOf(service.Definition.Current.Image) }) {
+				continue
+			}
+			c.keep(Object{Kind: KindImage, Name: service.Definition.Current.Image}, ReasonImageNotNamed, "")
+		}
+	}()
 	for _, reference := range references {
 		object := Object{Kind: KindImage, Name: reference}
 		if !c.observed.ImageStore {

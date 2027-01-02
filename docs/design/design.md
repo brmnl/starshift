@@ -339,6 +339,8 @@ The kept container is removed when it ceases to be current:
 4. Retire the former current container (R4). A retirement that is not confirmed fails the removal with exit class 5: the service is recorded as removed, and its container may still run.
 5. Delete the record and, with a route, the pointer file of the service, which no entry uses any more.
 
+The record of a stateful service takes the same steps. An open update ends with step 2: the write also sets `updating` to `false` and `earlier` and `returning` to `null`. The image of a stateful service is named by its own record and by no release record, so `remove` deletes no such image and lists it as kept (OPR-031).
+
 ### 5.7 What the next run finds after an interruption
 
 A run that dies leaves no note. The next run that handles the service starts at step 1.

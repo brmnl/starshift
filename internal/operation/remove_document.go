@@ -110,8 +110,8 @@ type RemovePlanServerEntry struct {
 // RemovePlanEntry is the impact plan of a removal in its document.
 type RemovePlanEntry struct {
 	Scope RemovalScope `json:"scope"`
-	// Services holds the services that the command line names. It is
-	// empty in the project scope.
+	// Services holds the services that the command line names: in the
+	// project scope the stateful services that it removes as well.
 	Services []RemoveSelectedEntry   `json:"services"`
 	Servers  []RemovePlanServerEntry `json:"servers"`
 }

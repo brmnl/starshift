@@ -132,4 +132,31 @@ func TestIntegrationStatefulService(t *testing.T) {
 	// The mounted paths of the server are tested on the same test servers,
 	// so that the essential integration tests stay short.
 	mountedPaths(t, project, s)
+
+	// A removal that does not name db leaves it, and one that names it
+	// keeps its volume, which the next deployment mounts again (cases
+	// DAT-039-1, DAT-039-2 and DAT-039-4).
+	shape.more = project.statefulService("17", "one")
+	project.rewrite(t, s, shape)
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"remove", "--servers", "web1", "--yes"}, "shop-default-db"},
+		{[]string{"remove", "--servers", "web1", "--stateful", "db", "--yes"}, ""},
+	} {
+		if got := s.run(invocation{args: step.args, clock: true}); got.class != exit.Success || !strings.Contains(got.stdout, "volume shop-default-pgdata: volume; removed by starshift volume remove") {
+			t.Fatalf("%s: got the class %d, want 0 and the volume listed as kept\nstandard output: %s\nstandard error: %s", strings.Join(step.args, " "), got.class, got.stdout, got.stderr)
+		}
+		if left := strings.TrimSpace(server.Docker(ctx, t, "container", "ls", "--all", "--filter", "label=dev.starshift.project=shop", "--format", "{{.Names}}")); left != step.want {
+			t.Errorf("containers after %s: got %q, want %q", strings.Join(step.args, " "), left, step.want)
+		}
+	}
+	if left := shopObjects(ctx, t, server); strings.Contains(left, "json") || strings.Contains(left, "network:") {
+		t.Errorf("after the removal of the project: got %q, want no state and no network", left)
+	}
+	entry, _ = deploy(t, "v1")
+	if entry.Action != "create" || written(t) != data {
+		t.Errorf("deployment after the removal: got %+v, want db created on the kept volume with its data", entry)
+	}
 }

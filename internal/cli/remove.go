@@ -42,7 +42,8 @@ func removeCommand() command {
 			"services stay. A name can be that of a service which the configuration\n" +
 			"no longer declares, or has disabled, and which a record on a targeted\n" +
 			"server names; the plan marks it. The word all and a pattern select the\n" +
-			"enabled application services of the configuration.\n" +
+			"enabled application services of the configuration. A stateful service is\n" +
+			"removed only when its name is given in full.\n" +
 			"\n" +
 			"Without --services it acts on the project and environment as a whole:\n" +
 			"it removes every container of every application service and every task\n" +
@@ -51,7 +52,9 @@ func removeCommand() command {
 			"only its release records name, and its release records, its gates of\n" +
 			"hook entries and its kept log tails in the state directory, the release\n" +
 			"records last. A stateful service stays with its container, its record\n" +
-			"and the rest of the project and environment, and the result says so.\n" +
+			"and the rest of the project and environment, and the result says so,\n" +
+			"unless --stateful names it: it is then removed with its container and\n" +
+			"its record. Its volumes stay in every case.\n" +
 			"\n" +
 			"The command reaches and checks every targeted server, observes what\n" +
 			"each holds, and prints the impact plan: per server what is removed, what\n" +
@@ -76,8 +79,7 @@ func removeCommand() command {
 			"deleted last, with the files of its lock; the two empty lock files\n" +
 			"stay, and no command deletes them.\n" +
 			"\n" +
-			"This version removes application services without a route. The removal\n" +
-			"of a stateful service with --stateful, a service whose release record\n" +
+			"This version removes services without a route. A service whose record\n" +
 			"names routes, --skip-hook and a configuration with on-failure or\n" +
 			"finally entries are refused before a server is changed, and the error\n" +
 			"names the part.",
@@ -90,6 +92,7 @@ func removeCommand() command {
 		examples: []string{
 			"starshift remove --dry-run",
 			"starshift remove --services worker --yes",
+			"starshift remove --stateful db --dry-run",
 			"starshift remove --servers web3 --environment staging --yes",
 			"starshift remove --dry-run --output json",
 		},
