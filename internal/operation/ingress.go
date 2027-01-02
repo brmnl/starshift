@@ -69,6 +69,8 @@ type edge struct {
 	// of the TLS mode auto.
 	hosts []string
 	auto  []string
+	// routes holds the routes of the run by the name of their service.
+	routes map[string][]ingress.Route
 }
 
 // routed returns the sites on which the run of the plan holds a selected
@@ -82,10 +84,12 @@ func (d *deployment) routed(sites []*site) []*site {
 			continue
 		}
 		var hosts, auto []string
+		routes := map[string][]ingress.Route{}
 		for _, member := range run.Members {
 			if member.NotSelected {
 				continue
 			}
+			routes[member.Name] = deploy.Routes(member.Container)
 			for _, route := range member.Container.Routes {
 				hosts = append(hosts, route.Hosts...)
 				if route.TLS == definition.TLSAuto {
@@ -102,6 +106,7 @@ func (d *deployment) routed(sites []*site) []*site {
 		slices.Sort(hosts)
 		slices.Sort(auto)
 		s.edge.hosts, s.edge.auto = slices.Compact(hosts), slices.Compact(auto)
+		s.edge.routes = routes
 		using = append(using, s)
 	}
 	return using
@@ -147,7 +152,9 @@ func (d *deployment) failIngress(ctx context.Context, s *site, err error) bool {
 // on every server on which the operation uses the ingress (ING-048). On a
 // server with an ingress it reads the Caddy version and the switch module
 // of the running ingress (ING-002) and compares the host names of the run
-// with those of every other project and environment (ING-025). For a
+// with those of every other project and environment (ING-025), and in a
+// run that is limited to services the settings of the host names with
+// those of the routes that the other services keep (TLS-002). For a
 // server without one it establishes the image once, for all such servers
 // (ING-002), verifies its signature where that is possible, and checks it
 // on each server before anything is created (ING-003, ING-012). It then
@@ -189,6 +196,11 @@ func (d *deployment) checkIngress(ctx context.Context) bool {
 		}
 		conflicts, err := s.reached.Ingress.Conflicts(ctx, observed.Live, d.namespace, s.edge.hosts)
 		found[index] = append(found[index], conflicts...)
+		if err != nil {
+			return err
+		}
+		conflicts, err = s.settingConflicts(ctx, d.namespace, d.plan.Options.LimitedToServices)
+		found[index] = append(found[index], conflicts...)
 		return err
 	})
 	passed := true
@@ -206,6 +218,11 @@ func (d *deployment) checkIngress(ctx context.Context) bool {
 	if passed && len(creating) > 0 && len(check.Blockers(all)) == 0 {
 		findings, ok := d.newIngress(ctx, creating)
 		all, passed = append(all, findings...), ok
+	}
+	for _, s := range sites {
+		if errs[slices.Index(sites, s)] == nil && (s.edge.create || s.edge.observed.Settings != nil) {
+			all = append(all, s.plainRoutes()...)
+		}
 	}
 	// The host names of the mode auto are checked also where another
 	// check blocks, so that one run reports both (TLS-006, TLS-032).

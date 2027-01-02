@@ -14,7 +14,9 @@ import (
 	"github.com/brmnl/starshift/internal/check"
 	"github.com/brmnl/starshift/internal/engine/fault"
 	"github.com/brmnl/starshift/internal/exit"
+	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/lookup"
+	"github.com/brmnl/starshift/internal/state"
 )
 
 // automaticShop is routedShop with routes of the TLS mode auto: the host
@@ -220,5 +222,150 @@ func TestDeploy_LostBeforeTheComparison(t *testing.T) {
 	got := w.attempt(t.Context(), 1, w.one(), at(fault.LostBefore, web1, boundary+1), resolver.resolving(nil))
 	if got.result.Class != exit.Refused || w.records(web1) != "" || w.records(web2) != "" {
 		t.Errorf("result: got the class %d with %s and the records %q and %q, want 4 and no record", got.result.Class, codes(got.result), w.records(web1), w.records(web2))
+	}
+}
+
+// sharedHost is a configuration with two services that have routes for one
+// host name on the first server: web for every path, and api for /api.
+const sharedHost = `version: 1
+project: shop
+servers:
+  web1: {host: 203.0.113.11, user: deploy}
+  web2: {host: 203.0.113.12, user: deploy}
+services:
+  web:
+    servers: [web1]
+    command: [bin/web]
+    port: 8080
+    routes:
+      - hosts: [shop.example.com]
+        tls: MODE
+  api:
+    servers: [web1]
+    command: [bin/api]
+    port: 8080
+    routes:
+      - hosts: [shop.example.com]
+        paths: [/api]
+        tls: MODE
+  worker:
+    servers: [web2]
+    command: [bin/worker]
+`
+
+// modes returns the modes of the routes of web and api in a generation of
+// the ingress of the first server.
+func (w *routedWorld) modes(generation state.Generation) map[string]string {
+	w.tb.Helper()
+	site, found, err := w.edgeOf(web1).Site(w.tb.Context(), generation, w.namespace)
+	if err != nil || !found {
+		w.tb.Fatalf("site record of the generation %d: got found %t and %v, want the record", generation, found, err)
+	}
+	modes := map[string]string{}
+	for name, entry := range site.Services {
+		for _, route := range entry.Routes {
+			modes[name] += route.TLS
+		}
+	}
+	return modes
+}
+
+// A changed setting of a host name takes effect for the routes of both
+// services with the first change of the ingress configuration. A
+// deployment that is limited to one of the services is refused before
+// anything changes, because the other one keeps its routes.
+//
+// Spec: TLS-002, TLS-032
+func TestDeploy_SettingOfASharedHostName(t *testing.T) {
+	t.Parallel()
+	w := newRoutedWorldOf(t, strings.ReplaceAll(sharedHost, "MODE", "internal"), edgeRepository)
+	if first := w.attempt(t.Context(), 1, w.one(), plain(), shared); first.result.Class != exit.Success {
+		t.Fatalf("first deployment: got the class %d with %s, want 0", first.result.Class, codes(first.result))
+	}
+	before := w.seen(web1).Live
+	limited := func(services ...string) func(*Request, fleet) {
+		return func(request *Request, reach fleet) {
+			shared(request, reach)
+			scope, err := w.inventory.Scope(nil, services)
+			if err != nil {
+				t.Fatalf("Scope: got error %v, want a scope", err)
+			}
+			request.Plan.Scope, request.Plan.Options.LimitedToServices = scope, true
+		}
+	}
+
+	w.reconfigure(strings.ReplaceAll(sharedHost, "MODE", `"off"`))
+	refused := w.attempt(t.Context(), 2, w.two(), plain(), limited(web, "worker"))
+	if refused.result.Class != exit.Refused || codes(refused.result) != "tls.host_setting_conflict/4@web1" {
+		t.Fatalf("limited deployment: got the class %d with %s, want 4 with tls.host_setting_conflict", refused.result.Class, codes(refused.result))
+	}
+	observed := refused.result.Errors[0].Cause + " " + refused.result.Errors[0].Message
+	for _, word := range []string{"shop.example.com", "tls", web, "api"} {
+		if !strings.Contains(observed, word) {
+			t.Errorf("finding: got %q, want it to name %q", observed, word)
+		}
+	}
+	if got := w.seen(web1).Live; got != before {
+		t.Errorf("live generation after the refusal: got %d, want %d", got, before)
+	}
+
+	both := w.attempt(t.Context(), 3, w.two(), plain(), limited(web, "api", "worker"))
+	if both.result.Class != exit.Success {
+		t.Fatalf("deployment of both services: got the class %d with %s, want 0", both.result.Class, codes(both.result))
+	}
+	want := map[string]string{web: "off", "api": "off"}
+	if got := w.modes(before + 1); !maps.Equal(got, want) {
+		t.Errorf("modes after the first change of the configuration: got %v, want %v", got, want)
+	}
+	if got := w.modes(w.seen(web1).Live); !maps.Equal(got, want) {
+		t.Errorf("modes after the deployment: got %v, want %v", got, want)
+	}
+}
+
+// A route without TLS gives a warning on an ingress that clients can
+// reach directly, and none where the ports are not published or are bound
+// to private addresses alone.
+//
+// Spec: TLS-013
+func TestDeploy_PlainRoute(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		change func(*ingress.Config)
+		warned bool
+	}{
+		{"public_addresses", func(*ingress.Config) {}, true},
+		{"one_public_address", func(c *ingress.Config) { c.Bind = "10.0.0.2,203.0.113.11" }, true},
+		{"private_addresses", func(c *ingress.Config) { c.Bind = "10.0.0.2,fd00::2,fe80::2,127.0.0.1" }, false},
+		{"loopback_addresses", func(c *ingress.Config) { c.Bind = "loopback" }, false},
+		{"no_published_port", func(c *ingress.Config) { c.Publish = false }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newRoutedWorld(t, edgeRepository)
+			got := w.attempt(t.Context(), 1, w.one(), plain(), func(request *Request, reach fleet) {
+				shared(request, reach)
+				tt.change(&request.Ingress.Config)
+			})
+			if got.result.Class != exit.Success {
+				t.Fatalf("result: got the class %d with %s, want 0", got.result.Class, codes(got.result))
+			}
+			var want []string
+			if tt.warned {
+				for _, name := range w.names {
+					want = append(want, check.TLSPlainHTTP+" "+name+`: the route of web for shop.example.com has tls: "off"`)
+				}
+			}
+			warnings := about(got.events)
+			if len(warnings) != len(want) {
+				t.Fatalf("warnings: got %q, want %q", warnings, want)
+			}
+			for i := range want {
+				if !strings.HasPrefix(warnings[i], want[i]) {
+					t.Errorf("warning %d: got %q, want it to begin with %q", i+1, warnings[i], want[i])
+				}
+			}
+		})
 	}
 }

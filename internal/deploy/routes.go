@@ -160,6 +160,9 @@ func (r *run) activate(ctx context.Context, entry *ingress.Entry, pointer string
 					site.Services = map[string]ingress.Entry{}
 				}
 				site.Services[r.target.Name] = *entry
+				// A changed setting of a host name holds for the routes of
+				// every service at once (TLS-002).
+				site.Align(r.target.Name)
 			},
 		}
 		if pointer != "" {

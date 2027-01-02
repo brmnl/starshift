@@ -1012,6 +1012,7 @@ func notYetReachable() map[exit.Code]string {
 		// integration tests of the ingress.
 		exit.IngAdminExposed:              "#98",
 		exit.IngHostConflict:              "#98",
+		exit.TLSHostSettingConflict:       "#98",
 		exit.IngImageIncompatible:         "#98",
 		exit.IngImageSignatureInvalid:     "#98",
 		exit.IngImageUnresolved:           "#98",

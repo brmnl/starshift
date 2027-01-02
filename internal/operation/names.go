@@ -3,20 +3,25 @@ package operation
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/brmnl/starshift/internal/check"
+	"github.com/brmnl/starshift/internal/definition"
 	"github.com/brmnl/starshift/internal/ingress"
 	"github.com/brmnl/starshift/internal/lookup"
 	"github.com/brmnl/starshift/internal/script"
+	"github.com/brmnl/starshift/internal/state"
 )
 
 // This file holds the checks of the preflight phase on the host names of
 // routes with the TLS mode auto (docs/spec/07-tls-and-request-handling.md,
-// TLS-006). All of their findings are warnings.
+// TLS-006), and those of the host names and routes of every mode (TLS-002,
+// TLS-013).
 
 // The numbers of questions that are open at the same time: to the
 // resolver of this machine, and to the ingress of one server.
@@ -89,6 +94,16 @@ func (s *site) pendingHosts(ctx context.Context) ([]string, error) {
 		}
 	}
 	return pending, nil
+}
+
+// ports returns the settings of the published ports that are in effect on
+// a server: those of its ingress, or those with which the operation
+// creates one.
+func (e *edge) ports() (publish bool, bind string, http, https int) {
+	if settings := e.observed.Settings; !e.create && settings != nil {
+		return settings.Publish, settings.Bind, settings.HTTPPort, settings.HTTPSPort
+	}
+	return e.config.Publish, e.config.Bind, e.config.HTTPPort, e.config.HTTPSPort
 }
 
 // notPublic returns the setting by which an ingress does not publish the
@@ -183,14 +198,71 @@ func (s *site) namesOf(hosts []string, resolved map[string]resolution, addresses
 			}
 		}
 	}
-	reason := ""
-	if settings := s.edge.observed.Settings; !s.edge.create && settings != nil {
-		reason = notPublic(settings.Publish, settings.Bind, settings.HTTPPort, settings.HTTPSPort)
-	} else if s.edge.create {
-		reason = notPublic(s.edge.config.Publish, s.edge.config.Bind, s.edge.config.HTTPPort, s.edge.config.HTTPSPort)
-	}
-	if reason != "" {
+	publish, bind, http, https := s.edge.ports()
+	if reason := notPublic(publish, bind, http, https); reason != "" {
 		found = append(found, check.ChallengePorts(s.server.Name, hosts, reason))
 	}
 	return found
+}
+
+// reachedDirectly reports whether a client can connect to an ingress directly: its
+// ports are published, and not on loopback, private, unique local and
+// link-local addresses alone (TLS-013).
+func reachedDirectly(publish bool, bind string) bool {
+	if !publish || bind == "loopback" {
+		return false
+	}
+	for text := range strings.SplitSeq(bind, ",") {
+		address, err := netip.ParseAddr(strings.TrimSpace(text))
+		if err != nil {
+			return true
+		}
+		if address = address.Unmap(); !address.IsLoopback() && !address.IsPrivate() && !address.IsLinkLocalUnicast() {
+			return true
+		}
+	}
+	return false
+}
+
+// plainRoutes returns the finding tls.plain_http for each route of the run
+// without TLS on a server whose ingress can be reached directly (TLS-013).
+func (s *site) plainRoutes() []check.Finding {
+	if publish, bind, _, _ := s.edge.ports(); !reachedDirectly(publish, bind) {
+		return nil
+	}
+	var found []check.Finding
+	for _, service := range slices.Sorted(maps.Keys(s.edge.routes)) {
+		for _, route := range s.edge.routes[service] {
+			if route.TLS == definition.TLSOff {
+				found = append(found, check.PlainHTTP(s.server.Name, service, route.Name()))
+			}
+		}
+	}
+	return found
+}
+
+// settingConflicts returns the finding tls.host_setting_conflict for each
+// setting of a host name to which the routes of the run give another value
+// than the routes that the other services of the project and environment
+// keep on a server (TLS-002). Only a run that is limited to services keeps
+// such routes. A site record that cannot be read is no finding here: the
+// first change of the configuration refuses it.
+func (s *site) settingConflicts(ctx context.Context, namespace state.Namespace, limited bool) ([]check.Finding, error) {
+	if !limited || s.edge.observed.Live == 0 {
+		return nil, nil
+	}
+	held, found, err := s.reached.Ingress.Site(ctx, s.edge.observed.Live, namespace)
+	switch {
+	case errors.Is(err, ingress.ErrUnreadable):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case !found:
+		return nil, nil
+	}
+	var findings []check.Finding
+	for _, conflict := range held.SettingConflicts(s.edge.routes) {
+		findings = append(findings, check.HostSettingConflict(s.server.Name, conflict.Host, conflict.Setting, conflict.Service, conflict.Other))
+	}
+	return findings, nil
 }

@@ -3,6 +3,7 @@ package operation
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,8 +155,8 @@ func TestDeploy_ServiceWithARoute(t *testing.T) {
 	if joined := strings.Join(notices, "\n"); !strings.Contains(joined, "the ingress of web1, web2 is created from the image "+edgeFirst+"; its signature was not verified: cosign was not found on this machine") {
 		t.Errorf("notices: got %q, want the image of the ingress with the statement on its signature", joined)
 	}
-	if len(warnings) != 0 {
-		t.Errorf("warnings of the first deployment: got %v, want none", warnings)
+	if others := slices.DeleteFunc(warnings, func(text string) bool { return strings.HasPrefix(text, check.TLSPlainHTTP+" ") }); len(others) != 0 {
+		t.Errorf("warnings of the first deployment: got %v, want none besides that of the route without TLS", others)
 	}
 	// One question to the registry, through the engine of one server.
 	asked := map[string]int{}

@@ -466,6 +466,9 @@ func (r *run) deployRouted(ctx context.Context, service Service) (Outcome, error
 						site.Services = map[string]ingress.Entry{}
 					}
 					site.Services[r.target.Name] = definition.entry()
+					// A changed setting of a host name holds for the routes of every
+					// service at once (TLS-002).
+					site.Align(r.target.Name)
 				},
 			}
 			if !forwarded {

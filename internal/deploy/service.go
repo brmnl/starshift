@@ -219,6 +219,24 @@ func DefinitionOf(c rendered.Container) (Definition, error) {
 	return joined(c, spec), nil
 }
 
+// Routes returns the routes of a container as the ingress records them.
+func Routes(c rendered.Container) []ingress.Route {
+	var routes []ingress.Route
+	for _, route := range c.Routes {
+		routes = append(routes, ingress.Route{
+			Hosts: slices.Clone(route.Hosts), Paths: slices.Clone(route.Paths), StripPrefix: route.StripPrefix, Port: route.Port,
+			TLS: route.TLS, RedirectToHTTPS: route.RedirectToHTTPS,
+			ConnectTimeout: route.ConnectTimeout.String(), ResponseHeaderTimeout: route.ResponseHeaderTimeout.String(),
+			Snippets: []string{}, Files: []string{},
+			AccessLog: ingress.AccessLog{
+				Off: route.AccessLog.Off, RequestHeaders: slices.Clone(route.AccessLog.RequestHeaders), ResponseHeaders: slices.Clone(route.AccessLog.ResponseHeaders),
+				MaskClientAddress: route.AccessLog.MaskClientAddress, RedactQuery: route.AccessLog.RedactQuery,
+			},
+		})
+	}
+	return routes
+}
+
 // DefinitionWith returns what the procedures create a container from, as
 // DefinitionOf does, for a container whose environment may refer to
 // secrets: each such variable receives the value that secrets returns
@@ -289,17 +307,8 @@ func joined(c rendered.Container, spec engine.ContainerSpec) Definition {
 		d.Readiness.Interval, d.Readiness.Limit = c.Readiness.Interval, c.Readiness.Limit
 		d.Readiness.Command = c.Readiness.Command
 	}
+	d.Routes = Routes(c)
 	for _, route := range c.Routes {
-		d.Routes = append(d.Routes, ingress.Route{
-			Hosts: slices.Clone(route.Hosts), Paths: slices.Clone(route.Paths), StripPrefix: route.StripPrefix, Port: route.Port,
-			TLS: route.TLS, RedirectToHTTPS: route.RedirectToHTTPS,
-			ConnectTimeout: route.ConnectTimeout.String(), ResponseHeaderTimeout: route.ResponseHeaderTimeout.String(),
-			Snippets: []string{}, Files: []string{},
-			AccessLog: ingress.AccessLog{
-				Off: route.AccessLog.Off, RequestHeaders: slices.Clone(route.AccessLog.RequestHeaders), ResponseHeaders: slices.Clone(route.AccessLog.ResponseHeaders),
-				MaskClientAddress: route.AccessLog.MaskClientAddress, RedactQuery: route.AccessLog.RedactQuery,
-			},
-		})
 		if !slices.Contains(d.Readiness.Ports, route.Port) {
 			d.Readiness.Ports = append(d.Readiness.Ports, route.Port)
 		}

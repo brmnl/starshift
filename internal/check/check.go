@@ -231,6 +231,8 @@ func (f Finding) Refusal() *exit.StructuredError {
 		e.Code = exit.IngPointerUnreadable
 	case IngHostConflict:
 		e.Code = exit.IngHostConflict
+	case TLSHostSetting:
+		e.Code = exit.TLSHostSettingConflict
 	case StateDirectory:
 		switch f.Condition {
 		case ConditionMissing:

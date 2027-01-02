@@ -179,6 +179,7 @@ const (
 	TaskStorageMissing              Code = "task.storage_missing"
 	TaskTimedOut                    Code = "task.timed_out"
 	TimeoutInvocation               Code = "timeout.invocation"
+	TLSHostSettingConflict          Code = "tls.host_setting_conflict"
 	TransferFailed                  Code = "transfer.failed"
 	TrustCertificateAuthority       Code = "trust.certificate_authority"
 	TrustFile                       Code = "trust.file"
@@ -1236,6 +1237,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed, Partial, LiveWithFailures},
 			Meaning: "The limit of `--timeout` for the work of the invocation was reached. The class follows from what was changed before",
 			Next:    "Run the command again with a longer `--timeout`, after `starshift status` where servers were changed",
+		},
+		{
+			Code:    TLSHostSettingConflict,
+			Classes: []Class{Refused},
+			Meaning: "A deployment that is limited to services gives a host name another value of a setting than the routes of a service that it does not include. The settings `tls`, `redirect_to_https` and `access_log` apply to a host name as a whole. Nothing was changed on any server",
+			Next:    "Deploy the services with routes for the host name together, or give them the same value",
 		},
 		{
 			Code:    TransferFailed,
