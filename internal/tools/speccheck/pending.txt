@@ -167,7 +167,7 @@ HST-045 partial
 HST-046 partial
 HST-047 partial
 HST-049 partial
-HST-052
+HST-052 partial
 IMG-001 partial
 IMG-002 partial
 IMG-004 partial

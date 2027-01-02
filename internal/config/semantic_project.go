@@ -3,7 +3,10 @@ package config
 import (
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/brmnl/starshift/internal/route"
 )
 
 // The rules of this file concern what a project has once: the secret
@@ -107,12 +110,13 @@ func (s *semantics) passedVariables(passed value, own string) {
 	}
 }
 
-// address is where a server is reached, for the comparison of entries.
+// address is where a server is reached, as its entry states it.
 type address struct {
 	server value
 	host   string
 	port   string
-	route  string
+	// jumps holds the jump servers in route order.
+	jumps []route.Hop
 }
 
 // inventory checks the servers (HST-001 to HST-004, HST-020, IMG-018) and
@@ -154,7 +158,7 @@ func (s *semantics) inventory() {
 				at.port = port
 			}
 			if jump, ok := entry.child("jump"); ok {
-				at.route = routeOf(jump.words())
+				at.jumps = hopsOf(jump.words())
 			}
 			s.identity(entry)
 			groups, _ := entry.child("groups")
@@ -196,16 +200,64 @@ func (s *semantics) inventory() {
 			s.fault(codeNameDuplicate, group, "the name "+text+" is used for a server and for a group")
 		}
 	}
-	reached := map[address]value{}
+	s.addresses(addresses)
+}
+
+// routeText is where a server is reached, in the form in which two entries
+// are compared: the whole route, hop by hop, with the server last.
+func routeText(hops []route.Hop) string {
+	normalised := make([]string, 0, len(hops))
+	for _, hop := range hops {
+		normalised = append(normalised, route.Host(hop.Host)+" "+strconv.Itoa(hop.Port))
+	}
+	return strings.Join(normalised, ",")
+}
+
+// addresses checks that no two entries name one server (HST-004), and that no
+// two hops with different routes are looked up under one name (HST-024).
+// A hop behind jump servers is looked up by its route identifier, and a
+// hop that is reached directly on port 22 by its host alone, which can
+// have the form of a route identifier.
+func (s *semantics) addresses(addresses []address) {
+	reached := map[string]value{}
+	type hopRoute struct {
+		place  string
+		server value
+	}
+	identified := map[string]hopRoute{}
 	for _, at := range addresses {
 		server := at.server
-		at.server, at.host = value{}, normalHost(at.host)
-		if earlier, taken := reached[at]; taken {
+		port, _ := strconv.Atoi(at.port)
+		hops := append(slices.Clone(at.jumps), route.Hop{Host: at.host, Port: port})
+		if earlier, taken := reached[routeText(hops)]; taken {
 			s.fault(codeNameDuplicate, server, "the servers "+earlier.name()+" and "+server.name()+
 				" have the same host, the same port and the same route; an entry names one server")
 			continue
 		}
-		reached[at] = server
+		reached[routeText(hops)] = server
+
+		for last := range hops {
+			to := hops[:last+1]
+			name := route.Identifier(to)
+			if last == 0 {
+				if to[0].Port != 22 {
+					continue
+				}
+				name = route.Host(to[0].Host)
+			}
+			earlier, taken := identified[name]
+			if !taken {
+				identified[name] = hopRoute{place: routeText(to), server: server}
+				continue
+			}
+			if earlier.place != routeText(to) {
+				// The identifier holds the hosts, which a variable or a
+				// template can have given, so the message leaves it out.
+				s.fault(codeNameDuplicate, server, "a hop of the server "+earlier.server.name()+" and a hop of the server "+server.name()+
+					" have different routes and the same route identifier, under which their host keys are recorded; name one of the hosts in another way, for example by its address")
+				break
+			}
+		}
 	}
 }
 
@@ -240,12 +292,12 @@ func (s *semantics) identity(server value) {
 	}
 }
 
-// routeOf returns the jump servers of a server for the comparison of
-// entries: hop by hop the host and the port, without the account.
-func routeOf(hops []value) string {
-	var normalised []string
-	for _, hop := range hops {
-		text, _ := hop.word()
+// hopsOf reads the jump servers of a server for the comparison of
+// entries: the host and the port of each, without the account.
+func hopsOf(jumps []value) []route.Hop {
+	hops := make([]route.Hop, 0, len(jumps))
+	for _, jump := range jumps {
+		text, _ := jump.word()
 		if at := strings.IndexByte(text, '@'); at >= 0 {
 			text = text[at+1:]
 		}
@@ -258,18 +310,11 @@ func routeOf(hops []value) string {
 		} else if name, number, hasPort := strings.Cut(text, ":"); hasPort {
 			host, port = name, number
 		}
-		normalised = append(normalised, normalHost(host)+" "+port)
+		// A port that is no number is the fault of the form of the value.
+		number, _ := strconv.Atoi(port)
+		hops = append(hops, route.Hop{Host: host, Port: number})
 	}
-	return strings.Join(normalised, ",")
-}
-
-// normalHost returns a host for a comparison: an IP address by its value,
-// a host name in lower case.
-func normalHost(host string) string {
-	if parsed, err := netip.ParseAddr(host); err == nil {
-		return parsed.Unmap().String()
-	}
-	return strings.ToLower(host)
+	return hops
 }
 
 // registryOf returns the registry address at the start of a repository or

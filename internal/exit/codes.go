@@ -119,12 +119,14 @@ const (
 	SSHClosedEarly                  Code = "ssh.closed_early"
 	SSHConnectionLost               Code = "ssh.connection_lost"
 	SSHControlSocket                Code = "ssh.control_socket"
+	SSHForwardingDenied             Code = "ssh.forwarding_denied"
 	SSHHostKeyChanged               Code = "ssh.host_key_changed"
 	SSHHostKeyRevoked               Code = "ssh.host_key_revoked"
 	SSHHostKeyUnknown               Code = "ssh.host_key_unknown"
 	SSHIdentityConflict             Code = "ssh.identity_conflict"
 	SSHIdentitySecretUnsupported    Code = "ssh.identity_secret_unsupported" //nolint:gosec // The value is an error code and no credential.
 	SSHIdentityUnusable             Code = "ssh.identity_unusable"
+	SSHImplicitRoot                 Code = "ssh.implicit_root"
 	SSHJumpUnsupported              Code = "ssh.jump_unsupported"
 	SSHNameTemporary                Code = "ssh.name_temporary"
 	SSHNameUnresolved               Code = "ssh.name_unresolved"
@@ -1026,6 +1028,12 @@ func Codes() []CodeDeclaration {
 			Next:    "Make sure that `XDG_RUNTIME_DIR` or the temporary directory of the system can be written to",
 		},
 		{
+			Code:    SSHForwardingDenied,
+			Classes: []Class{Refused},
+			Meaning: "A jump server refused to relay the connection to the next server on the way",
+			Next:    "Permit TCP forwarding for the account on the jump server",
+		},
+		{
 			Code:    SSHHostKeyChanged,
 			Classes: []Class{Refused},
 			Meaning: "A server presented a host key that differs from every key recorded for it",
@@ -1060,6 +1068,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Refused},
 			Meaning: "The file of `identity.file` of a server exists, and the OpenSSH client could not use it: the file cannot be read, other accounts can access it, it holds no private key, or the key needs a passphrase that cannot be asked for",
 			Next:    "Correct the file or its modes as the error states, or name another file under `identity.file`",
+		},
+		{
+			Code:    SSHImplicitRoot,
+			Classes: []Class{Refused},
+			Meaning: "With the operator profile, the account for a server or a jump server would be `root`, and the configuration does not name `root` for it. No connection to it was attempted",
+			Next:    "Name the account under `user` of the server, or before the address of the jump server under `jump`",
 		},
 		{
 			Code:    SSHJumpUnsupported,

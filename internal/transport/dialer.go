@@ -65,7 +65,8 @@ type Target struct {
 type Retry struct {
 	// Server is the name of the server.
 	Server string
-	// Hop is the hop that failed: the server itself.
+	// Hop is the hop that failed: the name of the server for the server
+	// itself, and the address with the position for a jump server.
 	Hop string
 	// Attempt is the number of the retry, from 1.
 	Attempt int
@@ -136,6 +137,7 @@ type Dialer struct {
 
 	// The waits and the limits that tests shorten.
 	authentication time.Duration
+	connectLimit   time.Duration
 	controlLimit   time.Duration
 	resolveLimit   time.Duration
 	check          time.Duration
@@ -158,9 +160,12 @@ type Dialer struct {
 	// servers holds the servers that have a connection or are being
 	// connected to; the value is nil while a connection is established.
 	servers map[string]*Connection
-	// resolutions holds, by the name of its server, each effective
-	// configuration that the client printed or is printing.
-	resolutions map[string]*resolution
+	// prepared holds the servers behind jump servers whose generated file
+	// holds the trust sources of every hop.
+	prepared map[string]bool
+	// resolutions holds, by its hop, each effective configuration that
+	// the client printed or is printing.
+	resolutions map[resolutionKey]*resolution
 }
 
 // NewDialer returns a dialer for the servers of the configuration. From
@@ -182,10 +187,7 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		return nil, errors.New("transport: the trust sources were prepared for another runtime directory")
 	}
 	settings := options.Configuration.settings
-	authentication := authenticationTimeout
-	if settings.Interactive {
-		authentication = authenticationTimeoutTerminal
-	}
+	authentication := settings.authenticationTimeout()
 	wait := options.Sleep
 	if wait == nil {
 		wait = sleep
@@ -205,6 +207,7 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		onRetry:        options.OnRetry,
 		establishing:   make(chan struct{}, settings.connectParallel()),
 		authentication: authentication,
+		connectLimit:   time.Duration(settings.connectTimeoutSeconds()) * time.Second,
 		controlLimit:   controlTimeout,
 		resolveLimit:   resolveTimeout,
 		check:          checkInterval,
@@ -215,7 +218,8 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 		factor:         randomFactor,
 		closing:        make(chan struct{}),
 		servers:        map[string]*Connection{},
-		resolutions:    map[string]*resolution{},
+		prepared:       map[string]bool{},
+		resolutions:    map[resolutionKey]*resolution{},
 	}, nil
 }
 
@@ -301,7 +305,7 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 	var global []string
 	attempts, err := 0, d.checkIdentity(ctx, server)
 	if err == nil {
-		global, err = d.operatorGlobal(ctx, server)
+		global, err = d.prepare(ctx, server)
 	}
 	if err == nil {
 		attempts, err = d.retry(ctx, server, func(ctx context.Context) *failure {
@@ -317,28 +321,67 @@ func (d *Dialer) connect(ctx context.Context, target Target) (*Connection, int, 
 	return connection, attempts, err
 }
 
-// operatorGlobal returns the global known hosts files that a connection
-// to the server is given after those of starshift: with the operator
-// profile, the files that the configuration of the operator names for the
-// server, which are the system-wide files where it names none. The client
-// prints its effective configuration for this, once for a server in an
-// invocation, and opens no connection. With the isolated profile there is
-// no such file, and no process is started.
+// prepare makes what a connection to the server needs beside its identity
+// and returns the global known hosts files of the operator for the server,
+// which the command line of the client states after those of starshift.
 //
-// A list that cannot be told, such as one with a path that holds a
-// space, gives no file: a server whose key only such a file holds is then
-// refused as unknown, and server trust states the reason
-// (trust.source_unreadable).
-func (d *Dialer) operatorGlobal(ctx context.Context, server Server) ([]string, error) {
-	if d.configuration.settings.Profile != ProfileOperator {
-		return nil, nil
+// With the operator profile, the client prints its effective configuration
+// for every hop, once in an invocation, and opens no connection. A hop
+// whose effective account is root without the configuration naming it is
+// refused (HST-005). The configuration of the operator also names the
+// global known hosts files of each hop, which are the system-wide files
+// where it names none. A list that cannot be told, such as one with a path
+// that holds a space, gives no file: a hop whose key only such a file holds
+// is then refused as unknown, and server trust states the reason
+// (trust.source_unreadable). With the isolated profile there is no such
+// file, and no process is started.
+//
+// For a server behind jump servers, the generated file then receives the
+// trust sources of every hop: the client passes no option of its command
+// line to the process of a jump server (F-716).
+func (d *Dialer) prepare(ctx context.Context, server Server) ([]string, error) {
+	profile := d.configuration.settings.Profile
+	hops := server.hops()
+	global := make([][]string, len(hops))
+	if profile == ProfileOperator {
+		for i, h := range hops {
+			effective, err := d.resolved(ctx, h)
+			if err != nil {
+				return nil, err
+			}
+			if err := checkAccount(h, effective); err != nil {
+				return nil, err
+			}
+			global[i], _ = d.trust.operatorGlobal(effective)
+		}
 	}
-	effective, err := d.resolved(ctx, server)
-	if err != nil {
-		return nil, err
+	if len(server.Jump) > 0 {
+		if err := d.trustHops(server, global); err != nil {
+			return nil, err
+		}
 	}
-	files, _ := d.trust.operatorGlobal(effective)
-	return files, nil
+	return global[len(hops)-1], nil
+}
+
+// trustHops writes the trust sources of every hop into the generated file
+// of a server behind jump servers, once in an invocation. global holds the
+// global known hosts files of the operator for each hop.
+func (d *Dialer) trustHops(server Server, global [][]string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.prepared[server.Name] {
+		return nil
+	}
+	settings := d.configuration.settings
+	trust := make([][]option, len(global))
+	for i, files := range global {
+		trust[i] = d.trust.options(settings.Profile, files)
+	}
+	if err := d.runtime.replaceFile(configurationName+"."+server.Name, render(settings, server, trust)); err != nil {
+		return err
+	}
+	d.prepared[server.Name] = true
+	return nil
 }
 
 // whileOpen returns a context that ends when ctx ends and when the dialer
@@ -398,7 +441,7 @@ func (d *Dialer) retry(ctx context.Context, server Server, work func(ctx context
 		}
 		wait := retryWait(attempt, d.factor())
 		if d.onRetry != nil {
-			d.onRetry(Retry{Server: server.Name, Hop: server.Name, Attempt: attempt, Code: failed.code, Reason: failed.reason, Wait: wait})
+			d.onRetry(Retry{Server: server.Name, Hop: failed.hopOf(server).label(), Attempt: attempt, Code: failed.code, Reason: failed.reason, Wait: wait})
 		}
 		if err := d.sleep(ctx, wait); err != nil {
 			return attempt, d.ended(ctx, server.Name)

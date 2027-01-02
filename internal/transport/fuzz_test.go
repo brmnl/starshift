@@ -261,7 +261,7 @@ func FuzzDiagnose(f *testing.F) {
 	retried := []exit.Code{exit.SSHNameTemporary, exit.SSHRefused, exit.SSHTimeout, exit.SSHClosedEarly}
 	f.Fuzz(func(t *testing.T, log string) {
 		text := parseClientText([]byte(log))
-		got := diagnose(text, Settings{Profile: ProfileIsolated})
+		got := diagnose(text, Settings{Profile: ProfileIsolated}, Server{Name: "web1"}.own())
 		if _, declared := exit.LookupCode(got.code); !declared {
 			t.Fatalf("diagnose(%q): got the code %q, want a declared code", log, got.code)
 		}

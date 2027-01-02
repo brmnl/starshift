@@ -205,7 +205,7 @@ func (d *Dialer) masterArguments(server Server, name string, global []string) []
 		"-o", "ControlMaster=yes",
 		"-o", "ControlPersist="+strconv.Itoa(controlPersist),
 	)
-	arguments = append(arguments, d.trust.arguments(d.configuration.settings.Profile, global)...)
+	arguments = append(arguments, commandLine(d.trust.options(d.configuration.settings.Profile, global))...)
 	return append(arguments, "-N", "--", server.destination())
 }
 
@@ -215,9 +215,14 @@ func (d *Dialer) masterArguments(server Server, name string, global []string) []
 // A client that cannot open its session through the master would open a
 // connection of its own. The list leaves it no trusted host key and one
 // second, so such a connection ends before authentication, and the remote
-// command runs through the master or not at all.
+// command runs through the master or not at all. For a server behind jump
+// servers it takes the jump servers away as well: the generated file holds
+// their trust sources, so such a client would authenticate to them.
 func (c *Connection) sessionArguments(log string, command Command) []string {
 	arguments := c.dialer.configuration.enforced(c.dialer.file, c.server)
+	if len(c.dialer.configuration.servers[c.server].Jump) > 0 {
+		arguments = append(arguments, "-o", "ProxyJump=none")
+	}
 	return append(arguments,
 		"-o", "LogLevel="+sessionLogLevel,
 		"-E", log,
@@ -379,6 +384,9 @@ func (d *Dialer) establish(ctx context.Context, target Target, server Server, gl
 	}
 	// The connection outlives the context of the call that opens it.
 	background := context.WithoutCancel(ctx)
+	if len(server.Jump) > 0 {
+		return d.establishChain(ctx, target, server, name, global)
+	}
 	text, err := d.runMaster(ctx, target, server, name, global)
 	if err == nil {
 		connection, err := d.adopt(background, server, name, text)
@@ -396,11 +404,7 @@ func (d *Dialer) establish(ctx context.Context, target Target, server Server, gl
 	case errors.Is(err, errNoMultiplexing):
 		failed = *d.socketFailure(name, text.shown())
 	case errors.Is(err, errAuthenticationDeadline):
-		failed = failure{
-			code:   exit.SSHTimeout,
-			reason: "authentication timed out",
-			cause:  fmt.Sprintf("the authentication did not complete within %s of the moment the connection was established; this time limit cannot be changed", spell(d.authentication)),
-		}
+		failed = d.deadlineFailure(&hopLimitError{authentication: true}, server)
 	case errors.Is(err, errEstablishmentDeadline):
 		failed = failure{
 			code:   exit.SSHTimeout,
@@ -408,22 +412,77 @@ func (d *Dialer) establish(ctx context.Context, target Target, server Server, gl
 			cause:  fmt.Sprintf("the connection was not established and authenticated within %s, the time limit of --connect-timeout and the time limit of the authentication together", spell(d.establishment())),
 		}
 	case errors.As(err, new(*exec.ExitError)):
-		failed = diagnose(text, d.configuration.settings)
-		if failed.code == exit.SSHControlSocket {
-			failed = *d.socketFailure(name, text.shown())
-		}
-		if failed.hostKey() {
-			failed.report = d.reportHostKey(text, failed.code)
-		}
-		if failed.code == exit.SSHAuthentication && server.IdentityFile != "" {
-			if unusable, found := unusableIdentity(text, server, d.configuration.settings, target.Agent); found {
-				failed = unusable
-			}
-		}
+		failed = d.explain(diagnose(text, d.configuration.settings, server.own()), text, target, name)
 	default:
 		failed = failure{code: exit.SSHUnclassified, reason: "client not run", cause: "the OpenSSH client could not be run: " + visible(err.Error())}
 	}
 	return nil, &failed
+}
+
+// explain completes a failure that the text of a client showed: with the
+// path of a control socket that could not be created, with the keys of a
+// host key that was not accepted, and with what the client stated about an
+// identity file that it could not use.
+func (d *Dialer) explain(failed failure, text clientText, target Target, name string) failure {
+	at := failed.at
+	switch {
+	case failed.code == exit.SSHControlSocket:
+		return *d.socketFailure(name, text.shown())
+	case failed.hostKey():
+		failed.report = d.reportHostKey(text, failed.code)
+	case failed.code == exit.SSHAuthentication && at.server.IdentityFile != "":
+		if unusable, found := unusableIdentity(text, at.server, d.configuration.settings, target.Agent); found {
+			unusable.at = at
+			return unusable
+		}
+	}
+	return failed
+}
+
+// establishChain makes one attempt to open the shared connection to a
+// server behind jump servers, as establish does.
+func (d *Dialer) establishChain(ctx context.Context, target Target, server Server, name string, global []string) (*Connection, *failure) {
+	background := context.WithoutCancel(ctx)
+	limited, cancel := context.WithTimeoutCause(ctx, d.establishmentOf(server), errEstablishmentDeadline)
+	defer cancel()
+	text, err := d.runChain(limited, server, name, d.masterArguments(server, name, global), d.environment.Client(target.Agent, false), true)
+	if err == nil {
+		connection, err := d.adopt(background, server, name, text.own)
+		if err == nil {
+			return connection, nil
+		}
+		d.discard(background, name, server.destination())
+		return nil, &failure{at: server.own(), code: exit.SSHConnectionLost, reason: "connection ended", cause: "the connection ended at once after it was established: " + visible(err.Error())}
+	}
+	d.discard(background, name, server.destination())
+
+	var reached *hopLimitError
+	var failed failure
+	switch {
+	case errors.Is(err, errNoMultiplexing):
+		failed = *d.socketFailure(name, text.own.shown())
+	case errors.As(err, &reached):
+		failed = d.deadlineFailure(reached, server)
+	case errors.Is(err, errEstablishmentDeadline):
+		failed = failure{
+			at:     hop{server: server, index: text.hops.passed},
+			code:   exit.SSHTimeout,
+			reason: "establishment timed out",
+			cause:  fmt.Sprintf("the connection was not established and authenticated within %s, the time limits of every hop together", spell(d.establishmentOf(server))),
+		}
+	case errors.As(err, new(*exec.ExitError)):
+		told, of := diagnoseChain(text, d.configuration.settings, server)
+		failed = d.explain(told, of, target, name)
+	default:
+		failed = failure{at: server.own(), code: exit.SSHUnclassified, reason: "client not run", cause: "the OpenSSH client could not be run: " + visible(err.Error())}
+	}
+	return nil, &failed
+}
+
+// establishmentOf returns the time limit of one attempt as a whole for a
+// server: the limits of every hop together.
+func (d *Dialer) establishmentOf(server Server) time.Duration {
+	return time.Duration(len(server.Jump)+1) * d.establishment()
 }
 
 // socketFailure is the failure of a control socket that could not be
@@ -581,6 +640,7 @@ func (d *Dialer) discard(ctx context.Context, name, destination string) {
 	// A file that cannot be removed goes with the runtime directory.
 	_ = d.runtime.removeFile(name)
 	_ = d.runtime.removeFile(name + logSuffix)
+	_ = d.runtime.removeFile(name + jumpLogSuffix)
 }
 
 // keepAlive checks the master at intervals until the connection is closed
@@ -604,6 +664,7 @@ func (c *Connection) keepAlive(ctx context.Context) {
 		// The log is read only while a connection is established; a log
 		// that cannot be emptied goes with the runtime directory.
 		_ = c.dialer.runtime.trimFile(c.name+logSuffix, masterLogLimit)
+		_ = c.dialer.runtime.trimFile(c.name+jumpLogSuffix, masterLogLimit)
 	}
 }
 
@@ -656,6 +717,7 @@ func (c *Connection) close(ctx context.Context) error {
 	problems = append(problems,
 		c.dialer.runtime.removeFile(c.name),
 		c.dialer.runtime.removeFile(c.name+logSuffix),
+		c.dialer.runtime.removeFile(c.name+jumpLogSuffix),
 		c.master.Release(),
 	)
 	c.dialer.forget(c)

@@ -292,6 +292,14 @@ func remoteFailures(t *testing.T) []failure {
 			},
 		},
 		{
+			name: "account_root_that_the_configuration_does_not_name", args: locks(), env: map[string]string{"STARSHIFT_SSH_PROFILE": "operator"},
+			ownDocument: true, class: exit.Failed, wantCode: "ssh.implicit_root",
+			remote: &remoteFailure{
+				configuration: strings.Replace(oneServerConfiguration, "    user: deploy\n", "", 1),
+				host:          standInHost{Effective: "user root\n"},
+			},
+		},
+		{
 			name: "identity_file_that_is_a_directory", args: locks(), ownDocument: true, class: exit.Failed, wantCode: "ssh.identity_unusable",
 			remote: &remoteFailure{configuration: withIdentity, prepare: func(_ *testing.T, s *site) { s.write(s.home, "keys/web1/keep", "") }},
 		},
@@ -874,6 +882,10 @@ func notYetReachable() map[exit.Code]string {
 		exit.LockFrozen:           "#35",
 		exit.LockHeld:             "#35",
 		exit.LockSessionFailed:    "#35",
+		// internal/transport reports the code for a jump server that does
+		// not relay. A command reaches it when it connects through jump
+		// servers; until then it reports ssh.jump_unsupported.
+		exit.SSHForwardingDenied: "#35",
 		// internal/inventory reports the code for a selection of
 		// services. The first command that acts on services reaches it.
 		exit.ServiceDisabled: "#26",

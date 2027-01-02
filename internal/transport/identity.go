@@ -29,6 +29,9 @@ const (
 	// tokenHome is the token that the client replaces with the home
 	// directory in the path of an identity file.
 	tokenHome = "%d"
+	// rootAccount is the account that is used only where the configuration
+	// names it.
+	rootAccount = "root"
 	// noIdentity is the value of an identity entry that names no file.
 	noIdentity = "none"
 
@@ -37,6 +40,7 @@ const (
 	keywordCertificateFile = "certificatefile"
 	keywordHostName        = "hostname"
 	keywordPort            = "port"
+	keywordUser            = "user"
 	// The settings that name where the client looks known host keys up.
 	keywordUserKnownHosts    = "userknownhostsfile"
 	keywordGlobalKnownHosts  = "globalknownhostsfile"
@@ -106,9 +110,9 @@ func identityFileInfo(path string) (fs.FileInfo, error) {
 // than a file is the error ssh.identity_unusable. A path that begins with
 // "~/" is looked at only when the dialer knows the home directory of the
 // account; otherwise the client states what it finds. With the operator
-// profile, the client prints its effective configuration for the server,
-// and an identity file or a certificate file in it other than the
-// identity file of the server is the error ssh.identity_conflict, which
+// profile, the client prints its effective configuration for every hop on
+// the way to the server, and an identity file or a certificate file in it
+// other than the identity file of the server is the error ssh.identity_conflict, which
 // names each such entry. The file is never opened: the client reads it
 // when it connects.
 //
@@ -156,19 +160,56 @@ func (d *Dialer) checkIdentity(ctx context.Context, server Server) error {
 		// an identity.
 		return nil
 	}
-	effective, err := d.resolved(ctx, server)
-	if err != nil {
-		return err
-	}
-	if !effective.holds(server.IdentityFile) {
-		// Without the entry of the generated file, the output is not what
-		// the check reads, and nothing can be said about further entries.
-		return notResolved(server, "the effective configuration that the OpenSSH client printed does not name the identity file of the server")
-	}
-	if added := effective.added(server.IdentityFile, d.home); len(added) > 0 {
-		return identityConflict(server, effective, added)
+	for _, h := range server.hops() {
+		effective, err := d.resolved(ctx, h)
+		if err != nil {
+			return err
+		}
+		if !effective.holds(server.IdentityFile) {
+			// Without the entry of the generated file, the output is not
+			// what the check reads, and nothing can be said about further
+			// entries.
+			return notResolved(h, "the effective configuration that the OpenSSH client printed does not name the identity file of the server")
+		}
+		if added := effective.added(server.IdentityFile, d.home); len(added) > 0 {
+			return identityConflict(h, effective, added)
+		}
 	}
 	return nil
+}
+
+// checkAccount refuses a hop whose effective account is root while the
+// project configuration does not name root for it (HST-005): the account
+// came from the SSH configuration of the operator or of the system, or it
+// is the account that runs starshift.
+func checkAccount(h hop, effective effectiveConfiguration) error {
+	settings := h.settings()
+	switch {
+	case settings.User != "":
+		return nil
+	case effective.user == "":
+		return notResolved(h, "the effective configuration that the OpenSSH client printed does not name the account")
+	case effective.user != rootAccount:
+		return nil
+	}
+	source := "a setting User of the SSH configuration of the operator or of the system"
+	if os.Getuid() == 0 {
+		source = "the local account name, root, which the OpenSSH client uses where no setting User of an SSH configuration names another"
+	}
+	action := fmt.Sprintf("name the account under servers.%s.user in the configuration", h.server.Name)
+	if h.jump() {
+		action = fmt.Sprintf("name the account of the jump server %s in %s, in the form user@host", settings.Host, h.key())
+	}
+	return &exit.StructuredError{
+		Class:   exit.Refused,
+		Code:    exit.SSHImplicitRoot,
+		Message: fmt.Sprintf("the account for the %s would be root, which the configuration does not name", h.name()),
+		Scope:   exit.Scope{Server: h.server.Name},
+		Cause: fmt.Sprintf("the configuration names no account for %s and with the %s profile the account comes from %s; starshift uses root only where the configuration names it",
+			h.at(effective.hostName, effective.port), ProfileOperator, source),
+		Observed: notStarted,
+		Next:     []exit.Action{{Action: action, Command: commandValidate}},
+	}
 }
 
 // identityMissing reports an identity file that does not exist.
@@ -217,6 +258,9 @@ type effectiveConfiguration struct {
 	// expected form.
 	hostName string
 	port     string
+	// user is the account with which the client would log in. It is empty
+	// when the client stated none.
+	user string
 	// identityFiles and certificateFiles hold the entries in the order of
 	// the client, as the configuration files write them: with "~" and the
 	// tokens of the client in place.
@@ -257,6 +301,10 @@ func parseEffective(output string) effectiveConfiguration {
 		case keywordKnownHostsCommand:
 			if !strings.EqualFold(value, noKnownHosts) {
 				effective.knownHostsCommand = true
+			}
+		case keywordUser:
+			if effective.user == "" {
+				effective.user = value
 			}
 		case keywordHostName:
 			if effective.hostName == "" && validHost(value) {
@@ -358,22 +406,22 @@ func entryPath(entry, home string) (string, bool) {
 }
 
 // effectiveArguments returns the argument list of a client that prints
-// its effective configuration for a server and opens no connection.
-func (d *Dialer) effectiveArguments(server Server) []string {
-	arguments := append([]string{"-G"}, d.configuration.enforced(d.file, server.Name)...)
-	return append(arguments, "--", server.destination())
+// its effective configuration for a hop and opens no connection.
+func (d *Dialer) effectiveArguments(h hop) []string {
+	arguments := append([]string{"-G"}, d.configuration.enforced(d.file, h.server.Name)...)
+	return append(arguments, "--", h.operand())
 }
 
 // effective runs the client with -G and returns the effective
-// configuration that it prints for the server. The client evaluates the
+// configuration that it prints for the hop. The client evaluates the
 // generated file and, with the operator profile, the files that it
 // includes. It opens no connection.
-func (d *Dialer) effective(ctx context.Context, server Server) (effectiveConfiguration, error) {
+func (d *Dialer) effective(ctx context.Context, h hop) (effectiveConfiguration, error) {
 	limited, cancel := context.WithTimeout(ctx, d.resolveLimit)
 	defer cancel()
 	output := &limitedBuffer{limit: clientTextLimit}
 	problems := &limitedBuffer{limit: versionOutputLimit}
-	cmd := command(limited, d.client.Path, d.effectiveArguments(server), d.environment.Client(false, false))
+	cmd := command(limited, d.client.Path, d.effectiveArguments(h), d.environment.Client(false, false))
 	cmd.Dir = d.runtime.Path()
 	cmd.Stdout = output
 	cmd.Stderr = problems
@@ -381,22 +429,22 @@ func (d *Dialer) effective(ctx context.Context, server Server) (effectiveConfigu
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:
-		return effectiveConfiguration{}, d.ended(ctx, server.Name)
+		return effectiveConfiguration{}, d.ended(ctx, h.server.Name)
 	case errors.Is(limited.Err(), context.DeadlineExceeded):
-		return effectiveConfiguration{}, notResolved(server, fmt.Sprintf("the OpenSSH client did not print its effective configuration within %s", spell(d.resolveLimit)))
+		return effectiveConfiguration{}, notResolved(h, fmt.Sprintf("the OpenSSH client did not print its effective configuration within %s", spell(d.resolveLimit)))
 	case errors.As(err, new(*exec.ExitError)):
-		return effectiveConfiguration{}, notResolved(server, "the OpenSSH client did not accept its configuration and printed: "+parseClientText(problems.data).shown())
+		return effectiveConfiguration{}, notResolved(h, "the OpenSSH client did not accept its configuration and printed: "+parseClientText(problems.data).shown())
 	default:
-		return effectiveConfiguration{}, notResolved(server, "the OpenSSH client could not be run: "+visible(err.Error()))
+		return effectiveConfiguration{}, notResolved(h, "the OpenSSH client could not be run: "+visible(err.Error()))
 	}
 	if len(output.data) >= clientTextLimit {
 		// The end of the output is missing, and with it possibly an entry.
-		return effectiveConfiguration{}, notResolved(server, "the effective configuration that the OpenSSH client printed is too long to be read to its end")
+		return effectiveConfiguration{}, notResolved(h, "the effective configuration that the OpenSSH client printed is too long to be read to its end")
 	}
 	return parseEffective(output.String()), nil
 }
 
-// resolution is the effective configuration of one server, once the
+// resolution is the effective configuration of one hop, once the
 // client has printed it in this invocation.
 type resolution struct {
 	mu        sync.Mutex
@@ -404,20 +452,27 @@ type resolution struct {
 	effective effectiveConfiguration
 }
 
-// resolved returns the effective configuration of a server with the
-// operator profile. The client is started once for a server in an
+// resolutionKey names one hop of a server.
+type resolutionKey struct {
+	server string
+	hop    int
+}
+
+// resolved returns the effective configuration of a hop with the
+// operator profile. The client is started once for a hop in an
 // invocation: the check of the identity and the trust sources read the
 // same output. A start that failed is made again at the next call.
 //
 // The client is started within the limit for connections that are being
 // established, so that an invocation with many servers starts no more
 // processes at the same time than that.
-func (d *Dialer) resolved(ctx context.Context, server Server) (effectiveConfiguration, error) {
+func (d *Dialer) resolved(ctx context.Context, h hop) (effectiveConfiguration, error) {
 	d.mu.Lock()
-	r := d.resolutions[server.Name]
+	key := resolutionKey{server: h.server.Name, hop: h.index}
+	r := d.resolutions[key]
 	if r == nil {
 		r = &resolution{}
-		d.resolutions[server.Name] = r
+		d.resolutions[key] = r
 	}
 	d.mu.Unlock()
 
@@ -429,9 +484,9 @@ func (d *Dialer) resolved(ctx context.Context, server Server) (effectiveConfigur
 	select {
 	case d.establishing <- struct{}{}:
 	case <-ctx.Done():
-		return effectiveConfiguration{}, d.ended(ctx, server.Name)
+		return effectiveConfiguration{}, d.ended(ctx, h.server.Name)
 	}
-	effective, err := d.effective(ctx, server)
+	effective, err := d.effective(ctx, h)
 	<-d.establishing
 	if err != nil {
 		return effectiveConfiguration{}, err
@@ -441,48 +496,38 @@ func (d *Dialer) resolved(ctx context.Context, server Server) (effectiveConfigur
 }
 
 // notResolved reports that the effective configuration of the client for
-// a server could not be read, so that the check for further identities
-// could not be made or the trust sources of the server are not known.
-func notResolved(server Server, cause string) *exit.StructuredError {
+// a hop could not be read, so that the check for further identities
+// could not be made or the trust sources of the hop are not known.
+func notResolved(h hop, cause string) *exit.StructuredError {
 	return &exit.StructuredError{
 		Class:    exit.Refused,
 		Code:     exit.SSHUnclassified,
-		Message:  fmt.Sprintf("the effective SSH configuration for the server %s could not be read", server.Name),
-		Scope:    exit.Scope{Server: server.Name},
+		Message:  fmt.Sprintf("the effective SSH configuration for the %s could not be read", h.name()),
+		Scope:    exit.Scope{Server: h.server.Name},
 		Cause:    cause,
 		Observed: notStarted,
 		Next:     []exit.Action{{Action: fmt.Sprintf("check the SSH configuration of the operator, or run the command with --ssh-profile %s, which does not read it", ProfileIsolated)}},
 	}
 }
 
-// hop states where a hop is, for a message: the server itself, which is
-// reached directly, with the address and the port when the client stated
-// them.
-func hop(server, host, port string) string {
-	if host == "" || port == "" {
-		return fmt.Sprintf("the server %s, reached directly,", server)
-	}
-	return fmt.Sprintf("the server %s, reached directly at %s port %s,", server, host, port)
-}
-
 // identityConflict reports the entries that another configuration file
-// adds to the identity of a server. The connection is not attempted.
-func identityConflict(server Server, effective effectiveConfiguration, added []addedEntry) *exit.StructuredError {
+// adds to the identity of a hop. The connection is not attempted.
+func identityConflict(h hop, effective effectiveConfiguration, added []addedEntry) *exit.StructuredError {
 	listed := make([]string, 0, len(added))
 	for _, entry := range added {
 		listed = append(listed, entry.String())
 	}
-	key := "servers." + server.Name + ".identity"
+	key := "servers." + h.server.Name + ".identity"
 	return &exit.StructuredError{
 		Class:   exit.Refused,
 		Code:    exit.SSHIdentityConflict,
-		Message: fmt.Sprintf("another SSH configuration file adds an identity for the server %s, which has %s in the configuration", server.Name, key),
-		Scope:   exit.Scope{Server: server.Name},
+		Message: fmt.Sprintf("another SSH configuration file adds an identity for the %s, which has %s in the configuration", h.name(), key),
+		Scope:   exit.Scope{Server: h.server.Name},
 		Cause: fmt.Sprintf("with the %s profile, the effective configuration of the OpenSSH client for %s holds beside the file of %s: %s; with an identity in the configuration, no other identity is offered",
-			ProfileOperator, hop(server.Name, effective.hostName, effective.port), key, strings.Join(listed, "; ")),
+			ProfileOperator, h.at(effective.hostName, effective.port), key, strings.Join(listed, "; ")),
 		Observed: notStarted,
 		Next: []exit.Action{
-			{Action: fmt.Sprintf("remove the entry from the SSH configuration of the operator: the lines IdentityFile and CertificateFile that apply to the host %s", server.destination())},
+			{Action: fmt.Sprintf("remove the entry from the SSH configuration of the operator: the lines IdentityFile and CertificateFile that apply to the host %s", h.settings().Host)},
 			{Action: fmt.Sprintf("run the command with --ssh-profile %s, which does not read the SSH configuration of the operator", ProfileIsolated)},
 		},
 	}
@@ -528,8 +573,8 @@ type identityReport struct {
 	agent bool
 }
 
-// unusableIdentity classifies an authentication that failed for a server
-// with an identity file. It reports true when the client stated that it
+// unusableIdentity classifies an authentication that failed on a hop of a
+// server with an identity file. It reports true when the client stated that it
 // could not use the file, or when its debug lines show that it turned to
 // the private key and sent no signature. A key that the server did not
 // accept is no such failure.
@@ -641,11 +686,11 @@ func (t clientText) notSigned() bool {
 
 // form returns the error of an identity file that the client could not
 // use, with its message, its cause and its next actions.
-func (r *identityReport) form(server string) *exit.StructuredError {
+func (r *identityReport) form(h hop) *exit.StructuredError {
 	if r == nil {
 		r = &identityReport{}
 	}
-	key := "servers." + server + ".identity.file"
+	key := "servers." + h.server.Name + ".identity.file"
 	var problem string
 	var next []exit.Action
 	switch r.problem {
@@ -682,9 +727,9 @@ func (r *identityReport) form(server string) *exit.StructuredError {
 	}
 	return &exit.StructuredError{
 		Code:    exit.SSHIdentityUnusable,
-		Message: fmt.Sprintf("the identity file of the server %s cannot be used", server),
+		Message: fmt.Sprintf("the identity file of the server %s cannot be used", h.server.Name),
 		Cause: fmt.Sprintf("with the %s profile, the OpenSSH client could not authenticate on %s with the file %s of %s: %s",
-			r.profile, hop(server, r.host, r.port), strconv.Quote(r.file), key, problem),
+			r.profile, h.at(r.host, r.port), strconv.Quote(r.file), key, problem),
 		Observed: observedIdentity,
 		Next:     next,
 	}

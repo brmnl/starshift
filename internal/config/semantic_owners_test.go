@@ -33,7 +33,7 @@ func services(lines ...string) string {
 	return text
 }
 
-// Spec: HST-001, HST-003, HST-004, HST-020, IMG-018
+// Spec: HST-001, HST-003, HST-004, HST-020, HST-024, IMG-018
 func TestSemantic_Inventory(t *testing.T) {
 	duplicate := func(line int) []expected {
 		return []expected{fault(codeNameDuplicate, "servers.b", line, "the servers a and b", "the same host, the same port and the same route")}
@@ -72,6 +72,36 @@ func TestSemantic_Inventory(t *testing.T) {
 			name: "same_host_behind_the_same_jump_server",
 			text: inventory("a: {host: 10.0.0.10, jump: ops@bastion-a.example.com}", "b: {host: 10.0.0.10, jump: [other@Bastion-A.example.com:22]}"),
 			want: duplicate(7),
+		},
+		{
+			name: "same_host_behind_one_jump_host_with_two_ports",
+			text: inventory("a: {host: 10.0.0.10, jump: \"ops@bastion.example.com:2200\"}", "b: {host: 10.0.0.10, jump: \"ops@bastion.example.com:2201\"}"),
+		},
+		{
+			name: "jump_servers_that_two_servers_share",
+			text: inventory("a: {host: 10.0.0.10, jump: [ops@one, ops@two]}", "b: {host: 10.0.0.11, jump: [ops@one, ops@two]}", "c: {host: two, jump: ops@one}"),
+		},
+		{
+			name: "different_routes_with_one_identifier",
+			text: inventory("a: {host: b_22__c, jump: ops@a}", "b: {host: c, jump: [ops@a, ops@b]}"),
+			want: []expected{fault(codeNameDuplicate, "servers.b", 7, "the server a", "the server b", "the same route identifier")},
+		},
+		{
+			// The message does not repeat the host that a variable gave.
+			name: "one_identifier_with_a_host_from_a_variable",
+			text: inventory("a: {host: \"${FIRST}\", jump: ops@a}", "b: {host: c, jump: [ops@a, ops@b]}"),
+			set:  map[string]string{"FIRST": "b_22__c"},
+			want: []expected{fault(codeNameDuplicate, "servers.b", 7, "the server a", "the server b", "the same route identifier")},
+		},
+		{
+			name: "jump_server_with_the_identifier_of_a_server",
+			text: inventory("a: {host: b_22__c, jump: ops@a}", "b: {host: d, jump: [ops@a, ops@b, ops@c]}"),
+			want: []expected{fault(codeNameDuplicate, "servers.b", 7, "the server a", "the server b", "the same route identifier")},
+		},
+		{
+			name: "host_reached_directly_with_the_form_of_an_identifier",
+			text: inventory("a: a_22__c_22", "b: {host: c, jump: ops@a}"),
+			want: []expected{fault(codeNameDuplicate, "servers.b", 7, "the server a", "the server b", "the same route identifier")},
 		},
 		{
 			name: "identity_with_a_file_and_a_secret",

@@ -242,7 +242,7 @@ func TestDiagnose_HostKey(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := diagnose(parseClientText([]byte(test.log)), Settings{Profile: ProfileIsolated})
+			got := diagnose(parseClientText([]byte(test.log)), Settings{Profile: ProfileIsolated}, Server{Name: "web1"}.own())
 			if got.code != test.want || got.transient {
 				t.Errorf("diagnose: got the code %s and transient %t, want %s and a failure that is not tried again", got.code, got.transient, test.want)
 			}

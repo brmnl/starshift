@@ -333,7 +333,7 @@ func (d *Dialer) RecordedKeys(ctx context.Context, offer HostKeyOffer) ([]Record
 	profile := d.configuration.settings.Profile
 	var sources operatorSources
 	if profile == ProfileOperator {
-		effective, err := d.resolved(ctx, server)
+		effective, err := d.resolved(ctx, server.own())
 		if err != nil {
 			return nil, err
 		}
@@ -341,7 +341,7 @@ func (d *Dialer) RecordedKeys(ctx context.Context, offer HostKeyOffer) ([]Record
 		if sources, stated = d.trust.operatorSources(effective); !stated {
 			// The host keys of the server were read before, so the observed
 			// state is that of a server that is not recorded.
-			e := notResolved(server, "the effective configuration that the OpenSSH client printed does not name its known hosts files")
+			e := notResolved(server.own(), "the effective configuration that the OpenSSH client printed does not name its known hosts files")
 			e.Observed = observedNotRecorded
 			return nil, e
 		}

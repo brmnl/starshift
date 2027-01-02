@@ -93,6 +93,16 @@ type effectiveOutput struct {
 type attempt struct {
 	// Log is what the client writes to its log.
 	Log string `json:"log"`
+	// JumpLog is what the processes for the jump servers write to the
+	// error output of the client.
+	JumpLog string `json:"jump_log"`
+	// JumpProcess starts a process that stays, as the process of a jump
+	// server does which waits for a hop. Its number goes into the file
+	// jumpProcessFile.
+	JumpProcess bool `json:"jump_process"`
+	// JumpProcesses starts up to 200 such processes, one after the
+	// other, until the client is killed. Their numbers go into the file jumpProcessesFile.
+	JumpProcesses bool `json:"jump_processes"`
 	// Status is the exit status. With zero a connection is opened: a
 	// master runs in the background.
 	Status int `json:"status"`
@@ -114,6 +124,11 @@ const (
 	// connection, and activeFile the number of them at each start.
 	activeFolder = "active"
 	activeFile   = "active.log"
+	// jumpProcessFile holds the number of the process of a jump server.
+	jumpProcessFile = "jump-process"
+	// jumpProcessesFile holds the numbers of several of them, one on each
+	// line.
+	jumpProcessesFile = "jump-processes"
 	// masterArgument starts the stand-in as the master that a client
 	// leaves in the background.
 	masterArgument = "--stand-in-master"
@@ -131,6 +146,15 @@ const (
 // connection: a master of the stand-in is a process that waits, and its
 // control socket is a file that holds the process identifier.
 func standIn() {
+	// A client for a server behind jump servers is started under its plain
+	// name, which the shell of the client finds through PATH.
+	if !strings.ContainsRune(os.Args[0], filepath.Separator) {
+		path, err := exec.LookPath(os.Args[0])
+		if err != nil {
+			panic(err)
+		}
+		os.Args[0] = path
+	}
 	if len(os.Args) > 1 && os.Args[1] == masterArgument {
 		time.Sleep(masterLife)
 		syscall.Exit(0)
@@ -276,6 +300,29 @@ func standInMaster(directory *os.Root, b behaviour, arguments []string, socket s
 	}
 	if log := argumentAfter(arguments, "-E"); log != "" && step.Log != "" {
 		appendToFile(log, step.Log)
+	}
+	// The process comes before the log: a limit that the log starts can end
+	// the client at any moment after it.
+	if step.JumpProcess {
+		jump := exec.Command(os.Args[0], masterArgument) //nolint:gosec,noctx // The stand-in starts itself as a process that outlives it, as the client does.
+		jump.Stderr = os.Stderr
+		if err := jump.Start(); err != nil {
+			panic(err)
+		}
+		if err := directory.WriteFile(jumpProcessFile, []byte(strconv.Itoa(jump.Process.Pid)), 0o600); err != nil {
+			panic(err)
+		}
+	}
+	if _, err := fmt.Fprint(os.Stderr, step.JumpLog); err != nil {
+		panic(err)
+	}
+	for i := 0; step.JumpProcesses && i < 200; i++ {
+		jump := exec.Command(os.Args[0], masterArgument) //nolint:gosec,noctx // The stand-in starts itself as a process that outlives it, as the client does.
+		jump.Stderr = os.Stderr
+		if err := jump.Start(); err != nil {
+			panic(err)
+		}
+		appendTo(directory, jumpProcessesFile, []byte(strconv.Itoa(jump.Process.Pid)+"\n"))
 	}
 	time.Sleep(time.Duration(b.Hold) * time.Millisecond)
 	if step.Hang {

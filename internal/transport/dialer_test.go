@@ -196,7 +196,7 @@ func (f *fake) opening() []record {
 	f.t.Helper()
 	var records []record
 	for _, r := range starts(f.t, f.directory) {
-		if len(r.Args) > 0 && r.Args[0] == "-F" && r.Args[1] != "none" && argumentAfter(r.Args, "-E") != "" && strings.Contains(strings.Join(r.Args, " "), "ControlMaster=yes") {
+		if argumentAfter(r.Args, "-F") != "none" && argumentAfter(r.Args, "-E") != "" && strings.Contains(strings.Join(r.Args, " "), "ControlMaster=yes") {
 			records = append(records, r)
 		}
 	}
