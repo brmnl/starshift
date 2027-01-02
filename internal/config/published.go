@@ -34,6 +34,9 @@ const (
 	patternExtension = "^" + extensionPrefix
 )
 
+// prefixDefault starts the sentence that states the default of a key.
+const prefixDefault = "Default: "
+
 // PublishedVersions returns the versions of the configuration format whose
 // schema this version of starshift prints, the newest one last.
 func PublishedVersions() []int {
@@ -47,14 +50,7 @@ func PublishedSchema(version int) (document []byte, supported bool, err error) {
 	if version != FormatVersion {
 		return nil, false, nil
 	}
-	p := &publisher{schema: newSchema(), meanings: map[string]meaning{}, builtins: map[string]builtin{}}
-	for _, m := range meanings() {
-		p.meanings[m.path] = m
-	}
-	for _, b := range builtins() {
-		p.builtins[b.path] = b
-	}
-	document, err = encode(p.document())
+	document, err = encode(newPublisher().document())
 	if err != nil {
 		return nil, true, fmt.Errorf("the schema of the configuration format: %w", err)
 	}
@@ -115,6 +111,19 @@ type publisher struct {
 	schema   *schema
 	meanings map[string]meaning
 	builtins map[string]builtin
+}
+
+// newPublisher returns a publisher with the forms, the descriptions and the
+// built-in defaults of every key.
+func newPublisher() *publisher {
+	p := &publisher{schema: newSchema(), meanings: map[string]meaning{}, builtins: map[string]builtin{}}
+	for _, m := range meanings() {
+		p.meanings[m.path] = m
+	}
+	for _, b := range builtins() {
+		p.builtins[b.path] = b
+	}
+	return p
 }
 
 // document returns the schema of a whole file.
@@ -272,18 +281,27 @@ func (p *publisher) description(f *form) string {
 	if names := f.alternative(formMap); names != nil && names.names != nil {
 		parts = append(parts, "Each key is "+names.names.accepted+".")
 	}
-	switch b := p.builtins[path]; {
-	case m.unset == unsetNothing && (strings.HasSuffix(path, itemSuffix) || strings.HasSuffix(path, placeholderEnd)):
-		// An item of a list or an entry of a map exists where the file
-		// writes it, so nothing is to be said about a default.
-	case m.unset != "":
-		parts = append(parts, m.unset)
-	case b.empty != 0:
-		parts = append(parts, "Default: empty.")
-	default:
-		parts = append(parts, "Default: "+quotedWord(f, b.text)+".")
+	if absent := p.absent(f, path); absent != "" {
+		parts = append(parts, absent)
 	}
 	return strings.Join(parts, " ")
+}
+
+// absent returns what applies without a key as a sentence. It is empty for
+// an item of a list and an entry of a map: each exists where the file writes
+// it, so nothing is to be said about a default.
+func (p *publisher) absent(f *form, path string) string {
+	unset := p.meanings[path].unset
+	switch b := p.builtins[path]; {
+	case unset == unsetNothing && (strings.HasSuffix(path, itemSuffix) || strings.HasSuffix(path, placeholderEnd)):
+		return ""
+	case unset != "":
+		return unset
+	case b.empty != 0:
+		return prefixDefault + "empty."
+	default:
+		return prefixDefault + quotedWord(f, b.text) + "."
+	}
 }
 
 // accepts returns what a key accepts, or an empty string where the schema
