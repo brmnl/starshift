@@ -553,6 +553,7 @@ func (r *run) discardNamed(ctx context.Context, name, keep string, cause error) 
 	case lostServer(err):
 		return r.unknown(stepCreate, err)
 	default:
+		f.note = fmt.Sprintf("whether a container of that name exists could not be established: %v; one of that name is a leftover that the next run removes first", err)
 		return f
 	}
 	for _, c := range listed {
