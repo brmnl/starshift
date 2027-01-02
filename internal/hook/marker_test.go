@@ -102,7 +102,10 @@ func TestRun_MarkerValueAppearsNowhere(t *testing.T) {
 			want: StatusTimedOut, lines: []string{"waiting for [redacted]", "ready"},
 		},
 		{
-			name: "prints_the_value_and_is_cancelled", run: "trap 'echo \"giving up on $chat_webhook\"; exit 1' TERM\necho ready\nsleep 600 &\nwait", end: "cancel",
+			// The line "ready" comes from the child. Before the child runs
+			// its own program it still has the trap of the shell, would
+			// take the SIGTERM and live on.
+			name: "prints_the_value_and_is_cancelled", run: "trap 'echo \"giving up on $chat_webhook\"; exit 1' TERM\nsh -c 'echo ready; exec sleep 600' &\nwait", end: "cancel",
 			want: StatusCancelled, lines: []string{"ready", "giving up on [redacted]"},
 		},
 		{
@@ -174,7 +177,7 @@ func TestRun_MarkerValueAppearsNowhere(t *testing.T) {
 					found = found || got == line
 				}
 				if !found {
-					t.Errorf("lines: got %q, want the line %q among them", p.lines(), line)
+					t.Errorf("lines: got %q from a shell that ended with the signal %d and the status %d, want the line %q among them", p.lines(), result.Entries[0].Signal, result.Entries[0].ExitStatus, line)
 				}
 			}
 

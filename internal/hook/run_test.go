@@ -468,7 +468,9 @@ func TestRunEntry_IgnoresTheTerminationSignal(t *testing.T) {
 			} else {
 				p.onLine("ready", p.byHand())
 			}
-			result := p.runner().RunEntry(ctx, PreBuild, local("stubborn", ignoring), known(p), place())
+			r := p.runner()
+			r.killDelay = testKillDelay
+			result := r.RunEntry(ctx, PreBuild, local("stubborn", ignoring), known(p), place())
 			took := time.Since(before)
 			wantStatus(t, result, tt.want)
 			if result.Signal != syscall.SIGKILL {
@@ -504,7 +506,10 @@ func TestRunner_KillDelay(t *testing.T) {
 func TestRunEntry_HandlesTheTerminationSignal(t *testing.T) {
 	p := newProject(t)
 	ctx := cancelOn(t, p, "ready")
-	run := "trap 'echo cleaning-up; exit 7' TERM\nsleep 600 &\necho $! >pids\necho ready\nwait"
+	// The line "ready" comes from the child. Before the child runs its own
+	// program it still has the trap of the shell, would take the SIGTERM
+	// and live on.
+	run := "trap 'echo cleaning-up; exit 7' TERM\nsh -c 'echo $$ >pids; echo ready; exec sleep 600' &\nwait"
 	result := p.runner().RunEntry(ctx, PreBuild, local("tidy", run), known(p), place())
 	wantStatus(t, result, StatusCancelled)
 	if !result.Exited || result.ExitStatus != 7 || result.Signal != 0 {

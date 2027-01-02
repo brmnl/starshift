@@ -22,8 +22,8 @@ import (
 	"github.com/brmnl/starshift/internal/secret"
 )
 
-// testKillDelay is the kill delay of the runners of the tests. Only the
-// tests of a process that ignores SIGTERM wait for it.
+// testKillDelay is the kill delay in the tests of a process that ignores
+// SIGTERM, which wait for it.
 const testKillDelay = 50 * time.Millisecond
 
 // never is a time that no test waits for: a run that needed it would run
@@ -185,7 +185,10 @@ func (p *project) lines() []string {
 	return lines
 }
 
-// runner returns a runner of the project with a short kill delay.
+// runner returns a runner of the project. Its kill delay never passes: an
+// entry that ends on SIGTERM has the time to do so on a loaded machine as
+// well, and is not ended by SIGKILL before it has written its last line.
+// A test of a process that ignores SIGTERM sets testKillDelay.
 func (p *project) runner() *Runner {
 	options := Options{
 		Directory:   p.root,
@@ -200,7 +203,7 @@ func (p *project) runner() *Runner {
 		options.Filter = func(out io.Writer) io.WriteCloser { return secret.NewFilter(out, p.known) }
 	}
 	r := New(options)
-	r.killDelay = testKillDelay
+	r.killDelay = never
 	if p.expired != nil {
 		r.after = func(timeout time.Duration) (<-chan time.Time, func()) {
 			p.mu.Lock()
