@@ -806,6 +806,56 @@ starshift server trust --servers web1 --replace
 | 130 | SIGINT ended the command before every selected server was settled |
 | 143 | SIGTERM or SIGHUP ended the command before every selected server was settled |
 
+### `ingress logs`
+
+Print the log of the shared ingress.
+
+```
+starshift ingress logs [--tail <n>|all] [--since <time>] [--until <time>] [--follow] [--no-timestamps] [--servers <selection>] [--environment <name>] [--config <file>] [--timeout <duration>]
+```
+
+Prints the log of the ingress container of each selected server, read through the log interface of the Docker Engine: the messages of Caddy and the access log entries of every project on the server. Every line begins with the name of its server and the timestamp of the Docker Engine. Without --follow the output is grouped by server; the command does not sort lines by their timestamps. Lines go to standard output, notices and errors to standard error. On a terminal, control characters are shown in an escaped form, and a line of more than 64 KiB is split. The command changes no server and takes no lock. It returns only what the Docker Engine still holds: the log of a container exists as long as the container, and its oldest lines are discarded first. The lines are never written to the local log files of starshift. An access log entry can hold the address of a client and the path of a request.
+
+Options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--since <time>` | Print lines from this time on: an RFC 3339 timestamp, or a duration before the start of the command | none |
+| `--until <time>` | Print lines before this time: an RFC 3339 timestamp, or a duration before the start of the command | none |
+| `--tail <n\|all>` | Print the last n lines of each server within the range | 100; all with --since |
+| `--follow, -f` | Print new lines as they arrive, until interrupted | off |
+| `--no-timestamps` | Omit the timestamp of each line | off |
+
+Global options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--config <file>` | Select the configuration file | STARSHIFT_CONFIG, otherwise the file found in the current directory |
+| `--environment <name>` | Select the environment | the only environment of the configuration, unless it is named production |
+| `--servers <selection>` | Limit the command to the selected servers | all servers of the environment |
+| `--timeout <duration>` | End the command after this time; with --follow this is no failure | none |
+| `--connect-timeout <duration>` | Limit the time to establish a connection, from 1s to 5m | 15s |
+| `--ssh-profile <operator\|isolated>` | Select the SSH profile | STARSHIFT_SSH_PROFILE, otherwise operator |
+| `--connect-parallel <number>` | Set the number of connections established at the same time, from 1 to 64 | 8 |
+
+Examples:
+
+```
+starshift ingress logs
+starshift ingress logs --servers web1 --since 15m
+starshift ingress logs --follow
+```
+
+| Exit class | When |
+|---|---|
+| 0 | The log of every selected server was read, also when the range holds no line; following ended because every followed container stopped or the limit of --timeout was reached |
+| 1 | A selected server could not be read, or the connections of all followed containers were lost; the lines that could be read are printed |
+| 2 | The command line or a selection is not valid, or more servers are selected than are followed at the same time |
+| 3 | The configuration file cannot be found or read, or it is not valid |
+| 4 | A selected server has no ingress container, and every server was read; the OpenSSH client is missing or too old, or the connections could not be prepared |
+| 130 | SIGINT ended the command |
+| 143 | SIGTERM or SIGHUP ended the command |
+
 ## Configuration and secrets
 
 ### `config validate`

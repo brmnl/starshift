@@ -208,12 +208,19 @@ func readLogsOptions(a *app, cmd *cobra.Command) (logsOptions, error) {
 				"a release identifier has the form YYYYMMDD-HHMMSS-<8 hexadecimal characters>, such as 20261229-143015-3f9a1c2b; identifiers are not abbreviated")
 		}
 	}
+	err := a.readRange(&o)
+	return o, err
+}
+
+// readRange reads the options that limit the lines of a log by time and
+// by number (OPR-017), for a command whose --follow was read before.
+func (a *app) readRange(o *logsOptions) error {
 	var err error
 	if o.since, err = a.momentOption(optionSince); err != nil {
-		return o, err
+		return err
 	}
 	if o.until, err = a.momentOption(optionUntil); err != nil {
-		return o, err
+		return err
 	}
 	if !o.since.IsZero() {
 		// Every line of a range that --since begins is printed unless
@@ -228,11 +235,11 @@ func readLogsOptions(a *app, cmd *cobra.Command) (logsOptions, error) {
 	}
 	switch {
 	case !o.since.IsZero() && !o.until.IsZero() && o.since.After(o.until):
-		return o, conflictingOptions(a.line.command, fmt.Sprintf("--%s names a later time than --%s", optionSince, optionUntil), "the range holds no time")
+		return conflictingOptions(a.line.command, fmt.Sprintf("--%s names a later time than --%s", optionSince, optionUntil), "the range holds no time")
 	case !o.until.IsZero() && o.follow:
-		return o, conflictingOptions(a.line.command, fmt.Sprintf("--%s is given together with --%s", optionUntil, optionFollow), "a followed log has no end")
+		return conflictingOptions(a.line.command, fmt.Sprintf("--%s is given together with --%s", optionUntil, optionFollow), "a followed log has no end")
 	}
-	return o, nil
+	return nil
 }
 
 // logsRun is one run of the command logs.
@@ -289,31 +296,37 @@ func runLogs(a *app, cmd *cobra.Command) error {
 				return err
 			}
 		}
-		contacts, err := r.connect(ctx)
-		if err != nil {
-			return err
-		}
-		reached := newReach(contacts)
-		servers := watch(ctx, reached, contacts)
-		var failure error
-		if options.kept != "" {
-			failure = l.keptTails(ctx, servers)
-		} else {
-			failure = l.read(ctx, servers, values, needsRecords, shown)
-		}
-		// The connections are closed and the runtime directory is removed
-		// before the result is reported, also after a signal.
-		if err := reached.close(); err != nil {
-			_ = a.messages.Debug(fmt.Sprintf("The engine streams of the invocation could not be closed in an orderly way: %v.", err))
-		}
-		if err := r.close(ctx); err != nil {
-			_ = a.messages.Warning(fmt.Sprintf("the connections of the invocation could not be closed in an orderly way: %v", err))
-		}
-		if failure != nil {
-			return failure
-		}
-		return l.end(ctx, servers)
+		return l.onServers(ctx, func(servers []*watched) error {
+			if options.kept != "" {
+				return l.keptTails(ctx, servers)
+			}
+			return l.read(ctx, servers, values, needsRecords, shown)
+		})
 	})
+}
+
+// onServers connects to the selected servers, reads their logs with the
+// function and reports how the command ends.
+func (l *logsRun) onServers(ctx context.Context, read func(servers []*watched) error) error {
+	contacts, err := l.r.connect(ctx)
+	if err != nil {
+		return err
+	}
+	reached := newReach(contacts)
+	servers := watch(ctx, reached, contacts)
+	failure := read(servers)
+	// The connections are closed and the runtime directory is removed
+	// before the result is reported, also after a signal.
+	if err := reached.close(); err != nil {
+		_ = l.a.messages.Debug(fmt.Sprintf("The engine streams of the invocation could not be closed in an orderly way: %v.", err))
+	}
+	if err := l.r.close(ctx); err != nil {
+		_ = l.a.messages.Warning(fmt.Sprintf("the connections of the invocation could not be closed in an orderly way: %v", err))
+	}
+	if failure != nil {
+		return failure
+	}
+	return l.end(ctx, servers)
 }
 
 // notice writes one notice on standard error. The goroutines of the
@@ -368,8 +381,13 @@ func (l *logsRun) end(ctx context.Context, servers []*watched) error {
 		return nil
 	}
 	class := exit.Failed
-	if errs[0].Code == exit.InterruptedSignal {
+	switch {
+	case errs[0].Code == exit.InterruptedSignal:
 		class = errs[0].Class
+	case !slices.ContainsFunc(errs, func(e *exit.StructuredError) bool { return e.Code != exit.IngressNotInstalled }):
+		// Every server was read, and one has no ingress container
+		// (docs/spec/06-ingress.md, ING-045).
+		class = exit.Refused
 	}
 	// Standard error is the last place to report to: a failure to write
 	// there cannot be reported anywhere.
@@ -572,14 +590,20 @@ func (l *logsRun) read(ctx context.Context, servers []*watched, values []string,
 		}
 		sources = append(sources, found...)
 	}
-	switch {
-	case l.options.follow && len(sources) > followInAll:
-		return followLimit(a.line.command, fmt.Sprintf("%d containers are selected, and at most %d containers are followed in total", len(sources), followInAll))
-	case read > 0 && len(sources) == 0:
+	if read > 0 && len(sources) == 0 {
 		l.fail(l.noContainer(read))
 		return nil
 	}
+	return l.print(ctx, sources)
+}
+
+// print prints the logs of the containers, one after the other or, with
+// --follow, all at the same time.
+func (l *logsRun) print(ctx context.Context, sources []source) error {
 	if l.options.follow {
+		if len(sources) > followInAll {
+			return followLimit(l.a.line.command, fmt.Sprintf("%d containers are selected, and at most %d containers are followed in total", len(sources), followInAll))
+		}
 		l.followAll(ctx, sources)
 		return nil
 	}
@@ -599,13 +623,17 @@ func (l *logsRun) read(ctx context.Context, servers []*watched, values []string,
 // followLimit returns the refusal of a selection that holds more
 // containers than are followed at the same time (OPR-019).
 func followLimit(cmd *command, cause string) *exit.StructuredError {
+	narrow := fmt.Sprintf("narrow the selection with --%s, --%s or --%s", optionServices, optionServers, optionRelease)
+	if !cmd.accepts(option{name: optionServices}) {
+		narrow = "narrow the selection with --" + optionServers
+	}
 	return &exit.StructuredError{
 		Class:    exit.Usage,
 		Code:     exit.UsageFollowLimit,
 		Message:  "the selection holds more containers than are followed at the same time",
 		Cause:    cause,
 		Observed: "nothing was followed, and no server was changed",
-		Next: append([]exit.Action{{Action: fmt.Sprintf("narrow the selection with --%s, --%s or --%s", optionServices, optionServers, optionRelease)}},
+		Next: append([]exit.Action{{Action: narrow}},
 			helpOf(cmd)...),
 	}
 }

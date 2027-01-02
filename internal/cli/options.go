@@ -146,6 +146,10 @@ func globalsByCommand() map[string][]string {
 		commandBuild:  {optionConfig, optionEnvironment, optionServices, optionOutput, optionTimeout, optionLogFile},
 		commandStatus: {optionConfig, optionEnvironment, optionServers, optionServices, optionOutput, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
 		commandLogs:   {optionConfig, optionEnvironment, optionServers, optionServices, optionTimeout, optionConnectTimeout, optionSSHProfile, optionConnectParallel},
+		commandIngressLogs: {
+			optionConfig, optionEnvironment, optionServers, optionTimeout,
+			optionConnectTimeout, optionSSHProfile, optionConnectParallel,
+		},
 		commandRemove: {
 			optionConfig, optionEnvironment, optionServers, optionServices, optionOutput, optionYes, optionTimeout,
 			optionConnectTimeout, optionSSHProfile, optionConnectParallel, optionLockWait, optionLogFile,

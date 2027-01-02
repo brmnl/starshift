@@ -46,17 +46,23 @@ func watch(ctx context.Context, reached *reach, contacts []*contact) []*watched 
 			continue
 		}
 		servers[i].link = link
-		reader := script.Reader{Runner: link.Runner, Root: state.Dir}
-		servers[i].held = &deploy.Server{
-			Name:   c.server.Name,
-			Engine: link.Engine,
-			Reader: reader,
-			Clock:  deploy.SystemClock{},
-			// Without a lock the ingress is only read.
-			Ingress: &ingress.Server{Name: c.server.Name, Engine: link.Engine, Reader: reader, Clock: deploy.SystemClock{}, Root: state.Dir},
-		}
+		servers[i].held = servers[i].deployServer()
 	}
 	return servers
+}
+
+// deployServer returns the server as the reading procedures of package
+// deploy reach it over its link.
+func (w *watched) deployServer() *deploy.Server {
+	reader := script.Reader{Runner: w.link.Runner, Root: state.Dir}
+	return &deploy.Server{
+		Name:   w.server.Name,
+		Engine: w.link.Engine,
+		Reader: reader,
+		Clock:  deploy.SystemClock{},
+		// Without a lock the ingress is only read.
+		Ingress: &ingress.Server{Name: w.server.Name, Engine: w.link.Engine, Reader: reader, Clock: deploy.SystemClock{}, Root: state.Dir},
+	}
 }
 
 // locks reads the lock of the project and environment and the server-wide

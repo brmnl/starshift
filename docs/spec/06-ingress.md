@@ -550,7 +550,11 @@ Replacing the ingress container interrupts every project on the server, because 
 
 ### ING-045 `starshift ingress logs`
 **Tier:** Core
-`starshift ingress logs [--tail <n>] [--since <time>] [--until <time>] [--follow] [--no-timestamps]` shall show the log of the ingress container of each selected server, read through the Docker Engine: the messages of Caddy and the access log entries of every project on the server ([07-tls-and-request-handling.md](07-tls-and-request-handling.md), TLS-028). Each line is prefixed with the name of the server and the timestamp of the Engine; lines of different servers are not put into a common order. The command changes nothing and takes no lock.
+`starshift ingress logs [--tail <n>] [--since <time>] [--until <time>] [--follow] [--no-timestamps]` shall show the log of the ingress container of each selected server, read through the Docker Engine: the messages of Caddy and the access log entries of every project on the server ([07-tls-and-request-handling.md](07-tls-and-request-handling.md), TLS-028). Each line is prefixed with the name of the server and the timestamp of the Engine; lines of different servers are not put into a common order. The command changes nothing and takes no lock. The rules of [14-operations.md](14-operations.md) for the forms and contradictions of the time options (OPR-017), for the end and the limits of following (OPR-019) and for the content of log lines (OPR-021) apply. The log of a stopped ingress container is read as well.
+
+```
+web-1 | 2026-12-29T10:15:02.184302117Z {"level":"info","logger":"http.log.access.shop", ...}
+```
 
 | Option | Value | Default | Effect |
 |---|---|---|---|
@@ -562,8 +566,8 @@ Replacing the ingress container interrupts every project on the server, because 
 | Outcome | Exit class |
 |---|---|
 | The log of every selected server was read | 0 |
-| A server could not be read | 1 |
-| A selected server has no ingress container; the message says so | 4 |
+| A server could not be read, also when another one has no ingress container | 1 |
+| Every selected server was read, and one has no ingress container; the message names it, and the lines of the other servers are printed | 4 |
 | With `--follow`, an interruption by a signal | 130 or 143 |
 
 ### ING-046 `starshift ingress remove`

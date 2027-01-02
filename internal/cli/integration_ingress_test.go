@@ -641,7 +641,7 @@ func recordedImage(ctx context.Context, t *testing.T, server *testserver.Server)
 // of the ingress by a deployment.
 //
 // Spec: SEC-019, SEC-027, ING-009
-// Spec: NET-009, TLS-003, TLS-005, TLS-015, TLS-028, TLS-029, ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014
+// Spec: NET-009, ING-045, TLS-003, TLS-005, TLS-015, TLS-028, TLS-029, ING-001, ING-002, ING-003, ING-004, ING-005, ING-006, ING-007, ING-008, ING-012, ING-014, ING-015, ING-016, ING-023, ING-026, ING-030, ING-031, ING-032, ING-033, ING-034, ING-049, NET-004, NET-005, NET-012, SVC-016, REL-014, REL-021, TLS-012, TLS-014
 func TestIntegrationIngress(t *testing.T) {
 	image := os.Getenv(envIngressImage)
 	if image == "" {
@@ -683,6 +683,14 @@ func TestIntegrationIngress(t *testing.T) {
 		}
 		return got
 	}
+
+	// Case ING-045-3: a server without an ingress has no log of one.
+	t.Run("server_without_an_ingress", func(t *testing.T) {
+		got := deploy(t, main, exit.Refused, "ingress.not_installed", invocation{args: []string{"ingress", "logs", "--servers", "web1"}})
+		if got.stdout != "" || !strings.Contains(got.stderr, "the server web1 has no ingress container") {
+			t.Errorf("ingress logs: got %q and the standard error %q, want no line and the server", got.stdout, got.stderr)
+		}
+	})
 
 	// A first deployment of a web service: the ingress is created from
 	// the image that the tag of the line names, its digest is recorded,
@@ -1075,6 +1083,14 @@ func TestIntegrationIngress(t *testing.T) {
 		project.secondProject(ctx, t, func(t *testing.T, s *site, version string) {
 			t.Helper()
 			deploy(t, s, exit.Success, "", invocation{args: []string{"deploy", "--version", version, "--yes"}})
+		})
+	})
+
+	// The log of the ingress as the command "ingress logs" prints it.
+	t.Run("ingress_logs", func(t *testing.T) {
+		project.ingressLogs(ctx, t, func(t *testing.T, args ...string) result {
+			t.Helper()
+			return deploy(t, main, exit.Success, "", invocation{args: append([]string{"ingress", "logs", "--servers", "web1"}, args...)})
 		})
 	})
 

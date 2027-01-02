@@ -63,6 +63,7 @@ const (
 	IngressChangeFailed             Code = "ingress.change_failed"
 	IngressChangeRejected           Code = "ingress.change_rejected"
 	IngressCreateFailed             Code = "ingress.create_failed"
+	IngressNotInstalled             Code = "ingress.not_installed"
 	IngressSwitchUnconfirmed        Code = "ingress.switch_unconfirmed"
 	InternalUnexpected              Code = "internal.unexpected"
 	InterruptedSignal               Code = "interrupted.signal"
@@ -550,6 +551,12 @@ func Codes() []CodeDeclaration {
 			Classes: []Class{Failed},
 			Meaning: "The ingress of a server could not be created: a network, a volume or the container could not be created, or the new container failed its check and was removed. The ingress is not installed, and no service was touched",
 			Next:    "Correct the cause that the error names, such as a port of the server that is in use, then run the command again",
+		},
+		{
+			Code:    IngressNotInstalled,
+			Classes: []Class{Refused},
+			Meaning: "A server has no ingress container, so the command has nothing to read there. No server was changed",
+			Next:    "Name the servers that have an ingress with `--servers`. A deployment creates the ingress on each server on which a service with a route runs",
 		},
 		{
 			Code:    IngressSwitchUnconfirmed,

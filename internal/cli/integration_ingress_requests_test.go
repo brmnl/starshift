@@ -386,3 +386,47 @@ func (p *webProject) secondProject(ctx context.Context, t *testing.T, deploy fun
 		}
 	})
 }
+
+// ingressLogs reads the log of the ingress of the first server with the
+// command "ingress logs": its last lines, and the entries of a request
+// that arrives while the log is followed.
+//
+// Cases ING-045-1 and ING-045-2.
+//
+// Spec: ING-045
+func (p *webProject) ingressLogs(ctx context.Context, t *testing.T, logs func(t *testing.T, args ...string) result) {
+	t.Helper()
+	got := logs(t, "--tail", "20")
+	lines := strings.Split(strings.TrimSuffix(got.stdout, "\n"), "\n")
+	if len(lines) != 20 {
+		t.Fatalf("ingress logs --tail 20: got %d lines, want 20\nstandard error:\n%s", len(lines), got.stderr)
+	}
+	for _, line := range lines {
+		rest, found := strings.CutPrefix(line, "web1 | ")
+		stamp, entry, _ := strings.Cut(rest, " ")
+		if _, err := time.Parse(time.RFC3339Nano, stamp); !found || err != nil || !strings.HasPrefix(entry, "{") {
+			t.Errorf("line: got %q, want the server, the timestamp of the engine and an entry of Caddy", line)
+		}
+	}
+
+	// The limit of --timeout is the intended end of a followed log.
+	var status int
+	var failed error
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		client := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+		time.Sleep(4 * time.Second)
+		status, _, failed = p.request(ctx, client, 0, webHost)
+	}()
+	got = logs(t, "--tail", "0", "--follow", "--timeout", "8s")
+	<-sent
+	if failed != nil || status != http.StatusOK {
+		t.Fatalf("request while the log is followed: got the status %d and the error %v, want 200", status, failed)
+	}
+	if !slices.ContainsFunc(strings.Split(got.stdout, "\n"), func(line string) bool {
+		return strings.HasPrefix(line, "web1 | ") && strings.Contains(line, `"http.log.access`) && strings.Contains(line, `"`+webHost+`"`)
+	}) {
+		t.Errorf("ingress logs --follow: got %q, want the access log entry of the request\nstandard error:\n%s", got.stdout, got.stderr)
+	}
+}
