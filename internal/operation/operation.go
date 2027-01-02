@@ -324,8 +324,10 @@ type site struct {
 	history deploy.History
 	rollout *deploy.Rollout
 	// told holds the services whose end the run of the server reported
-	// while it worked.
-	told map[string]bool
+	// while it worked. The mutex guards it: services can end at the same
+	// time.
+	telling sync.Mutex
+	told    map[string]bool
 	// ended states that the end of the work of the invocation ended the
 	// run of the server before every service was handled.
 	ended bool
@@ -827,9 +829,25 @@ func (d *deployment) reach(s *site, held deploy.Lock, directory deploy.Directory
 		ACME:      d.request.Ingress.ACME,
 	}
 	if wide, ok := held.(deploy.ServerWide); ok {
-		reached.Wide = wide
+		// The services of the operation take it one after another.
+		reached.Wide = newTurns(wide)
 	}
 	return reached
+}
+
+// tell notes that the run of the server reported the end of a service.
+func (s *site) tell(service string) {
+	s.telling.Lock()
+	defer s.telling.Unlock()
+	s.told[service] = true
+}
+
+// wasTold reports whether the run of the server reported the end of a
+// service.
+func (s *site) wasTold(service string) bool {
+	s.telling.Lock()
+	defer s.telling.Unlock()
+	return s.told[service]
 }
 
 // watch returns what the run of a server tells its progress to: the
@@ -852,7 +870,7 @@ func (d *deployment) watch(s *site) func(deploy.Progress) {
 		case p.Step == "" && !p.Ended:
 			d.emit(output.ServiceStarted{Place: place})
 		case p.Step == "":
-			s.told[p.Service] = true
+			s.tell(p.Service)
 			d.emit(output.ServiceFinished{Place: place, Outcome: serviceOutcome(p.Result)})
 		case !p.Ended:
 			started := output.StepStarted{Place: place, Step: output.Step(p.Step), Limit: p.Limit}
@@ -1953,7 +1971,7 @@ func (d *deployment) close(s *site, report deploy.Report, err error) {
 			})
 		}
 		s.result.Services = append(s.result.Services, Service{Name: service.Name, Outcome: serviceOutcome(service.Result)})
-		if !s.told[service.Name] {
+		if !s.wasTold(service.Name) {
 			d.emit(output.ServiceFinished{
 				Place:   output.Place{Phase: output.PhaseRollout, Server: s.server.Name, Service: service.Name},
 				Outcome: serviceOutcome(service.Result),
